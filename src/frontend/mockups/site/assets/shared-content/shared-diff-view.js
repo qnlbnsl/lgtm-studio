@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-content-demo.js";import{DiffView as t}from"../shared/product/agent-files.js";e(`shared-diff-view`,t);

@@ -1,0 +1,676 @@
+{
+ "about": "Part of deliverable 5 for the mockup record. Not saved yet. The Import lead saves all parts once from the import branch, because that branch also holds the demo pages of the shared components. The entries of the shared components name only the screens of this deliverable; keep the screens that other parts name.",
+ "screens": [
+  {
+   "id": "design-screens",
+   "name": "Design: screens",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-screens.html",
+   "states": [
+    {
+     "name": "list",
+     "path": "src/frontend/mockups/site/design-screens.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/design-screens-empty.html"
+    },
+    {
+     "name": "approved",
+     "path": "src/frontend/mockups/site/design-screens-approved.html"
+    },
+    {
+     "name": "thumbnail",
+     "path": "src/frontend/mockups/site/design-screens-thumbnail.html"
+    },
+    {
+     "name": "request-changes",
+     "path": "src/frontend/mockups/site/design-screens-request-changes.html"
+    },
+    {
+     "name": "approve",
+     "path": "src/frontend/mockups/site/design-screens-approve.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/design-screens-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/design-screens-error.html"
+    },
+    {
+     "name": "repository",
+     "path": "src/frontend/mockups/site/design-screens-repository.html"
+    },
+    {
+     "name": "repository-flow",
+     "path": "src/frontend/mockups/site/design-screens-repository-flow.html"
+    }
+   ]
+  },
+  {
+   "id": "design-screen",
+   "name": "Design: one screen",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-screen.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/design-screen.html"
+    },
+    {
+     "name": "named-state",
+     "path": "src/frontend/mockups/site/design-screen-named-state.html"
+    },
+    {
+     "name": "phone",
+     "path": "src/frontend/mockups/site/design-screen-phone.html"
+    },
+    {
+     "name": "compared",
+     "path": "src/frontend/mockups/site/design-screen-compared.html"
+    },
+    {
+     "name": "not-found",
+     "path": "src/frontend/mockups/site/design-screen-not-found.html"
+    },
+    {
+     "name": "repository",
+     "path": "src/frontend/mockups/site/design-screen-repository.html"
+    },
+    {
+     "name": "editor",
+     "path": "src/frontend/mockups/site/design-screen-editor.html"
+    },
+    {
+     "name": "frame-error",
+     "path": "src/frontend/mockups/site/design-screen-frame-error.html"
+    },
+    {
+     "name": "comment-refused",
+     "path": "src/frontend/mockups/site/design-screen-comment-refused.html"
+    }
+   ]
+  },
+  {
+   "id": "design-changes",
+   "name": "Design: changes",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-changes.html",
+   "states": [
+    {
+     "name": "list",
+     "path": "src/frontend/mockups/site/design-changes.html"
+    },
+    {
+     "name": "compared",
+     "path": "src/frontend/mockups/site/design-changes-compared.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/design-changes-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "design-components",
+   "name": "Design: components",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-components.html",
+   "states": [
+    {
+     "name": "list",
+     "path": "src/frontend/mockups/site/design-components.html"
+    },
+    {
+     "name": "demo",
+     "path": "src/frontend/mockups/site/design-components-demo.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/design-components-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "design-data",
+   "name": "Design: data",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-data.html",
+   "states": [
+    {
+     "name": "all-fields",
+     "path": "src/frontend/mockups/site/design-data.html"
+    },
+    {
+     "name": "differs",
+     "path": "src/frontend/mockups/site/design-data-differs.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/design-data-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "design-file",
+   "name": "Design file",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-file.html",
+   "states": [
+    {
+     "name": "flows",
+     "path": "src/frontend/mockups/site/design-file.html"
+    },
+    {
+     "name": "flow-open",
+     "path": "src/frontend/mockups/site/design-file-flow-open.html"
+    },
+    {
+     "name": "components",
+     "path": "src/frontend/mockups/site/design-file-components.html"
+    },
+    {
+     "name": "palette",
+     "path": "src/frontend/mockups/site/design-file-palette.html"
+    },
+    {
+     "name": "no-file",
+     "path": "src/frontend/mockups/site/design-file-no-file.html"
+    },
+    {
+     "name": "warnings",
+     "path": "src/frontend/mockups/site/design-file-warnings.html"
+    },
+    {
+     "name": "editor",
+     "path": "src/frontend/mockups/site/design-file-editor.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/design-file-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/design-file-error.html"
+    }
+   ]
+  },
+  {
+   "id": "design-browser",
+   "name": "Browser",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-browser.html",
+   "states": [
+    {
+     "name": "start",
+     "path": "src/frontend/mockups/site/design-browser.html"
+    },
+    {
+     "name": "page",
+     "path": "src/frontend/mockups/site/design-browser-page.html"
+    },
+    {
+     "name": "page-loading",
+     "path": "src/frontend/mockups/site/design-browser-page-loading.html"
+    },
+    {
+     "name": "invalid",
+     "path": "src/frontend/mockups/site/design-browser-invalid.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/design-browser-failed.html"
+    },
+    {
+     "name": "phone",
+     "path": "src/frontend/mockups/site/design-browser-phone.html"
+    },
+    {
+     "name": "inspecting",
+     "path": "src/frontend/mockups/site/design-browser-inspecting.html"
+    },
+    {
+     "name": "picking",
+     "path": "src/frontend/mockups/site/design-browser-picking.html"
+    },
+    {
+     "name": "shared",
+     "path": "src/frontend/mockups/site/design-browser-shared.html"
+    }
+   ],
+   "note": "The desktop app paints the opened page as a native view, so the stage is empty in a browser. The desktop bridge is a marked stand-in."
+  },
+  {
+   "id": "design-previews",
+   "name": "Previews",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-previews.html",
+   "states": [
+    {
+     "name": "running",
+     "path": "src/frontend/mockups/site/design-previews.html"
+    },
+    {
+     "name": "tablet",
+     "path": "src/frontend/mockups/site/design-previews-tablet.html"
+    },
+    {
+     "name": "phone",
+     "path": "src/frontend/mockups/site/design-previews-phone.html"
+    },
+    {
+     "name": "starting",
+     "path": "src/frontend/mockups/site/design-previews-starting.html"
+    },
+    {
+     "name": "stopped",
+     "path": "src/frontend/mockups/site/design-previews-stopped.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/design-previews-failed.html"
+    },
+    {
+     "name": "shared-site",
+     "path": "src/frontend/mockups/site/design-previews-shared-site.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/design-previews-empty.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/design-previews-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/design-previews-error.html"
+    }
+   ]
+  },
+  {
+   "id": "design-architecture",
+   "name": "Architecture: start and progress",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-architecture.html",
+   "states": [
+    {
+     "name": "start",
+     "path": "src/frontend/mockups/site/design-architecture.html"
+    },
+    {
+     "name": "runner-offline",
+     "path": "src/frontend/mockups/site/design-architecture-runner-offline.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/design-architecture-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/design-architecture-error.html"
+    },
+    {
+     "name": "running",
+     "path": "src/frontend/mockups/site/design-architecture-running.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/design-architecture-failed.html"
+    },
+    {
+     "name": "cancelled",
+     "path": "src/frontend/mockups/site/design-architecture-cancelled.html"
+    },
+    {
+     "name": "new-blueprint",
+     "path": "src/frontend/mockups/site/design-architecture-new-blueprint.html"
+    }
+   ]
+  },
+  {
+   "id": "design-architecture-map",
+   "name": "Architecture: map",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-architecture-map.html",
+   "states": [
+    {
+     "name": "complete",
+     "path": "src/frontend/mockups/site/design-architecture-map.html"
+    },
+    {
+     "name": "incomplete",
+     "path": "src/frontend/mockups/site/design-architecture-map-incomplete.html"
+    },
+    {
+     "name": "stale",
+     "path": "src/frontend/mockups/site/design-architecture-map-stale.html"
+    },
+    {
+     "name": "offline",
+     "path": "src/frontend/mockups/site/design-architecture-map-offline.html"
+    },
+    {
+     "name": "refreshing",
+     "path": "src/frontend/mockups/site/design-architecture-map-refreshing.html"
+    },
+    {
+     "name": "item",
+     "path": "src/frontend/mockups/site/design-architecture-map-item.html"
+    },
+    {
+     "name": "connection",
+     "path": "src/frontend/mockups/site/design-architecture-map-connection.html"
+    },
+    {
+     "name": "item-menu",
+     "path": "src/frontend/mockups/site/design-architecture-map-item-menu.html"
+    },
+    {
+     "name": "search",
+     "path": "src/frontend/mockups/site/design-architecture-map-search.html"
+    },
+    {
+     "name": "filters",
+     "path": "src/frontend/mockups/site/design-architecture-map-filters.html"
+    },
+    {
+     "name": "conversation",
+     "path": "src/frontend/mockups/site/design-architecture-map-conversation.html"
+    },
+    {
+     "name": "tour",
+     "path": "src/frontend/mockups/site/design-architecture-map-tour.html"
+    },
+    {
+     "name": "flow",
+     "path": "src/frontend/mockups/site/design-architecture-map-flow.html"
+    },
+    {
+     "name": "answer",
+     "path": "src/frontend/mockups/site/design-architecture-map-answer.html"
+    },
+    {
+     "name": "export-page",
+     "path": "src/frontend/mockups/site/design-architecture-map-export-page.html"
+    },
+    {
+     "name": "export-json",
+     "path": "src/frontend/mockups/site/design-architecture-map-export-json.html"
+    }
+   ]
+  },
+  {
+   "id": "design-architecture-lists",
+   "name": "Architecture: lists",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-architecture-lists.html",
+   "states": [
+    {
+     "name": "flows",
+     "path": "src/frontend/mockups/site/design-architecture-lists.html"
+    },
+    {
+     "name": "screens",
+     "path": "src/frontend/mockups/site/design-architecture-lists-screens.html"
+    },
+    {
+     "name": "entries",
+     "path": "src/frontend/mockups/site/design-architecture-lists-entries.html"
+    },
+    {
+     "name": "changes",
+     "path": "src/frontend/mockups/site/design-architecture-lists-changes.html"
+    },
+    {
+     "name": "findings",
+     "path": "src/frontend/mockups/site/design-architecture-lists-findings.html"
+    },
+    {
+     "name": "coverage",
+     "path": "src/frontend/mockups/site/design-architecture-lists-coverage.html"
+    },
+    {
+     "name": "history",
+     "path": "src/frontend/mockups/site/design-architecture-lists-history.html"
+    },
+    {
+     "name": "corrections",
+     "path": "src/frontend/mockups/site/design-architecture-lists-corrections.html"
+    }
+   ]
+  },
+  {
+   "id": "design-architecture-plan",
+   "name": "Architecture: blueprint and combined maps",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/design-architecture-plan.html",
+   "states": [
+    {
+     "name": "blueprint",
+     "path": "src/frontend/mockups/site/design-architecture-plan.html"
+    },
+    {
+     "name": "change-form",
+     "path": "src/frontend/mockups/site/design-architecture-plan-change-form.html"
+    },
+    {
+     "name": "review-form",
+     "path": "src/frontend/mockups/site/design-architecture-plan-review-form.html"
+    },
+    {
+     "name": "review",
+     "path": "src/frontend/mockups/site/design-architecture-plan-review.html"
+    },
+    {
+     "name": "review-stale",
+     "path": "src/frontend/mockups/site/design-architecture-plan-review-stale.html"
+    },
+    {
+     "name": "combined",
+     "path": "src/frontend/mockups/site/design-architecture-plan-combined.html"
+    },
+    {
+     "name": "combined-flow",
+     "path": "src/frontend/mockups/site/design-architecture-plan-combined-flow.html"
+    },
+    {
+     "name": "finding",
+     "path": "src/frontend/mockups/site/design-architecture-plan-finding.html"
+    },
+    {
+     "name": "focus",
+     "path": "src/frontend/mockups/site/design-architecture-plan-focus.html"
+    },
+    {
+     "name": "earlier",
+     "path": "src/frontend/mockups/site/design-architecture-plan-earlier.html"
+    }
+   ]
+  }
+ ],
+ "components": [
+  {
+   "id": "desktop-launch",
+   "name": "Desktop app: launch page",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/static/desktop/launch/desktop-launch-demo.html",
+   "source_path": "src/client/electron/launch/index.html",
+   "note": "A full page of the desktop app. The page has no control of its own, so the demo adds marked buttons that send the status as the app does. The desktop bridge is a stand-in."
+  },
+  {
+   "id": "desktop-logs",
+   "name": "Desktop app: log page",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/static/desktop/logs/desktop-logs.html",
+   "source_path": "src/client/electron/service-logs.html",
+   "note": "A full page of the desktop app with invented log entries. Pause changes to Resume. The desktop bridge is a stand-in."
+  },
+  {
+   "id": "desktop-failure",
+   "name": "Desktop app: failure page",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/static/desktop/failure/desktop-failure.html",
+   "source_path": "src/client/electron/main.mjs",
+   "note": "A full page of the desktop app, a marked copy of the page that the function explain builds. Try again shows a local message instead of reloading the website."
+  },
+  {
+   "id": "shared-button",
+   "name": ".btn",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-button.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-file",
+    "design-browser",
+    "design-architecture",
+    "design-architecture-map",
+    "design-architecture-lists",
+    "design-architecture-plan"
+   ]
+  },
+  {
+   "id": "shared-badge",
+   "name": ".badge",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-badge.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-data",
+    "design-architecture-map",
+    "design-architecture-lists",
+    "design-architecture-plan"
+   ]
+  },
+  {
+   "id": "shared-count",
+   "name": ".count",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-count.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-data",
+    "design-file",
+    "design-browser",
+    "design-previews",
+    "design-architecture-map",
+    "design-architecture-lists"
+   ]
+  },
+  {
+   "id": "shared-status-dot",
+   "name": ".dot",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-status-dot.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-data",
+    "design-file",
+    "design-browser",
+    "design-previews",
+    "design-architecture",
+    "design-architecture-map",
+    "design-architecture-lists",
+    "design-architecture-plan"
+   ]
+  },
+  {
+   "id": "shared-field",
+   "name": ".field",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-field.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-architecture",
+    "design-architecture-plan"
+   ]
+  },
+  {
+   "id": "shared-checkbox",
+   "name": ".check",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-checkbox.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "design-architecture-map"
+   ]
+  },
+  {
+   "id": "shared-owner-avatar",
+   "name": "OwnerAvatar",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-owner-avatar.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "design-screens",
+    "design-screen"
+   ]
+  },
+  {
+   "id": "shared-kbd",
+   "name": "Kbd",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-kbd.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-data",
+    "design-file",
+    "design-browser",
+    "design-previews",
+    "design-architecture",
+    "design-architecture-map",
+    "design-architecture-lists",
+    "design-architecture-plan"
+   ]
+  },
+  {
+   "id": "shared-tabs",
+   "name": "Tabs",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tabs.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "design-screens",
+    "design-screen",
+    "design-changes",
+    "design-components",
+    "design-data",
+    "design-file",
+    "design-browser",
+    "design-previews",
+    "design-architecture",
+    "design-architecture-map",
+    "design-architecture-lists",
+    "design-architecture-plan"
+   ]
+  }
+ ]
+}

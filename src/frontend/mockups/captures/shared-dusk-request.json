@@ -1,0 +1,180 @@
+{
+  "list_id": "shared-dusk-19-capture-1",
+  "states": [
+    {
+      "key": "3a28f2595673a3e84b857b1fe8a73db8cb27026c59c89b836cd8c581e4e915a6",
+      "script": {
+        "route": "/shared-input.html?theme=dark#/home",
+        "selector": "[data-state=\"value\"] > input.input",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "Invented value"
+          }
+        ]
+      }
+    },
+    {
+      "key": "693c2cc18c3b6ee7ea5e8854fe4b45e151c9f7402eb02137faeb076857f79366",
+      "script": {
+        "route": "/shared-input.html?theme=dark#/home",
+        "selector": "[data-state=\"placeholder\"] > input.input",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "Sample value"
+          }
+        ]
+      }
+    },
+    {
+      "key": "faeee900cc390075460d3178a4644fd2d4bcd4438e6059c7ec723c2e159b3580",
+      "script": {
+        "route": "/shared-input.html?theme=dark#/home",
+        "selector": "[data-state=\"mono\"] > input.input",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "Invented value"
+          }
+        ]
+      }
+    },
+    {
+      "key": "5c15dcdbd02365b38b6785d3750410ef1134d7671656826e91aab3ed9a34158b",
+      "script": {
+        "route": "/shared-input.html?theme=dark#/home",
+        "selector": "[data-state=\"mono-placeholder\"] > input.input",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "Sample value"
+          }
+        ]
+      }
+    },
+    {
+      "key": "d0a42a5b17ee8b502695916f554c2629ab990ffedc446a6fb320fff2945e76c0",
+      "script": {
+        "route": "/shared-input.html?theme=dark#/home",
+        "selector": "[data-state=\"disabled\"] > input.input",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "Invented value"
+          }
+        ]
+      }
+    },
+    {
+      "key": "f24d5f63fe5f88c0c7bf37c76b7fa2e9726339f67afd906f40de6c6fb524f24b",
+      "script": {
+        "route": "/shared-bell.html?theme=dark#/home",
+        "selector": "[data-state=\"none\"] > button.bell"
+      }
+    },
+    {
+      "key": "20ee770dab31b23409dbf27a09aff51d1a5976386b0c90c627ac61e7b6912771",
+      "script": {
+        "route": "/shared-bell.html?theme=dark#/home",
+        "selector": "[data-state=\"warn\"] > button.bell",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "4"
+          }
+        ]
+      }
+    },
+    {
+      "key": "a4d0b4948e908ce41f210175dd053ea8634a51430f7204b89263108c0f3a1168",
+      "script": {
+        "route": "/shared-bell.html?theme=dark#/home",
+        "selector": "[data-state=\"error\"] > button.bell",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "4"
+          }
+        ]
+      }
+    },
+    {
+      "key": "33e336e6fbd18d5309d88e2da4138ed1adce216c9aa62881a32db835fd207a76",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"plus\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "5cd96e48da1b1b4ac22e6c2ae4d3cc4fd2777ea2cdaaa4d1f6434fca164f7855",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"table-2\"] > a.icon-btn"
+      }
+    },
+    {
+      "key": "c6eba287af7ec9f0ea8a32d09d85cb6a98fde9380d9d450847d1c3d08b01559c",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"filter\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "c852fa706fcc9e5e62a1aa21de8cbfff4a2901d364de9ce69d52df1b9646bb25",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"settings\"] > a.icon-btn"
+      }
+    },
+    {
+      "key": "ad6b5f6d75fb66aaf7acaa0e115c19f5bfdad1ce075290d21996975f241aaa70",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"log-out\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "4a21c92d482d75bb8b5d92f437a87ed2326caf962971097637c5ccb165d482eb",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"panel-left\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "d69e7e431955f2da93b604ac1841598488afcdf5aaabfc3a6dcd9e687176cd0c",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"ellipsis\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "97177549404acdba1905b8604fe6e3b6e71e2ae6c7613b345cd04f8cf4345467",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"ellipsis-sm\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "570c6a0040cbbc8f8a95f15670ca9402298e8f0e8c018ae45c440eabe6a68ce9",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"x\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "e78c7a73e15589c4bc62744163b5707e5bdf19daec3d7885faa9ef1f3755b023",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"refresh-cw\"] > button.icon-btn"
+      }
+    },
+    {
+      "key": "5f965d03a467783122377c8f164b6fa8ec14c69d4dd198eb80937110ec8f2c65",
+      "script": {
+        "route": "/shared-icon-button.html?theme=dark#/home",
+        "selector": "[data-state=\"minus\"] > button.icon-btn"
+      }
+    }
+  ]
+}

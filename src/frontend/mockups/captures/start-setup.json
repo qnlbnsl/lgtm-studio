@@ -1,0 +1,1077 @@
+[
+  {
+    "id": "start-setup-agents",
+    "name": "Start Setup Agents",
+    "source_path": "src/client/ui/src/screens/agents-step.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-setup-agents.html#/setup",
+        "instances": [
+          {
+            "component": "shared-input",
+            "state": "placeholder-field",
+            "selector": ".agent-filters input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Search agents"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": ".gs-foot .primary",
+            "target": "start-setup-models"
+          },
+          {
+            "selector": ".gs-row:nth-child(2)[data-installed] .btn",
+            "target": "start-setup-agents",
+            "state": "sign-in-dialog"
+          },
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-welcome"
+          },
+          {
+            "selector": ".gs-rail-foot .btn",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".gs-row:nth-child(2)[data-installed] b"
+        ]
+      },
+      {
+        "name": "none-signed-in",
+        "route": "/start-setup-agents-none-signed-in.html#/setup",
+        "instances": [
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".gs-row:nth-child(2) .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".gs-row:nth-child(3) .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-input",
+            "state": "placeholder-field",
+            "selector": ".agent-filters input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Search agents"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".auth-need"
+        ]
+      },
+      {
+        "name": "registry-error",
+        "route": "/start-setup-agents-registry-error.html#/setup",
+        "instances": [
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".gs-step [role=alert] .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Retry"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".gs-step [role=alert]"
+        ]
+      },
+      {
+        "name": "machine-approving",
+        "route": "/start-setup-agents-machine-approving.html#/setup",
+        "instances": [
+          {
+            "component": "shared-input",
+            "state": "placeholder-field",
+            "selector": ".agent-filters input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Search agents"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".gs-step:has(.gs-rows) .gs-hint[role=status]"
+        ]
+      },
+      {
+        "name": "approval-failed",
+        "route": "/start-setup-agents-approval-failed.html#/setup",
+        "instances": [
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-found .btn.primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Approve as Sample workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".svc-found .btn:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Remove"
+              }
+            ]
+          },
+          {
+            "component": "shared-input",
+            "state": "placeholder-field",
+            "selector": ".agent-filters input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Search agents"
+              }
+            ]
+          },
+          {
+            "component": "shared-input",
+            "state": "value-field",
+            "selector": ".svc-found .input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Sample workstation"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".gs-step:has(.gs-rows) .gs-hint.err"
+        ]
+      },
+      {
+        "name": "sign-in-dialog",
+        "route": "/start-setup-agents-sign-in-dialog.html#/setup",
+        "focus": "[role=dialog] button[aria-label=Close]",
+        "instances": [
+          {
+            "component": "shared-field",
+            "state": "default-field",
+            "selector": ".field:has(> #registry-account-name)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Name"
+              },
+              {
+                "property": "value",
+                "value": "Claude Code"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "[role=dialog] .btn.sm",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=dialog] .dialog-foot .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-input",
+            "state": "placeholder-field",
+            "selector": ".agent-filters input",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Search agents"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": "[role=dialog] button[aria-label=Close]",
+            "target": "start-setup-agents"
+          }
+        ],
+        "clicks": []
+      }
+    ]
+  },
+  {
+    "id": "start-setup-models",
+    "name": "Start Setup Models",
+    "source_path": "src/client/ui/src/screens/model-defaults.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-setup-models.html#/setup",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-save-actions .btn:first-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Back"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".model-save-actions .primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Keep defaults and continue"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": ".model-save-actions .primary",
+            "target": "start-setup-repositories"
+          },
+          {
+            "selector": ".model-save-actions .btn:first-child",
+            "target": "start-setup-agents"
+          }
+        ],
+        "clicks": [
+          ".model-heading h1"
+        ]
+      },
+      {
+        "name": "loading",
+        "route": "/start-setup-models-loading.html#/setup",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-save-actions .btn:first-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Back"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-save-actions .btn:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Continue without changing models"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".guided:has(.model-loading) .gs-brand"
+        ]
+      },
+      {
+        "name": "error",
+        "route": "/start-setup-models-error.html#/setup",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-save-actions .btn:first-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Back"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:last-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Review latest choices"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-save-actions .btn:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Continue without changing models"
+              }
+            ]
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".guided:has(.model-notice) .gs-brand"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "start-setup-repositories",
+    "name": "Start Setup Repositories",
+    "source_path": "src/client/ui/src/screens/setup.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-setup-repositories.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          },
+          {
+            "selector": "#gs-tab-link",
+            "target": "start-setup-repositories",
+            "state": "link"
+          },
+          {
+            "selector": "#gs-tab-github",
+            "target": "start-setup-repositories",
+            "state": "github-signed-out"
+          }
+        ],
+        "clicks": [
+          ".gs-step:has(.gs-pick-row) .gs-title"
+        ]
+      },
+      {
+        "name": "github-signed-out",
+        "route": "/start-setup-repositories-github-signed-out.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": [
+          "#gs-panel-github .gs-row b"
+        ]
+      },
+      {
+        "name": "github-code",
+        "route": "/start-setup-repositories-github-code.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": [
+          ".gs-step:has(.gs-code) .gs-title"
+        ]
+      },
+      {
+        "name": "github-list",
+        "route": "/start-setup-repositories-github-list.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": [
+          ".gs-step:has(#gs-panel-github .gs-pick-row) .gs-title"
+        ]
+      },
+      {
+        "name": "github-failed",
+        "route": "/start-setup-repositories-github-failed.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": [
+          ".gs-tile.err"
+        ]
+      },
+      {
+        "name": "link",
+        "route": "/start-setup-repositories-link.html#/setup",
+        "instances": [
+          {
+            "component": "shared-input",
+            "state": "mono-placeholder-field",
+            "selector": "#gs-link",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "https://github.com/owner/repository.git"
+              }
+            ]
+          },
+          {
+            "component": "shared-input",
+            "state": "mono-placeholder-field",
+            "selector": "#gs-clone-name",
+            "overrides": [
+              {
+                "property": "value",
+                "value": ""
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": [
+          ".gs-step:has(#gs-link) .gs-title"
+        ]
+      },
+      {
+        "name": "name-error",
+        "route": "/start-setup-repositories-name-error.html#/setup",
+        "focus": ".gs-step:has(#gs-name-error) #gs-clone-name",
+        "instances": [
+          {
+            "component": "shared-input",
+            "state": "mono-field",
+            "selector": "#gs-link",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "https://code.invalid/sample/orchard.git"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:first-child",
+            "target": "start-setup-models"
+          }
+        ],
+        "clicks": []
+      }
+    ]
+  },
+  {
+    "id": "start-setup-done",
+    "name": "Start Setup Done",
+    "source_path": "src/client/ui/src/screens/auth.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-setup-done.html#/setup",
+        "instances": [
+          {
+            "component": "shared-button",
+            "state": "sm-primary-field",
+            "selector": ".gs-rows[aria-label=Repositories] .gs-row:nth-child(1) .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Talk"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-primary-field",
+            "selector": ".gs-rows[aria-label=Repositories] .gs-row:nth-child(2) .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Talk"
+              }
+            ]
+          }
+        ],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:last-child",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".gs-rows[aria-label=Repositories] .gs-row:nth-child(2) .gs-state.ok"
+        ]
+      },
+      {
+        "name": "adding",
+        "route": "/start-setup-done-adding.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot .ghost:last-child",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".guided:has(.gs-rows[aria-label=Repositories] .gs-state.off) .gs-brand"
+        ]
+      },
+      {
+        "name": "failed",
+        "route": "/start-setup-done-failed.html#/setup",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-foot button:nth-of-type(2)",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".error-text[role=alert]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "settings-models",
+    "name": "Settings Models",
+    "source_path": "src/client/ui/src/screens/model-defaults.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/settings-models.html#/settings?section=models",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".model-filter-bar > .btn:not(:disabled)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Context management"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".model-reset-all",
+            "target": "settings-models",
+            "state": "reset-dialog"
+          },
+          {
+            "selector": ".model-secondary-actions .model-text-action:first-of-type",
+            "target": "settings-models",
+            "state": "compare-dialog"
+          }
+        ],
+        "clicks": [
+          ".model-heading h1"
+        ]
+      },
+      {
+        "name": "loading",
+        "route": "/settings-models-loading.html#/settings?section=models",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".model-loading"
+        ]
+      },
+      {
+        "name": "error",
+        "route": "/settings-models-error.html#/settings?section=models",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:last-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Review latest choices"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".model-notice p"
+        ]
+      },
+      {
+        "name": "changed-elsewhere",
+        "route": "/settings-models-changed-elsewhere.html#/settings?section=models",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "ghost-field",
+            "selector": ".model-save-actions .ghost",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Discard"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".model-notice .btn:last-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Review latest choices"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".model-filter-bar > .btn:not(:disabled)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Context management"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [],
+        "clicks": [
+          ".model-notice p"
+        ]
+      },
+      {
+        "name": "compare-dialog",
+        "route": "/settings-models-compare-dialog.html#/settings?section=models",
+        "focus": "[role=dialog] button[aria-label=Close]",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=dialog] .dialog-foot .btn:first-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".model-filter-bar > .btn:not(:disabled)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Context management"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [
+          {
+            "selector": "[role=dialog] button[aria-label=Close]",
+            "target": "settings-models"
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "reset-dialog",
+        "route": "/settings-models-reset-dialog.html#/settings?section=models",
+        "focus": "[role=dialog] button[aria-label=Close]",
+        "instances": [
+          {
+            "component": "shared-segmented",
+            "state": "default-field",
+            "selector": ".model-view-switch",
+            "overrides": [
+              {
+                "property": "label1",
+                "value": "What runs"
+              },
+              {
+                "property": "label2",
+                "value": "Studio\u2019s guide"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=dialog] .dialog-foot .btn:first-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[role=dialog] .primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Reset"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".live .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".model-filter-bar > .btn:not(:disabled)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Context management"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          },
+          {
+            "component": "shared-bell",
+            "state": "none-field",
+            "selector": ".topbar .bell:not(:has(.count))"
+          }
+        ],
+        "links": [
+          {
+            "selector": "[role=dialog] button[aria-label=Close]",
+            "target": "settings-models"
+          }
+        ],
+        "clicks": []
+      }
+    ]
+  }
+]

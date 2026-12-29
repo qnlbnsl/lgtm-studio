@@ -1,0 +1,206 @@
+[
+  {
+    "id": "shared-icon",
+    "name": "Icon",
+    "source_path": "src/client/ui/src/lib.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/agent-files.tsx",
+      "src/client/ui/src/app.tsx",
+      "src/client/ui/src/dialogs.tsx",
+      "src/client/ui/src/folder-picker.tsx",
+      "src/client/ui/src/harnesses.tsx",
+      "src/client/ui/src/live/signin.tsx",
+      "src/client/ui/src/screens/addons-page.tsx",
+      "src/client/ui/src/screens/addons-shared.tsx",
+      "src/client/ui/src/screens/addons-step.tsx",
+      "src/client/ui/src/screens/address-browser.tsx",
+      "src/client/ui/src/screens/add-runner.tsx",
+      "src/client/ui/src/screens/agent-session.tsx",
+      "src/client/ui/src/screens/agents-step.tsx",
+      "src/client/ui/src/screens/architecture/ask.tsx",
+      "src/client/ui/src/screens/architecture/blueprint.tsx",
+      "src/client/ui/src/screens/architecture/board/connection-panel.tsx",
+      "src/client/ui/src/screens/architecture/board/context-menu.tsx",
+      "src/client/ui/src/screens/architecture/board/filters.tsx",
+      "src/client/ui/src/screens/architecture/board/item-panel.tsx",
+      "src/client/ui/src/screens/architecture/board/parts.tsx",
+      "src/client/ui/src/screens/architecture/board/search.tsx",
+      "src/client/ui/src/screens/architecture/board/view.tsx",
+      "src/client/ui/src/screens/architecture/guide.tsx",
+      "src/client/ui/src/screens/architecture/lists.tsx",
+      "src/client/ui/src/screens/architecture/page.tsx",
+      "src/client/ui/src/screens/architecture/start.tsx",
+      "src/client/ui/src/screens/architecture/system.tsx",
+      "src/client/ui/src/screens/auth.tsx",
+      "src/client/ui/src/screens/browser-tool.tsx",
+      "src/client/ui/src/screens/browser.tsx",
+      "src/client/ui/src/screens/center.tsx",
+      "src/client/ui/src/screens/chat-controls.tsx",
+      "src/client/ui/src/screens/chat.tsx",
+      "src/client/ui/src/screens/computers.tsx",
+      "src/client/ui/src/screens/connect.tsx",
+      "src/client/ui/src/screens/design.tsx",
+      "src/client/ui/src/screens/files.tsx",
+      "src/client/ui/src/screens/git.tsx",
+      "src/client/ui/src/screens/global-chat.tsx",
+      "src/client/ui/src/screens/home/attention.tsx",
+      "src/client/ui/src/screens/home/centers.tsx",
+      "src/client/ui/src/screens/home/grid.tsx",
+      "src/client/ui/src/screens/home/panel.tsx",
+      "src/client/ui/src/screens/home.tsx",
+      "src/client/ui/src/screens/import-center/discover.tsx",
+      "src/client/ui/src/screens/import-center/extras-grid.tsx",
+      "src/client/ui/src/screens/import-center/extras-parts.tsx",
+      "src/client/ui/src/screens/import-center/extras.tsx",
+      "src/client/ui/src/screens/import-center/index.tsx",
+      "src/client/ui/src/screens/import-center/preview-decision.tsx",
+      "src/client/ui/src/screens/import-center/preview-failures.tsx",
+      "src/client/ui/src/screens/import-center/products.tsx",
+      "src/client/ui/src/screens/import-center/progress.tsx",
+      "src/client/ui/src/screens/import-center/stopped.tsx",
+      "src/client/ui/src/screens/lead-voice.tsx",
+      "src/client/ui/src/screens/live-usage.tsx",
+      "src/client/ui/src/screens/messages.tsx",
+      "src/client/ui/src/screens/mission.tsx",
+      "src/client/ui/src/screens/mocks.tsx",
+      "src/client/ui/src/screens/models/model-menu.tsx",
+      "src/client/ui/src/screens/models/panel.tsx",
+      "src/client/ui/src/screens/portable-backup.tsx",
+      "src/client/ui/src/screens/project.tsx",
+      "src/client/ui/src/screens/questions.tsx",
+      "src/client/ui/src/screens/repo.tsx",
+      "src/client/ui/src/screens/scoped-chat.tsx",
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/setup.tsx",
+      "src/client/ui/src/screens/start-import.tsx",
+      "src/client/ui/src/screens/super-chat.tsx",
+      "src/client/ui/src/screens/terminal.tsx",
+      "src/client/ui/src/screens/tests.tsx",
+      "src/client/ui/src/screens/workflows/agents.tsx",
+      "src/client/ui/src/screens/workflows/editor.tsx",
+      "src/client/ui/src/screens/workflows/history.tsx",
+      "src/client/ui/src/screens/workflows/list.tsx",
+      "src/client/ui/src/screens/workflows/loop-settings.tsx",
+      "src/client/ui/src/screens/workflows/map.tsx",
+      "src/client/ui/src/screens/workflows/moves.tsx",
+      "src/client/ui/src/screens/workflows/navigator.tsx",
+      "src/client/ui/src/screens/workflows/next-picker.tsx",
+      "src/client/ui/src/screens/workflows/phase.tsx",
+      "src/client/ui/src/screens/workflows/profile.tsx",
+      "src/client/ui/src/screens/workflows/run.tsx",
+      "src/client/ui/src/screens/workflows/stepper.tsx",
+      "src/client/ui/src/screens/workflows/toolbar.tsx",
+      "src/client/ui/src/screens/workflows/transition.tsx",
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/sign-in-notice.tsx",
+      "src/client/ui/src/signins.tsx",
+      "src/client/ui/src/skills-chat.tsx",
+      "src/client/ui/src/terminal-launch.tsx",
+      "src/client/ui/src/thread.tsx",
+      "src/client/ui/src/ui.tsx",
+      "src/client/ui/src/update-notice.tsx"
+    ],
+    "demo_click": "[data-state=\"icon-plus\"]",
+    "states": [
+      {
+        "name": "set-field",
+        "route": "/shared-icon.html?theme=light#/home",
+        "selector": "[data-state=\"icons\"] > div"
+      },
+      {
+        "name": "set-dusk",
+        "route": "/shared-icon.html?theme=dark#/home",
+        "selector": "[data-state=\"icons\"] > div"
+      }
+    ]
+  },
+  {
+    "id": "shared-app-shell",
+    "name": "Signed-in application frame",
+    "source_path": "src/client/ui/src/app.tsx",
+    "states": [
+      {
+        "name": "field",
+        "route": "/?page=shared-app-shell#/home",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": "section[data-widget=\"studio/needs-attention\"] > .hc-w-head > .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "settings-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Settings\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ]
+      },
+      {
+        "name": "dusk",
+        "route": "/?page=shared-app-shell-dusk#/home",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-dusk",
+            "selector": ".side-top .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-count",
+            "state": "warn-dusk",
+            "selector": "section[data-widget=\"studio/needs-attention\"] > .hc-w-head > .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-dusk",
+            "selector": ".topbar button.live > .dot"
+          }
+        ]
+      }
+    ]
+  }
+]

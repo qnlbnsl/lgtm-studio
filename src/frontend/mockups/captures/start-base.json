@@ -1,0 +1,454 @@
+[
+  {
+    "id": "settings-debug",
+    "name": "Diagnostics",
+    "source_path": "src/client/ui/src/screens/diagnostics.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/settings-debug.html#/settings?section=debug",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".diagnostics .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+            "target": "settings-appearance"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+            "target": "settings-defaults"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+            "target": "settings-remote"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+            "target": "settings-stall-watch"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+            "target": "settings-workflow"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+            "target": "settings-git"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+            "target": "settings-about"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/notifications\"]",
+            "target": "global-notifications"
+          },
+          {
+            "selector": ".side-foot a[href=\"#/usage\"]",
+            "target": "global-usage"
+          }
+        ],
+        "clicks": [
+          ".diagnostics:has(input:not(:disabled)) > span"
+        ]
+      },
+      {
+        "name": "records",
+        "route": "/settings-debug-records.html#/settings?section=debug",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".diagnostics .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+            "target": "settings-appearance"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+            "target": "settings-defaults"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+            "target": "settings-remote"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+            "target": "settings-stall-watch"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+            "target": "settings-workflow"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+            "target": "settings-git"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+            "target": "settings-about"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/notifications\"]",
+            "target": "global-notifications"
+          },
+          {
+            "selector": ".side-foot a[href=\"#/usage\"]",
+            "target": "global-usage"
+          }
+        ],
+        "clicks": [
+          ".diagnostics ol > li:first-child > time"
+        ]
+      },
+      {
+        "name": "waiting",
+        "route": "/settings-debug-waiting.html#/settings?section=debug",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".diagnostics .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+            "target": "settings-appearance"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+            "target": "settings-defaults"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+            "target": "settings-remote"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+            "target": "settings-stall-watch"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+            "target": "settings-workflow"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+            "target": "settings-git"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+            "target": "settings-about"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/notifications\"]",
+            "target": "global-notifications"
+          },
+          {
+            "selector": ".side-foot a[href=\"#/usage\"]",
+            "target": "global-usage"
+          }
+        ],
+        "clicks": [
+          ".diagnostics p[role=\"status\"]"
+        ]
+      },
+      {
+        "name": "denied",
+        "route": "/settings-debug-denied.html#/settings?section=debug",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".diagnostics .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+            "target": "settings-appearance"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+            "target": "settings-defaults"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+            "target": "settings-remote"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+            "target": "settings-stall-watch"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+            "target": "settings-workflow"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+            "target": "settings-git"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+            "target": "settings-about"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/notifications\"]",
+            "target": "global-notifications"
+          },
+          {
+            "selector": ".side-foot a[href=\"#/usage\"]",
+            "target": "global-usage"
+          }
+        ],
+        "clicks": [
+          ".diagnostics p[role=\"alert\"]"
+        ]
+      },
+      {
+        "name": "failed",
+        "route": "/settings-debug-failed.html#/settings?section=debug",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": ".diagnostics .btn",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Refresh"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+            "target": "settings-appearance"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+            "target": "settings-defaults"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+            "target": "settings-remote"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+            "target": "settings-stall-watch"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+            "target": "settings-workflow"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+            "target": "settings-git"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+            "target": "settings-about"
+          },
+          {
+            "selector": ".svc-nav a[href=\"#/notifications\"]",
+            "target": "global-notifications"
+          },
+          {
+            "selector": ".side-foot a[href=\"#/usage\"]",
+            "target": "global-usage"
+          }
+        ],
+        "clicks": [
+          ".diagnostics p[role=\"alert\"]"
+        ]
+      }
+    ]
+  }
+]

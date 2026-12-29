@@ -1,0 +1,1 @@
+export{nr as DESIGN_PAGES,rr as designPages}from"../../../chunks/website.js";

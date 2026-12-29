@@ -1,0 +1,1693 @@
+[
+  {
+    "page": "project-lead-chat",
+    "wait": ".chat-main:has([data-message-item])",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-lead-chat-open-question",
+    "wait": ".chat-main #req-q-open.srq",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-lead-chat-permission-request",
+    "wait": ".chat-main #req-talk-permission.srq",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-lead-chat-loading",
+    "wait": ".chat-main .empty[data-empty]:has-text(\"Loading thread…\")",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      },
+      {
+        "component": "shared-empty",
+        "state": "default-field",
+        "selector": ".chat-main .empty[data-empty]",
+        "overrides": [
+          {
+            "property": "title",
+            "value": "Loading thread…"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-lead-chat-empty",
+    "wait": ".chat-main .empty[data-empty]:has-text(\"No messages\")",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      },
+      {
+        "component": "shared-empty",
+        "state": "default-field",
+        "selector": ".chat-main .empty[data-empty]",
+        "overrides": [
+          {
+            "property": "title",
+            "value": "No messages"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-lead-chat-machine-offline",
+    "wait": ".chat-main [data-agent-activity] > [role=\"status\"]:text-is(\"Disconnected\")",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn",
+      ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content.",
+      "The lgtm repository row has no working-pulse dot in this state; omit that placement."
+    ]
+  },
+  {
+    "page": "project-message-board",
+    "wait": ".mb-stream:has(.post)",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-message-board-thread",
+    "wait": ".mb.has-thread .mb-thread",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-message-board-open-posts",
+    "wait": ".mb-stream:has(.post) > .mb-head > h2:has-text(\"Waiting for a reply\")",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-message-board-no-posts",
+    "wait": ".mb-stream .empty[data-empty]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-message-board-no-match",
+    "wait": ".mb-stream .empty[data-empty] > span > button.link",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-message-board-loading",
+    "wait": ".page[aria-busy=\"true\"]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-questions",
+    "wait": ".qv-main #req-q-open.qd",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-questions-permission-request",
+    "wait": ".qv-main #req-talk-permission.qd",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-questions-answered",
+    "wait": ".qv-main #req-q-open.qd.done:has(.qd-meta > span > i:text-is(\"Answered\"))",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-questions-cancelled",
+    "wait": ".qv-main #req-q-open.qd.done:has(.qd-meta > span:has-text(\"Cancelled\"))",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "project-questions-empty",
+    "wait": ".qv.none > .empty[data-empty]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      },
+      {
+        "component": "shared-empty",
+        "state": "default-field",
+        "selector": ".qv.none > .empty[data-empty]",
+        "overrides": [
+          {
+            "property": "title",
+            "value": "No questions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats",
+    "wait": ".chat-list > a[href$=\"/chats/talk-project\"]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats-conversation",
+    "wait": ".chat-pane .chat-conversation[aria-label=\"Thread layout notes\"]:has([data-message-item])",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats-new-chat",
+    "wait": ".chat-pane .chat-start .chat-opening",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats-empty",
+    "wait": ".scoped-chats:has(.chat-pane [data-message-item]):not(:has(.chat-list > p[role=\"status\"])):not(:has(.chat-list > a[href$=\"/talk-project\"]))",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats-loading",
+    "wait": ".chat-list > p[role=\"status\"]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  },
+  {
+    "page": "shared-chats-error",
+    "wait": ".chat-list > p[role=\"alert\"]",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/chats\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Chats"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/message-board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Messages"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/agents\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Agents"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Bell with count, Composer, ChatConversation and ThreadView are drawn from the page under the lead hold. Their inner controls are not replaced by a parent placement.",
+      "The sidebar Home count is drawn from the page because request fixtures change its value; the list prioritizes navigation and screen controls within the placement budget.",
+      "Menus, breadcrumbs, TalkToggle, TalkPick, chat configuration, context meters and status wrappers have different icons, children or fixture structures from the masters. Draw these from the page; do not place their parent around inner instances.",
+      "Actions may contain its failed-run dot, and Status contains tab-word; these do not match plain tab masters. Questions and End result can combine count and current state, so draw those tabs from the page.",
+      "Thread request cards differ in question wording, option layout, references or permission subject; QuestionDoc is a document with sections, not the shared request-card structure. Board posts, channel rows, search wrapper, filters, recipients, composer and avatars have distinct icons and children. Chat lists and opening composer have fixture-specific content."
+    ]
+  }
+]

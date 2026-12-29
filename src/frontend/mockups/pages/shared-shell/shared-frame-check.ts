@@ -1,0 +1,23 @@
+// Title: Self-contained sample frames
+import { prepare, sampleFrame } from '../../host/runtime';
+prepare();
+const address = sampleFrame('click-demo', `<!doctype html><html><body><button onclick="this.textContent='Clicked sample'">Click sample</button></body></html>`);
+const main = document.createElement('main');
+main.dataset.state = 'sample-frames';
+main.innerHTML = '<h1>Sample frames</h1><p>Click the button inside the first frame.</p>';
+const frame = document.createElement('iframe');
+frame.title = 'Registered sample document';
+frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms');
+const status = document.createElement('p');
+status.dataset.state = 'frame-load';
+status.textContent = 'Waiting for registered frame';
+main.append(status);
+frame.onload = () => { frame.dataset.loaded = 'true'; status.textContent = 'Registered frame loaded'; };
+frame.src = address;
+main.append(frame);
+const missing = document.createElement('iframe');
+missing.title = 'Missing sample document';
+missing.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms');
+missing.setAttribute('src', 'https://frames.invalid/missing-demo');
+main.append(missing);
+document.getElementById('app')!.append(main);

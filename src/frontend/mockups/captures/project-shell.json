@@ -1,0 +1,198 @@
+{
+  "sets": {
+    "sidebar": [
+      {
+        "component": "shared-icon-button",
+        "state": "panel-left-field",
+        "selector": ".side-head > button.icon-btn",
+        "overrides": []
+      },
+      {
+        "component": "shared-count",
+        "state": "warn-field",
+        "selector": ".side-top > a[href=\"#/home\"] > .count.warn",
+        "overrides": [
+          {
+            "property": "count",
+            "value": "3"
+          }
+        ]
+      },
+      {
+        "component": "shared-icon-button",
+        "state": "table-2-field",
+        "selector": ".side-label > a.icon-btn",
+        "overrides": []
+      },
+      {
+        "component": "shared-icon-button",
+        "state": "filter-field",
+        "selector": ".side-label > button.icon-btn[aria-pressed]",
+        "overrides": []
+      },
+      {
+        "component": "shared-icon-button",
+        "state": "plus-field",
+        "selector": ".side-label > button.icon-btn:not([aria-pressed])",
+        "overrides": []
+      },
+      {
+        "component": "shared-icon-button",
+        "state": "settings-field",
+        "selector": ".side-foot > .row > a.icon-btn",
+        "overrides": []
+      },
+      {
+        "component": "shared-icon-button",
+        "state": "log-out-field",
+        "selector": ".side-foot > .row > button.icon-btn",
+        "overrides": []
+      },
+      {
+        "component": "shared-status-dot",
+        "state": "working-pulse-field",
+        "selector": ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse",
+        "overrides": []
+      }
+    ],
+    "top-bar": [
+      {
+        "component": "shared-status-dot",
+        "state": "working-field",
+        "selector": ".topbar .live > .dot.working",
+        "overrides": []
+      }
+    ],
+    "project-tabs": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Board"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      }
+    ],
+    "repository-tabs": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/board\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Board"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      }
+    ],
+    "lead-chat": [
+      {
+        "component": "shared-icon-button",
+        "state": "ellipsis-field",
+        "selector": ".mc-talk .panel-head > button.icon-btn[aria-label=\"Agent actions\"]",
+        "overrides": []
+      }
+    ]
+  },
+  "undrawn": {
+    "sidebar": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "The key labels Ctrl K and Ctrl ` are drawn from the page. The sidebar shows Ctrl ` with weight 500, and the trial drew the letters of both placed labels thinner than the browser."
+    ],
+    "top-bar": [
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Counted Bell masters warn-field and error-field fail the capture-tool check; keep the bell drawn from the page until the Import lead approves repaired masters."
+    ],
+    "project-tabs": [
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages."
+    ],
+    "repository-tabs": [
+      "Board, Files, Git and Settings use inactive-field/current-field. Command center, Chats, Design, Actions and Tests are plain inactive/current tabs; availability varies, so place per page. Agent toggle has distinct structure. No common repository tab has a count or icon."
+    ],
+    "lead-chat": [
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons."
+    ]
+  },
+  "evidence": {
+    "preview_id": "01a2b9bc-c819-7c4b-b9a7-e64602de3a47",
+    "routes": [
+      "/?page=project-board#/p/console/board",
+      "/?page=repo-board-table#/r/lgtm/board/table",
+      "/?page=project-import-discover#/p/importlgtm/center/discover"
+    ],
+    "note": "Managed computedStyles checks require exactly one match. Sidebar and bell counts are 3 for these fixtures; pages with different fixtures must supply distinct sets or explicit replacements."
+  }
+}
