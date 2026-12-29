@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2811.
+The highest number in use on 2026-12-29 was 2812.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 111 entries
+### P2: 112 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -4525,3 +4525,14 @@ A dense page, such as an architecture map, still has no picture after that.
 What must hold: a reviewer receives a usable picture and the text of the main area of every page, without a person and without a special click.
 Every deployment mode behaves in the same way.
 Where: `snapshot`, `observe` and the picture limit in `deploy/review-browser/browser.mjs`, and `inspectBrowser` in `src/server/internal/mockups/review_browser.go`.
+
+## 2812. The text that an Import lead gives to a reviewer at its start is dropped without a word
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the Import lead during an import. State: open.
+For the review of an import deliverable, Studio replaces the text of the lead with its own brief.
+The lead is not told, so it believed that its reviewers knew a way around a limit of the review browser.
+The reviewers stopped again at the same limit until the lead sent the same text as a message.
+What must hold: the reviewer receives the text of the lead after the brief, marked as advice that changes no required check, or the start is refused with a clear reason.
+Every deployment mode behaves in the same way.
+Where: `StartWorker` in `src/server/internal/teams/tools.go`, where the brief of `PrepareImportReview` replaces the task.
