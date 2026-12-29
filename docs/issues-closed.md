@@ -32727,6 +32727,14 @@ Studio then reported that the saved model assignment was no longer available, an
 A restart now uses the last assignment, also when the task is blocked.
 A builder without remaining work stops normally.
 
+## 2825. The file explorer is missing on the Files tab
+
+Priority: P2. Area: website.
+Reported on 2026-12-29. State: closed, repaired on 2026-12-29.
+On wide screens, the Files and Git tabs of a repository hid their file lists.
+`RepositoryPage` omitted the `list` setting, so `RealProjectShell` applied the `no-list` class that hides both lists.
+`RepositoryPage` in `src/client/ui/src/screens/repo.tsx` now enables the list for Files and Git, as a project does.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

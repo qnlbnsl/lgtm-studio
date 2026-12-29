@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 )
 
@@ -29,30 +30,46 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 	var record proto.Message
 	var err error
 	switch req.GetKind() {
-	case "design", "verify_design":
+	case "verify_design":
+		var saved designRevision
+		saved, err = selectStoredDesign(ctx, q, t.repositoryID)
+		if err == nil {
+			if req.GetCursor() != "" {
+				return toolRefusal(errInvalid)
+			}
+			proof, err := outsideDesign(ctx, s, work, "verify", saved.number, func(ctx context.Context) (designEvidence, error) {
+				return s.verifyDesign(ctx, saved), nil
+			}, "")
+			if err != nil {
+				return toolRefusal(err)
+			}
+			if proof == nil {
+				return &linkv1.CallToolResponse{}, nil
+			}
+			evidence, err := json.Marshal(proof)
+			if err != nil {
+				return nil, err
+			}
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Revision: saved.number, Fragment: string(evidence)}}}, nil
+		}
+	case "design":
 		var saved designRevision
 		saved, err = selectDesign(ctx, q, t.repositoryID)
 		if err == nil {
-			if req.Kind == "verify_design" {
-				if req.GetCursor() != "" {
-					return toolRefusal(errInvalid)
-				}
-				proof, err := outsideDesign(ctx, s, work, "verify", saved.number, func(ctx context.Context) (designEvidence, error) {
-					return s.verifyDesign(ctx, saved), nil
+			file := designFile(saved.record)
+			if needsDesignValues(file) {
+				values, err := outsideDesign(ctx, s, work, "values", saved.number, func(ctx context.Context) ([]*webv1.DesignValue, error) {
+					return s.designValues(ctx, saved.place, file)
 				}, "")
 				if err != nil {
 					return toolRefusal(err)
 				}
-				if proof == nil {
+				if values == nil {
 					return &linkv1.CallToolResponse{}, nil
 				}
-				evidence, err := json.Marshal(proof)
-				if err != nil {
-					return nil, err
-				}
-				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Revision: saved.number, Fragment: string(evidence)}}}, nil
+				file.Values = *values
 			}
-			revision, record = saved.number, designFile(saved.record)
+			revision, record = saved.number, file
 		}
 	case "original":
 		return readOriginal(ctx, q, t, req)

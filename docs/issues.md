@@ -60,7 +60,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 115 entries
+### P2: 114 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -81,7 +81,7 @@ There is no such entry.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592, 2796, 2825.
+- Website: 1902, 1923, 2526, 2592, 2796.
 - Workflows: 1956, 1957, 1966.
 
 ### P3: 224 entries
@@ -4548,15 +4548,6 @@ The verdict was refused as malformed, and another reviewer had to start.
 What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
 Every deployment mode behaves in the same way.
 Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
-
-## 2825. The file explorer is missing on the Files tab
-
-Priority: P2. Area: website.
-Reported on 2026-12-29. State: open.
-The Files tab no longer shows the file explorer.
-The cause is not known, and nobody has reproduced it yet.
-What must hold: the Files tab always shows the file explorer, or a visible control that brings it back.
-Where: `src/client/ui/src/screens/files.tsx`.
 
 ## 2826. Whether Studio can be built on Visual Studio Code is not investigated
 
