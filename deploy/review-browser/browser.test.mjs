@@ -576,12 +576,16 @@ test('an opened page counts only when it is visible, in saved and live previews'
     if (name === 'stuck') return res.end('<html><head><script src="stuck.js"></script></head></html>')
     if (name === 'hidden') return res.end('<input type="hidden"><div role="main"></div><script>setTimeout(() => { document.querySelector("div").textContent = "Drawn" }, 1100)</script>')
     if (name === 'answer') return res.end('<p>Answered</p>')
-    res.end(`<a id="answer" href="answer">1</a><a id="hidden" href="hidden">2</a><a id="forward" href="forward">3</a><a id="stuck" href="stuck">4</a>
+    if (name === 'icon') return res.end('<div role="button" style="width:20px;height:20px;background:red"></div>')
+    if (name === 'setup') return res.end(`<p>First</p><script>
+      setTimeout(() => { document.body.dataset.stateReady = 'false'; document.body.innerHTML = '' }, 300)
+      setTimeout(() => { document.body.innerHTML = '<p>Set up</p>'; document.body.dataset.stateReady = 'true' }, 1500)</script>`)
+    res.end(`<a id="answer" href="answer">1</a><a id="hidden" href="hidden">2</a><a id="forward" href="forward">3</a><a id="stuck" href="stuck">4</a><a id="icon" href="icon">5</a><a id="setup" href="setup">6</a>
       <script>if (location.search) for (let n = 0; n < 8; n++) setTimeout(() => { throw new Error('fault ' + n) })</script>`)
   })
   const cases = [{}, { ...first, live: true }]
   for (const { live, ...options } of cases) {
-    for (const [link, text] of [['#answer', 'Answered'], ['#hidden', 'Drawn'], ['#forward', 'Answered']]) {
+    for (const [link, text] of [['#answer', 'Answered'], ['#hidden', 'Drawn'], ['#forward', 'Answered'], ['#setup', 'Set up'], ['#icon', '']]) {
       const report = await inspect('start', [link], options)
       assert.equal(report.completed, 1, link + ' ' + !!live)
       assert.equal(report.after.text, text)

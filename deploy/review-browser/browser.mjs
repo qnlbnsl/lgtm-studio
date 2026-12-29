@@ -482,7 +482,7 @@ async function inspect(options, res) {
       if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,iframe,[role],[contenteditable]')) return false
       // A page that a click opened may hold hidden fields or empty regions
       // before its first drawing.
-      if (seen && !document.body.innerText.trim() && ![...document.body.querySelectorAll('input,button,select,textarea,canvas,img,svg,video,iframe,[contenteditable]')].some(el => {
+      if (seen && !document.body.innerText.trim() && ![...document.body.querySelectorAll('input,button,select,textarea,canvas,img,svg,video,iframe,[contenteditable],[role=button],[role=link],[role=img],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=radio]')].some(el => {
         const box = el.getBoundingClientRect()
         return box.width > 0 && box.height > 0 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
       })) return false
@@ -519,6 +519,8 @@ async function inspect(options, res) {
         if (!loaded || !await settled(left(), true)) return false
         // The destination may forward to another page after its first drawing.
         await frame.waitForTimeout(Math.min(400, left()))
+        // It may also have begun another setup step in that time.
+        if (arrival === current && !await settled(left(), true)) return false
         if (arrival === current) break
       }
       arrival = undefined
