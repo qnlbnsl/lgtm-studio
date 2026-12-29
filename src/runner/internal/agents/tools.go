@@ -1445,22 +1445,24 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 // toolScope is what the tool server of a start offers: the tools that the server pinned to the
 // agent's assignment, and the marks that change what a tool's description says.
 type toolScope struct {
-	testBaseBranch string
-	toolSet        linkv1.AgentToolSet
-	tools          []string
-	repositoryChat bool
-	importLead     bool
-	teamLead       bool
+	testBaseBranch     string
+	worktreeStartPoint string
+	toolSet            linkv1.AgentToolSet
+	tools              []string
+	repositoryChat     bool
+	importLead         bool
+	teamLead           bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
 	return toolScope{
-		toolSet:        start.GetToolSet(),
-		testBaseBranch: start.GetTestBaseBranch(),
-		tools:          start.GetTools(),
-		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		teamLead:       start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+		toolSet:            start.GetToolSet(),
+		testBaseBranch:     start.GetTestBaseBranch(),
+		worktreeStartPoint: start.GetWorktreeStartPoint(),
+		tools:              start.GetTools(),
+		importLead:         start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		teamLead:           start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		repositoryChat:     start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
 	}
 }
 

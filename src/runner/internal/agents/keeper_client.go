@@ -1242,7 +1242,7 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 			}
 			r.mu.Unlock()
 			start, _ := r.readStartRequest(request.GetStartId())
-			if err = observeFinish(ctx, folder, start.GetTestBaseBranch(), finish); err != nil {
+			if err = observeFinish(ctx, folder, startToolScope(start), finish); err != nil {
 				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 			}
 		}

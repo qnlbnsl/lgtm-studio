@@ -543,26 +543,35 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 }
 
 // UnreportedChanges returns the paths of a worker who reported neither a
-// commit nor files at completion. Studio supplies the delivery branch.
+// commit nor files at completion. A reviewer inherits the submitted work.
+// Compare with that starting revision only here, never for test evidence.
 // Include untracked work and staged deletions. The server still requires a
 // commit and a real held run before accepting changes when tests are enabled.
-func UnreportedChanges(ctx context.Context, folder string, opts Options) ([]string, error) {
+func UnreportedChanges(ctx context.Context, folder, startPoint string, opts Options) ([]string, error) {
 	git, err := opts.git()
 	if err != nil {
 		return nil, err
 	}
-	if opts.BaseBranch == "" {
-		return nil, nil
+	base := startPoint
+	if !validObject(base) {
+		// A branch may have advanced since the worktree was created.
+		branch := startPoint
+		if branch == "" {
+			branch = opts.BaseBranch
+		}
+		if branch == "" {
+			return nil, nil
+		}
+		head, err := resolve(ctx, git, folder, nil, "HEAD^{commit}")
+		if err != nil {
+			return nil, err
+		}
+		base = MergeBase(ctx, folder, head, branch, opts)
+		if base == "" {
+			return nil, ErrUnreadable
+		}
 	}
-	head, err := resolve(ctx, git, folder, nil, "HEAD^{commit}")
-	if err != nil {
-		return nil, err
-	}
-	base := MergeBase(ctx, folder, head, opts.BaseBranch, opts)
-	if base == "" {
-		return nil, ErrUnreadable
-	}
-	committed, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
+	committed, err := runGit(ctx, git, folder, nil, nil, "--no-replace-objects", "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
 	if err != nil {
 		return nil, err
 	}

@@ -1286,7 +1286,8 @@ type StartAgent struct {
 	ToolSet AgentToolSet `protobuf:"varint,15,opt,name=tool_set,json=toolSet,proto3,enum=lgtm.link.v1.AgentToolSet" json:"tool_set,omitempty"`
 	// The commit or the local branch from which the runner creates worktree_branch when that branch
 	// does not exist, at most 255 bytes. Absent means the commit that the checkout holds at that
-	// moment. Ignored when the branch exists or the start has no worktree_branch.
+	// moment. A resume keeps this value even for an existing worktree. The runner also uses it
+	// to detect unreported changes when a worker finishes without naming a commit.
 	WorktreeStartPoint *string `protobuf:"bytes,16,opt,name=worktree_start_point,json=worktreeStartPoint,proto3,oneof" json:"worktree_start_point,omitempty"`
 	// The opaque account identifier that the server selected for this start, 64 lowercase
 	// hexadecimal characters. Absent when the account is unknown, and then nothing is checked.

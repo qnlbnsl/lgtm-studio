@@ -54,7 +54,7 @@ SELECT project_id,repository_id,'import',true,workflow_sha256 FROM sprints WHERE
 	var w StartedWorker
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		w, err = s.StartWorker(ctx, tx, f.machine, WorkerStart{LeadID: f.lead, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, TaskID: "build"})
+		w, err = s.StartWorker(ctx, tx, f.machine, WorkerStart{LeadID: f.lead, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, TaskID: "build", StartPoint: "submitted"})
 		if err != nil {
 			return err
 		}
@@ -127,7 +127,7 @@ SELECT 'next',project_id,sprint_id,3,'Printer','Repair the printer.',kind,files,
 			return err
 		}
 		cmd.Id = start
-		if a := cmd.GetStartAgent(); a.GetResumeSessionId() != "scripted-session" || a.GetOpeningTurn() != 0 || a.GetResolvedPath() != checkout || !a.GetImportWorker() {
+		if a := cmd.GetStartAgent(); a.GetResumeSessionId() != "scripted-session" || a.GetOpeningTurn() != 0 || a.GetResolvedPath() != checkout || a.GetWorktreeStartPoint() != "submitted" || !a.GetImportWorker() {
 			t.Fatalf("The restart lost the idle session or its checkout: %v", a)
 		}
 		saved, err := p.Selection(ctx, tx, w.ID, start)

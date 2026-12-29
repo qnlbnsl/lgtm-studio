@@ -949,6 +949,9 @@ INSERT INTO agents (
 		signInID, signInRevision, folderID, request.AssignmentLabel, request.AssignmentSprintID); err != nil {
 		return StartedWorker{}, err
 	}
+	if err := s.saveWorkerStartPoint(ctx, tx, start); err != nil {
+		return StartedWorker{}, err
+	}
 	// A new worker starts in the ACP mode, also under an interactive lead (rule 7 of the
 	// interactive parity design). The owner can change its run mode afterwards.
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
@@ -1740,6 +1743,18 @@ type resumedFolder struct {
 	beside []string
 }
 
+// The command payload is discarded after delivery. Keep the board worker's
+// starting point with its branch, including when a reviewer takes a new submission.
+func (s *Service) saveWorkerStartPoint(ctx context.Context, tx *store.Tx, start *linkv1.StartAgent) error {
+	if s.WorkerBoard == nil || start.GetWorktreeStartPoint() == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO worker_start_points(agent_id,branch,start_point) VALUES($1,$2,$3)
+ ON CONFLICT(agent_id) DO UPDATE SET branch=excluded.branch,start_point=excluded.start_point`,
+		start.AgentId, start.GetWorktreeBranch(), start.GetWorktreeStartPoint())
+	return err
+}
+
 // resumeFolder reads the folder of an agent's resume and completes the start's place. An agent
 // with a branch, a worker or the lead of a work project, runs in its stored worktree, or makes it
 // again when the runner removed it; a lead's new worktree starts from the project's merge target.
@@ -1800,6 +1815,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		folder.goal = *task
 	}
 	if branch != nil {
+		if s.WorkerBoard != nil && role != "lead" {
+			if err := tx.QueryRow(ctx, `SELECT (SELECT start_point FROM worker_start_points WHERE agent_id=$1 AND branch=$2)`, agentID, *branch).Scan(&start.WorktreeStartPoint); err != nil {
+				return resumedFolder{}, err
+			}
+		}
 		if worktree != nil {
 			// Carry the original attachment separately. The runner may recover
 			// only this agent's own saved worktree on the recorded branch.

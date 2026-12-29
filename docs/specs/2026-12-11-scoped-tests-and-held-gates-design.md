@@ -40,17 +40,26 @@ On 2026-12-29, the owner allowed a task and the final project review to finish w
 The rule is the same in every deployment mode.
 Studio supplies the delivery branch for a task or project.
 The runner computes the merge base of the tested commit and that branch.
-It checks the merge base again when the task finishes.
+It checks the merge base again when the task finishes with a commit.
+When a worker reports neither a commit nor changed files, the runner checks for edits since the assigned worktree start point.
+A resumed worker keeps that start point.
+The runner uses the delivery branch when Studio assigned no start point.
+A reviewer can therefore pass the submitted work without claiming the builder’s edits.
 Studio shares an open base run of the same suite and test definition across tasks.
 A completed base run must still have all its results on every required operating system.
 The next request after an unusable run starts another attempt.
 Studio allows three attempts per hour for that base commit, suite and definition.
 The builder and lead hear why Studio stopped retrying.
-The builder waits for the comparison and receives one final message.
+The builder hears which tests failed as soon as the run ends.
+The message says when a comparison is pending.
+A failure that no base can excuse ends the wait immediately.
+The builder receives one final result when the comparison ends.
 A base run never rings the owner's bell.
 Studio clears the bell for a run whose failures it accepts.
 Every remaining failure must also have failed by name on the same operating system on the base.
 A test skipped now must also have been skipped on the base.
+The result cannot establish whether a new test skipped itself from the start.
+Studio explains why such a skip blocks acceptance.
 A new failure, a vanished test or an incomplete run blocks completion.
 A command that reports only a suite exit status must pass.
 The task records the accepted names, the suite, the operating system, the base commit and both run identifiers.

@@ -395,9 +395,10 @@ func TestBaseRunRecovery(t *testing.T) {
 				t.Fatalf("wanted one pack at %s, got %v", base, cmds)
 			}
 			deliver()
-			if len(notices) != 0 {
-				t.Fatalf("notice before comparison: %v", notices)
+			if got := notices[builder]; len(got) != 1 || !strings.Contains(got[0], "comparison is pending") || !strings.Contains(got[0], "TestOld") || len(notices[f.agent]) != 0 {
+				t.Fatalf("wanted a single immediate failure notice for the builder: %v", notices)
 			}
+			clear(notices)
 			pending(true)
 			return id, cmds[0].GetPackTestSource().RunId
 		}
@@ -479,5 +480,102 @@ func TestBaseRunRecovery(t *testing.T) {
 		_, id = start(strings.Repeat("d", 40), true)
 		end(id, legFailed, "TestOld")
 		check("every current failure", false)
+	})
+}
+
+// A known blocker releases the builder even if another suite is still running.
+func TestBaseDefinitiveFailures(t *testing.T) {
+	onBothDatabases(t, "definitive failures", func(t *testing.T, f *fixture) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path)
+ SELECT folder_id,repository_id,machine_id,'/checkout' FROM projects WHERE id=$1`, f.project)
+			return err
+		})
+		start := func(id string, item string, outcome int) {
+			t.Helper()
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, `INSERT INTO test_runs(id,repository_id,project_id,agent_id,agent_machine_id,class,scope,commit,tree_id,with_changes,
+ source_bytes,source_sha256,definition,definition_sha256,definition_differs,state,base_commit)
+ VALUES($1,$2,$3,$4,$5,'check',1,'head','tree',false,1,$6,'{"suites":[{"key":"one","kind":"go"},{"key":"two","kind":"go"}]}',$6,false,'running',$7)`,
+					id, f.repository, f.project, f.agent, f.agentMachine, make([]byte, 32), strings.Repeat("a", 40)); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO test_legs(run_id,suite_key,os,position,state,test_budget_ms,items)
+ VALUES($1,'one','linux',0,'failed',5000,1),($1,'two','linux',1,'failed',5000,2)`, id); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO test_results(run_id,suite_key,os,item,job_id,machine_id,outcome,duration_ms,budget_ms)
+ VALUES($1,'one','linux','TestFirst','job',$2,2,1,5000),($1,'two','linux','TestOther','job',$2,2,1,5000),
+ ($1,'two','linux',$3,'job',$2,$4,1,5000)`, id, f.agentMachine, item, outcome); err != nil {
+					return err
+				}
+				return f.part.finishRunIfDone(ctx, tx, id)
+			})
+		}
+		notice := func(waiting bool, words ...string) {
+			t.Helper()
+			for range 2 {
+				if err := f.part.deliverNotices(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(f.notices) != 1 || strings.Contains(f.notices[0], "comparison is pending") != waiting {
+				t.Fatalf("waiting=%t, got %v", waiting, f.notices)
+			}
+			for _, word := range words {
+				if !strings.Contains(f.notices[0], word) {
+					t.Fatalf("missing %q in %s", word, f.notices[0])
+				}
+			}
+			f.notices = nil
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				got, err := RunPending(ctx, tx, []string{f.agent})
+				if err == nil && got != waiting {
+					t.Fatalf("pending=%t want %t", got, waiting)
+				}
+				return err
+			})
+		}
+		start("timeout", "TestTimeout", 4)
+		notice(false, "TestTimeout", "cannot excuse")
+		start("build", "pkg [build failed]", 2)
+		notice(false, "pkg [build failed]", "individual test names")
+		if cmds := f.commands.take(f.agentMachine); len(cmds) != 0 {
+			t.Fatalf("unnecessary base runs: %v", cmds)
+		}
+
+		start("new", "TestNew", 2)
+		notice(true, "TestFirst", "TestOther", "TestNew")
+		if cmds := f.commands.take(f.agentMachine); len(cmds) != 2 {
+			t.Fatalf("expected two comparison runs: %v", cmds)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var id string
+			if err := tx.QueryRow(ctx, `UPDATE test_runs SET tree_id='packed',packing_machine_id=NULL,state='running' WHERE comparison_suite='two' RETURNING id`).Scan(&id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO test_legs(run_id,suite_key,os,position,state,test_budget_ms,items)
+ VALUES($1,'two','linux',0,'failed',5000,1)`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO test_results(run_id,suite_key,os,item,job_id,machine_id,outcome,duration_ms,budget_ms)
+ VALUES($1,'two','linux','TestOther','job',$2,2,1,5000)`, id, f.agentMachine); err != nil {
+				return err
+			}
+			return f.part.finishRunIfDone(ctx, tx, id)
+		})
+		notice(false, "did not fail on the base", "TestNew")
+		start("skipped", "TestAdded", 3)
+		notice(false, "TestAdded", "cannot show whether its own code skipped it from the start")
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var id string
+			if err := tx.QueryRow(ctx, "SELECT id FROM test_runs WHERE comparison_suite='one'").Scan(&id); err != nil {
+				return err
+			}
+			return f.part.stopRun(ctx, tx, id, "")
+		})
+		if err := f.part.deliverNotices(t.Context()); err != nil || len(f.notices) != 0 {
+			t.Fatalf("duplicate verdicts %v, error %v", f.notices, err)
+		}
 	})
 }

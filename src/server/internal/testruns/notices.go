@@ -270,10 +270,10 @@ func writeComparison(ctx context.Context, q machines.Querier, b *strings.Builder
 	switch {
 	case accepted:
 		b.WriteString("Studio verified that every current failure also failed on the base. The other completion checks still apply.\n")
-	case pending:
-		b.WriteString("The comparison is pending. Read this run again before finishing.\n")
 	case problem != "":
 		b.WriteString(problem + "\n")
+	case pending:
+		b.WriteString("The comparison is pending. Studio is checking the failures below against the base. Wait for the result before finishing.\n")
 	case any:
 		b.WriteString("Studio could not verify the failures because the run was incomplete or included unsupported results.\n")
 	}

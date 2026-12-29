@@ -463,7 +463,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The runner names the tree of the finish's commit, for the gate of rule 57 of the testing
 		// runner. A commit that the checkout does not hold has no tree, and the server decides.
 		finish := proto.CloneOf(tool.FinishTask)
-		if err := observeFinish(ctx, folder, scope.testBaseBranch, finish); err != nil {
+		if err := observeFinish(ctx, folder, scope, finish); err != nil {
 			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 		}
 		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
@@ -540,8 +540,8 @@ var errFinishCheckout = errors.New("The runner could not read your checkout. Fin
 
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
-func observeFinish(ctx context.Context, folder, target string, finish *linkv1.FinishTaskRequest) error {
-	finish.BaseCommit = testsource.MergeBase(ctx, folder, finish.GetCommit(), target, testsource.Options{Git: findWorktreeGit()})
+func observeFinish(ctx context.Context, folder string, scope toolScope, finish *linkv1.FinishTaskRequest) error {
+	finish.BaseCommit = testsource.MergeBase(ctx, folder, finish.GetCommit(), scope.testBaseBranch, testsource.Options{Git: findWorktreeGit()})
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
@@ -549,7 +549,7 @@ func observeFinish(ctx context.Context, folder, target string, finish *linkv1.Fi
 		return nil
 	}
 	if git := findWorktreeGit(); git != "" {
-		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git, BaseBranch: target})
+		files, err := testsource.UnreportedChanges(ctx, folder, scope.worktreeStartPoint, testsource.Options{Git: git, BaseBranch: scope.testBaseBranch})
 		if err != nil {
 			return errFinishCheckout
 		}

@@ -22,14 +22,13 @@ import (
 // import, another builder or a scheduled run. Serialize reservations and
 // completion per repository so a concurrent waiter cannot miss its result.
 func (p *Part) compareCompletedRun(ctx context.Context, tx *store.Tx, id, repo, outcome string) error {
-	var base, project, text string
-	var clean bool
-	err := tx.QueryRow(ctx, `SELECT base_commit,coalesce(project_id,''),definition,
- scope=2 AND NOT with_changes AND commit IS NOT NULL FROM test_runs WHERE id=$1`, id).Scan(&base, &project, &text, &clean)
+	var clean, candidate bool
+	err := tx.QueryRow(ctx, `SELECT scope=2 AND NOT with_changes AND commit IS NOT NULL,
+ base_commit<>'' AND project_id IS NOT NULL FROM test_runs WHERE id=$1`, id).Scan(&clean, &candidate)
 	if err != nil {
 		return err
 	}
-	candidate := outcome == legFailed && base != "" && project != ""
+	candidate = candidate && outcome == legFailed
 	if !clean && !candidate {
 		return nil
 	}
@@ -37,69 +36,46 @@ func (p *Part) compareCompletedRun(ctx context.Context, tx *store.Tx, id, repo, 
 		return err
 	}
 	if candidate {
-		def, err := ParseDefinition(text)
-		if err != nil {
-			return err
-		}
-		keys, err := collectStrings(ctx, tx, `SELECT DISTINCT suite_key FROM test_legs l WHERE run_id=$1
- AND (state='failed' OR EXISTS (SELECT 1 FROM test_results i WHERE i.run_id=l.run_id AND i.suite_key=l.suite_key AND i.outcome=3))
- ORDER BY suite_key`, id)
-		if err != nil {
-			return err
-		}
-		for _, key := range keys {
-			suite, ok := findSuite(def, key)
-			if !ok || suite.WholeCommand {
-				continue
-			}
-			baseID, err := p.baseRun(ctx, tx, id, repo, project, base, suite)
-			if err != nil {
-				return err
-			}
-			if baseID == "" {
-				continue
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO test_run_comparisons(run_id,suite_key,base_run_id) VALUES($1,$2,$3)`, id, key, baseID); err != nil {
-				return err
-			}
-		}
-		if err := p.settleComparison(ctx, tx, id, repo, false); err != nil {
+		if err := p.compareCandidate(ctx, tx, id, repo, true); err != nil {
 			return err
 		}
 	}
 	if !clean {
 		return nil
 	}
-	ids, err := collectStrings(ctx, tx, `SELECT DISTINCT run_id FROM test_run_comparisons WHERE base_run_id=$1 ORDER BY run_id`, id)
+	ids, err := collectStrings(ctx, tx, `SELECT DISTINCT c.run_id FROM test_run_comparisons c JOIN test_runs r ON r.id=c.run_id
+ WHERE c.base_run_id=$1 AND r.comparison_problem='' ORDER BY c.run_id`, id)
 	if err != nil {
 		return err
 	}
 	for _, waiting := range ids {
-		if err := p.settleComparison(ctx, tx, waiting, repo, true); err != nil {
+		if err := p.settleComparison(ctx, tx, waiting, repo); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Only the last base to finish releases the builder. Pending comparisons
-// stay readable, but do not send a premature failure notice.
-const pendingComparison = `EXISTS (SELECT 1 FROM test_run_comparisons c JOIN test_runs b ON b.id=c.base_run_id
- WHERE c.run_id=r.id AND b.finished_at IS NULL)`
+// The builder hears about its failures at once. After that notice, it is
+// still waiting until all bases finish or one rules out acceptance.
+const pendingComparison = `(r.comparison_problem='' AND EXISTS (
+ SELECT 1 FROM test_run_comparisons c JOIN test_runs b ON b.id=c.base_run_id
+ WHERE c.run_id=r.id AND b.finished_at IS NULL))`
 
-func (p *Part) settleComparison(ctx context.Context, tx *store.Tx, id, repo string, waiting bool) error {
-	var pending, bell bool
-	if err := tx.QueryRow(ctx, `SELECT `+pendingComparison+`,bell FROM test_runs r WHERE id=$1`, id).Scan(&pending, &bell); err != nil {
+func (p *Part) settleComparison(ctx context.Context, tx *store.Tx, id, repo string) error {
+	var bell bool
+	if err := tx.QueryRow(ctx, "SELECT bell FROM test_runs WHERE id=$1", id).Scan(&bell); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE test_runs SET notice_pending=agent_id IS NOT NULL AND NOT $2 WHERE id=$1", id, pending); err != nil || pending {
+	if err := p.compareCandidate(ctx, tx, id, repo, false); err != nil {
 		return err
 	}
-	if err := p.acceptComparison(ctx, tx, id, repo); err != nil {
+	// A pending notice already contains the latest state if the base was
+	// faster than delivery. Intermediate completions must not repeat it.
+	tag, err := tx.Exec(ctx, `UPDATE test_runs AS r SET notice_pending=agent_id IS NOT NULL
+ WHERE id=$1 AND NOT `+pendingComparison, id)
+	if err != nil || tag.RowsAffected() == 0 {
 		return err
-	}
-	if !waiting {
-		return nil
 	}
 	if bell {
 		if err := tx.QueryRow(ctx, "SELECT bell FROM test_runs WHERE id=$1", id).Scan(&bell); err != nil {
@@ -144,9 +120,24 @@ func unavailableBase(ctx context.Context, tx *store.Tx, id, key, reason string) 
 	return comparisonProblem(ctx, tx, id, key+": "+reason)
 }
 
-// A comparison always runs the whole suite, including all its platforms.
-// Pin the commit before asking the attached checkout to pack it.
-func (p *Part) baseRun(ctx context.Context, tx *store.Tx, id, repo, project, base string, suite Suite) (string, error) {
+type comparisonBase struct {
+	ID   string
+	Open bool
+}
+
+// After the first check, only the run linked to this suite can supply evidence.
+func linkedBase(ctx context.Context, tx *store.Tx, id, key string) (comparisonBase, error) {
+	var result comparisonBase
+	err := tx.QueryRow(ctx, `SELECT b.id,b.finished_at IS NULL FROM test_run_comparisons c
+ JOIN test_runs r ON c.run_id=r.id JOIN test_runs b ON b.id=c.base_run_id
+ WHERE r.id=$1 AND c.suite_key=$2 AND b.repository_id=r.repository_id AND b.commit=r.base_commit
+ AND b.definition_sha256=r.definition_sha256 AND b.definition=r.definition AND b.scope=2
+ AND NOT b.with_changes AND (b.finished_at IS NULL OR (b.tree_id<>'' AND b.state IN ('passed','failed') AND b.selection_error=''))`, id, key).Scan(&result.ID, &result.Open)
+	return result, err
+}
+
+// Reuse only an open run or one with complete results for every platform.
+func existingBase(ctx context.Context, tx *store.Tx, id, base string, suite Suite) (comparisonBase, error) {
 	key := suite.Key
 	rows, err := tx.Query(ctx, `SELECT b.id, b.finished_at IS NULL AS open FROM test_runs r JOIN test_runs b ON b.repository_id=r.repository_id
  AND b.definition_sha256=r.definition_sha256 AND b.definition=r.definition
@@ -156,25 +147,21 @@ func (p *Part) baseRun(ctx context.Context, tx *store.Tx, id, repo, project, bas
  AND EXISTS (SELECT 1 FROM test_results i WHERE i.run_id=b.id AND i.suite_key=$3)))
  ORDER BY b.finished_at IS NULL,b.created_at DESC,b.id`, id, base, key)
 	if err != nil {
-		return "", err
+		return comparisonBase{}, err
 	}
-	type run struct {
-		ID   string
-		Open bool
-	}
-	runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[run])
+	runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[comparisonBase])
 	if err != nil {
-		return "", err
+		return comparisonBase{}, err
 	}
 	for _, b := range runs {
 		if b.Open {
-			return b.ID, nil
+			return b, nil
 		}
 		complete := true
 		for _, os := range suite.OS {
 			leg, err := comparisonLeg(ctx, tx, b.ID, key, os)
 			if err != nil {
-				return "", err
+				return comparisonBase{}, err
 			}
 			if _, ok := leg.failures(); !ok {
 				complete = false
@@ -182,16 +169,21 @@ func (p *Part) baseRun(ctx context.Context, tx *store.Tx, id, repo, project, bas
 			}
 		}
 		if complete {
-			return b.ID, nil
+			return b, nil
 		}
 	}
+	return comparisonBase{}, nil
+}
+
+// Pin the commit before asking the attached checkout to pack it.
+func (p *Part) startBase(ctx context.Context, tx *store.Tx, id, repo, project, base, key string) (string, error) {
 	if limited, err := baseLimit(ctx, tx, id, key); err != nil || limited {
 		return "", err
 	}
 	var machine, folder string
 	var roots []string
 	pack := &linkv1.PackTestSource{Commit: base}
-	err = tx.QueryRow(ctx, `SELECT f.id,f.machine_id,f.resolved_path,f.first_commit,f.root_commits,r.main_branch
+	err := tx.QueryRow(ctx, `SELECT f.id,f.machine_id,f.resolved_path,f.first_commit,f.root_commits,r.main_branch
  FROM projects p JOIN repositories r ON p.repository_id=r.id
  JOIN repository_folders f ON f.id=p.folder_id AND f.machine_id=p.machine_id AND f.repository_id=r.id
  WHERE p.id=$1`, project).Scan(&folder, &machine, &pack.ResolvedPath, &pack.FirstCommit, &roots, &pack.Branch)
@@ -287,18 +279,20 @@ func (l comparedLeg) failures() ([]string, bool) {
 	return names, (l.state == legFailed) == (len(names) > 0)
 }
 
-func (p *Part) acceptComparison(ctx context.Context, tx *store.Tx, id, repo string) error {
-	var base, text, class string
+// Check every available result before starting or waiting for more work.
+// A definitive failure in any suite settles the entire comparison.
+func (p *Part) compareCandidate(ctx context.Context, tx *store.Tx, id, repo string, initial bool) error {
+	var base, text, class, project string
 	var scoped bool
-	err := tx.QueryRow(ctx, `SELECT base_commit,definition,class,scope=1 AND changed_paths_known FROM test_runs
- WHERE id=$1 AND state='failed' AND finished_at IS NOT NULL AND accepted_failures='[]'
+	err := tx.QueryRow(ctx, `SELECT base_commit,definition,class,project_id,scope=1 AND changed_paths_known FROM test_runs
+ WHERE id=$1 AND state='failed' AND finished_at IS NOT NULL AND accepted_failures='[]' AND project_id IS NOT NULL
  AND selection_error='' AND tree_id<>'' AND base_commit<>''
- AND (class='check' OR (class='full' AND scope=2 AND NOT with_changes AND commit<>'' AND project_id IS NOT NULL))
+ AND (class='check' OR (class='full' AND scope=2 AND NOT with_changes AND commit<>''))
  AND NOT EXISTS (SELECT 1 FROM test_legs WHERE run_id=$1 AND state<>'not_affected'
      AND (state NOT IN ('passed','failed') OR items=0 OR items<>archived_items_done))
- AND NOT EXISTS (SELECT 1 FROM test_results WHERE run_id=$1 AND (outcome NOT IN (1,2,3) OR duration_ms>budget_ms))`, id).Scan(&base, &text, &class, &scoped)
+ AND NOT EXISTS (SELECT 1 FROM test_results WHERE run_id=$1 AND (outcome NOT IN (1,2,3) OR duration_ms>budget_ms))`, id).Scan(&base, &text, &class, &project, &scoped)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return comparisonProblem(ctx, tx, id, "A base comparison cannot excuse incomplete, unsupported or over-budget results.")
 	}
 	if err != nil {
 		return err
@@ -308,6 +302,12 @@ func (p *Part) acceptComparison(ctx context.Context, tx *store.Tx, id, repo stri
 		return err
 	}
 	var accepted []*webv1.AcceptedTestFailure
+	var needed []string
+	var pending bool
+	linkBase := func(key, baseID string) error {
+		_, err := tx.Exec(ctx, `INSERT INTO test_run_comparisons(run_id,suite_key,base_run_id) VALUES($1,$2,$3)`, id, key, baseID)
+		return err
+	}
 	for _, suite := range def.Suites {
 		var compare bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM test_legs WHERE run_id=$1 AND suite_key=$2 AND state='failed')
@@ -321,17 +321,30 @@ func (p *Part) acceptComparison(ctx context.Context, tx *store.Tx, id, repo stri
 		var baseID string
 		if compare {
 			if suite.WholeCommand {
-				return nil
+				return comparisonProblem(ctx, tx, id, "The command for "+suite.Key+" does not identify individual test failures.")
 			}
-			err = tx.QueryRow(ctx, `SELECT b.id FROM test_run_comparisons c JOIN test_runs r ON c.run_id=r.id JOIN test_runs b ON b.id=c.base_run_id
- WHERE r.id=$1 AND c.suite_key=$2 AND b.repository_id=r.repository_id AND b.commit=r.base_commit
- AND b.definition_sha256=r.definition_sha256 AND b.definition=r.definition AND b.scope=2
- AND NOT b.with_changes AND b.tree_id<>'' AND b.state IN ('passed','failed') AND b.finished_at IS NOT NULL AND b.selection_error=''`, id, suite.Key).Scan(&baseID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return unavailableBase(ctx, tx, id, suite.Key, "The base did not finish with usable results.")
+			var run comparisonBase
+			if initial {
+				run, err = existingBase(ctx, tx, id, base, suite)
+				if err == nil && run.ID != "" {
+					err = linkBase(suite.Key, run.ID)
+				}
+			} else {
+				run, err = linkedBase(ctx, tx, id, suite.Key)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return unavailableBase(ctx, tx, id, suite.Key, "The base did not finish with usable results.")
+				}
 			}
 			if err != nil {
 				return err
+			}
+			switch {
+			case run.ID == "":
+				needed = append(needed, suite.Key)
+			case run.Open:
+				pending = true
+			default:
+				baseID = run.ID
 			}
 		}
 		for _, os := range suite.OS {
@@ -350,7 +363,16 @@ func (p *Part) acceptComparison(ctx context.Context, tx *store.Tx, id, repo stri
 			}
 		}
 	}
-	if len(accepted) == 0 {
+	for _, key := range needed {
+		baseID, err := p.startBase(ctx, tx, id, repo, project, base, key)
+		if err != nil || baseID == "" {
+			return err
+		}
+		if err := linkBase(key, baseID); err != nil {
+			return err
+		}
+	}
+	if pending || len(needed) > 0 || len(accepted) == 0 {
 		return nil
 	}
 	data, err := json.Marshal(accepted)
@@ -382,7 +404,7 @@ func comparePlatform(ctx context.Context, tx *store.Tx, id, baseID string, suite
 	}
 	names, ok := current.failures()
 	if !ok {
-		return nil, "The current results are incomplete.", nil
+		return nil, "The current results are incomplete or lack individual test names.", nil
 	}
 	if !scoped {
 		for _, entry := range suite.Index {
@@ -411,6 +433,9 @@ func comparePlatform(ctx context.Context, tx *store.Tx, id, baseID string, suite
 		case linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED:
 			return nil, "A test failed that did not fail on the base: " + item, nil
 		case linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_SKIPPED:
+			if _, present := previous.results[item]; !present {
+				return nil, "The new test " + item + " was skipped. The result cannot show whether its own code skipped it from the start, so it blocks completion.", nil
+			}
 			return nil, "A test was skipped that was not skipped on the base: " + item, nil
 		}
 	}
