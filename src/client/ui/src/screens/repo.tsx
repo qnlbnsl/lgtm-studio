@@ -55,7 +55,7 @@ import { AgentFilesPage, agentFilesOffered } from '../agent-files';
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
 export type AgentShell = ComponentType<{
   s: State; lead?: Agent | undefined; column?: ComponentChildren; label: string; route: Route; home: boolean;
-  tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
+  tabrow: ComponentChildren; flush: boolean; list: boolean; children: ComponentChildren;
 }>;
 
 const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title'), actions: t('workflow.runs.actions') };
@@ -199,6 +199,7 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
     return <div class="workspace"><div class="view">
       <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent s={s} r={r} state={start} />}
         label={who} route={route} home={false} flush={tab === 'board' || !!code || serverTerm}
+        list={!!code && (tab === 'files' || tab === 'git')}
         tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
           <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
           {tabLinks}

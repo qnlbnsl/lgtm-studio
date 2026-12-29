@@ -179,7 +179,7 @@ type designRevision struct {
 	record *linkv1.RecordDesignRequest
 }
 
-func selectDesign(ctx context.Context, q querier, repository string) (designRevision, error) {
+func selectStoredDesign(ctx context.Context, q querier, repository string) (designRevision, error) {
 	var revision designRevision
 	var data []byte
 	err := q.QueryRow(ctx, `
@@ -287,6 +287,10 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 			return transport.Send(ctx, func() error { return stream.Send(reply) })
 		}
 		file := s.withFileStat(ctx, view)
+		var valueErr error
+		if needsDesignValues(file) {
+			file.Values, valueErr = s.designValues(ctx, view.recorded, file)
+		}
 		if message.Snapshot != nil {
 			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
 		} else {
@@ -294,6 +298,10 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 		}
 		if err := transport.Send(ctx, func() error { return stream.Send(reply) }); err != nil {
 			return err
+		}
+		// Keep the recorded pages visible if the runner cannot read a stylesheet.
+		if valueErr != nil {
+			return publicError(valueErr)
 		}
 		if !req.Msg.GetInspectFonts() || !file.GetExists() {
 			return nil

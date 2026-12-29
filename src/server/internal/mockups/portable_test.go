@@ -129,7 +129,7 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 					t.Errorf("restored Button preview resolved to %q", page)
 				}
 				if design != nil {
-					drawing, err := selectDesign(ctx, tx, repo)
+					drawing, err := selectStoredDesign(ctx, tx, repo)
 					design.Commit = head
 					if err != nil || !proto.Equal(drawing.record, design) {
 						t.Errorf("restored drawing: %v, %v", drawing.record, err)
