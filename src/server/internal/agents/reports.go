@@ -495,7 +495,12 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 	// meanwhile, and it writes no goal after a stop. So a stop that ends a start without that report ends
 	// it before any work. An end for another reason, such as a restart of the runner, can lose the report
 	// of an agent that worked. A start that reached its limit can have written its goal too.
-	if s.modelPolicy != nil && lead != nil && lead.runID == nil && lead.holdsFolder && report.Reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+	// A start that a pause ended begins again with its assignment.
+	intent, err := readStopIntent(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
+		return err
+	}
+	if s.modelPolicy != nil && lead != nil && lead.runID == nil && lead.holdsFolder && report.Reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED && !intent.paused() {
 		if err := s.releaseUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 			return err
 		}
@@ -615,7 +620,14 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if err := s.placesFreed(ctx, tx, machineID); err != nil {
 			return err
 		}
-		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
+		if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
+			return err
+		}
+		// An agent that a pause stopped, and that an inventory reported as gone, waits for this release.
+		if intent.paused() {
+			return s.resumeMarkedAgentsWhenReady(ctx, tx, machineID)
+		}
+		return nil
 	}
 
 	var note webv1.ThreadNoteKind
@@ -628,6 +640,12 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case removedSignIn:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_REMOVED
+	case intent.paused() && (!startFailed || endsPaused(reason)):
+		reason = pausedReason
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+		if lead.activeTurn != nil {
+			note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
+		}
 	case !startFailed && intent != nil && intent.ownerRequestedBy != nil:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
@@ -689,9 +707,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 }
 
 // resumesByItself reports whether an agent that failed for the stored reason resumes by itself:
-// after a restart of the machine, and after a new runner program could not keep it.
+// after a restart of the machine, after a new runner program could not keep it, and after a pause.
 func resumesByItself(reason string) bool {
-	return reason == "machine_restarted" || reason == "runner_updated"
+	return reason == "machine_restarted" || reason == "runner_updated" || reason == pausedReason
 }
 
 // RunChanged runs when a new runner process of the machine becomes its ready run. It fails no
@@ -713,10 +731,30 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	keepWaiting := false
+	if state == "failed" && endsPaused(reason) {
+		// The stop of a pause was on its way when the start ended otherwise.
+		var paused bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN agent_stop_intents i
+    ON i.agent_id = a.id AND i.machine_id = a.machine_id AND i.start_id = a.start_id
+    WHERE a.id = $1 AND i.owner_requested_by = $2)`, agentID, stopOwnerPaused).Scan(&paused); err != nil {
+			return err
+		}
+		if paused {
+			reason, subject = pausedReason, ""
+			if note == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED {
+				note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+			}
+		}
+	}
 	if state == "failed" && reason == "process_ended" && !held && s.modelPolicy != nil {
 		var err error
 		keepWaiting, err = s.keepCrashMessages(ctx, tx, agentID, beforeStart)
 		if err != nil {
+			return err
+		}
+	}
+	if state == "stopped" && s.WorkerBoard != nil {
+		if _, err := tx.Exec(ctx, "UPDATE agents SET finished_start = CASE WHEN "+workDone+" THEN start_id END WHERE id = $1", agentID); err != nil {
 			return err
 		}
 	}
@@ -829,7 +867,42 @@ WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 			return err
 		}
 	}
+	if state == "failed" || state == "stopped" {
+		if err := recordLedTeam(ctx, tx, agentID); err != nil {
+			return err
+		}
+		if err := recordPauseCount(ctx, tx, agentID); err != nil {
+			return err
+		}
+	}
 	return recordLeadReference(tx, refresh, "agents", "", agentID)
+}
+
+// workDone is the SQL condition that an agent, a row of the table agents, that stops has done its work: a
+// team lead whose sprints are done or wait only for their review, and a worker that filed a result
+// or handed in its report and holds no task. An agent that a person stopped is stopped.
+const workDone = `agents.owner_stopped_start IS DISTINCT FROM agents.start_id AND CASE
+    WHEN agents.role = 'team_lead' THEN EXISTS (SELECT 1 FROM teams tm WHERE tm.id = agents.id AND cardinality(tm.sprint_ids) > 0
+        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.id = ANY (tm.sprint_ids) AND s.phase_id <> 'done' AND (
+            NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state = 'done')
+            OR EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state NOT IN ('done', 'dropped')))))
+    WHEN agents.role = 'explorer' THEN EXISTS (SELECT 1 FROM import_discovery d WHERE d.worker_id = agents.id AND d.state = 'reported')
+    WHEN agents.role IN ('builder', 'test_writer', 'reviewer') THEN NOT EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = agents.id)
+        AND (EXISTS (SELECT 1 FROM worker_retirements r WHERE r.agent_id = agents.id)
+            OR EXISTS (SELECT 1 FROM task_events e WHERE e.agent_id = agents.id AND e.kind = 5 AND e.outcome = 1))
+    ELSE false END`
+
+// recordLedTeam publishes the team of a team lead, whose shown state depends on its lead.
+func recordLedTeam(ctx context.Context, tx *store.Tx, agentID string) error {
+	var project string
+	err := tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id = $1 AND role = 'team_lead'", agentID).Scan(&project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "teams", Scope: project, Key: agentID, Change: store.Saved})
 }
 
 func appendLeadNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, refresh bool) error {

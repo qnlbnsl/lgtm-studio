@@ -53,6 +53,9 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
+	// StartForLead starts a worker for a lead that did not ask for it, by the rules of its start_worker. It
+	// returns why the start waits, or nothing.
+	StartForLead        func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
 	FinishPendingImport func(context.Context, *store.Tx, string) error
 	CancelImportMap     func(context.Context, *store.Tx, string) error
 	modelPolicy         *modelpolicy.Service
@@ -92,6 +95,8 @@ type Service struct {
 	// Workflows holds the assignments of the agents. Each start gets the prompt, the tools and the
 	// place in a run from it. Without it a start carries the shipped text of its role and no tools.
 	Workflows *workflow.Service
+	// AfterPause hands the waiting work of an agent that a pause stopped to the start that continues it.
+	AfterPause func(ctx context.Context, tx *store.Tx, agentID, from, to string) error
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.

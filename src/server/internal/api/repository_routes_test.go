@@ -48,6 +48,18 @@ func checkRepositoryRoutes(t *testing.T, fixture sessionDatabase, token string) 
 			_, err := client.DeclineMerge(ctx, withSession(connect.NewRequest(&webv1.DeclineMergeRequest{}), token))
 			return err
 		},
+		"PauseProject": func(ctx context.Context) error {
+			_, err := client.PauseProject(ctx, withSession(connect.NewRequest(&webv1.PauseProjectRequest{}), token))
+			return err
+		},
+		"ResumeProject": func(ctx context.Context) error {
+			_, err := client.ResumeProject(ctx, withSession(connect.NewRequest(&webv1.ResumeProjectRequest{}), token))
+			return err
+		},
+		"ActOnStalledWork": func(ctx context.Context) error {
+			_, err := client.ActOnStalledWork(ctx, withSession(connect.NewRequest(&webv1.ActOnStalledWorkRequest{}), token))
+			return err
+		},
 		"ReadBaseBranch": func(ctx context.Context) error {
 			_, err := client.ReadBaseBranch(ctx, withSession(connect.NewRequest(&webv1.ReadBaseBranchRequest{}), token))
 			return err

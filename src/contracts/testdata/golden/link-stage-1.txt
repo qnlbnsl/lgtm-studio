@@ -339,6 +339,7 @@ message lgtm.link.v1.ReadTaskResult
   11 handoff_note string
   12 scope string optional
   13 next_scope_after uint32 optional
+  14 accepted_test_failures lgtm.v1.AcceptedTestFailure repeated
 message lgtm.link.v1.ClaimTaskRequest
   1 task_id string optional
 message lgtm.link.v1.ClaimTaskResult
@@ -357,6 +358,7 @@ message lgtm.link.v1.FinishTaskRequest
   10 tree_id string optional
   150 head_commit string optional
   151 uncommitted_changes bool
+  152 base_commit string
 message lgtm.link.v1.FinishTaskResult
   1 state lgtm.link.v1.TaskState
 message lgtm.link.v1.PostRequest
@@ -423,11 +425,16 @@ message lgtm.link.v1.StatementScope
 message lgtm.link.v1.StatementCell
   1 component string
   2 part lgtm.v1.ImportPart
+message lgtm.link.v1.ImportDeliverable
+  1 statement uint32
+  2 number uint32
+  3 title string
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
   3 approved_by_extras bool
   4 owner_decides string repeated
+  5 deliverables lgtm.link.v1.ImportDeliverable repeated
 message lgtm.link.v1.MoveProjectRequest
   1 to_phase_id string
   2 output string

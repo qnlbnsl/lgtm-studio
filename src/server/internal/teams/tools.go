@@ -396,7 +396,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if testruns.IsTool(req) {
 		return p.runTests(ctx, tx, machineID, leadID, req)
 	}
-	if !fromQueue(ctx) {
+	if !notByLead(ctx) {
 		if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
 			return nil, err
 		}
@@ -521,7 +521,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			PreviousReviewer: previous,
 			DiscoveryPart:    request.GetDiscoveryPart(),
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
-			LeadID: leadID, Agent: request.GetAgent(), Queued: fromQueue(ctx),
+			LeadID: leadID, Agent: request.GetAgent(), Queued: notByLead(ctx),
 			Role: agentRole(request.GetRole()),
 			Task: task, AssignmentLabel: titles.FromText(assignment), AssignmentSprintID: sprint,
 			Harness: request.GetHarness(),
@@ -663,6 +663,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		result := &linkv1.ReadWorkerResult{
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
 			LastAnswer: answer, LastAnswerCut: cut, DiscoveryReport: report,
+			Paused: worker.Paused, Finished: worker.Finished,
 		}
 		p.addWorkerProgress(ctx, worker, result)
 		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests, tool.ReadWorker.GetRequestsFrom())
@@ -684,6 +685,13 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{Closing: closing}}}, nil
+
+	case *linkv1.CallToolRequest_PauseTeam:
+		teams, err := p.workers.PauseTeams(ctx, tx, leadID, tool.PauseTeam.GetWorkerId(), tool.PauseTeam.GetResume())
+		if err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_PauseTeam{PauseTeam: &linkv1.PauseTeamResult{Teams: teams}}}, nil
 
 	case *linkv1.CallToolRequest_ListWorkers:
 		workers, err := p.workers.ListWorkers(ctx, tx, leadID)
@@ -757,7 +765,7 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
 	return &linkv1.WorkerSummary{
 		WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: summaryState(worker),
-		RequestsLeftOut: uint32(len(worker.Requests)),
+		RequestsLeftOut: uint32(len(worker.Requests)), Paused: worker.Paused, Finished: worker.Finished,
 	}
 }
 
@@ -1040,7 +1048,7 @@ func boardTool(req *linkv1.CallToolRequest) bool {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
-		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound, *linkv1.CallToolRequest_WaitForWork,
 		*linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask,
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask,
 		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
@@ -1129,6 +1137,12 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_MoveSprint{MoveSprint: result}
+	case *linkv1.CallToolRequest_WaitForWork:
+		result, err := work.WaitForWork(ctx, tx, callerID, tool.WaitForWork)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_WaitForWork{WaitForWork: result}
 	case *linkv1.CallToolRequest_AddTasks:
 		result, err := work.AddTasks(ctx, tx, callerID, tool.AddTasks)
 		if err != nil {

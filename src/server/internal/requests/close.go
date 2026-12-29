@@ -100,7 +100,7 @@ func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID
 	case runnerRestarted:
 		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_RUNNER_RESTARTED
 		condition += ` AND NOT by_tool`
-	case "machine_restarted", "runner_updated", agents.StartEndedForModeChange:
+	case "machine_restarted", "runner_updated", "paused", agents.StartEndedForModeChange:
 		condition += ` AND NOT (by_tool AND kind = 'question')`
 	default:
 		condition = `agent_id = $2 AND (start_id = $3 OR (by_tool AND kind = 'question'
@@ -185,9 +185,4 @@ func (s *Service) AutomaticRefusal(ctx context.Context, tx *store.Tx, agent stri
 		return false, err
 	}
 	return answer.By == webv1.RequestAnswerer_REQUEST_ANSWERER_RULE, nil
-}
-
-// CloseRecovery withdraws only the outstanding question created by the sweep.
-func (s *Service) CloseRecovery(ctx context.Context, tx *store.Tx, id string) error {
-	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN, "id=$2 AND by_tool AND kind='question'", id)
 }

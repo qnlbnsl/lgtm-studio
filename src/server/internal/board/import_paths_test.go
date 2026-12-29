@@ -20,9 +20,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN worktree_path text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  CREATE TABLE requests(id text,project_id text,open boolean);
- CREATE TABLE work_recoveries(request_id text);
  CREATE TABLE agent_waiting_notices(lead_id text);
  UPDATE projects SET import_request_id='import',import_deliverables='["Record the guide"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';

@@ -27,7 +27,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		if _, err := tx.Exec(ctx, `
  ALTER TABLE projects ADD COLUMN import_session bytea;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
+ UPDATE agents SET start_id='start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);

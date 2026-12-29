@@ -25,6 +25,16 @@ func answerWorkerDefinition(str func(string) map[string]any,
 	}, "request_id", "decision")}
 }
 
+// addWorkerRest says why a stopped worker is no fault: its lead or a person paused it, or its work is done.
+func addWorkerRest(fields map[string]any, paused, finished bool) {
+	if paused {
+		fields["paused"] = true
+	}
+	if finished {
+		fields["finished"] = true
+	}
+}
+
 // addWorkerRequests writes each open request of a waiting worker, oldest first, and how many the
 // server's reply left out. Issue 1904.
 func addWorkerRequests(fields map[string]any, requests []*linkv1.WorkerWait, leftOut uint32) {

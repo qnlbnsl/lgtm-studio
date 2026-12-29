@@ -80,7 +80,6 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		_, err := tx.Exec(ctx, `
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean);
- CREATE TABLE work_recoveries(request_id text);
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
@@ -104,7 +103,6 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := tx.Exec(ctx, `
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  UPDATE projects SET import_extras='{"cells":[
  {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
  {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {

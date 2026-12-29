@@ -107,7 +107,7 @@ func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + st
 const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
+    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false),
     t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
@@ -1795,7 +1795,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 const taskSelect = `
 SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
     t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
+    coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false), t.outcome, t.summary, t.commit, t.files_changed,
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round,
