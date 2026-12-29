@@ -8,7 +8,7 @@ const sprint = (id: string, phaseId = 'execute', counts = { done: 1, total: 3 })
 const review = (sprintId: string, number: number, state = 'queued') => ({ sprintId, number, title: 'Title of ' + sprintId, teamId: '', reviewerId: '', state });
 const component = 'apps/web';
 const page: Part = { kind: 'interface', component, directory: component, sprintId: '', suite: '', screensBuilt: known(4, 6), screensRecorded: known(3, 6), screensVerified: known(1, 6) };
-const scope = (more: Partial<Scope>): Scope => ({ parts: [], estimates: [], cells: [{ component, part: 'interface', timing: Timing.NOW }], leftOut: [], ...more });
+const scope = (more: Partial<Scope>): Scope => ({ decision: { suites: [] }, parts: [], estimates: [], cells: [{ component, kind: 'interface', timing: Timing.NOW }], leftOut: [], ...more });
 
 test('the rows follow the number and keep the title that the review names', () => {
   const rows = planRows([sprint('b'), sprint('a')], scope({ reviews: [review('b', 2), review('a', 1)] }));
