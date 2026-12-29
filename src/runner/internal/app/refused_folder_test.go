@@ -20,13 +20,18 @@ func TestARefusedFolderIsNamedWithItsPermissions(t *testing.T) {
 		"a folder above the state folder": {"", 0o775, "775"},
 		"the state folder":                {"client", 0o750, "750"},
 	} {
-		for event, start := range map[string]func(Options) bool{
-			"join_failed": func(opts Options) bool {
+		for command, start := range map[string]func(Options) bool{
+			"join": func(opts Options) bool {
 				return Join(t.Context(), opts, "http://127.0.0.1:1", "lgtm1_unused") != nil
 			},
-			"runner_start_failed": func(opts Options) bool { return Run(t.Context(), opts) == 1 },
+			"run":          func(opts Options) bool { return Run(t.Context(), opts) == 1 },
+			"check-folder": func(opts Options) bool { return CheckFolder(opts) == 1 },
 		} {
-			t.Run(name+" at "+event, func(t *testing.T) {
+			t.Run(name+" at "+command, func(t *testing.T) {
+				event := "runner_start_failed"
+				if command == "join" {
+					event = "join_failed"
+				}
 				opts, log := appOptions(t)
 				folder := filepath.Join(filepath.Dir(opts.StateDir), test.below)
 				if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -51,5 +56,13 @@ func TestARefusedFolderIsNamedWithItsPermissions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCheckFolderAcceptsAPrivateFolder(t *testing.T) {
+	t.Parallel()
+	opts, log := appOptions(t)
+	if CheckFolder(opts) != 0 || log.Len() != 0 {
+		t.Errorf("the check refused a private folder: %s", log)
 	}
 }

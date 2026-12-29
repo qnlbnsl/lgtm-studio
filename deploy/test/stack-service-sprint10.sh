@@ -49,7 +49,8 @@ case ${1:-} in
     start | restart) touch -- "$FAKE_STATE/active-${!#}" ;;
     show) if [[ -s $FAKE_STATE/active-${!#} ]]; then cat -- "$FAKE_STATE/active-${!#}"
         elif [[ -e $FAKE_STATE/active-${!#} ]]; then printf 'active\n'; else printf 'inactive\n'; fi ;;
-    stop) rm -f -- "$FAKE_STATE/active-${!#}"
+    stop) [[ -e $FAKE_STATE/active-${!#} ]] || exit 0
+        rm -f -- "$FAKE_STATE/active-${!#}"
         if [[ -f $FAKE_STATE/stop-runner-during-update ]]; then
             rm -f -- "$FAKE_STATE/active-lgtm-runner.service"
         fi
@@ -77,7 +78,7 @@ case $args in
     *' port web 8080 '*) printf '127.0.0.1:18790\n' ;;
     *' port web 8443 '*) printf '127.0.0.1:18791\n' ;;
     *' image inspect '*) printf 'sha256:0\n' ;;
-    *' tar -czf '*) printf 'archive\n' ;;
+    *' --entrypoint '*) printf 'archive\n'; echo offline >>"$FAKE_LOG" ;;
     *' ps '*) ;;
 esac
 exit 0
@@ -155,15 +156,56 @@ managed_runner_unit() {
 # The recovery is a service of its own, so its end cannot take the stack down. It ends with the stack.
 install_and_remove_cover_the_recovery_service() {
     installed_stack || return 1
-    local unit=$units/lgtm-s10-proof.service recover=$units/lgtm-s10-proof-recover.service
-    grep -qx 'Wants=lgtm-s10-proof-recover.service' "$unit" &&
+    local unit=$units/lgtm-s10-proof.service recover=$units/lgtm-s10-proof.recover.service
+    grep -qx 'Wants=lgtm-s10-proof.recover.service' "$unit" &&
         grep -qx 'PartOf=lgtm-s10-proof.service' "$recover" && grep -qx 'After=lgtm-s10-proof.service' "$recover" &&
         grep -q "^ExecStart=.*/deploy/stack-recover.sh$" "$recover" && ! grep -q '^ExecStop' "$recover" &&
         ! grep -Eq '@LGTM_[A-Z_]+@' "$unit" "$recover" || return 1
     stack remove && [[ ! -e $unit && ! -e $recover ]] || return 1
     # An update of an earlier installation adds it.
-    installed_stack && rm -- "$units/lgtm-s10-proof-recover.service" && stack update --no-backup --no-runner &&
-        [[ -f $units/lgtm-s10-proof-recover.service ]]
+    installed_stack && rm -- "$units/lgtm-s10-proof.recover.service" && stack update --no-backup --no-runner &&
+        [[ -f $units/lgtm-s10-proof.recover.service ]]
+}
+
+# A service that waits for its next automatic start is not active, and it must not start in the
+# middle of an offline operation.
+offline_operations_cancel_a_pending_start() {
+    local command stop offline start archive
+    for command in backup restore update remove; do
+        installed_stack || return 1
+        archive=$case_dir/saved
+        mkdir -p -- "$archive" "$case_dir/files/pgdata" && : >"$case_dir/files/pgdata/PG_VERSION" &&
+            tar -czf "$archive/postgres.tar.gz" -C "$case_dir/files" . && cp -- "$archive/postgres.tar.gz" "$archive/state.tar.gz" &&
+            printf '{"version":1}\n' >"$archive/backup.json" || return 1
+        printf 'activating\n' >"$FAKE_STATE/active-lgtm-s10-proof.service"
+        case $command in
+            restore) stack restore "$archive" ;;
+            update) stack update --no-runner ;;
+            *) stack "$command" ;;
+        esac || return 1
+        stop=$(log_line '^systemctl stop lgtm-s10-proof\.service$')
+        [[ -n $stop ]] && (($(log_line '^systemctl stop lgtm-s10-proof\.recover\.service$') < stop)) &&
+            (($(log_line '^down$') > stop)) || return 1
+        [[ $command != remove ]] || continue
+        offline=$(log_line '^offline$') start=$(log_line '^systemctl start lgtm-s10-proof\.service$')
+        ((stop < offline && offline < start)) || return 1
+    done
+    # A stack that was stopped before a backup stays stopped.
+    installed_stack && rm -f -- "$FAKE_STATE/active-lgtm-s10-proof.service" && stack backup || return 1
+    grep -q '^offline$' "$FAKE_LOG" && ! grep -q '^systemctl start ' "$FAKE_LOG"
+}
+
+# The two services of a stack cannot be the service of another stack with a valid name.
+no_stack_shares_a_unit_with_another() {
+    installed_stack || return 1
+    local other
+    for other in lgtm-s10-proof-recover lgtm-s10-proof-backup; do
+        printf 'other\n' >"$units/$other.service"
+    done
+    stack update --no-runner && stack remove || return 1
+    [[ $(cat "$units/lgtm-s10-proof-recover.service" "$units/lgtm-s10-proof-backup.service") == $'other\nother' ]] || return 1
+    LGTM_STACK_NAME=lgtm-s10-proof.recover stack remove && return 1
+    grep -q 'lowercase letters, digits and dashes' <<<"$output"
 }
 
 # The line number of the first log line that matches the pattern.
@@ -384,7 +426,7 @@ setup() {
     export TEST_COMPOSE=$(command -v docker)
     write_fakes || return 1
     # The stack's copy runs the fake installer beside it.
-    cp -- "$root/deploy/"{stack-service.sh,up.sh,compose.yaml,web-address.sh,lgtm-stack.service,lgtm-stack-recover.service} "$work/repo/deploy/" &&
+    cp -- "$root/deploy/"{stack-service.sh,up.sh,compose.yaml,web-address.sh,lgtm-stack.service,lgtm-stack.recover.service} "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-runner.sh.fake" "$work/repo/deploy/install-runner.sh" || return 1
     mkdir -p -- "$work/repo/src/contracts/linkrevision" &&
         printf 'package linkrevision\n\nconst Current = 9\n' >"$work/repo/src/contracts/linkrevision/revision.go" || return 1
@@ -400,6 +442,8 @@ if ! setup; then
 fi
 check service_checks_networks_before_restart_or_update
 check install_and_remove_cover_the_recovery_service
+check offline_operations_cancel_a_pending_start
+check no_stack_shares_a_unit_with_another
 check update_updates_the_runner_after_the_stack
 check update_leaves_a_managed_runner_to_its_server
 check update_installs_a_managed_runner_of_another_revision

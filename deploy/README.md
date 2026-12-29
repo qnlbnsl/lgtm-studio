@@ -101,13 +101,18 @@ On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
 on its own. When such a restart fails, for example because the computer ran out
-of memory, Docker does not try again. The service `lgtm-stack-recover.service`
+of memory, Docker does not try again. The service `lgtm-stack.recover.service`
 then starts the container again. It looks at every container of the stack every
 15 seconds. When a start fails, it waits longer before the next try, up to 10
 minutes. It also connects a container to a network that Docker dropped after
 the failed restart. It never removes, creates or restarts a container, and it
-changes no data. A container that you stopped by hand stays stopped, and so
-does a stack that you stopped.
+changes no data.
+
+A stop by you always wins. A container that you stopped by hand stays stopped,
+and so does a stack that you stopped. A failed container also stays down when
+you stopped or restarted any other container of the stack after the failure.
+The recovery writes that to its log, and it waits until you start the
+container with `docker start`.
 
 The recovery runs only while `lgtm-stack.service` runs. It cannot bring back a
 container or a network that was removed. Run
@@ -178,7 +183,7 @@ does not change them.
 
 Read the service's starts and stops with
 `journalctl --user -u lgtm-stack.service`. Read each failure and each try of
-the recovery with `journalctl --user -u lgtm-stack-recover.service`. Read a container's output with
+the recovery with `journalctl --user -u lgtm-stack.recover.service`. Read a container's output with
 `docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
 stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
