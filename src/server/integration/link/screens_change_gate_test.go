@@ -70,7 +70,8 @@ func TestSprintPlanningWaitsForDesignApproval(t *testing.T) {
 		return state.GetRevision() == 3
 	})
 	home := restHScreen(state, "home")
-	if state.GetApprovedAt() != nil || home.GetRev() != 1 {
+	// A page changes with the stylesheet that it uses.
+	if state.GetApprovedAt() != nil || home.GetRev() != 2 {
 		t.Fatalf("The stylesheet-only revision has approval %v and screen revision %d.", state.GetApprovedAt(), home.GetRev())
 	}
 	frame := f.requirePage(t, "the current Home", &webv1.OpenMockFrameRequest{ProjectId: project, ScreenId: "home"}, "Home revision one")

@@ -83,7 +83,7 @@ Use only the Studio message board for agent communication. For a question, use `
 - **Tests.** Each test names the behaviour it guards, follows the end result, and fails on its assertion, not on a crash or a missing import.
 - **Code.** Every question for the files your task lists is answered. A question you cannot answer inside them is marked unverified, with the file you would need.
 - **Real time limits.** Report a test that waits for a real time limit of the product. The test should shorten the limit through its settings.
-- **Existing failures.** Read `accepted_test_failures` on the subject with `read_task`. Use `read_test_run` for both runs. Studio must verify every remaining failure by suite, operating system and test name on the merge base. A newly skipped test still blocks completion. Apply this rule at final project review too. Flag new or missing tests that fail the checks, incomplete runs and unnamed failures. Required GitHub checks still apply.
+- For ordinary projects only. **Existing failures.** Read `accepted_test_failures` on the subject with `read_task`. Use `read_test_run` for both runs. Studio must verify every remaining failure by suite, operating system and test name on the merge base. A newly skipped test still blocks completion. Apply this rule at final project review too. Flag new or missing tests that fail the checks, incomplete runs and unnamed failures. Required GitHub checks still apply.
 - **Parallel tests.** Report a test that cannot run beside other tests. The test run calls out an item that passes only when rerun alone.
 - **Strength.** The listed tests go red when the code is broken as your task says.
 
