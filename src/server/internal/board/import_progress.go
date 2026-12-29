@@ -534,6 +534,10 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 			stale[part.SprintId] = true
 		}
 	}
+	items, err := ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return err
+	}
 	rows, err := q.Query(ctx, `SELECT s.id,s.number,s.name,
  coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
  coalesce(r.worker_id,(SELECT a.id FROM agents a WHERE a.project_id=s.project_id AND a.role='reviewer'
@@ -556,6 +560,9 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		review := new(webv1.ImportReviewProgress)
 		if err := rows.Scan(&review.SprintId, &review.Number, &review.Title, &review.TeamId, &review.ReviewerId, &review.State); err != nil {
 			return err
+		}
+		if item := items[review.Number]; item != nil {
+			review.Title = item.Title
 		}
 		if stale[review.SprintId] && review.State == "done" {
 			review.State = "queued"

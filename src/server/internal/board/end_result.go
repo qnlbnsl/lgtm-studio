@@ -462,8 +462,8 @@ func checkEndResultWrite(req *linkv1.WriteEndResultRequest) error {
 }
 
 // changeStatement gives a statement a new text and its exclusion mark in a revision. A changed
-// text keeps the earlier one with the revision it belonged to, and only the newest 16 earlier
-// wordings stay. Sprint C's decision about a stuck statement changes a statement this way too.
+// text keeps the newest 16 earlier wordings. Imports also retain the original
+// wording as the permanent source of a later addition's title. Sprint C's decision about a stuck statement changes a statement this way too.
 func changeStatement(ctx context.Context, tx *store.Tx, projectID string, old statementRow, text string, exclusion bool, revision int) error {
 	if text == old.Text {
 		_, err := tx.Exec(ctx, "UPDATE end_result_statements SET exclusion = $3 WHERE project_id = $1 AND number = $2",
@@ -476,7 +476,10 @@ ON CONFLICT (project_id, number, revision) DO NOTHING`, projectID, old.Number, o
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2 AND revision NOT IN (
+DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2
+ AND (NOT EXISTS (SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)
+      OR revision <> (SELECT min(revision) FROM end_result_wordings WHERE project_id=$1 AND number=$2))
+ AND revision NOT IN (
     SELECT revision FROM end_result_wordings WHERE project_id = $1 AND number = $2 ORDER BY revision DESC LIMIT $3)`,
 		projectID, old.Number, maxEarlierWordings); err != nil {
 		return err

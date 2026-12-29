@@ -192,15 +192,8 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		review = new(string(data))
 		// A vendor grant is for the submitted deliverable. Use its real
 		// assignment even when the lead did not supply a statement.
-		if ask.Subject != "" {
-			var sprint string
-			var number int32
-			if err := tx.QueryRow(ctx, `SELECT s.id,s.number FROM teams t JOIN sprints s
- ON s.project_id=t.project_id AND s.id=ANY(t.sprint_ids)
- WHERE t.project_id=$1 AND t.id=$2 AND NOT t.deleted AND s.phase_id='verify'`, projectID, ask.Subject).Scan(&sprint, &number); err != nil {
-				return nil, err
-			}
-			sprintID, statement = &sprint, &number
+		if ask.Sprint != "" {
+			sprintID, statement = &ask.Sprint, &ask.Statement
 		}
 	}
 	if req.Statement != nil && statement == nil {
@@ -390,12 +383,8 @@ func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, reque
 	}
 	subject, start := "the import deliverable of team "+request.review.Subject, "role reviewer, reviewed_subject_id \""+request.review.Subject+
 		"\", the same work_area, complexity and required_capabilities"
-	if request.review.Subject != "" && request.sprintID != nil {
-		var label string
-		if err := tx.QueryRow(ctx, "SELECT number || '. ' || name FROM sprints WHERE id=$1", *request.sprintID).Scan(&label); err != nil {
-			return "", err
-		}
-		subject = "deliverable " + label
+	if request.review.Label != "" {
+		subject = "deliverable " + request.review.Label
 	}
 	if request.review.Task != "" {
 		var label string

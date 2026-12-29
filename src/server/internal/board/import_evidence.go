@@ -23,87 +23,90 @@ type checkResult struct {
 
 const partialBrowserReview = "Continue the remaining browser checks."
 
-// A verdict is a single top-level object at the end of the final line.
-// Keep indentation and earlier lines until we have ruled out quoted examples.
+// A standalone last line always goes straight to the verdict decoder.
+// For a verdict after prose, only fences span lines.
 func verdictLine(answer string) string {
-	answer = strings.TrimRight(answer, " \t\r\n")
-	var fence, tag string
-	var blockquote bool
-	var quote rune
-	for answer != "" {
-		raw, rest, more := strings.Cut(answer, "\n")
-		answer = rest
-		text := strings.TrimLeft(raw, " ")
-		if !more && (len(raw)-len(text) >= 4 || strings.HasPrefix(text, "\t")) {
-			return ""
+	answer = strings.TrimSpace(answer)
+	start := strings.LastIndexByte(answer, '\n') + 1
+	line := strings.TrimSpace(answer[start:])
+	if !strings.HasSuffix(line, "}") {
+		return ""
+	}
+	// Walk back from the closing brace, ignoring braces in JSON strings.
+	// Earlier examples and path parameters can contain their own braces.
+	depth, quoted := 0, false
+	i := len(line) - 1
+	for ; i >= 0; i-- {
+		if line[i] == '"' {
+			j := i - 1
+			for j >= 0 && line[j] == '\\' {
+				j--
+			}
+			if (i-j)%2 == 1 {
+				quoted = !quoted
+			}
 		}
+		if quoted {
+			continue
+		}
+		switch line[i] {
+		case '}':
+			depth++
+		case '{':
+			depth--
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	if i < 0 {
+		return ""
+	}
+	if i == 0 {
+		return line
+	}
+	var fence string
+	for text := range strings.SplitSeq(answer[:start]+line[:i], "\n") {
 		text = strings.TrimSpace(text)
 		if fence != "" {
 			if strings.HasPrefix(text, fence) && strings.Trim(text, fence[:1]) == "" {
 				fence = ""
 			}
-			continue
-		}
-		if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
+		} else if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
 			fence = text[:len(text)-len(strings.TrimLeft(text, text[:1]))]
-			continue
-		}
-		for _, name := range []string{"code", "pre", "blockquote"} {
-			if strings.Contains(text, "<"+name+">") {
-				tag = name
-			}
-			if tag == name && strings.Contains(text, "</"+name+">") {
-				tag = ""
-			}
-		}
-		if tag != "" {
-			continue
-		}
-		if text == "" {
-			blockquote = false
-		}
-		if strings.HasPrefix(text, ">") {
-			blockquote = true
-			continue
-		}
-		if blockquote {
-			continue
-		}
-		var prev rune
-		for i, r := range text {
-			if quote != 0 {
-				if r == quote && prev != '\\' {
-					quote = 0
-				}
-			} else {
-				switch r {
-				case '{':
-					// Only try the first unquoted object on the final line.
-					// The decoder must consume the entire remaining suffix.
-					if !more {
-						if i == 0 || strings.ContainsRune(" \t.!?:", prev) {
-							return text[i:]
-						}
-						return ""
-					}
-				case '`', '"':
-					quote = r
-				case '\'':
-					if prev == 0 || prev == ' ' || prev == ':' {
-						quote = r
-					}
-				case '“':
-					quote = '”'
-				case '‘':
-					quote = '’'
-				case '«':
-					quote = '»'
-				}
-			}
-			prev = r
 		}
 	}
-	return ""
+	if fence != "" {
+		return ""
+	}
+	var quote, prev rune
+	for _, r := range line[:i] {
+		if quote != 0 {
+			if r == quote && prev != '\\' {
+				quote = 0
+			}
+		} else {
+			switch r {
+			case '`', '"':
+				quote = r
+			case '\'':
+				if prev == 0 || prev == ' ' || prev == ':' {
+					quote = r
+				}
+			case '“':
+				quote = '”'
+			case '‘':
+				quote = '’'
+			case '«':
+				quote = '»'
+			}
+		}
+		prev = r
+	}
+	if quote != 0 {
+		return ""
+	}
+	return line[i:]
 }
 
 func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
