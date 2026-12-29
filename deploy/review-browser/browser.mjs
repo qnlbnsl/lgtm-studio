@@ -492,7 +492,13 @@ async function inspect(options, res) {
       if (error.name !== 'TimeoutError') throw error
       return null
     })
-    const ready = await settled(4000)
+    // A busy machine can take longer to deliver a page. Leave time for the
+    // clicks, and wait less for a page whose own files failed to load.
+    const opened = Date.now()
+    const readyLimit = Math.min(opened + 10_000, arrivalLimit - 1500)
+    let ready
+    do ready = await settled(Math.max(1, Math.min(1000, readyLimit - Date.now())))
+    while (!ready && Date.now() < readyLimit && (!loadFailure || Date.now() < opened + 4000))
     if (!ready) {
       keyIssue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
     }

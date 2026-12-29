@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -83,6 +84,51 @@ func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
 		if m.calls != test.calls || w.Code != test.status {
 			t.Fatal(m.calls, w.Code)
 		}
+	}
+}
+
+func TestSavedPageFilesAreReadOnce(t *testing.T) {
+	t.Parallel()
+	m := &interruptedPreview{calls: 1}
+	s := New(Options{Machines: m})
+	open := func(commit string) int {
+		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: commit}})
+		w := httptest.NewRecorder()
+		frame.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		return w.Code
+	}
+	full := strings.Repeat("a", 40)
+	if open(full) != 200 || open(full) != 200 || m.calls != 2 {
+		t.Fatal("a saved file was read again", m.calls)
+	}
+	// Another commit never gets these bytes, and a refusal is not kept.
+	if open(strings.Repeat("b", 40)) == 200 || open(strings.Repeat("b", 40)) == 200 || m.calls != 4 {
+		t.Fatal("the commit does not separate saved files", m.calls)
+	}
+	s.saved.drop()
+	if open(full) != 200 || m.calls != 5 {
+		t.Fatal("dropped files are still served", m.calls)
+	}
+}
+
+func TestSavedFilesStayWithinTheirBudget(t *testing.T) {
+	t.Parallel()
+	var files savedFiles
+	key := func(n int) savedFileKey { return savedFileKey{name: strconv.Itoa(n)} }
+	block := make([]byte, savedFileLimit)
+	for n := range 9 {
+		files.put(key(n), block)
+		files.get(key(0))
+	}
+	if _, ok := files.get(key(0)); !ok || files.bytes != savedFilesBytes {
+		t.Fatal("the file in use was dropped", files.bytes)
+	}
+	if _, ok := files.get(key(1)); ok {
+		t.Fatal("the oldest file stayed")
+	}
+	files.put(key(10), make([]byte, savedFileLimit+1))
+	if _, ok := files.get(key(10)); ok {
+		t.Fatal("a file over the limit was kept")
 	}
 }
 

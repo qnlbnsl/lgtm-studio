@@ -83,6 +83,7 @@ type Service struct {
 	editorSlots  chan struct{}
 	editorOther  chan struct{}
 	lastFonts    fontReport
+	saved        savedFiles
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.

@@ -597,3 +597,27 @@ test('an opened page counts only when it is visible, in saved and live previews'
   assert.match(stuck.errors.join(' '), /page that click 1 opened did not finish loading/)
   assert.doesNotMatch(stuck.errors.join(' '), /Click 2 failed/)
 })
+
+test('the first page may take longer than four seconds, and one that never finishes is reported', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    const name = req.url.split('/').pop()
+    if (name === 'missing.js') return res.writeHead(502).end()
+    res.setHeader('Content-Type', 'text/html')
+    if (name === 'late') return res.end(`<body data-state="open" data-state-how="controls"><p>First</p><script>
+      setTimeout(() => { document.body.innerHTML = '<button onclick="this.textContent=1">Ready</button>'; document.body.dataset.stateReady = 'true' }, 6000)</script>`)
+    if (name === 'broken') return res.end('<body></body><script src="missing.js"></script>')
+    res.end('<body></body>')
+  })
+  const late = await inspect('late', ['button'])
+  assert.equal(late.before.text, 'Ready')
+  assert.equal(late.completed, 1)
+  assert.equal(late.after.text, '1')
+  assert.deepEqual(late.errors, [])
+  const never = await inspect('never', ['button'])
+  assert.equal(never.completed, 0)
+  assert.match(never.errors.join(' '), /requested preview state did not finish loading/)
+  const began = Date.now()
+  const broken = await inspect('broken')
+  assert.equal(broken.loadFailure.type, 'script')
+  assert.ok(Date.now() - began < 7000, 'a page whose files failed must not use the whole wait')
+})

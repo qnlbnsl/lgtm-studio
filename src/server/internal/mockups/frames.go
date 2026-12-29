@@ -131,7 +131,7 @@ func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, strin
 	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
 		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
-		data, err := s.readCommitted(ctx, m.place, m.record.Commit, name)
+		data, err := s.readSaved(ctx, m.place, m.record.Commit, name)
 		if connect.CodeOf(err) != connect.CodeUnavailable {
 			return data, err
 		}
@@ -139,7 +139,7 @@ func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, strin
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
-			return s.readCommitted(ctx, m.place, m.record.Commit, name)
+			return s.readSaved(ctx, m.place, m.record.Commit, name)
 		}
 	})
 }
