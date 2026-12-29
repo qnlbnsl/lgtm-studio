@@ -60,7 +60,7 @@ There is no such entry.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 - 2829, import: The design file of an import is hard to read and heavy to open.
 
-### P2: 121 entries
+### P2: 120 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -81,12 +81,12 @@ There is no such entry.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592, 2796, 2815, 2819, 2820, 2821, 2822.
+- Website: 1902, 1923, 2526, 2592, 2796, 2819, 2820, 2821, 2822.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 230 entries
+### P3: 236 entries
 
-- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728, 2808.
+- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2673, 2674, 2675, 2676, 2677, 2678, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
 - Chat: 1916, 1962, 2015, 2035, 2036, 2588.
 - Contract: 2003, 2073, 2079, 2080.
@@ -3492,6 +3492,75 @@ Only the owner can then leave one of the names out.
 A name that changes only its case is not affected.
 Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
 
+## 2673. The tool guide overstates which harnesses disable helpers
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The guide tells every agent with Studio tools that built-in helpers are disabled.
+The runner applies this restriction to Claude Code, Codex and OpenCode.
+Cursor, Antigravity and harnesses from the registry have no equivalent restriction.
+The runner also discards the Cursor event `cursor/task` without a thread record.
+The guide should describe only the restrictions that apply to the current harness.
+See `src/runner/internal/agents/tools_guide.go` and `src/runner/internal/agents/acp_wire.go`.
+
+## 2674. The runner checks example files inside managed skills for fork requests
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner checks every file named `SKILL.md` below a managed skill.
+It can therefore change a file such as `skills/a/examples/SKILL.md` during installation.
+The review did not establish whether Claude Code loads such files as skills.
+The runner should preserve files that Claude Code uses only as examples.
+See `writeAgentFiles` in `src/runner/internal/agents/agent_files.go`.
+
+## 2675. A built-in Claude Code skill could start a helper
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner checks the skill headers that Studio supplies.
+A built-in skill enabled by an account could request a separate conversation without passing through that check.
+The review did not establish whether the pinned release offers such a skill.
+The runner can record a reported start only after it happens.
+A check should establish whether any built-in skill can start a helper with Studio's launch settings.
+See `src/runner/internal/agents/agent_files.go` and `src/runner/internal/agents/acp_wire.go`.
+
+## 2676. The helper request title hides the assignment
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner replaces the tool description with “Built-in helper request”.
+A person reading the thread loses the description of the work the agent requested.
+The thread should identify the request and retain the description when it is safe to display.
+See `toolRevision` in `src/runner/internal/agents/output.go`.
+
+## 2677. Disabling Claude Code workflows also disables its built-in code review
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open, a known limit.
+Claude Code documents that its `code-review` skill needs workflows.
+Studio disables workflows because they can start helpers outside the limits of a run.
+The documentation should explain why this review is unavailable in a Studio session.
+See `claudeEnvironment` in `src/runner/internal/agents/harness_profile.go` and `docs/workflows.md`.
+
+## 2678. An unusual skill header can still start a helper
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the re-check of built-in helpers. State: open.
+The runner removes `context: fork` from the installed copy of a managed skill.
+A fork request in one of these three spellings passes the block:
+
+- The word `fork` stands on the line after `context:`, and the header also has an unquoted colon in a value or a list indented with a tab.
+- A merge entry `<<` supplies `context: fork`, directly or through an anchor.
+- The key `context` is written as an alias, such as `*k : fork`.
+
+Claude Code 2.1.355 reads a key in each of these spellings, according to its offline command `plugin validate`.
+None of the 1,078 different skill files at hand uses one of them.
+The helper would start outside the limits of the run, and the agent's thread would still record the start that Claude Code reports.
+The suggested repair has not been tried.
+When a header is not strict YAML, the runner should read the indented lines after an empty `context:` and remove them with the key.
+In a strict header, it should resolve an alias key and remove a merge entry that supplies `context: fork`.
+See `inlineClaudeSkill` in `src/runner/internal/agents/agent_files.go`.
+
 ## 2680. A new terminal can write its number to memory that Go uses for something else
 
 State: open. Priority: P3. Area: terminal. It waits for another project.
@@ -4559,17 +4628,6 @@ The canvas therefore becomes a narrow column, and the page in it is hard to use.
 What must hold: the canvas keeps its full width while Inspect is on.
 Only the desktop application shows this browser, in every deployment mode.
 Where: `.inspect` in `src/client/ui/src/css/base.css`, `.bw-canvas.inspect` in `css/browser.css`, and `screens/address-browser.tsx`.
-
-## 2815. The Files and Git pages of a repository hide their file list on a wide screen
-
-Priority: P2. Area: website.
-Found on 2026-12-28 by the import of this repository. State: open.
-The shell around a page hides the list of the page unless its caller sets `list`.
-A project sets it for its Files and Git pages, and a repository never sets it.
-The styles for a wide window then hide the file list and the list of changes, so a person cannot choose a file there.
-What must hold: the Files and Git pages of a repository show the same lists as those of a project.
-Every deployment mode behaves in the same way.
-Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
 
 ## 2816. The merge review shows zero commits when it opens from the repository overview
 
