@@ -211,6 +211,9 @@ UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp() WHERE run_i
 UPDATE test_runs SET state = 'stopped', finished_at = clock_timestamp(), started_at = created_at, waits_for = '', packing_machine_id = NULL
 WHERE id = $1 AND packing_machine_id IS NOT NULL RETURNING repository_id`, runID).Scan(&packingRepository)
 	if err == nil {
+		if err := p.compareCompletedRun(ctx, tx, runID, packingRepository, legStopped); err != nil {
+			return err
+		}
 		return recordRun(tx, packingRepository, runID)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

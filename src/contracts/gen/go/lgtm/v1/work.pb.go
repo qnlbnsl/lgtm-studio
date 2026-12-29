@@ -2890,7 +2890,7 @@ func (x *Task) GetAcceptedTestFailures() []*AcceptedTestFailure {
 	return nil
 }
 
-// AcceptedTestFailure groups the identical failures on one operating system.
+// AcceptedTestFailure groups the failures also present on the base on one operating system.
 type AcceptedTestFailure struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SuiteKey      string                 `protobuf:"bytes,1,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`

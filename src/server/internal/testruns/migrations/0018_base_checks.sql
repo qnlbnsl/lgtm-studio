@@ -1,8 +1,10 @@
--- The runner supplies the worktree base or the common ancestor for a project.
+-- The runner supplies the merge base with the delivery branch.
 ALTER TABLE test_runs ADD COLUMN base_commit text NOT NULL DEFAULT '';
 ALTER TABLE test_runs ADD COLUMN comparison_suite text NOT NULL DEFAULT '';
 ALTER TABLE test_runs ADD COLUMN accepted_failures text NOT NULL DEFAULT '[]';
-CREATE UNIQUE INDEX test_base_once ON test_runs (repository_id, commit, definition_sha256, comparison_suite)
+ALTER TABLE test_runs ADD COLUMN comparison_problem text NOT NULL DEFAULT '';
+ALTER TABLE test_runs ADD COLUMN comparison_limited boolean NOT NULL DEFAULT false;
+CREATE INDEX test_base_attempts ON test_runs (repository_id, commit, definition_sha256, comparison_suite)
     WHERE comparison_suite <> '';
 
 -- Several tasks can wait for the same clean run. Keep the evidence on the

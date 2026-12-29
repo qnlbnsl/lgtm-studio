@@ -261,7 +261,7 @@ func TestIndexedTaskNeedsKnownBase(t *testing.T) {
 		t.Fatal("An unknown base narrowed the catalog.")
 	}
 	finishPoolPart(t, f, runner, part, 1)
-	requireTestHold(t, finish(), "recorded base")
+	requireTestHold(t, finish(), "merge base")
 }
 
 func TestIndexedRenameRequiresDestinationProof(t *testing.T) {

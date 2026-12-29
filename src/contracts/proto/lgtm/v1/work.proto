@@ -379,7 +379,7 @@ message Task {
   repeated AcceptedTestFailure accepted_test_failures = 46;
 }
 
-// AcceptedTestFailure groups the identical failures on one operating system.
+// AcceptedTestFailure groups the failures also present on the base on one operating system.
 message AcceptedTestFailure {
   string suite_key = 1;
   string os = 2;

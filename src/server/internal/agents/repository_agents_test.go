@@ -90,7 +90,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND f.id = 
 		t.Fatalf("A builder of a lead in a worktree was refused: %v", err)
 	}
 	start := f.lastStart(t)
-	if start.GetResolvedPath() != worktree || builder.Branch == nil || start.GetWorktreeBranch() != *builder.Branch ||
+	if start.GetTestBaseBranch() != branch || start.GetResolvedPath() != worktree || builder.Branch == nil || start.GetWorktreeBranch() != *builder.Branch ||
 		start.SharedClaimAgentId != nil {
 		t.Fatalf("The builder started in %q, want a new worktree made from the lead's worktree.", start.GetResolvedPath())
 	}
@@ -168,7 +168,7 @@ func TestLeadInWorktreeResume(t *testing.T) {
 		t.Fatalf("The lead with a removed worktree was not resumed: %v", err)
 	}
 	start := f.lastStart(t)
-	if start.GetAgentId() != lead.agent || start.GetWorktreeBranch() != branch || start.GetWorktreeStartPoint() != "release" ||
+	if start.GetAgentId() != lead.agent || start.GetWorktreeBranch() != branch || start.GetWorktreeStartPoint() != "release" || start.GetTestBaseBranch() != "release" ||
 		start.GetResolvedPath() != "/checkout/"+lead.folder || start.SharedClaimAgentId != nil ||
 		start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD {
 		t.Fatal("The resumed lead did not make its worktree again on the project's branch from the merge target.")
