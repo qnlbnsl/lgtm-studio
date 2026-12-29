@@ -911,31 +911,43 @@ export declare const TaskSchema: GenMessage<Task>;
  */
 export declare type AcceptedTestFailure = Message<"lgtm.v1.AcceptedTestFailure"> & {
   /**
+   * The key of the suite that ran.
+   *
    * @generated from field: string suite_key = 1;
    */
   suiteKey: string;
 
   /**
+   * The operating system of both runs.
+   *
    * @generated from field: string os = 2;
    */
   os: string;
 
   /**
+   * The names of the tests that failed in both runs.
+   *
    * @generated from field: repeated string tests = 3;
    */
   tests: string[];
 
   /**
+   * The commit before the change of the task.
+   *
    * @generated from field: string base_commit = 4;
    */
   baseCommit: string;
 
   /**
+   * The run of the suite on the base commit.
+   *
    * @generated from field: string base_run_id = 5;
    */
   baseRunId: string;
 
   /**
+   * The run of the suite on the work of the task.
+   *
    * @generated from field: string run_id = 6;
    */
   runId: string;
@@ -2364,16 +2376,22 @@ export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
  */
 export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress"> & {
   /**
+   * The sprint that builds the deliverable.
+   *
    * @generated from field: string sprint_id = 1;
    */
   sprintId: string;
 
   /**
+   * The number of the deliverable that a person sees.
+   *
    * @generated from field: uint32 number = 2;
    */
   number: number;
 
   /**
+   * The short title that stays the same for the whole import.
+   *
    * @generated from field: string title = 3;
    */
   title: string;
@@ -2413,16 +2431,22 @@ export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress
  */
 export declare type ImportDrawingWork = Message<"lgtm.v1.ImportDrawingWork"> & {
   /**
+   * The team that asked for the list.
+   *
    * @generated from field: string team_id = 1;
    */
   teamId: string;
 
   /**
+   * The agent that asked for the list.
+   *
    * @generated from field: string agent_id = 2;
    */
   agentId: string;
 
   /**
+   * The name of the tool that the list runs.
+   *
    * @generated from field: string tool = 3;
    */
   tool: string;
@@ -2435,11 +2459,15 @@ export declare type ImportDrawingWork = Message<"lgtm.v1.ImportDrawingWork"> & {
   key: string;
 
   /**
+   * How many entries of the list are finished.
+   *
    * @generated from field: uint32 done = 5;
    */
   done: number;
 
   /**
+   * How many entries the list has.
+   *
    * @generated from field: uint32 total = 6;
    */
   total: number;
@@ -2535,6 +2563,8 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   buildWork: ImportBuildWork[];
 
   /**
+   * One row for each approved deliverable, in the order of its number.
+   *
    * @generated from field: repeated lgtm.v1.ImportReviewProgress reviews = 11;
    */
   reviews: ImportReviewProgress[];
@@ -2547,6 +2577,8 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   delivery: string;
 
   /**
+   * The lists that run or wait in the drawing, and the last finished one.
+   *
    * @generated from field: repeated lgtm.v1.ImportDrawingWork drawing = 13;
    */
   drawing: ImportDrawingWork[];
@@ -3888,6 +3920,8 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
   deliverableNumber: number;
 
   /**
+   * The short title of that deliverable.
+   *
    * @generated from field: string deliverable_title = 14;
    */
   deliverableTitle: string;

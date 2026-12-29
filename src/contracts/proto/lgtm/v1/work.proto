@@ -381,11 +381,17 @@ message Task {
 
 // AcceptedTestFailure groups the failures also present on the base on one operating system.
 message AcceptedTestFailure {
+  // The key of the suite that ran.
   string suite_key = 1;
+  // The operating system of both runs.
   string os = 2;
+  // The names of the tests that failed in both runs.
   repeated string tests = 3;
+  // The commit before the change of the task.
   string base_commit = 4;
+  // The run of the suite on the base commit.
   string base_run_id = 5;
+  // The run of the suite on the work of the task.
   string run_id = 6;
 }
 
@@ -856,8 +862,11 @@ message ImportBuildWork {
 
 // ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
 message ImportReviewProgress {
+  // The sprint that builds the deliverable.
   string sprint_id = 1;
+  // The number of the deliverable that a person sees.
   uint32 number = 2;
+  // The short title that stays the same for the whole import.
   string title = 3;
   // The team that submitted the work.
   string team_id = 4;
@@ -869,12 +878,17 @@ message ImportReviewProgress {
 
 // ImportDrawingWork describes one list of states or one page of links.
 message ImportDrawingWork {
+  // The team that asked for the list.
   string team_id = 1;
+  // The agent that asked for the list.
   string agent_id = 2;
+  // The name of the tool that the list runs.
   string tool = 3;
   // The current state or page, or the last one completed.
   string key = 4;
+  // How many entries of the list are finished.
   uint32 done = 5;
+  // How many entries the list has.
   uint32 total = 6;
   // One of queued, running or finished. Only the last completion is included.
   string state = 7;
@@ -902,9 +916,11 @@ message GetImportProgressResponse {
   repeated string empty_screen_sprint_ids = 9;
   // The assignments of the selected interface. A sprint in this list never counts as separate work.
   repeated ImportBuildWork build_work = 10;
+  // One row for each approved deliverable, in the order of its number.
   repeated ImportReviewProgress reviews = 11;
   // One of queued, running, blocked or done. Only a complete import is done.
   string delivery = 12;
+  // The lists that run or wait in the drawing, and the last finished one.
   repeated ImportDrawingWork drawing = 13;
 }
 
@@ -1387,6 +1403,7 @@ message Statement {
   // The identity used in chat and approvals. An amendment keeps its own decision
   // number but names the original deliverable here.
   uint32 deliverable_number = 13;
+  // The short title of that deliverable.
   string deliverable_title = 14;
 }
 

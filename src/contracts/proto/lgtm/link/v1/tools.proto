@@ -1516,8 +1516,11 @@ message WriteEndResultResult {
 
 // ImportDeliverable identifies the work a statement proposes or amends.
 message ImportDeliverable {
+  // The number of its statement in the end result.
   uint32 statement = 1;
+  // The number of the deliverable that a person sees.
   uint32 number = 2;
+  // The short title that stays the same for the whole import.
   string title = 3;
 }
 
