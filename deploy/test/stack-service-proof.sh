@@ -56,7 +56,7 @@ password=$(random 32)
 postgres_image=$(sed -n 's/^x-postgres-image: &postgres-image //p' "$repo/deploy/compose.yaml")
 old_images=()
 # The files of this change, which the proof takes from the working checkout.
-proof_files=(deploy/up.sh deploy/stack-service.sh deploy/stack-recover.sh deploy/lgtm-stack.service deploy/lgtm-stack-recover.service deploy/web-address.sh
+proof_files=(deploy/up.sh deploy/stack-service.sh deploy/stack-recover.sh deploy/lgtm-stack.service deploy/lgtm-stack.recover.service deploy/web-address.sh
     deploy/test/stack-service-api.py deploy/test/stack-service-proof.sh)
 printf 'private stack %s on loopback ports %s and %s in %s\n' "$name" "$port" "$https_port" "$scratch"
 
@@ -80,7 +80,7 @@ cleanup() {
     if [[ -f $copy/deploy/stack-service.sh ]]; then
         bash "$copy/deploy/stack-service.sh" remove >/dev/null 2>&1 || :
     fi
-    rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/"{"$unit","$name-recover.service"}
+    rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/"{"$unit","$name.recover.service"}
     systemctl --user daemon-reload 2>/dev/null || :
     if [[ -f $copy/deploy/compose.yaml ]]; then
         stack_compose --profile setup down --remove-orphans >/dev/null 2>&1 || :
@@ -96,7 +96,7 @@ cleanup() {
     remove_state || :
     rm -rf -- "$scratch"
     printf 'left behind: unit=%s containers=%s volume=%s networks=%s images=%s folder=%s\n' \
-        "$(systemctl --user list-unit-files "$unit" "$name-recover.service" --no-legend 2>/dev/null | wc -l)" \
+        "$(systemctl --user list-unit-files "$unit" "$name.recover.service" --no-legend 2>/dev/null | wc -l)" \
         "$(docker ps -a --filter "label=com.docker.compose.project=$name" -q | wc -l)" \
         "$(docker volume ls -q --filter "name=^${volume}\$" | wc -l)" \
         "$(docker network ls -q --filter "name=^${name}_" | wc -l)" \

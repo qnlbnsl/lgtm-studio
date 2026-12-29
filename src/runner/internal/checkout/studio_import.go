@@ -84,11 +84,16 @@ func (c *Checkout) SetupAt(ctx context.Context, commit string) (*web.RepositoryI
 	if !validObjectName(commit) {
 		return nil, notFound()
 	}
-	id, ok := c.resolveCommit(ctx, commit)
-	if !ok || id != commit {
+	// Only a conclusive miss retires the pending result. A failed Git
+	// invocation leaves it available for another read.
+	raw, code, err := gitRun(ctx, c.git, c.Path, nil, 128, "--no-replace-objects", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
+	if err != nil || code != 0 && code != 1 {
+		return &web.RepositoryInventory{Head: commit, Invalid: true, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE}, nil
+	}
+	if code == 1 || strings.TrimSpace(string(raw)) != commit {
 		return nil, notFound()
 	}
-	inv := &web.RepositoryInventory{Head: id}
+	inv := &web.RepositoryInventory{Head: commit}
 	c.readSetup(ctx, inv)
 	return inv, nil
 }

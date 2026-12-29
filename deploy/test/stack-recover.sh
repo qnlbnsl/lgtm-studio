@@ -38,7 +38,7 @@ x-part: &part
   user: "0:0"
   volumes: ["$work/flags:/flags:ro"]
   # The process ends with an error while its flag exists.
-  entrypoint: ["sh", "-c", "trap 'exit 0' TERM; while [ ! -e /flags/\$\$PART ]; do sleep 0.1; done; exit 1"]
+  entrypoint: ["sh", "-c", "trap '[ ! -e /flags/slow ] || sleep 6; exit 0' INT TERM; while [ ! -e /flags/\$\$PART ]; do sleep 0.1; done; exit 1"]
 services:
   postgres:
     <<: *part
@@ -155,7 +155,7 @@ docker_gives_up_and_the_server_comes_back() {
 }
 
 a_container_that_a_person_stopped_stays_stopped() {
-    fresh && compose stop --timeout 1 editor >/dev/null 2>&1 && break_server || return 1
+    fresh && compose stop --timeout 1 editor >/dev/null 2>&1 && sleep 1.1 && break_server || return 1
     release_port
     start_watcher
     within 30 is server running && sleep 3 && is editor exited && ! grep -q editor "$work/log"
@@ -174,7 +174,55 @@ a_stack_that_a_person_stopped_stays_stopped() {
     compose stop --timeout 1 >/dev/null 2>&1
     start_watcher
     sleep 4
-    gave_up server && is postgres exited && is editor exited && [[ ! -s $work/log ]]
+    gave_up server && is postgres exited && is editor exited && stays_down_and_says_so
+}
+
+stays_down_and_says_so() {
+    ! grep -q 'started again' "$work/log" && [[ $(grep -c 'server container stays down, because a person' "$work/log") == 1 ]]
+}
+
+# The other containers take six seconds to end, so they still run when the recovery looks.
+a_stop_in_progress_wins() {
+    local stopping watcher_first
+    for watcher_first in yes no; do
+        fresh && : >"$work/flags/slow" && break_server || return 1
+        [[ $watcher_first == no ]] || { start_watcher; sleep 1; }
+        compose stop --timeout 20 >/dev/null 2>&1 &
+        stopping=$!
+        sleep 1
+        is editor running && is postgres running || { printf 'The stop was over too soon.\n'; return 1; }
+        release_port
+        [[ $watcher_first == yes ]] || start_watcher
+        wait "$stopping"
+        sleep 2
+        gave_up server && is editor exited && is postgres exited && stays_down_and_says_so || return 1
+    done
+    # The start of one part does not release the others, also when no stopped part is left.
+    compose start editor >/dev/null 2>&1 && sleep 4 && gave_up server || return 1
+    compose start postgres >/dev/null 2>&1 && sleep 4 && gave_up server && stays_down_and_says_so
+}
+
+# The stop comes after the look and before the start.
+a_stop_just_before_the_start_wins() {
+    fresh && break_server || return 1
+    release_port
+    local docker
+    docker=$(command -v docker)
+    mkdir -p -- "$work/bin" && cat >"$work/bin/docker" <<FAKE && chmod 0755 "$work/bin/docker" || return 1
+#!/bin/sh
+[ "\$1 \$2" != "network connect" ] || "$docker" stop --time 1 "$(compose ps --quiet editor)" >/dev/null
+exec "$docker" "\$@"
+FAKE
+    PATH=$work/bin:$PATH start_watcher
+    within 20 is editor exited && sleep 4 && gave_up server && stays_down_and_says_so
+}
+
+# A part that ends again and again for want of the failed one does not hold the recovery up.
+a_restarting_part_does_not_block_the_recovery() {
+    fresh && break_server && : >"$work/flags/editor" || return 1
+    release_port
+    start_watcher
+    within 30 is server running
 }
 
 # After a failure of everything no container runs, and still no person stopped the stack.
@@ -229,6 +277,9 @@ check() {
 check docker_gives_up_and_the_server_comes_back
 check a_container_that_a_person_stopped_stays_stopped
 check a_stack_that_a_person_stopped_stays_stopped
+check a_stop_in_progress_wins
+check a_stop_just_before_the_start_wins
+check a_restarting_part_does_not_block_the_recovery
 check the_whole_stack_comes_back
 check a_running_container_gets_its_network_back
 check the_launcher_is_not_disturbed

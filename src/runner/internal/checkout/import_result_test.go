@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 func TestImportResultAfterDelivery(t *testing.T) {
@@ -149,6 +152,15 @@ func TestReadVerifiedImportWithoutSwitchingBranches(t *testing.T) {
 	run(t, f.main, "add", "README.md")
 	before := run(t, f.main, "status", "-sb")
 	main := f.open(t, f.main)
+	if _, err := main.SetupAt(ctx, strings.Repeat("0", len(saved.Commit))); err == nil || AsCallError(err).Kind != link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		t.Fatal("missing commit did not end the lookup", err)
+	}
+	git := main.git
+	main.git = filepath.Join(f.workspace, "unavailable")
+	if inv, err := main.SetupAt(ctx, saved.Commit); err != nil || inv.GetSetupRead() != web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE {
+		t.Fatal("failed Git read looked like a missing commit", inv, err)
+	}
+	main.git = git
 	inv, err := main.SetupAt(ctx, saved.Commit)
 	if err != nil || inv.Head != saved.Commit || inv.Summary != "Shop" || len(inv.Screens) != 1 || inv.RepositoryGuide != "The guide" || run(t, f.main, "status", "-sb") != before || run(t, f.main, "show", ":README.md") != "My edits" {
 		t.Fatal(inv, err)
@@ -168,9 +180,108 @@ func TestPreviewReferences(t *testing.T) {
 		"module.js": {`import "./next.js"; export * from "./more.js"; const img=new URL("icon.svg",import.meta.url); // import './ignored.js'`, []string{"icon.svg", "more.js", "next.js"}},
 		"style.css": {`/*url(missing)*/ @import "a.css"; x{background:url(images/a%20b.jpg?v=1#x)}`, []string{"a.css", "images/a b.jpg"}},
 	} {
-		got, err := previewReferences(name, []byte(tc.source))
-		if err != nil || !slices.Equal(got, tc.want) {
+		got, err := previewReferences(importpaths.FrameFor(name), name, []byte(tc.source))
+		if err != nil || !slices.EqualFunc(got, tc.want, func(ref previewRef, want string) bool { return ref.name == want }) {
 			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestPreviewDependencyResolution(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.open(t, f.worktree)
+	for p, data := range map[string]string{
+		"start.html": `<iframe src="./"></iframe>`, "index.html": `<p>Index</p>`,
+		"web/app.html": `<script src="/app.js"></script><link rel="stylesheet" href="sub/theme.css"><iframe src="nested/"></iframe>`,
+		"web/app.js":   "", "web/sub/theme.css": `body {background:url(/tile.png)}`, "web/tile.png": "tile",
+		"web/nested/index.html": `<img src="logo.png">`, "web/nested/logo.png": "logo",
+		"web/template.html": `<style>@import "tailwindcss";</style><script src="modern.js"></script><img src="{{x}}"><img src="10%.png"><iframe src="other/"></iframe><img src="assets">`,
+		"web/modern.js":     "const unsupported: number = 3", "web/assets/file.png": "", "web/other/file.txt": "",
+		"web/bad.html": `<script src="../outside.js"></script>`, "outside.js": "",
+		"design/screens/shop/page.html": `<link rel="stylesheet" href="../theme.css">`,
+		"design/screens/theme.css":      `body{background:url(icon.png)}`, "design/screens/icon.png": "",
+		"design/mockups/screens/home.html": `<script src="../assets/demo.js"></script><link rel="stylesheet" href="/design/mockups/theme.css">`,
+		"design/mockups/assets/demo.js":    "", "design/mockups/theme.css": `@font-face{src:url(../../third_party/font.woff2)}`, "third_party/font.woff2": "",
+		"design/mockups/screens/bad.html": `<script src="../assets/bad.html"></script>`, "design/mockups/assets/bad.html": "",
+	} {
+		write(t, filepath.Join(f.worktree, p), data)
+	}
+	head := commitAll(t, f.worktree, "Add preview inputs")
+	for _, tc := range []struct {
+		root, missing string
+		want          []string
+	}{
+		{"start.html", "", []string{"index.html"}},
+		{"web/app.html", "", []string{"web/app.js", "web/tile.png", "web/nested/index.html", "web/nested/logo.png"}},
+		{"web/template.html", "", []string{"web/modern.js"}},
+		{"web/bad.html", "outside.js", nil},
+		{"design/screens/shop/page.html", "design/screens/icon.png", nil},
+		{"design/mockups/screens/home.html", "", []string{"design/mockups/assets/demo.js", "third_party/font.woff2"}},
+		{"design/mockups/screens/bad.html", "design/mockups/assets/bad.html", nil},
+	} {
+		objects := map[string]string{}
+		files, err := c.previewFiles(t.Context(), head, []string{tc.root}, objects)
+		if tc.missing != "" {
+			if err == nil || AsCallError(err).GetPreviewPath() != tc.missing {
+				t.Errorf("%s should refuse %s, got %v", tc.root, tc.missing, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.root, err)
+			continue
+		}
+		for _, p := range tc.want {
+			stale := map[string]bool{p: true}
+			files.invalidate(stale)
+			if objects[p] == "" || !stale[tc.root] {
+				t.Errorf("%s lost %s: %v", tc.root, p, files)
+			}
+		}
+	}
+}
+
+func TestPreviewStylesheetSpecifiers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.open(t, f.worktree)
+	for p, data := range map[string]string{
+		"web/shop.html":              `<link rel="stylesheet" href="css/shop.css"><img src="{x}.png">`,
+		"web/css/shop.css":           `@import "tailwindcss/theme.css"; @import "@fontsource/x/400.css"; @import url("package/extra.css"); @import "local/theme.css"; @import "package"; body{background:url({icon}.png)}`,
+		"web/css/local/theme.css":    `x{background:url(pic.png)}`,
+		"web/css/package/index.html": `<script src="unused.js"></script>`,
+		"web/css/local/pic.png":      "picture",
+		"web/broken.html":            `<style>@import "./missing.css";</style>`,
+		"web/explicit.html":          `<style>@import "missing.css";</style><link rel="stylesheet" href="missing.css">`,
+		"web/other.html":             `<script src="../shared.js"></script>`, "shared.js": "",
+		"web/escape.html": `<img src="../../outside.png">`,
+	} {
+		write(t, filepath.Join(f.worktree, p), data)
+	}
+	head := commitAll(t, f.worktree, "Describe stylesheet imports")
+	objects, ok := c.importObjects(t.Context(), head, []string{"web/css/package"})
+	if !ok || objects["web/css/package"] == "" {
+		t.Fatal("missing source directory")
+	}
+	files, err := c.previewFiles(t.Context(), head, []string{"web/shop.html"}, objects)
+	if err != nil {
+		t.Errorf("package or template blocked the preview: %v", AsCallError(err))
+	} else {
+		stale := map[string]bool{"web/css/local/pic.png": true}
+		files.invalidate(stale)
+		if !stale["web/shop.html"] || len(objects) != 5 || !slices.Equal(files["web/css/shop.css"], []string{"web/css/local/theme.css"}) {
+			t.Errorf("wrong local dependencies: %v, %v", files, objects)
+		}
+	}
+	for page, ref := range map[string]string{"broken": "web/missing.css", "explicit": "web/missing.css", "other": "shared.js", "escape": "../../outside.png"} {
+		kind := link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND
+		if page == "other" || page == "escape" {
+			kind = link.CallErrorKind_CALL_ERROR_KIND_OUTSIDE
+		}
+		_, err := c.previewFiles(t.Context(), head, []string{"web/" + page + ".html"}, map[string]string{})
+		if got := AsCallError(err); err == nil || got.Kind != kind || got.PreviewPath != ref {
+			t.Errorf("%s: %v", page, got)
 		}
 	}
 }

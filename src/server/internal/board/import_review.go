@@ -28,6 +28,12 @@ type ImportReview struct {
 }
 
 func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string) (ImportReview, error) {
+	return prepareImportReview(ctx, tx, lead, subject, true)
+}
+
+// Permission and start must identify the same submission and recorded work.
+// Only a start needs an available reviewer, browser, preview and launch brief.
+func prepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string, forStart bool) (ImportReview, error) {
 	var r ImportReview
 	var project, importID, goal, evidence string
 	var busy bool
@@ -75,31 +81,34 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 		return r, err
 	}
 	r.Label = fmt.Sprintf("%d. %s", r.Number, title)
-	var waiting int
-	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT waiting FROM import_browser_waits WHERE sprint_id=$1 AND submission=$2),0)", r.Sprint, r.Submission).Scan(&waiting); err != nil {
-		return r, err
-	}
-	if waiting > 0 {
-		return ImportReview{}, invalid("The browser is unavailable. Studio will notify the lead when review can resume.")
-	}
-	if busy {
-		return ImportReview{}, invalid("An independent reviewer is already checking this submission.")
-	}
 	exclusions, err := importExclusions(ctx, tx, project)
 	if err != nil {
 		return r, err
 	}
 	checks := acceptance.Checks("sprint/"+r.Sprint, goal, "")
-	if err := checkPreviewForChecks(ctx, tx, project, r.Sprint, checks); err != nil {
-		return ImportReview{}, err
+	var records *strings.Builder
+	if forStart {
+		var waiting int
+		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT waiting FROM import_browser_waits WHERE sprint_id=$1 AND submission=$2),0)", r.Sprint, r.Submission).Scan(&waiting); err != nil {
+			return r, err
+		}
+		if waiting > 0 {
+			return ImportReview{}, invalid("The browser is unavailable. Studio will notify the lead when review can resume.")
+		}
+		if busy {
+			return ImportReview{}, invalid("An independent reviewer is already checking this submission.")
+		}
+		if err := checkPreviewForChecks(ctx, tx, project, r.Sprint, checks); err != nil {
+			return ImportReview{}, err
+		}
+		records = new(strings.Builder)
 	}
-	var records strings.Builder
-	r.Scope, err = snapshotWithEvidence(ctx, tx, project, r.Sprint, checks, exclusions, &records)
+	r.Scope, err = snapshotWithEvidence(ctx, tx, project, r.Sprint, checks, exclusions, records)
 	if err != nil {
 		return r, err
 	}
 	r.Work, err = workVersion(importID, r.Sprint, r.Submission, goal, evidence, r.Scope)
-	if err != nil {
+	if err != nil || !forStart {
 		return r, err
 	}
 	previewMode, err := importPreviewInstructions(ctx, tx, project)
