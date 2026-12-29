@@ -149,7 +149,7 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 		return "", invalid("Name the work_area and the complexity of the review, as in start_worker.")
 	}
 	// Use the very same selection, evidence and label as start_worker.
-	review, err := PrepareImportReview(ctx, tx, ask.Lead, ask.Subject)
+	review, err := prepareImportReview(ctx, tx, ask.Lead, ask.Subject, false)
 	if err != nil {
 		return "", err
 	}
