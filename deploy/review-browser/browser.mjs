@@ -386,6 +386,11 @@ async function inspect(options, res) {
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
     const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
+    // The reason for an incomplete snapshot must not drown in other errors.
+    function keyIssue(text) {
+      if (errors.size >= 6) errors.delete(errors.values().next().value)
+      issue(text)
+    }
     function runtimeIssue(text) {
       runtimeFailure = true
       issue(text)
@@ -470,21 +475,26 @@ async function inspect(options, res) {
     // Named mockup states may drive several controls after the page loads.
     // Keep ordinary previews fast and never click through an unfinished state.
     await frame.waitForTimeout(200)
-    const settled = timeout => frame.waitForFunction(() => {
+    const settled = (timeout, seen = false) => frame.waitForFunction(seen => {
       const data = document.body?.dataset
       if (!data) return false
       // The load event can fire before the application mounts.
       if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,iframe,[role],[contenteditable]')) return false
+      // A page that a click opened may hold hidden fields or empty regions
+      // before its first drawing.
+      if (seen && !document.body.innerText.trim() && ![...document.body.querySelectorAll('input,button,select,textarea,canvas,img,svg,video,iframe,[contenteditable]')].some(el => {
+        const box = el.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+      })) return false
       const scripted = data.state && data.stateHow
       return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
-    }, null, { timeout }).catch(error => {
+    }, seen, { timeout }).catch(error => {
       if (error.name !== 'TimeoutError') throw error
       return null
     })
     const ready = await settled(4000)
     if (!ready) {
-      if (errors.size >= 6) errors.delete(errors.values().next().value)
-      issue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
+      keyIssue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
     }
     // A click may open another page. Follow that request, because the old
     // document stays loaded until the new one commits.
@@ -506,8 +516,9 @@ async function inspect(options, res) {
           if (error.name !== 'TimeoutError') throw error
           return false
         })
-        if (!loaded || !await settled(left())) return false
-        // The destination may forward to another page at once.
+        if (!loaded || !await settled(left(), true)) return false
+        // The destination may forward to another page after its first drawing.
+        await frame.waitForTimeout(Math.min(400, left()))
         if (arrival === current) break
       }
       arrival = undefined
@@ -564,13 +575,17 @@ async function inspect(options, res) {
         // Ignore ambient animation when judging an otherwise dead control.
         const stable = media && !media.progressing && (await mediaSample(page, frame))?.pixels === media.pixels
         const option = await control.evaluate(el => el.tagName === 'OPTION' ? el.index : null, null, { timeout: 1600 })
-        if (option === null) await control.click({ timeout: 1600 })
+        if (option === null) await control.click({ timeout: 1600, noWaitAfter: true })
         else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
         completed++
         await frame.waitForTimeout(200)
         incomplete = !await arrived()
+        if (incomplete) keyIssue('The page that click ' + completed + ' opened did not finish loading. This snapshot is incomplete.')
         const previous = after ?? before
-        after = await observe()
+        // A page without a body has no snapshot. The reason is already named.
+        const view = await observe().catch(error => { if (!incomplete) throw error })
+        if (!view) break
+        after = view
         const previousDOM = { ...previous, media: undefined }
         const next = await mediaSample(page, frame)
         const visualChange = media && next && (media.playing !== next.playing || (stable && media.pixels !== next.pixels))
@@ -580,10 +595,7 @@ async function inspect(options, res) {
           after.media = next
         }
         media = next
-        if (incomplete) {
-          issue('The page that click ' + completed + ' opened did not finish loading. This snapshot is incomplete.')
-          break
-        }
+        if (incomplete) break
       } catch {
         issue('Click ' + (completed + 1) + ' failed. Check that the selector matches one actionable control.')
         break

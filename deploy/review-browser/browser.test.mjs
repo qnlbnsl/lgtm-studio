@@ -565,3 +565,31 @@ test('a click that opens a slow page waits for its content and reports a page th
   assert.match(never.errors.join(' '), /page that click 1 opened did not finish loading/)
   assert.match(never.styleError, /did not finish/)
 })
+
+test('an opened page counts only when it is visible, in saved and live previews', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    const name = req.url.split('/').pop()
+    if (name === 'stuck.js') return
+    res.setHeader('Content-Type', 'text/html')
+    if (name === 'answer') await wait(2300)
+    if (name === 'forward') return res.end('<p>Between</p><script>setTimeout(() => location.replace("answer"), 350)</script>')
+    if (name === 'stuck') return res.end('<html><head><script src="stuck.js"></script></head></html>')
+    if (name === 'hidden') return res.end('<input type="hidden"><div role="main"></div><script>setTimeout(() => { document.querySelector("div").textContent = "Drawn" }, 1100)</script>')
+    if (name === 'answer') return res.end('<p>Answered</p>')
+    res.end(`<a id="answer" href="answer">1</a><a id="hidden" href="hidden">2</a><a id="forward" href="forward">3</a><a id="stuck" href="stuck">4</a>
+      <script>if (location.search) for (let n = 0; n < 8; n++) setTimeout(() => { throw new Error('fault ' + n) })</script>`)
+  })
+  const cases = [{}, { ...first, live: true }]
+  for (const { live, ...options } of cases) {
+    for (const [link, text] of [['#answer', 'Answered'], ['#hidden', 'Drawn'], ['#forward', 'Answered']]) {
+      const report = await inspect('start', [link], options)
+      assert.equal(report.completed, 1, link + ' ' + !!live)
+      assert.equal(report.after.text, text)
+      assert.deepEqual(report.errors, [])
+    }
+  }
+  const stuck = await inspect('start?faults', ['#stuck'])
+  assert.equal(stuck.completed, 1)
+  assert.match(stuck.errors.join(' '), /page that click 1 opened did not finish loading/)
+  assert.doesNotMatch(stuck.errors.join(' '), /Click 2 failed/)
+})
