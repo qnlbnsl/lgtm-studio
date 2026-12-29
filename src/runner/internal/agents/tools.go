@@ -1400,7 +1400,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
 			"file":         str("The path of the OpenPencil file in the commit."),
-			"source_paths": list(128, str("A repository-relative path at this commit."), "Supporting files and directories such as the design contract, token stylesheet, flows document and briefs directory. Omit trailing slashes."),
+			"source_paths": list(128, str("A repository-relative path at this commit."), "Inputs to the drawing, such as the design contract, token stylesheet and briefs directory. Omit navigation and review guides and trailing slashes."),
 			"flows":        list(64, flow, "The screens and states of the design flows."),
 			"components":   list(128, designComponent, "The components and variants of the design."),
 			"values":       list(512, designValue, "The design values beside the website's values."),

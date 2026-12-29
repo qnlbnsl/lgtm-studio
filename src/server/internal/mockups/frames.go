@@ -285,6 +285,11 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 		if err != nil {
 			return err
 		}
+		// A kept import has no working copy in the opened folder.
+		if design.kept {
+			file = editorFile{name: design.record.File, commit: design.record.Commit, read: design.place}
+			return nil
+		}
 		writer, err := repositoryAgent(ctx, tx, t.repositoryID)
 		if errors.Is(err, errNoAgent) {
 			err = nil

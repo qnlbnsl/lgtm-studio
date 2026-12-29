@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -35,8 +36,8 @@ func agentBusy(out *web.RepositorySetupResponse) bool {
 
 // newSetup reports whether a scan found a valid committed setup other than the applied one. A runner
 // that does not name the object of the file leaves the choice to the owner.
-func newSetup(inv *web.RepositoryInventory, applied string) bool {
-	return inv.SetupObject != "" && inv.SetupObject != applied && inv.Summary != "" && importscope.SetupProblem(inv) == ""
+func newSetup(inv *web.RepositoryInventory, applied, stale string) bool {
+	return inv.SetupObject != "" && (inv.SetupObject != applied || inv.StaleAssets != stale) && inv.Summary != "" && importscope.SetupProblem(inv) == ""
 }
 
 // foundSetup is a committed setup that Studio did not apply yet and can apply by itself.
@@ -64,6 +65,19 @@ func (f *foundSetup) newerThan() string {
 // a found setup waits for the repository agent.
 func (s *fileService) setup(ctx context.Context, req *connect.Request[web.RepositorySetupRequest]) (*connect.Response[web.RepositorySetupResponse], bool, error) {
 	first, found, err := s.repositorySetup(ctx, req, nil)
+	if err == nil && found == nil && req.Msg.Action == "" && req.Msg.Checkout.GetFolderId() != "" && s.importAssets != nil &&
+		first.Msg.State == "ready" && !first.Msg.SavedSetupDiffers && importscope.SetupProblem(first.Msg.Inventory) == "" {
+		if setupWaits(first.Msg) {
+			return first, agentBusy(first.Msg), nil
+		}
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupTime)
+		defer cancel()
+		waits, failure := s.applyImportResult(work, req.Msg.Checkout, first.Msg)
+		if failure != nil && connect.CodeOf(failure) != connect.CodeAborted {
+			first.Msg.SetupProblem = publicSentence(failure)
+		}
+		return first, waits, nil
+	}
 	if err != nil || found == nil || found.waits {
 		return first, found != nil && agentBusy(first.Msg), err
 	}
@@ -98,10 +112,75 @@ func (s *fileService) setup(ctx context.Context, req *connect.Request[web.Reposi
 	return again, found != nil && agentBusy(again.Msg), nil
 }
 
+// applyImportResult publishes only the reviewed assets. The current folder
+// still owns its branch, setup, test settings and trigger approvals. In
+// particular a later squash need not descend from this local commit.
+func (s *fileService) applyImportResult(ctx context.Context, ref *web.CheckoutRef, out *web.RepositorySetupResponse) (bool, error) {
+	var f foundSetup
+	var commit, source, path string
+	err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+		err := q.QueryRow(ctx, `SELECT v.repository_id,v.commit_id,o.verified_source,b.resolved_path
+ FROM verified_import_results v JOIN projects p ON p.id=v.project_id AND p.repository_id=v.repository_id
+ JOIN import_options o ON o.project_id=p.id
+ JOIN repository_imports i ON i.repository_id=p.repository_id AND i.folder_id=p.folder_id
+ JOIN repository_folders b ON b.id=p.folder_id AND b.machine_id=p.machine_id AND b.repository_id=p.repository_id
+ WHERE b.id=$1 AND b.machine_id=$2 AND i.state='ready' AND i.commit_id='' AND NOT v.applied
+ AND NOT p.deleted AND NOT p.archived AND p.import_status=$3 AND p.import_request_id IS NOT NULL`,
+			ref.GetFolderId(), out.MachineId, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&f.repo, &commit, &source, &path)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err == nil {
+			f.saw, err = readSetupRecords(ctx, q, f.repo, source)
+		}
+		return err
+	})
+	if err != nil || commit == "" || f.saw.works {
+		return f.saw.works, err
+	}
+	c := checkout{machineID: out.MachineId, path: path}
+	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
+		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupCommit: commit}}
+	})
+	if err != nil {
+		return false, err
+	}
+	inv := result.Reply.GetRepositoryScan()
+	if inv == nil || inv.Head != commit || inv.Source != source || !newSetup(inv, f.saw.object, f.saw.stale) || f.saw.loses(inv) {
+		return false, nil
+	}
+	return false, s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.hold(ctx, tx, c.machineID, source); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE verified_import_results SET applied=true WHERE repository_id=$1 AND commit_id=$2 AND NOT applied
+ AND EXISTS(SELECT 1 FROM projects p JOIN repository_folders b ON b.id=p.folder_id AND b.repository_id=p.repository_id
+ WHERE p.id=verified_import_results.project_id AND p.import_status=$3 AND NOT p.deleted AND NOT p.archived
+ AND b.id=$4 AND b.machine_id=$5 AND b.resolved_path=$6)`, f.repo, commit, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE), ref.GetFolderId(), c.machineID, c.path)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return setupChanged()
+		}
+		if err := s.importAssets(ctx, tx, f.repo, c.machineID, c.path, commit, inv.Design, inv.Screens, inv.AssetIndex); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE repository_imports SET
+ setup_design=coalesce((SELECT max(revision) FROM design_file_revisions WHERE repository_id=$1),0),
+ setup_mockups=coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$2),0)
+ WHERE repository_id=$1`, f.repo, "repository:"+f.repo)
+		if err != nil {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: f.repo, Change: store.Saved})
+	})
+}
+
 // setupRecords is everything that decides whether Studio can apply a setup by itself.
 type setupRecords struct {
 	folder, state, commit                          string
-	object, appliedCommit                          string
+	object, stale, appliedCommit                   string
 	design, mockups, appliedDesign, appliedMockups int64
 	guide, appliedGuide                            string
 	hasGuide                                       bool
@@ -113,7 +192,7 @@ type setupRecords struct {
 
 // readSetupRecords reads the records with one statement. The source is the one that the found setup names.
 func readSetupRecords(ctx context.Context, q machines.Querier, repo, source string) (r setupRecords, err error) {
-	err = q.QueryRow(ctx, `SELECT coalesce(i.folder_id,''),coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.setup_object,''),coalesce(i.setup_commit,''),
+	err = q.QueryRow(ctx, `SELECT coalesce(i.folder_id,''),coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.setup_object,''),coalesce(i.setup_stale_assets,''),coalesce(i.setup_commit,''),
  n.design,n.mockups,coalesce(i.setup_design,0),coalesce(i.setup_mockups,0),coalesce(u.body,''),coalesce(i.setup_guide,''),u.body IS NOT NULL,
  EXISTS(SELECT 1 FROM import_design_checkouts c JOIN projects p ON p.id=c.project_id JOIN import_options o ON o.project_id=p.id
   WHERE p.repository_id=$1 AND c.revision=n.design AND o.verified_source<>'' AND o.verified_source=$3),
@@ -123,7 +202,7 @@ func readSetupRecords(ctx context.Context, q machines.Querier, repo, source stri
  FROM (SELECT coalesce((SELECT max(revision) FROM design_file_revisions WHERE repository_id=$1),0) AS design,
   coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$2),0) AS mockups) n
  LEFT JOIN repository_imports i ON i.repository_id=$1 LEFT JOIN chat_read_ups u ON u.repository_id=$1`,
-		repo, "repository:"+repo, source, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&r.folder, &r.state, &r.commit, &r.object, &r.appliedCommit,
+		repo, "repository:"+repo, source, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&r.folder, &r.state, &r.commit, &r.object, &r.stale, &r.appliedCommit,
 		&r.design, &r.mockups, &r.appliedDesign, &r.appliedMockups, &r.guide, &r.appliedGuide, &r.hasGuide, &r.delivered, &r.works)
 	return r, err
 }
@@ -192,8 +271,8 @@ func (s *fileService) adoptSetup(ctx context.Context, found *foundSetup, out *we
 			return setupChanged()
 		}
 		// Only the guide of the setup counts as applied, so a guide that the owner wrote stays newer.
-		if _, err := tx.Exec(ctx, "UPDATE repository_imports SET setup_object=$5,setup_commit=commit_id,setup_design=$2,setup_mockups=$3,setup_guide=$4 WHERE repository_id=$1",
-			repo, design, mockups, guideMark(setupMemory(inv.Summary, inv.RepositoryGuide)), inv.SetupObject); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE repository_imports SET setup_object=$5,setup_stale_assets=$6,setup_commit=commit_id,setup_design=$2,setup_mockups=$3,setup_guide=$4 WHERE repository_id=$1",
+			repo, design, mockups, guideMark(setupMemory(inv.Summary, inv.RepositoryGuide)), inv.SetupObject, inv.StaleAssets); err != nil {
 			return err
 		}
 		return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repo, Change: store.Saved})

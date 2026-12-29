@@ -57,6 +57,7 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 		saved, err = selectDesign(ctx, q, t.repositoryID)
 		if err == nil {
 			file := designFile(saved.record)
+			file.Outdated = saved.outdated
 			if needsDesignValues(file) {
 				values, err := outsideDesign(ctx, s, work, "values", saved.number, func(ctx context.Context) ([]*webv1.DesignValue, error) {
 					return s.designValues(ctx, saved.place, file)

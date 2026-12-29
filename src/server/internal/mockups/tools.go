@@ -149,6 +149,21 @@ func screenFingerprint(screen *linkv1.MockScreenRecord, objects map[string]strin
 	return hash.Sum(nil)
 }
 
+type previewProblem struct{ detail string }
+
+func (p *previewProblem) Error() string { return p.detail }
+
+func previewFailure(failure *linkv1.CallError) *previewProblem {
+	name := failure.GetPreviewPath()
+	if !validPath(name) || len(name) > 240 {
+		return nil
+	}
+	if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		return &previewProblem{fmt.Sprintf("Commit the missing local preview file %q or correct its reference.", name)}
+	}
+	return &previewProblem{fmt.Sprintf("Check the local references in %q. Studio could not read them.", name)}
+}
+
 func (s *Service) resolveObjects(ctx context.Context, checkout place, commit string, paths []string) (map[string]string, error) {
 	objects := make(map[string]string, len(paths))
 	unique := make([]string, 0, len(paths))
@@ -167,13 +182,18 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 		}
 		batch := unique[:count]
 		resolved, err := s.call(ctx, checkout, machinecalls.Request{Call: &linkv1.MachineCall{
-			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch}},
+			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch, PreviewDependencies: true}},
 		}})
 		if err != nil {
 			return nil, err
 		}
-		if resolved.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
-			return nil, errMissingPath
+		if failure := resolved.Reply.GetError(); failure != nil {
+			if problem := previewFailure(failure); problem != nil {
+				return nil, problem
+			}
+			if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+				return nil, errMissingPath
+			}
 		}
 		values := resolved.Reply.GetResolveObjects().GetObjects()
 		if resolved.Reply.GetResolveObjects() == nil || len(values) != len(batch) {
@@ -213,7 +233,9 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
 	case errPencilChanged, errDrawingCopy, errDesignUnread, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
-		if !errors.Is(err, errDrawingMissing) {
+		if _, ok := err.(*previewProblem); ok {
+			kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
+		} else if !errors.Is(err, errDrawingMissing) {
 			return nil, publicError(err)
 		}
 	}
@@ -428,13 +450,23 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 		if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
 			return publicError(err)
 		}
-		if _, err := saveDesign(ctx, tx, c, d, nil); err != nil {
+		if _, err := saveDesign(ctx, tx, c, d, nil, index.Outdated); err != nil {
 			return publicError(err)
 		}
 	}
 	req := index.Mockups
 	if len(paths) == 0 && len(req.GetComponents()) == 0 {
-		return nil
+		// An empty revision retires the last preview when all pages went stale.
+		last, err := selectMock(ctx, tx, c.target.key(), "", 0)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if last.agent != "" || len(last.record.Screens)+len(last.record.Components) == 0 {
+			return nil
+		}
 	}
 	if req == nil {
 		req = &linkv1.RecordMocksRequest{Commit: head}
@@ -447,7 +479,10 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 	if err != nil {
 		return publicError(err)
 	}
-	objects, err := s.resolveObjects(ctx, c.place, head, checked)
+	var objects map[string]string
+	if len(checked) > 0 {
+		objects, err = s.resolveObjects(ctx, c.place, head, checked)
+	}
 	if err != nil {
 		return publicError(err)
 	}
