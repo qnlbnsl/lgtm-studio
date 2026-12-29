@@ -2,7 +2,43 @@
 
 This proposal was written on 2026-12-29.
 The first change upgrades OpenPencil to [0.19.0](https://github.com/open-pencil/open-pencil/releases/tag/v0.19.0).
-The shared sessions below are proposed work.
+The runner can now perform a subset of OpenPencil operations with the desktop closed.
+The live canvas, shared editing across different working folders and agent scheduling are proposed work.
+This first step covers part of [design procedures 3 and 11](2026-12-29-design-procedures.md).
+The server still checks access and routes calls. It does not run the editor or transfer the drawing for supported calls.
+The proposed desktop connection still needs a decision about direct transport.
+
+## What the first runner implementation does
+
+An operator can [install the optional helper](../../third_party/open-pencil/README.md#running-the-headless-editor-on-a-runner).
+When the runner advertises it, the server sends a tool call, the agent identity and the recorded path.
+The runner reads the current drawing and keeps a warm editor for that checkout and file.
+Each call has its own selection.
+The runner allows two editors across the machine and one operation per document at a time.
+An idle editor closes after two minutes.
+These limits apply to processes and calls. The scheduler still decides how many designers to launch.
+
+A write requires the version the agent inspected.
+The runner prepares a new snapshot locally.
+The server rechecks permission, checkout and revision before it asks the runner to commit.
+The runner checks the file again at save time.
+A repeated commit with the same call identifier receives its original receipt.
+The runner retains up to two uncommitted snapshots for up to two minutes.
+A restart drops these proposals. An accepted save is already on disk.
+
+The [runner test](../../src/runner/internal/serve/design_test.go) puts two edits against the same version through an in-memory service stream.
+It uses two actor identifiers and the actual OpenPencil helper.
+The first commit succeeds. The second participant reads the new version and retries after a conflict.
+A cold editor reopens both pages.
+The test performs that retry explicitly. Studio does not automatically replay an agent's intent.
+
+Supported calls exchange results and digests instead of transferring the drawing to the server.
+The runner still reads a whole file for each call and exports a whole file for each mutation.
+The desktop still uses its existing file editor.
+The [server's fallback](../../src/server/internal/mockups/design_session.go) covers tools the helper explicitly declines.
+Calling an unavailable runner or getting an uncertain result never triggers a second edit through the fallback.
+The current authorization rules still restrict designers to the same recorded checkout.
+The next step is to bind distinct authorized task checkouts to a shared drawing and measure two real agents, then add durable updates for the desktop.
 
 ## What a designer experiences
 
@@ -58,7 +94,7 @@ Never replay a stale file or recreate a deliberately deleted screen automaticall
 
 ## Implementation order and acceptance tests
 
-### 1. Prove unattended editing on one runner
+### 1. Complete the trial with two real agents on one runner
 
 Build an on-demand helper from the pinned editor core and collaboration package.
 Launch it from the Go runner with the same document tools and rendering dependencies as the tested build.

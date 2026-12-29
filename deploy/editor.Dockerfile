@@ -89,6 +89,14 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
     && find dist -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/editor-provenance/distribution.sha256 \
     && printf '%s\n' '{"upstream":"https://github.com/open-pencil/open-pencil","commit":"67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294"}' > /tmp/editor-provenance/source.json
 
+# Optional export for a runner with Node installed. Keep the website and server out of this target.
+FROM build AS worker-build
+COPY --from=openpencil_adapter session.mjs session.test.mjs build-session.sh /src/packages/mcp/
+RUN sh packages/mcp/build-session.sh /tmp/worker
+
+FROM scratch AS design-worker
+COPY --from=worker-build /tmp/worker/ /
+
 FROM docker.io/library/caddy@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83 AS caddy
 FROM bun AS runtime
 COPY --from=build /src/dist /srv/editor

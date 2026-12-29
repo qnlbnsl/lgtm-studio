@@ -3959,7 +3959,10 @@ The [live design editing proposal](specs/2026-12-29-live-design-editing.md) reco
 The desktop would draw the canvas locally. The runner would keep the shared document alive after the desktop closes.
 The design lead would coordinate agents through the board and ask about unresolved changes that break the design.
 The proposed trial starts with two editing agents per document.
-The OpenPencil upgrade includes a three-participant test in memory. The Studio integration remains planned.
+An optional OpenPencil helper runs on the runner with the desktop closed.
+It can serve two agent identities working in the same authorized checkout.
+The runner prepares the edit and saves it after Studio rechecks permission.
+The live desktop connection and the scheduling limit remain planned.
 
 What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the previous Studio pin.
 

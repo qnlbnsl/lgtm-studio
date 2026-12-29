@@ -36,3 +36,37 @@ The checks disregard new default values when comparing a reopened drawing with t
 ## Licences and build records
 
 The deployed image keeps the upstream licence, the generated dependency notices, the bundled font licences and the distribution checksums in `/usr/share/lgtm-editor-provenance`. [BUILD.md](BUILD.md) records the earlier plain pinned build and its source archive, source manifest, output and image identity. [Its frozen recipe](Dockerfile.editor) is retained with that record.
+
+## Running the headless editor on a runner
+
+This optional helper uses Node.js on the runner. The trial used Node.js 22.14.0 and 26.13.0 on Linux.
+The build exports the worker, layout engine, renderer, fonts and notices.
+Use the pinned editor build from the repository root.
+
+```sh
+source_ref=$(sed -n 's/^        openpencil: //p' deploy/compose.yaml)
+docker buildx build -f deploy/editor.Dockerfile --target design-worker \
+  --build-context "openpencil=$source_ref" \
+  --build-context integration=deploy/editor \
+  --build-context openpencil_adapter=deploy/openpencil-tools \
+  --output type=local,dest=out/design-worker third_party/open-pencil
+```
+
+Install the whole output folder together outside the checkout.
+Set `LGTM_OPENPENCIL_WORKER` in the runner's environment to the absolute path of `openpencil-worker.mjs`.
+Keep Node.js on the runner's executable search path.
+The runner starts the helper on demand without Docker.
+Omit the variable to keep the existing editor service.
+The website and operations outside the helper's supported set still need that service.
+
+The [worker](../../deploy/openpencil-tools/session.mjs) supports listing pages, inspecting layers and bounds, creating pages and shapes, editing properties, setting fill, stroke or corner radius, and deleting layers.
+Text creation, text edits, imports and rendering stay on the existing path.
+Each change is guarded by the version of the file that the agent read.
+A stale edit requires reading the current drawing and issuing a new operation.
+
+Run the two-actor test from the repository root against the exported helper.
+
+```sh
+LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs" \
+  go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
+```

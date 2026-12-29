@@ -308,6 +308,19 @@ func (c *Checkout) ReadFile(ctx context.Context, request *linkv1.ReadFile) (*Fil
 	if request.Commit != nil {
 		return c.readAtCommit(ctx, request)
 	}
+	return c.readWorkingFile(request)
+}
+
+// ReadDesign opens the whole drawing once, with the same path and size checks as ReadFile.
+// The 1 MiB limit on network chunks still applies to ReadFile.
+func (c *Checkout) ReadDesign(name string) (*FileRead, error) {
+	if err := ValidPath(name); err != nil {
+		return nil, err
+	}
+	return c.readWorkingFile(&linkv1.ReadFile{Path: name, Length: MaxDesignFileBytes})
+}
+
+func (c *Checkout) readWorkingFile(request *linkv1.ReadFile) (*FileRead, error) {
 	name, err := c.resolveFile(request.GetPath())
 	if err != nil {
 		return nil, err

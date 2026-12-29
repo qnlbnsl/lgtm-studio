@@ -92,6 +92,7 @@ type pencilOutput struct {
 	answer  *linkv1.OpenPencilResult
 	base    [sha256.Size]byte
 	updated []byte
+	commit  *linkv1.CommitDesign
 }
 
 func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designWork, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
@@ -128,6 +129,15 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 	}
 	out, err := outsideDesign(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
 		var output pencilOutput
+		if extension == ".fig" {
+			prepared, err := s.prepareDesign(ctx, c.place, design.name, in, req.GetBaseSha256())
+			if err != nil {
+				return output, err
+			}
+			if prepared != nil {
+				return *prepared, nil
+			}
+		}
 		var document []byte
 		answer := new(linkv1.OpenPencilResult)
 		if in.Operation == "call" {
@@ -164,7 +174,7 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		return &linkv1.CallToolResponse{}, nil
 	}
 	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}
-	if out.updated == nil {
+	if out.updated == nil && out.commit == nil {
 		return reply, nil
 	}
 
@@ -173,7 +183,13 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 	return link.FinalToolStep(ctx, func(ctx context.Context) link.ToolCompletion {
 		ctx, cancel := s.designContext(ctx, work)
 		defer cancel()
-		digest, status := s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
+		var digest []byte
+		var status int
+		if out.commit != nil {
+			digest, status = s.commitDesign(ctx, c.place, id, out.commit)
+		} else {
+			digest, status = s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
+		}
 		return func(tx *store.Tx) (*linkv1.CallToolResponse, error) {
 			switch status {
 			case http.StatusNoContent:

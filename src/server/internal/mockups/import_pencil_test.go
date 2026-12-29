@@ -237,6 +237,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=true"); err != nil {
 			return err
 		}
+		checkRunnerDesign(t, ctx, tx, s, machine, call, base)
 		edit := call("team", base)
 		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {
 			t.Fatal("Edit failed", edit)

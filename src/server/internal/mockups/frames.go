@@ -469,6 +469,11 @@ func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, ba
 		}}},
 		Upload: content,
 	})
+	expected := sha256.Sum256(content)
+	return designSaveResult(result, err, result.Reply.GetWriteFile().GetSha256(), expected[:])
+}
+
+func designSaveResult(result machinecalls.Result, err error, digest, expected []byte) ([]byte, int) {
 	if err != nil {
 		return nil, http.StatusBadGateway
 	}
@@ -478,9 +483,7 @@ func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, ba
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
 		return nil, http.StatusForbidden
 	}
-	digest := result.Reply.GetWriteFile().GetSha256()
-	expected := sha256.Sum256(content)
-	if result.EndError != nil || !bytes.Equal(digest, expected[:]) {
+	if result.EndError != nil || len(digest) != sha256.Size || !bytes.Equal(digest, expected) {
 		return nil, http.StatusBadGateway
 	}
 	return digest, http.StatusNoContent
