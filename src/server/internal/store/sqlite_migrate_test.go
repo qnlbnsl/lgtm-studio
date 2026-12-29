@@ -482,3 +482,33 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 		t.Fatal("an import project without a merge target was stored")
 	}
 }
+
+// The event of a stalled project is admitted, and the notifications of before stay with their attempts.
+func TestSQLiteMigrateStalledProjects(t *testing.T) {
+	t.Parallel()
+	db := openLocalDB(t, filepath.Join(t.TempDir(), "stalled.db"))
+	if err := db.Migrate(t.Context(), sqliteSchemaVersion(t, "notify", 2)); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(id string, event int) error {
+		_, err := db.sqlite.writer.Exec("INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at) VALUES (?, ?, ?, 'k', 't', 'r', lgtm_now())", id, event, id)
+		return err
+	}
+	if err := insert("old", 1); err != nil {
+		t.Fatal(err)
+	}
+	sqliteSchemaExec(t, db, "INSERT INTO notification_deliveries (notification_id, carrier, state, at) VALUES ('old', 1, 1, lgtm_now())")
+	if err := insert("early", 9); err == nil {
+		t.Fatal("The event was admitted before its migration.")
+	}
+	if err := db.Migrate(t.Context(), sqliteSchemaVersion(t, "notify", 3)); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert("stalled", 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert("late", 10); err == nil {
+		t.Fatal("An unknown event was admitted.")
+	}
+	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM notification_deliveries WHERE notification_id = 'old'")
+}
