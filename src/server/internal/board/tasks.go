@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -804,6 +805,11 @@ func readTaskResult(ctx context.Context, q querier, task taskRow) (*linkv1.ReadT
 		HandoffNote: task.HandoffNote,
 	}
 	if task.Outcome != nil {
+		evidence := &webv1.Task{}
+		if err := addTaskTestRuns(ctx, q, []string{task.ID}, map[string]*webv1.Task{task.ID: evidence}); err != nil {
+			return nil, err
+		}
+		result.AcceptedTestFailures = evidence.AcceptedTestFailures
 		outcome := linkv1.TaskOutcome(*task.Outcome)
 		result.Outcome = &outcome
 	}
@@ -1588,10 +1594,12 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 	}
 	if tested != nil {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
+INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms, accepted_failures, base_commit)
+ SELECT $1,id,$3,$4,CASE WHEN $5 THEN accepted_failures ELSE '[]' END,$6 FROM test_runs WHERE id=$2
 ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
+    accepted_failures=EXCLUDED.accepted_failures,base_commit=EXCLUDED.base_commit,
     test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms, admitted_at = clock_timestamp()`,
-			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
+			task.ID, tested.RunID, tested.TestMS, tested.WallMS, len(tested.Accepted) > 0, req.GetBaseCommit()); err != nil {
 			return nil, err
 		}
 	}
@@ -1895,17 +1903,20 @@ func addTaskTestRuns(ctx context.Context, q querier, ids []string, tasks map[str
 	if err != nil || !installed {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT task_id, run_id FROM test_task_runs WHERE task_id = ANY($1)`, ids)
+	rows, err := q.Query(ctx, `SELECT task_id, run_id,accepted_failures FROM test_task_runs WHERE task_id = ANY($1)`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var taskID, runID string
-		if err := rows.Scan(&taskID, &runID); err != nil {
+		var taskID, runID, accepted string
+		if err := rows.Scan(&taskID, &runID, &accepted); err != nil {
 			return err
 		}
 		tasks[taskID].TestRunId = &runID
+		if err := json.Unmarshal([]byte(accepted), &tasks[taskID].AcceptedTestFailures); err != nil {
+			return err
+		}
 	}
 	return rows.Err()
 }

@@ -64,13 +64,16 @@ func TestAskOwner(t *testing.T) {
 CREATE TABLE tasks (id text PRIMARY KEY, project_id text NOT NULL, sprint_id text NOT NULL, number integer NOT NULL DEFAULT 2,
     kind integer NOT NULL DEFAULT 1, state text NOT NULL DEFAULT 'queued', subject_task_id text, series_id text, round integer,
     classification_revision bigint NOT NULL DEFAULT 1);
-CREATE TABLE sprints (id text PRIMARY KEY, number integer NOT NULL);
+CREATE TABLE teams(id text,project_id text,sprint_ids text[],deleted boolean DEFAULT false);
+CREATE TABLE sprints (id text PRIMARY KEY, number integer NOT NULL, project_id text,phase_id text DEFAULT 'verify');
 INSERT INTO sprints VALUES ('sprint-1', 1);
 CREATE TABLE end_result_statements (project_id text NOT NULL, number integer NOT NULL, removed boolean NOT NULL DEFAULT false)`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-WITH task AS (INSERT INTO tasks VALUES ('task-1', $1, 'sprint-1')),
+WITH team AS (INSERT INTO teams VALUES ('team-1',$1,ARRAY['sprint-1'])),
+    sprint AS (UPDATE sprints SET project_id=$1),
+    task AS (INSERT INTO tasks VALUES ('task-1', $1, 'sprint-1')),
     review AS (INSERT INTO tasks (id, project_id, sprint_id, kind, subject_task_id) VALUES ('review-1', $1, 'sprint-1', 3, 'task-1'))
 INSERT INTO end_result_statements VALUES ($1, 2, false)`, f.project)
 		return err
@@ -214,6 +217,9 @@ INSERT INTO end_result_statements VALUES ($1, 2, false)`, f.project)
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, SameVendorReview: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if record := f.request(t, team); record.GetSprintId() != "sprint-1" || record.GetStatement() != 1 {
+		t.Fatal(record)
 	}
 	reviews.changed = true
 	f.answer(t, "changed", team, accept)

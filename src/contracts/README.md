@@ -536,3 +536,42 @@ Each entry in `links` names one unique `layer_name` on the page or one placed co
 The server saves each screen’s entire list together and returns the source and destination nodes in request order.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+### Import progress and deliverable numbers
+
+On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number and short title of each deliverable.
+Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
+An amendment names the original deliverable and keeps its own statement number for the decision.
+A request to use the same vendor for an import review names the submitted sprint and its statement.
+
+Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
+A review has one row per sprint, even when another reviewer must take over.
+Field 102 of `Agent` groups these rows in the review team.
+The agent that started the reviewer still controls its work.
+The drawing list names the team, the current state or page, and the number processed.
+A finished entry shows the most recent completion.
+Only a complete import finishes the delivery step.
+These rules apply in every deployment mode.
+
+### How the repository shows a finished import
+
+On 2026-12-29, link revision 9 gained three fields for import results.
+In every deployment mode, `ResolveObjects.preview_dependencies` includes local files in the digest of each preview page.
+The runner follows static references in pages, stylesheets and scripts without running the code.
+The setup records the dependencies and the Git object of each file.
+A missing file blocks delivery.
+The agent receives the repository path in `CallError.preview_path`.
+
+The runner checks the same files when it reads the setup.
+A missing or changed file leaves only the affected previews out of the restored record.
+The server compares `RepositoryInventory.stale_assets` separately from the setup file so it also notices a repair.
+The drawing depends on the design contract, tokens and other recorded inputs.
+The introduction and the navigation guide in the design folder describe how to review the product.
+Changes to those guides leave the drawing current.
+When a drawing input changes, the same drawing stays available with `DesignFile.outdated` set to true.
+The field `uncommitted` still describes changes to the drawing in the working folder.
+
+When a finished import stays on its branch, `RepositoryScan.setup_commit` reads the verified commit in the original repository.
+The server can then show the drawing and previews without switching branches or changing the working folder.
+A newer repository record takes precedence.
+The next delivery can still arrive as a squash.

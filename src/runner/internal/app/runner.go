@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -99,7 +100,8 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 	logger := newOutgoingLogger(opts.Stderr, filter)
 	folder, err := openState(opts)
 	if err != nil {
-		return joinFailure(logger, "state_open_failed", err.Error())
+		reportStateFailure(logger, "join_failed", err)
+		return err
 	}
 	defer func() {
 		if err := folder.Close(); err != nil && result == nil {
@@ -142,7 +144,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	logger := newOutgoingLogger(opts.Stderr, filter, capture.Handler())
 	folder, err := openState(opts)
 	if err != nil {
-		logger.Error("runner_start_failed", "message", err.Error())
+		reportStateFailure(logger, "runner_start_failed", err)
 		return 1
 	}
 	var outcome link.RunOutcome
@@ -708,7 +710,10 @@ func openState(opts Options) (*state.Folder, error) {
 		return nil, errors.New("The runner state folder path must be absolute.")
 	}
 	folder, err := state.Open(dir)
+	var refused *state.RefusedFolder
 	switch {
+	case errors.As(err, &refused):
+		return nil, refused
 	case errors.Is(err, state.ErrFolderLocked):
 		return nil, errors.New("Another runner is using the state folder.")
 	case err != nil:
@@ -716,6 +721,22 @@ func openState(opts Options) (*state.Folder, error) {
 	default:
 		return folder, nil
 	}
+}
+
+// reportStateFailure names a refused folder. The desktop reads the code, the folder and the
+// permissions of this record, and shows them to the person.
+func reportStateFailure(logger *slog.Logger, event string, err error) {
+	var refused *state.RefusedFolder
+	if !errors.As(err, &refused) {
+		logger.Error(event, "code", "state_open_failed", "message", err.Error())
+		return
+	}
+	details := []any{"code", "folder_refused", "message", "Another account owns, can open or can change a folder that this runner needs.",
+		"folder", refused.Path, "foreign", refused.Foreign}
+	if refused.Permissions != 0 {
+		details = append(details, "permissions", fmt.Sprintf("%03o", refused.Permissions))
+	}
+	logger.Error(event, details...)
 }
 
 func joinFailure(logger *slog.Logger, code, message string) error {

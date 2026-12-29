@@ -487,7 +487,7 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 		options["tools"] = []string{}
 	}
 	if s.setup.readOnly {
-		options["disallowedTools"] = claudePlanTools
+		options["disallowedTools"] = append(claudeHelperTools(), claudePlanTools...)
 	}
 	if tools := s.setup.Tools; tools != nil {
 		params["mcpServers"] = []any{map[string]any{

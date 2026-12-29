@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
 // TestPackOfAFailedFolderSaysWhichFault holds issue 2033: a test source is never packed from an
@@ -45,7 +46,22 @@ func TestPackOfAFailedFolderSaysWhichFault(t *testing.T) {
 		git(dir, "commit", "--quiet", "--allow-empty", "-m", message)
 		return dir, git(dir, "rev-parse", "HEAD")
 	}
-	_, first := repository("attached", "first")
+	dir, first := repository("attached", "first")
+	t.Run("comparison and project commits", func(t *testing.T) {
+		git(dir, "checkout", "-q", "-b", "work")
+		git(dir, "commit", "-q", "--allow-empty", "-m", "next")
+		head := git(dir, "rev-parse", "HEAD")
+		pack := &linkv1.PackTestSource{RunId: testActionRunID, ResolvedPath: dir, FirstCommit: &first, Branch: "work", FolderTarget: attachedForTest(&first), MergeTarget: "main"}
+		report := packCheckout(t.Context(), pack, heldSource{}, "")
+		if !validTestSourcePacked(report) || report.GetSource().GetCommit() != head || report.GetSource().GetBaseCommit() != first {
+			t.Fatal(report)
+		}
+		pack.MergeTarget, pack.Commit = "", first
+		report = packCheckout(t.Context(), pack, heldSource{}, "")
+		if !validTestSourcePacked(report) || report.GetSource().GetCommit() != first || report.GetSource().GetBaseCommit() != "" {
+			t.Fatal(report)
+		}
+	})
 	other, _ := repository("other", "another history")
 	plain := filepath.Join(base, "plain")
 	if err := os.Mkdir(plain, 0o700); err != nil {
@@ -85,3 +101,9 @@ func TestFileLabelsRefusalKeepsItsSentence(t *testing.T) {
 type refusingLabels struct{ err error }
 
 func (r refusingLabels) ApplyCommand(context.Context, *linkv1.FileLabels) error { return r.err }
+
+type heldSource struct{ testsource.Sender }
+
+func (heldSource) HasTestSource(context.Context, *linkv1.HasTestSourceRequest) (*linkv1.HasTestSourceResponse, error) {
+	return &linkv1.HasTestSourceResponse{Held: true}, nil
+}

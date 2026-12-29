@@ -430,6 +430,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool renewing_sign_in = 101;
    */
   renewingSignIn: boolean;
+
+  /**
+   * Independent import reviews form a separate team in the project tree.
+   * The assignment sprint identifies the row across changes of reviewer.
+   *
+   * @generated from field: string review_team_id = 102;
+   */
+  reviewTeamId: string;
 };
 
 /**

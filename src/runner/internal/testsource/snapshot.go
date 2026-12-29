@@ -62,6 +62,8 @@ type Options struct {
 
 // Source is one packed source. Remove deletes its archive.
 type Source struct {
+	// BaseCommit is the recorded worktree base used to calculate the diff.
+	BaseCommit string
 	// TreeID is the identifier of the packed tree.
 	TreeID string
 	// Commit is HEAD, or the named commit. Empty for a checkout without a commit.
@@ -99,7 +101,7 @@ func (s *Source) Remove() {
 // known (rule 54).
 func (s *Source) Message() *linkv1.TestSource {
 	message := &linkv1.TestSource{
-		TreeId: s.TreeID, WithChanges: s.WithChanges, Definition: s.Definition,
+		TreeId: s.TreeID, BaseCommit: s.BaseCommit, WithChanges: s.WithChanges, Definition: s.Definition,
 		Markers: append([]string(nil), s.Markers...), ChangedPathsKnown: s.ChangedPathsKnown,
 	}
 	if s.ChangedPathsKnown {
@@ -143,7 +145,8 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 	if err := pack(ctx, git, folder, opts, source); err != nil {
 		return nil, err
 	}
-	if source.ChangedPaths, source.DeletedPathIndices, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
+	source.BaseCommit = RecordedBase(ctx, folder, Options{Git: git})
+	if source.ChangedPaths, source.DeletedPathIndices, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.BaseCommit, source.TreeID); err != nil {
 		source.Remove()
 		return nil, err
 	}
@@ -256,20 +259,50 @@ func gitDir(ctx context.Context, git, folder string) (string, error) {
 	return dir, nil
 }
 
-// changedSinceBase returns the paths that differ between the recorded base of folder and tree,
-// sorted, the positions of deletions, and whether the diff is known. A missing base
-// or a change of more than 500 paths or 24 KiB of paths makes the diff unknown.
-func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, []uint32, bool, error) {
+// RecordedBase reads the runner's worktree marker. A missing or stale
+// marker provides no evidence for a comparison.
+func RecordedBase(ctx context.Context, folder string, opts Options) string {
+	git, err := opts.git()
+	if err != nil || folder == "" {
+		return ""
+	}
 	dir, err := gitDir(ctx, git, folder)
 	if err != nil {
-		return nil, nil, false, nil
+		return ""
 	}
 	data, err := os.ReadFile(filepath.Join(dir, baseFile))
 	base := strings.TrimSpace(string(data))
 	if err != nil || !validObject(base) {
-		return nil, nil, false, nil
+		return ""
 	}
-	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held == "" {
+	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held != base {
+		return ""
+	}
+	return base
+}
+
+// MergeBase pins a project comparison to the fork of the tested head and
+// its local target. Never fall back to the attached folder's own marker.
+func MergeBase(ctx context.Context, folder, head, target string, opts Options) string {
+	git, err := opts.git()
+	if err != nil || !validObject(head) {
+		return ""
+	}
+	tip, err := BranchCommit(ctx, folder, target, opts)
+	if err != nil {
+		return ""
+	}
+	out, err := runGit(ctx, git, folder, nil, nil, "merge-base", "--all", head, tip)
+	base := strings.TrimSpace(out)
+	if err != nil || !validObject(base) {
+		return ""
+	}
+	return base
+}
+
+// changedSinceBase returns all changed paths and the positions of deletions.
+func changedSinceBase(ctx context.Context, git, folder, base, tree string) ([]string, []uint32, bool, error) {
+	if base == "" {
 		return nil, nil, false, ctx.Err()
 	}
 	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, tree)

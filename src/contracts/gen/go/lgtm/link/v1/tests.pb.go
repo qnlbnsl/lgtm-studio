@@ -912,8 +912,10 @@ type TestSource struct {
 	// Zero-based positions in changed_paths that Git reports as deleted, in
 	// increasing order. An absent entry gives no evidence of deletion.
 	DeletedPathIndices []uint32 `protobuf:"varint,8,rep,packed,name=deleted_path_indices,json=deletedPathIndices,proto3" json:"deleted_path_indices,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Worktree starting commit or the merge base for a project run.
+	BaseCommit    string `protobuf:"bytes,9,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestSource) Reset() {
@@ -1000,6 +1002,13 @@ func (x *TestSource) GetDeletedPathIndices() []uint32 {
 		return x.DeletedPathIndices
 	}
 	return nil
+}
+
+func (x *TestSource) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
 }
 
 // ListTests asks a runner for the items of a suite. Done means the runner recorded the job, and
@@ -1448,7 +1457,11 @@ type PackTestSource struct {
 	// The saved checkout, which is an attached folder. The runner packs no source from a folder that
 	// fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
 	// TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
-	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	FolderTarget *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// Pack this exact commit instead of the branch head for a comparison run.
+	Commit string `protobuf:"bytes,6,opt,name=commit,proto3" json:"commit,omitempty"`
+	// For a project run, report the common ancestor with this target branch.
+	MergeTarget   string `protobuf:"bytes,7,opt,name=merge_target,json=mergeTarget,proto3" json:"merge_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1516,6 +1529,20 @@ func (x *PackTestSource) GetFolderTarget() *FolderTarget {
 		return x.FolderTarget
 	}
 	return nil
+}
+
+func (x *PackTestSource) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *PackTestSource) GetMergeTarget() string {
+	if x != nil {
+		return x.MergeTarget
+	}
+	return ""
 }
 
 // TestsListed reports one page of the items of a suite.
@@ -2019,7 +2046,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x15GetTestSourceResponse\x128\n" +
 	"\x06header\x18\x01 \x01(\v2\x1e.lgtm.link.v1.TestSourceHeaderH\x00R\x06header\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
-	"\x04part\"\xc5\x02\n" +
+	"\x04part\"\xe6\x02\n" +
 	"\n" +
 	"TestSource\x12\x17\n" +
 	"\atree_id\x18\x01 \x01(\tR\x06treeId\x12\x1b\n" +
@@ -2031,7 +2058,9 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"definition\x18\x06 \x01(\tH\x01R\n" +
 	"definition\x88\x01\x01\x12\x18\n" +
 	"\amarkers\x18\a \x03(\tR\amarkers\x120\n" +
-	"\x14deleted_path_indices\x18\b \x03(\rR\x12deletedPathIndicesB\t\n" +
+	"\x14deleted_path_indices\x18\b \x03(\rR\x12deletedPathIndices\x12\x1f\n" +
+	"\vbase_commit\x18\t \x01(\tR\n" +
+	"baseCommitB\t\n" +
 	"\a_commitB\r\n" +
 	"\v_definition\"\x8e\x03\n" +
 	"\tListTests\x12\x15\n" +
@@ -2078,13 +2107,15 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12/\n" +
 	"\x13budget_milliseconds\x18\x02 \x01(\rR\x12budgetMilliseconds\"$\n" +
 	"\vStopTestJob\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xde\x01\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x99\x02\n" +
 	"\x0ePackTestSource\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12?\n" +
-	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
+	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12\x16\n" +
+	"\x06commit\x18\x06 \x01(\tR\x06commit\x12!\n" +
+	"\fmerge_target\x18\a \x01(\tR\vmergeTargetB\x0f\n" +
 	"\r_first_commit\"\xf7\x01\n" +
 	"\vTestsListed\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +

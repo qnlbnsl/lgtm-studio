@@ -72,3 +72,28 @@ func TestSendMessageStatementReferences(t *testing.T) {
 		t.Errorf("The delivered text names a statement that the message does not name:\n%s", text)
 	}
 }
+
+func TestImportChatReference(t *testing.T) {
+	t.Parallel()
+	f := newActionsFixture(t)
+	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations()), "The Board schema could not migrate.")
+	lead := f.idleLead(t, f.connected)
+	work := board.New(f.db, nil, workflow.NewService(f.db))
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		_, err := work.WriteEndResult(ctx, tx, lead.agent, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "First"}, {Text: "Check every page."}}})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_request_id='import',import_deliverables='["First","Capture pages: both themes"]' WHERE id=$1`, lead.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE end_result_statements SET removed=true WHERE project_id=$1 AND number=1", lead.project); err != nil {
+			return err
+		}
+		line, err := statementReferenceLine(ctx, tx, lead.agent, 2)
+		if err == nil && !strings.Contains(line, "deliverable 2. Capture pages: Check every page.") {
+			t.Fatal(line)
+		}
+		return err
+	})
+}

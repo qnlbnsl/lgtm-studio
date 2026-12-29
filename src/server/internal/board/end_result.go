@@ -369,6 +369,15 @@ SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed O
 	for i, number := range numbers {
 		result.Numbers[i] = uint32(number)
 	}
+	deliverables, err := ImportDeliverables(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, number := range result.Numbers {
+		if d := deliverables[number]; d != nil {
+			result.Deliverables = append(result.Deliverables, d)
+		}
+	}
 	return result, nil
 }
 
@@ -815,6 +824,15 @@ FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
 	})
 	if err != nil || len(result.Statements) == 0 {
 		return result, err
+	}
+	deliverables, err := ImportDeliverables(ctx, q, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range result.Statements {
+		if d := deliverables[s.Number]; d != nil {
+			s.DeliverableNumber, s.DeliverableTitle = d.Number, d.Title
+		}
 	}
 	if len(scopes) > 0 {
 		choice, err := importscope.ReadChoice(ctx, q, projectID)

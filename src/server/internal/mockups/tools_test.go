@@ -2,10 +2,12 @@ package mockups
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 )
 
 func TestRecordPathsIncludeStatesAndComponents(t *testing.T) {
@@ -46,5 +48,21 @@ func TestScreenRevisionPreservesApprovalUntilChange(t *testing.T) {
 	rev, status = nextScreen(nil, false)
 	if rev != 1 || status != webv1.MockStatus_MOCK_STATUS_DRAFT {
 		t.Fatalf("new screen = %d, %v", rev, status)
+	}
+}
+
+func TestPreviewDependencyRefusalNamesTheFile(t *testing.T) {
+	t.Parallel()
+	const missing = "Commit the missing local preview file \"web/part.js\" or correct its reference."
+	s := New(Options{Machines: designMachineFunc(func(_ string, req machinecalls.Request) machinecalls.Result {
+		if !req.Call.GetResolveObjects().GetPreviewDependencies() {
+			t.Error("no dependency check")
+		}
+		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, PreviewPath: "web/part.js"}}}}
+	})})
+	_, err := s.resolveObjects(t.Context(), place{checkout: "/repo"}, strings.Repeat("a", 40), []string{"web/page.html"})
+	reply, e := toolRefusal(err)
+	if e != nil || reply.GetRefusal().GetSentence() != missing {
+		t.Fatal(reply, e)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -86,9 +87,16 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	}
 	designFile := design.record.GetFile()
 	if design.record != nil {
+		design.record.SourcePaths = slices.DeleteFunc(design.record.SourcePaths, importpaths.DesignGuide)
 		paths, err := designPaths(design.record)
 		assets = append(assets, paths...)
-		if err != nil || !s.importObjectsMatch(ctx, p, design.record.Commit, inv.Head, paths) {
+		if err == nil {
+			err = s.checkImportObjects(ctx, p, design.record.Commit, inv.Head, paths)
+		}
+		if problem, ok := err.(*previewProblem); ok {
+			return "", problem.Error(), nil
+		}
+		if err != nil {
 			return "", "Include the recorded design and its supporting sources unchanged in the import commit.", nil
 		}
 	}
@@ -125,7 +133,13 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		}
 		paths, err := mockPaths(mock.record)
 		assets = append(assets, paths...)
-		if err != nil || !s.importObjectsMatch(ctx, p, mock.record.Commit, inv.Head, paths) {
+		if err == nil {
+			err = s.checkImportObjects(ctx, p, mock.record.Commit, inv.Head, paths)
+		}
+		if problem, ok := err.(*previewProblem); ok {
+			return "", problem.Error(), nil
+		}
+		if err != nil {
 			return "", "Integrate the recorded mockup pages and states into the import branch before delivery.", nil
 		}
 	}
@@ -190,6 +204,9 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 			return "", "", err
 		}
 		saved, err := s.call(ctx, p, request)
+		if problem := previewFailure(saved.Reply.GetError()); problem != nil {
+			return "", problem.Error(), nil
+		}
 		commit := saved.Reply.GetCommitSetup().GetCommit()
 		if err != nil || !validCommit(commit) {
 			return "", "Studio could not commit .lgtm/studio.json. Check the runner version, Git identity and import worktree before retrying.", nil
@@ -211,7 +228,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if err != nil {
 		return "", "", err
 	}
-	if direct && !bytes.Equal(inv.AssetIndex, index) {
+	if direct && (inv.StaleAssets != "" || !bytes.Equal(inv.AssetIndex, index)) {
 		return "", "Recheck the current design sources and interactive preview files. Their saved index is missing or stale.", nil
 	}
 	if direct {
@@ -234,25 +251,33 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 			return "", "A recorded mockup path is missing from the setup screens.", nil
 		}
 	}
+	if direct {
+		_, err = tx.Exec(ctx, `INSERT INTO verified_import_results(repository_id,project_id,commit_id) VALUES($1,$2,$3)
+   ON CONFLICT(repository_id) DO UPDATE SET project_id=excluded.project_id,commit_id=excluded.commit_id,applied=false
+   WHERE verified_import_results.commit_id<>excluded.commit_id OR verified_import_results.project_id<>excluded.project_id`, repo, project, inv.Head)
+		if err != nil {
+			return "", "", err
+		}
+	}
 	return inv.Head, "", nil
 }
 
-func (s *Service) importObjectsMatch(ctx context.Context, p place, before, after string, paths []string) bool {
+func (s *Service) checkImportObjects(ctx context.Context, p place, before, after string, paths []string) error {
 	if len(paths) == 0 {
-		return true
+		return nil
 	}
-	a, err := s.resolveObjects(ctx, p, before, paths)
+	current, err := s.resolveObjects(ctx, p, after, paths)
+	if err != nil || before == after {
+		return err
+	}
+	recorded, err := s.resolveObjects(ctx, p, before, paths)
 	if err != nil {
-		return false
+		return err
 	}
-	b, err := s.resolveObjects(ctx, p, after, paths)
-	if err != nil {
-		return false
-	}
-	for path, hash := range a {
-		if b[path] != hash {
-			return false
+	for _, name := range paths {
+		if current[name] != recorded[name] {
+			return &previewProblem{fmt.Sprintf("The recorded file %q or a local dependency changed. Check it and record the current version before delivery.", name)}
 		}
 	}
-	return true
+	return nil
 }

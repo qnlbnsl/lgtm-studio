@@ -23,7 +23,11 @@ import (
 
 func newTaskGate(t *testing.T, kind linkv1.TaskKind) (*fixture, *linkv1.TestSource, *linkv1.FinishTaskRequest, func() error) {
 	t.Helper()
-	f := newFixture(t, "test_pool_gate")
+	return taskGateFixture(t, newFixture(t, "test_pool_gate"), kind)
+}
+
+func taskGateFixture(t *testing.T, f *fixture, kind linkv1.TaskKind) (*fixture, *linkv1.TestSource, *linkv1.FinishTaskRequest, func() error) {
+	t.Helper()
 	if err := f.store.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		agents.Migrations(), board.Migrations(), workflow.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
@@ -45,13 +49,13 @@ VALUES ($1, $2, $3, 'Builder', 'claude', 3, 'idle', $4, $5, NULL, 1, true, 1, 1,
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sprints
 (id, project_id, repository_id, number, name, goal, priority, phase_id, lane, rank, depends_on, plan, workflow_sha256, last_task_number)
-VALUES ($1, $2, $3, 1, 'Sprint', 'Build', 1, 'build', 1, 1, '{}', '', $4, 1)`, sprintID, f.project, f.repository, sum); err != nil {
+VALUES ($1, $2, $3, 1, 'Sprint', 'Build', 1, 'build', 1, 1, $5, '', $4, 1)`, sprintID, f.project, f.repository, sum, []string{}); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO tasks
 (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner)
-VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, '{}', '{}', '', 1, 'claimed', $5, false)`,
-			taskID, f.project, sprintID, int32(kind), workerID)
+VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, $6, $6, '', 1, 'claimed', $5, false)`,
+			taskID, f.project, sprintID, int32(kind), workerID, []string{})
 		return err
 	})
 	b := board.New(f.store, nil, nil)

@@ -479,3 +479,36 @@ func TestSavedExtrasNeedACurrentConfirmation(t *testing.T) {
 		waits("An ended import")
 	})
 }
+
+func TestImportDeliverableIdentity(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.write("match chat and pending approvals", func(ctx context.Context, tx *store.Tx) error {
+			write := func(req *link.WriteEndResultRequest) *link.WriteEndResultResult {
+				result, err := f.board.WriteEndResult(ctx, tx, lead, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			result := write(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{addition("Record drawings: all pages."), addition("Capture dialogs: both themes.")}})
+			if len(result.Deliverables) != 3 || result.Deliverables[2].Title != "Capture dialogs" {
+				t.Fatal(result)
+			}
+			result = write(&link.WriteEndResultRequest{RemoveNumbers: []uint32{2}})
+			er, err := loadEndResult(ctx, tx, "p1")
+			if err != nil {
+				return err
+			}
+			if len(result.Deliverables) != 2 || !er.Statements[1].Removed || er.Statements[1].DeliverableTitle != "Record drawings" {
+				t.Fatal(result, er)
+			}
+			d := result.Deliverables[1]
+			if d.Statement != 3 || d.Number != 3 || er.Statements[2].DeliverableNumber != 3 || er.Statements[2].DeliverableTitle != d.Title || d.Title != "Capture dialogs" {
+				t.Fatal(result, er)
+			}
+			return nil
+		})
+	})
+}

@@ -27,7 +27,7 @@ const (
 
 // The stand-ins of what a setup writes and of the imports that recorded it.
 const (
-	appliedColumns = `setup_object text NOT NULL DEFAULT '',setup_commit text NOT NULL DEFAULT '',setup_design bigint NOT NULL DEFAULT 0,
+	appliedColumns = `setup_stale_assets text NOT NULL DEFAULT '',setup_object text NOT NULL DEFAULT '',setup_commit text NOT NULL DEFAULT '',setup_design bigint NOT NULL DEFAULT 0,
  setup_mockups bigint NOT NULL DEFAULT 0,setup_guide text NOT NULL DEFAULT ''`
 	newDesign  = "INSERT INTO design_file_revisions SELECT 'r',coalesce(max(revision),0)+1 FROM design_file_revisions"
 	newMockups = "INSERT INTO mockup_revisions SELECT 'repository:r',coalesce(max(revision),0)+1 FROM mockup_revisions"
@@ -88,6 +88,7 @@ func newSetupFixture(t *testing.T, db *store.Store) *setupFixture {
 		`INSERT INTO machines VALUES('m'),('m2')`,
 		`CREATE TABLE chat_read_ups(repository_id text PRIMARY KEY,body text)`,
 		recordTables[0], recordTables[1], recordTables[2], recordTables[3],
+		`CREATE TABLE verified_import_results(repository_id text PRIMARY KEY,project_id text,commit_id text,applied boolean DEFAULT false)`,
 		`INSERT INTO repositories(id,name,main_branch,remote) VALUES('r','Shop','main','')`,
 		`INSERT INTO repository_folders VALUES('f','r','m','/shop')`,
 	} {
@@ -709,5 +710,83 @@ func TestSetupOfASlowerCloneIsNotApplied(t *testing.T) {
 		if commit := f.text("SELECT setup_commit FROM repository_imports"); commit != setupLater {
 			t.Fatal(commit)
 		}
+	})
+}
+
+func TestFinishedImportOnItsOwnBranch(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+
+		f.exec("INSERT INTO verified_import_results(repository_id,project_id,commit_id) VALUES ('r','import',$1)", setupLater)
+		f.exec("INSERT INTO import_options VALUES ('import',$1)", setupHead)
+		f.exec("INSERT INTO chat_read_ups VALUES ('r','The guide.')")
+		scan := f.machines.answer
+		f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
+			if commit := call.req.Call.GetRepositoryScan().GetSetupCommit(); commit != "" {
+				if commit != setupLater || call.req.Call.CheckoutPath != "/shop" || call.req.Call.Changes {
+					t.Fatalf("wrong call %v", call.req.Call)
+				}
+				inv := &web.RepositoryInventory{Head: commit, Source: setupHead, Summary: "Shop", RepositoryGuide: "The guide.", SetupObject: setupEdited, Design: "design/shop.fig", Screens: []string{"shop.html"}, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID}
+				return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
+			}
+			return scan(call)
+		}
+		f.edit(func(inv *web.RepositoryInventory) {
+			*inv = web.RepositoryInventory{Head: setupHead, Branch: "main", Changed: true, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		})
+		f.exec("UPDATE projects SET import_status=3")
+		f.read("f")
+		f.wantApplied()
+		f.exec("UPDATE projects SET import_status=2")
+		f.exec("UPDATE chat_read_ups SET body='An edit.'")
+		f.read("f")
+		f.wantApplied()
+		f.exec("UPDATE chat_read_ups SET body='The guide.'")
+		f.exec(newMockups)
+		f.read("f")
+		f.wantApplied()
+		f.exec("DELETE FROM mockup_revisions")
+		for range 2 {
+			got := f.read("f")
+			if got.Inventory.Head != setupHead || got.Inventory.Branch != "main" || !got.Inventory.Changed || got.Commit != "" || got.SetupProblem != "" {
+				t.Fatal(got)
+			}
+			f.wantApplied("/shop b")
+		}
+		f.edit(func(inv *web.RepositoryInventory) {
+			inv.Head, inv.Summary, inv.SetupObject, inv.Source, inv.RepositoryGuide = setupFile, "Shop", setupEdited, setupHead, "The guide."
+			inv.Design = "design/shop.fig"
+			inv.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
+		})
+		f.read("f")
+		f.wantApplied("/shop b", "/shop 1")
+	})
+}
+
+func TestSetupRechecksAssetsWhenTheSetupFileIsUnchanged(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.read("f")
+		f.contains = []string{setupHead}
+		f.files.SetImportDefinitions(func(context.Context, string, string, string, string) (uint32, []string, error) {
+			t.Error("a preview change restaged the repository definitions")
+			return 0, nil, nil
+		})
+		f.files.SetRegisterTests(func(context.Context, *store.Tx, string, string) error {
+			t.Error("a preview change registered tests")
+			return nil
+		})
+		f.edit(func(inv *web.RepositoryInventory) {
+			inv.Head, inv.StaleAssets = setupLater, setupEdited
+			inv.TestDefinition = proto.String("changed")
+		})
+		f.read("f")
+		f.read("f")
+		f.wantApplied("/shop a", "/shop b")
+		f.contains = append(f.contains, setupLater)
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.StaleAssets = setupFile, "" })
+		f.read("f")
+		f.wantApplied("/shop a", "/shop b", "/shop 1")
 	})
 }

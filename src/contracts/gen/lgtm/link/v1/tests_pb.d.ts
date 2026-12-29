@@ -386,6 +386,13 @@ export declare type TestSource = Message<"lgtm.link.v1.TestSource"> & {
    * @generated from field: repeated uint32 deleted_path_indices = 8;
    */
   deletedPathIndices: number[];
+
+  /**
+   * Worktree starting commit or the merge base for a project run.
+   *
+   * @generated from field: string base_commit = 9;
+   */
+  baseCommit: string;
 };
 
 /**
@@ -710,6 +717,20 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * Pack this exact commit instead of the branch head for a comparison run.
+   *
+   * @generated from field: string commit = 6;
+   */
+  commit: string;
+
+  /**
+   * For a project run, report the common ancestor with this target branch.
+   *
+   * @generated from field: string merge_target = 7;
+   */
+  mergeTarget: string;
 };
 
 /**

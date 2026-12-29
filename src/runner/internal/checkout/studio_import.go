@@ -31,6 +31,7 @@ const importBranch = "lgtm-studio-import"
 type setupDocument struct {
 	ActionTriggers []*web.StudioActionTrigger `json:"actionTriggers,omitempty"`
 
+	Loads    previewFiles      `json:"loads,omitempty"`
 	Objects  map[string]string `json:"objects,omitempty"`
 	Deferred []string          `json:"deferred,omitempty"`
 	Index    json.RawMessage   `json:"assets,omitempty"`
@@ -77,6 +78,21 @@ func screenName(name string) bool {
 	return ext == ".html" || ext == ".htm"
 }
 
+// SetupAt reads a verified import even when the local branch moved or its
+// worktree was removed. The opened checkout, index and refs stay untouched.
+func (c *Checkout) SetupAt(ctx context.Context, commit string) (*web.RepositoryInventory, error) {
+	if !validObjectName(commit) {
+		return nil, notFound()
+	}
+	id, ok := c.resolveCommit(ctx, commit)
+	if !ok || id != commit {
+		return nil, notFound()
+	}
+	inv := &web.RepositoryInventory{Head: id}
+	c.readSetup(ctx, inv)
+	return inv, nil
+}
+
 // ImportTestDefinition never follows working-tree files or runs a command from the repository.
 func (c *Checkout) ImportTestDefinition(ctx context.Context, head string) *string {
 	if !validObjectName(head) {
@@ -115,7 +131,7 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	// component so a symlink or submodule at .lgtm cannot look empty.
 	tree := inv.Head
 	for _, name := range strings.Split(setupPath, "/") {
-		entry, code, err := gitRun(ctx, c.git, c.Path, nil, 512, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", tree, "--", name)
+		entry, code, err := gitRun(ctx, c.git, c.Path, nil, 512, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", "--full-tree", tree, "--", name)
 		if err != nil || code != 0 {
 			return unreadable
 		}
@@ -136,7 +152,7 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 		}
 		tree = fields[2]
 	}
-	b, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "cat-file", "blob", tree)
+	b, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "--no-replace-objects", "cat-file", "blob", tree)
 	if err != nil || code != 0 {
 		return unreadable
 	}
@@ -226,8 +242,13 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Choose a tracked design or screen and a shorter summary.")
 		}
 	}
-	if automatic && (req.RequireGuide || len(req.AssetPaths) > 0) {
-		paths := slices.Clone(req.AssetPaths)
+	if !edit && (req.RequireGuide || len(req.AssetPaths) > 0 || len(req.Screens) > 0 || req.Design != "") {
+		paths := append(slices.Clone(req.AssetPaths), req.Screens...)
+		if req.Design != "" {
+			paths = append(paths, req.Design)
+		}
+		slices.Sort(paths)
+		paths = slices.Compact(paths)
 		if req.RequireGuide {
 			paths = append(paths, guideFile)
 		}
@@ -240,6 +261,11 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 				return nil, readOnly()
 			}
 		}
+		files, err := c.previewFiles(ctx, req.Head, paths, objects)
+		if err != nil {
+			return nil, err
+		}
+		d.Loads = files
 		d.Objects = objects
 		d.Index = req.AssetIndex
 		d.Deferred = req.DeferredParts

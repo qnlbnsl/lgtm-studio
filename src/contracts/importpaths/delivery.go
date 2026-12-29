@@ -28,3 +28,10 @@ func Deliverable(name string) bool {
 func DeliveryPaths() string {
 	return strings.Join(deliveryFolders, ", ") + " and the individual files " + strings.Join(deliveryFiles, ", ")
 }
+
+// DesignGuide identifies the design folder's introduction and navigation
+// reference. They describe how to review the product, independently of its
+// drawing, design contract and tokens.
+func DesignGuide(name string) bool {
+	return name == "design/README.md" || name == "design/flows.md"
+}

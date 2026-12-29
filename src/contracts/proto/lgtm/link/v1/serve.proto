@@ -258,6 +258,8 @@ message CallError {
   // The name of a file that the runner left beside the target of a refused write. It holds an edit that
   // another program saved during the write. Empty otherwise.
   string kept_file = 200;
+  // The repository-relative file the agent must restore or correct for a preview.
+  string preview_path = 201;
 }
 
 // CallErrorKind is the fixed kind of a failed call.
@@ -1118,6 +1120,8 @@ message ResolveObjects {
   string commit = 1;
   // The paths, at most 600.
   repeated string paths = 2;
+  // For a preview page, return a digest of the page and its local dependencies.
+  bool preview_dependencies = 3;
 }
 
 // ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
@@ -1293,6 +1297,8 @@ message RepositoryScan {
   bool import_snapshot = 2;
   // Refuse the scan as changed when the checkout's branch does not contain this commit.
   string contains_commit = 283;
+  // Read only the saved setup at this exact local commit, without switching branches.
+  string setup_commit = 284;
 }
 
 // CommitSetup is limited to the versioned Studio document.

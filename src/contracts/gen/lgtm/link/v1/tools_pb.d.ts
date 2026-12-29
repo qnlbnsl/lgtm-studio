@@ -47,7 +47,7 @@ import type { ImportPreviewFailure } from "../../v1/preview_pb.js";
 import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
-import type { PostStatus } from "../../v1/work_pb.js";
+import type { AcceptedTestFailure, PostStatus } from "../../v1/work_pb.js";
 import type { ImportPart, RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
@@ -3557,6 +3557,13 @@ export declare type ReadTaskResult = Message<"lgtm.link.v1.ReadTaskResult"> & {
    * @generated from field: optional uint32 next_scope_after = 13;
    */
   nextScopeAfter?: number | undefined;
+
+  /**
+   * Studio's comparison of this task with its starting commit.
+   *
+   * @generated from field: repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 14;
+   */
+  acceptedTestFailures: AcceptedTestFailure[];
 };
 
 /**
@@ -3706,6 +3713,13 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: bool uncommitted_changes = 151;
    */
   uncommittedChanges: boolean;
+
+  /**
+   * The worktree's recorded starting commit, supplied only by the runner.
+   *
+   * @generated from field: string base_commit = 152;
+   */
+  baseCommit: string;
 };
 
 /**
@@ -4275,6 +4289,13 @@ export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultR
    * @generated from field: repeated string owner_decides = 4;
    */
   ownerDecides: string[];
+
+  /**
+   * Use these stable numbers and titles in messages about import approvals.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportDeliverable deliverables = 5;
+   */
+  deliverables: ImportDeliverable[];
 };
 
 /**
@@ -4282,6 +4303,34 @@ export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultR
  * Use `create(WriteEndResultResultSchema)` to create a new message.
  */
 export declare const WriteEndResultResultSchema: GenMessage<WriteEndResultResult>;
+
+/**
+ * ImportDeliverable identifies the work a statement proposes or amends.
+ *
+ * @generated from message lgtm.link.v1.ImportDeliverable
+ */
+export declare type ImportDeliverable = Message<"lgtm.link.v1.ImportDeliverable"> & {
+  /**
+   * @generated from field: uint32 statement = 1;
+   */
+  statement: number;
+
+  /**
+   * @generated from field: uint32 number = 2;
+   */
+  number: number;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportDeliverable.
+ * Use `create(ImportDeliverableSchema)` to create a new message.
+ */
+export declare const ImportDeliverableSchema: GenMessage<ImportDeliverable>;
 
 /**
  * MoveProjectRequest moves the project between project phases by a move that the workflow gives

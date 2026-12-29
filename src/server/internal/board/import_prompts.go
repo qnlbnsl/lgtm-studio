@@ -123,6 +123,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 func importOpening(ctx context.Context, q querier, stage stageRow, goal string) (string, error) {
 	var b strings.Builder
 	b.WriteString(importPathBrief)
+	b.WriteString("Use the deliverable number and short title together in chat and approval requests. Use the deliverables from write_end_result. An amendment keeps the original deliverable number. Never renumber a list.\n")
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}

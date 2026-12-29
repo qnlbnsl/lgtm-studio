@@ -186,7 +186,7 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["settingSources"] = []any{"user"}
 		}
 		if start.GetHarness() == "claude" && start.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["disallowedTools"] = []any{"ExitPlanMode", "EnterPlanMode"}
+			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["disallowedTools"] = []any{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage", "ExitPlanMode", "EnterPlanMode"}
 		}
 	}
 	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": meta}

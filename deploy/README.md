@@ -101,9 +101,18 @@ On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
 on its own. When such a restart fails, for example because the computer ran out
-of memory, Docker does not try again, and the container stays down. Run
-`systemctl --user restart lgtm-stack.service` to bring the stack back. The
-restart creates the containers again and keeps the data.
+of memory, Docker does not try again. The service `lgtm-stack-recover.service`
+then starts the container again. It looks at every container of the stack every
+15 seconds. When a start fails, it waits longer before the next try, up to 10
+minutes. It also connects a container to a network that Docker dropped after
+the failed restart. It never removes, creates or restarts a container, and it
+changes no data. A container that you stopped by hand stays stopped, and so
+does a stack that you stopped.
+
+The recovery runs only while `lgtm-stack.service` runs. It cannot bring back a
+container or a network that was removed. Run
+`systemctl --user restart lgtm-stack.service` in that case. The restart creates
+the containers again and keeps the data.
 
 The everyday stack answers over Hypertext Transfer Protocol (HTTP) on the
 loopback port 8790 and over HTTP Secure (HTTPS) on the loopback port 8791. The
@@ -168,7 +177,8 @@ The images are tagged `lgtm-stack`, so a test run that builds the tag `local`
 does not change them.
 
 Read the service's starts and stops with
-`journalctl --user -u lgtm-stack.service`. Read a container's output with
+`journalctl --user -u lgtm-stack.service`. Read each failure and each try of
+the recovery with `journalctl --user -u lgtm-stack-recover.service`. Read a container's output with
 `docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
 stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in

@@ -181,7 +181,7 @@ func (d *diagnostics) joinFailureCode() string {
 	defer d.mu.Unlock()
 	for _, entry := range d.entries {
 		switch entry.Code {
-		case "state_open_failed", "store_failed", "identity_save_failed", "join_timeout", "join_failed",
+		case "state_open_failed", "folder_refused", "store_failed", "identity_save_failed", "join_timeout", "join_failed",
 			"frame_debug_enabled", "invalid_reply", "token_unknown", "token_refused", "origin_mismatch",
 			"invalid_token", "server_key_mismatch":
 			return entry.Code
