@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -26,12 +27,16 @@ type stallState struct {
 	Cause              webv1.StalledWorkCause
 	Action             webv1.StalledWorkAction
 	Agent, ActionAgent string
+	// Revision names the assignment of the work and the starts of both agents.
+	Revision string
 }
 
 // stallPlace is where a stalled piece of work belongs.
 type stallPlace struct {
 	Kind, ProjectLead, Team, Worker, Task, Sprint, Title string
 	TaskKind                                             int32
+	// Assignment counts the assignments of a task or the submissions of a sprint.
+	Assignment int64
 }
 
 func (p stallPlace) review() bool {
@@ -59,12 +64,14 @@ SELECT p.lead_agent_id, coalesce(tm.id, ''), coalesce(CASE
     WHEN $1 = 'review' THEN (SELECT r.worker_id FROM import_reviews r WHERE r.sprint_id = s.id
         AND r.submission = (SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id = s.id AND o.phase_id = 'collect'))
     WHEN $1 = 'lead' THEN CASE WHEN s.phase_id = 'queued' THEN p.lead_agent_id ELSE coalesce(tm.id, p.lead_agent_id) END
-    ELSE a.id END, ''), coalesce(t.id, ''), coalesce(s.id, ''), coalesce(t.title, s.name, p.name), coalesce(t.kind, 0)
+    ELSE a.id END, ''), coalesce(t.id, ''), coalesce(s.id, ''), coalesce(t.title, s.name, p.name), coalesce(t.kind, 0),
+    CASE $1 WHEN 'task' THEN (SELECT coalesce(max(e.number), 0) FROM task_events e WHERE e.task_id = t.id AND e.kind IN (3, 4, 8))
+        WHEN 'review' THEN (SELECT coalesce(max(o.number), 0) FROM sprint_outputs o WHERE o.sprint_id = s.id AND o.phase_id = 'collect') ELSE 0 END
 FROM projects p LEFT JOIN tasks t ON $1 = 'task' AND t.id = $2
 LEFT JOIN sprints s ON s.id = CASE WHEN $1 IN ('lead', 'review') THEN $2 ELSE t.sprint_id END
 LEFT JOIN teams tm ON NOT tm.deleted AND s.id = ANY(tm.sprint_ids)
 LEFT JOIN agents a ON $1 IN ('import', 'start') AND a.id = $2
-WHERE p.id = coalesce(t.project_id, s.project_id, a.project_id)`, kind, id).Scan(&p.ProjectLead, &p.Team, &p.Worker, &p.Task, &p.Sprint, &p.Title, &p.TaskKind)
+WHERE p.id = coalesce(t.project_id, s.project_id, a.project_id)`, kind, id).Scan(&p.ProjectLead, &p.Team, &p.Worker, &p.Task, &p.Sprint, &p.Title, &p.TaskKind, &p.Assignment)
 	return p, err
 }
 
@@ -101,6 +108,17 @@ func (a stallAgent) cause(lead bool) webv1.StalledWorkCause {
 
 // stallStateOf reads why the work of a key stands still, and what helps.
 func (s *Service) stallStateOf(ctx context.Context, q machines.Querier, key string, now time.Time) (stallState, stallPlace, error) {
+	st, place, err := s.readStallState(ctx, q, key, now)
+	if err != nil {
+		return st, place, err
+	}
+	var start, actionStart string
+	err = q.QueryRow(ctx, "SELECT coalesce((SELECT start_id FROM agents WHERE id = $1), ''), coalesce((SELECT start_id FROM agents WHERE id = $2), '')", st.Agent, st.ActionAgent).Scan(&start, &actionStart)
+	st.Revision = fmt.Sprintf("%d/%s/%s/%s/%s", place.Assignment, st.Agent, start, st.ActionAgent, actionStart)
+	return st, place, err
+}
+
+func (s *Service) readStallState(ctx context.Context, q machines.Querier, key string, now time.Time) (stallState, stallPlace, error) {
 	st := stallState{Cause: webv1.StalledWorkCause_STALLED_WORK_CAUSE_OTHER, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE}
 	place, err := readStallPlace(ctx, q, key)
 	if err != nil {
@@ -184,8 +202,8 @@ func (s *Service) canResumeNow(ctx context.Context, q machines.Querier, id strin
 func saveStallState(ctx context.Context, tx *store.Tx, key string, st stallState) error {
 	var project string
 	err := tx.QueryRow(ctx, `
-UPDATE stalled_work SET cause = $2, action = $3, agent_id = NULLIF($4, ''), action_agent_id = NULLIF($5, '')
-WHERE work_key = $1 RETURNING project_id`, key, int32(st.Cause), int32(st.Action), st.Agent, st.ActionAgent).Scan(&project)
+UPDATE stalled_work SET cause = $2, action = $3, agent_id = NULLIF($4, ''), action_agent_id = NULLIF($5, ''), revision = $6
+WHERE work_key = $1 RETURNING project_id`, key, int32(st.Cause), int32(st.Action), st.Agent, st.ActionAgent, st.Revision).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -257,8 +275,7 @@ func (s *Service) actOnStall(ctx context.Context, tx *store.Tx, req *webv1.ActOn
 		var project, listed bool
 		if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND NOT deleted), EXISTS (SELECT 1 FROM project_stalls n JOIN stalled_work w ON w.project_id = n.project_id
-    WHERE n.project_id = $1 AND n.id = $2 AND w.work_key = $3 AND w.kind < 6
-        AND NOT EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = n.project_id AND u.team_id = ''))`,
+    WHERE n.project_id = $1 AND n.id = $2 AND w.work_key = $3 AND w.kind < 6)`,
 			req.GetProjectId(), req.GetStallId(), key).Scan(&project, &listed); err != nil {
 			return stallState{}, stallPlace{}, err
 		}
@@ -269,7 +286,7 @@ SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND NOT deleted), EXISTS (SE
 			return stallState{}, stallPlace{}, stallRefusal(stallMoved)
 		}
 		st, place, err := s.stallStateOf(ctx, tx, key, now)
-		if err == nil && st.Action != req.GetAction() {
+		if err == nil && (st.Action != req.GetAction() || st.Revision != req.GetRevision()) {
 			err = stallRefusal(stallMoved)
 		}
 		return st, place, err
@@ -298,6 +315,20 @@ SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND NOT deleted), EXISTS (SE
 		return "", err
 	} else if again != st {
 		return "", stallRefusal(stallMoved)
+	}
+	// A notice can be older than a pause, a stop, a wait or the end of the work.
+	work := stalledWork{Kind: place.Kind, Sprint: place.Sprint, Task: place.Task, Worker: place.Worker, ProjectLead: place.ProjectLead}
+	for _, waits := range []func() (bool, error){
+		func() (bool, error) { open, err := stallOpen(ctx, tx, key); return !open, err },
+		func() (bool, error) { return s.waitsOnPurpose(ctx, tx, work, now) },
+		func() (bool, error) { return s.waitsForPlace(ctx, tx, work, now) },
+		func() (bool, error) { return s.recoveryWait(ctx, tx, work, now) },
+	} {
+		if moved, err := waits(); err != nil {
+			return "", err
+		} else if moved {
+			return "", stallRefusal(stallMoved)
+		}
 	}
 	switch st.Action {
 	case webv1.StalledWorkAction_STALLED_WORK_ACTION_WAKE_LEAD:

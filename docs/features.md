@@ -667,17 +667,20 @@ an agent has stopped and nudges it back, or tells its lead.
   The notice lists every piece of work that has stood still for 30 minutes, and it changes in place.
   It is a record of its own and never a question, so a question of a lead stays visible beside it.
   Each piece names its cause and the one action that a person can take.
+  An action of an old notice changes nothing when the work moved, finished, stopped or was assigned again.
   The owner hears of a stall once, and hears of it again only after real progress.
+  A server with saved notification settings sends the new notification when questions were on.
 - **Waits on purpose** (built, 2026-12-29).
   A lead records that a task, a sprint or a review waits for other work of the project, and why.
   Studio wakes nobody and announces nothing while the awaited work moves.
   The wait ends by itself when the awaited work is done.
+  Studio refuses a wait for work that needs the waiting work first, also through dependencies.
 - **Pause and resume of a project** (built on the server, 2026-12-29).
   One action stops every agent of the project at once, also in the middle of a tool call.
   The end of the pause starts exactly those agents again, with their conversations.
   An agent that a person stopped before the pause stays stopped.
   A lead can pause its own teams.
-  A paused project reports no stall.
+  A paused project or team reports no stall.
   The rules are the same in every deployment mode.
 - **Usage-limit pauses are not stalls** (built). An agent stopped by a usage
   limit is resumed when the limit resets, and the pause never counts toward

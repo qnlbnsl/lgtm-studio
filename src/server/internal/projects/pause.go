@@ -91,14 +91,14 @@ FROM work_waits WHERE project_id = $1 ORDER BY since, sprint_id, task_id`, p.Id)
 		return err
 	}
 	stall.AnnouncedAt = timestamppb.New(announced)
-	rows, err = tx.Query(ctx, `SELECT work_key, kind, title, body, task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id
+	rows, err = tx.Query(ctx, `SELECT work_key, kind, title, body, task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id, revision
 FROM stalled_work WHERE project_id = $1 ORDER BY since, work_key`, p.Id)
 	if err != nil {
 		return err
 	}
 	stall.Work, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.StalledWork, error) {
 		work, since := new(webv1.StalledWork), time.Time{}
-		err := row.Scan(&work.Id, &work.Kind, &work.Title, &work.Text, &work.TaskId, &work.SprintId, &work.AgentId, &work.RunnerId, &since, &work.Cause, &work.Action, &work.ActionAgentId)
+		err := row.Scan(&work.Id, &work.Kind, &work.Title, &work.Text, &work.TaskId, &work.SprintId, &work.AgentId, &work.RunnerId, &since, &work.Cause, &work.Action, &work.ActionAgentId, &work.Revision)
 		work.Since = timestamppb.New(since)
 		return work, err
 	})
@@ -207,7 +207,7 @@ func (s *Service) ActOnStalledWork(ctx context.Context, req *connect.Request[web
 	if !projectID.MatchString(msg.GetProjectId()) || !projectID.MatchString(msg.GetStallId()) || msg.GetWorkId() == "" || len(msg.GetWorkId()) > 128 {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
-	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceActOnStalledWorkProcedure, msg.ProjectId, msg.StallId, msg.WorkId, msg.Action.String())
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceActOnStalledWorkProcedure, msg.ProjectId, msg.StallId, msg.WorkId, msg.Action.String(), msg.Revision)
 	if err != nil {
 		return nil, err
 	}

@@ -773,7 +773,11 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 				return err
 			}
 			if sprint != "" {
-				if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task, Worker: agent.ID}, checkedAt); err != nil || wait {
+				work := stalledWork{Sprint: sprint, Task: task, Worker: agent.ID}
+				if waits, err := s.waitsOnPurpose(ctx, tx, work, checkedAt); err != nil || waits {
+					return err
+				}
+				if wait, err := s.recoveryWait(ctx, tx, work, checkedAt); err != nil || wait {
 					return err
 				}
 			}
