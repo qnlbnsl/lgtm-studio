@@ -366,7 +366,10 @@ async function inspect(options, res) {
     const scope = JSON.stringify([session, viewport, colorScheme, Object.entries(attributes).sort()])
     tab = await acquire(browser, id, scope, size, colorScheme)
     if (res.destroyed) return
-    timer = setTimeout(stop, 12000)
+    // The queue holds a call for up to 15 seconds and the server gives up
+    // after 34, so a slow destination may use the time in between.
+    timer = setTimeout(stop, 17000)
+    const arrivalLimit = Date.now() + 13500
     const { page } = tab
     page.once('crash', stop)
     let hotReloadBlocked = false, frameDenied = false
@@ -467,19 +470,49 @@ async function inspect(options, res) {
     // Named mockup states may drive several controls after the page loads.
     // Keep ordinary previews fast and never click through an unfinished state.
     await frame.waitForTimeout(200)
-    const ready = await frame.waitForFunction(() => {
+    const settled = timeout => frame.waitForFunction(() => {
       const data = document.body?.dataset
       if (!data) return false
       // The load event can fire before the application mounts.
       if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,iframe,[role],[contenteditable]')) return false
       const scripted = data.state && data.stateHow
       return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
-    }, null, { timeout: 4000 }).catch(error => {
+    }, null, { timeout }).catch(error => {
       if (error.name !== 'TimeoutError') throw error
-      if (errors.size >= 6) errors.delete(errors.values().next().value)
-      issue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
       return null
     })
+    const ready = await settled(4000)
+    if (!ready) {
+      if (errors.size >= 6) errors.delete(errors.values().next().value)
+      issue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
+    }
+    // A click may open another page. Follow that request, because the old
+    // document stays loaded until the new one commits.
+    let arrival
+    const own = req => { try { return req.isNavigationRequest() && req.frame() === frame } catch { return false } }
+    page.on('request', req => { if (own(req)) arrival = { req } })
+    page.on('requestfailed', req => { if (arrival?.req === req) arrival.failed = true })
+    page.on('framenavigated', f => { if (f === frame && arrival) arrival.committed = true })
+    async function arrived() {
+      const until = Math.min(Date.now() + 10_000, arrivalLimit)
+      const left = () => Math.max(1, until - Date.now())
+      while (arrival) {
+        const current = arrival
+        while (!current.committed && !current.failed && arrival === current && !loadFailure && Date.now() < until) await frame.waitForTimeout(50)
+        if (loadFailure || current.failed) break
+        if (arrival !== current) continue
+        if (!current.committed) return false
+        const loaded = await frame.waitForLoadState('load', { timeout: left() }).then(() => true, error => {
+          if (error.name !== 'TimeoutError') throw error
+          return false
+        })
+        if (!loaded || !await settled(left())) return false
+        // The destination may forward to another page at once.
+        if (arrival === current) break
+      }
+      arrival = undefined
+      return true
+    }
     if (ready && Object.keys(attributes).length) {
       await frame.evaluate(values => {
         for (const [key, value] of Object.entries(values)) document.documentElement.setAttribute(key, value)
@@ -520,11 +553,12 @@ async function inspect(options, res) {
       }
       before.media = media
     }
-    let completed = 0
+    let completed = 0, incomplete = false
     let after
     const changes = []
     for (const click of ready ? clicks : []) {
       if (loadFailure) break
+      arrival = undefined
       try {
         const control = frame.locator('css=' + click)
         // Ignore ambient animation when judging an otherwise dead control.
@@ -534,6 +568,7 @@ async function inspect(options, res) {
         else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
         completed++
         await frame.waitForTimeout(200)
+        incomplete = !await arrived()
         const previous = after ?? before
         after = await observe()
         const previousDOM = { ...previous, media: undefined }
@@ -545,6 +580,10 @@ async function inspect(options, res) {
           after.media = next
         }
         media = next
+        if (incomplete) {
+          issue('The page that click ' + completed + ' opened did not finish loading. This snapshot is incomplete.')
+          break
+        }
       } catch {
         issue('Click ' + (completed + 1) + ' failed. Check that the selector matches one actionable control.')
         break
@@ -566,7 +605,7 @@ async function inspect(options, res) {
     if (colorScheme) report.colorScheme = colorScheme
     if (properties || Object.keys(attributes).length) {
       if (properties) report.styleSelector = selector
-      if (!ready || loadFailure || completed !== clicks.length) {
+      if (!ready || loadFailure || incomplete || completed !== clicks.length) {
         report.styleError = 'The preview or its clicks did not finish. No styles were verified.'
       } else {
         Object.assign(report, await measureStyles(frame, { attributes, selector, properties }))
@@ -618,7 +657,7 @@ async function inspect(options, res) {
       await page.goto('about:blank')
       page.off('crash', stop)
       tab.handle = undefined
-      for (const event of ['pageerror', 'response', 'requestfailed', 'console']) page.removeAllListeners(event)
+      for (const event of ['pageerror', 'request', 'response', 'requestfailed', 'framenavigated', 'console']) page.removeAllListeners(event)
       reusable = !abort.signal.aborted
     }
     res.off('close', stop)

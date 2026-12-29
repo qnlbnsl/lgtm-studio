@@ -529,3 +529,39 @@ test('managed and saved previews inspect local frames without trusting a rendere
   assert.equal(nested.runtimeFailure, true)
   assert.equal(requests.length, 7)
 })
+
+test('a click that opens a slow page waits for its content and reports a page that never finishes', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    if (req.url.endsWith('/late.js')) {
+      await wait(1500)
+      res.setHeader('Content-Type', 'text/javascript')
+      return res.end(`setTimeout(() => { document.body.innerHTML = '<button onclick="this.textContent=1">Arrived</button>' }, 700)`)
+    }
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/slow')) {
+      await wait(1200)
+      return res.end('<body><script src="late.js"></script></body>')
+    }
+    if (req.url.endsWith('/forward')) return res.end('<body><script>location.replace("slow")</script></body>')
+    if (req.url.endsWith('/never')) return res.end('<body></body>')
+    res.end('<a id="slow" href="slow">Slow</a><a id="forward" href="forward">Forward</a><a id="never" href="never">Never</a><a id="hash" href="#part">Part</a>')
+  })
+  for (const link of ['#slow', '#forward']) {
+    const report = await inspect('start', [link, 'button'])
+    assert.equal(report.completed, 2, link)
+    assert.deepEqual(report.changes, [true, true])
+    assert.equal(report.after.text, '1')
+    assert.deepEqual(report.errors, [])
+  }
+  const single = await inspect('start', ['#slow'])
+  assert.equal(single.after.text, 'Arrived')
+  const began = Date.now()
+  const hash = await inspect('start', ['#hash'])
+  assert.equal(hash.completed, 1)
+  assert.deepEqual(hash.errors, [])
+  assert.ok(Date.now() - began < 4000, 'a link inside the page must not wait for another page')
+  const never = await inspect('start', ['#never', 'button'], { style_selector: 'body', style_properties: ['color'] })
+  assert.equal(never.completed, 1)
+  assert.match(never.errors.join(' '), /page that click 1 opened did not finish loading/)
+  assert.match(never.styleError, /did not finish/)
+})
