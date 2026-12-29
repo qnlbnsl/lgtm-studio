@@ -2571,7 +2571,8 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   reviews: ImportReviewProgress[];
 
   /**
-   * One of queued, running, blocked or done. Only a complete import is done.
+   * One of queued, running, blocked or done. It is queued until the owner chooses the delivery, blocked after a
+   * refusal, and running while Studio publishes and the lead finishes. Only a complete import is done.
    *
    * @generated from field: string delivery = 12;
    */

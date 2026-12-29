@@ -336,7 +336,7 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, 1, 
 		}
 		hooks := f.service.stallHooks()
 		waiting := true
-		hooks.PendingRuns = []RunPending{func(_ context.Context, _ *store.Tx, agents []string) (bool, error) {
+		hooks.PendingRuns = []RunPending{func(_ context.Context, _ *store.Tx, agents, _ []string) (bool, error) {
 			return waiting && slices.Contains(agents, teamLead.agent), nil
 		}}
 		f.service.SetStallHooks(hooks)

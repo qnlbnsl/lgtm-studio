@@ -667,11 +667,17 @@ an agent has stopped and nudges it back, or tells its lead.
   The notice lists every piece of work that has stood still for 30 minutes, and it changes in place.
   It is a record of its own and never a question, so a question of a lead stays visible beside it.
   Each piece names its cause and the one action that a person can take.
+  An action of an old notice changes nothing when the work moved, finished, stopped or was assigned again.
   The owner hears of a stall once, and hears of it again only after real progress.
+  A server with saved notification settings sends the new notification when questions were on.
+  The notice covers an import in every phase, also after its delivery.
+  A refused delivery and a deliverable whose review is paused are on the notice at once, because only the owner can go on.
+  The approval of the deliverables and the first choice of the delivery are questions, so they ring the bell and are no stall.
 - **Waits on purpose** (built, 2026-12-29).
   A lead records that a task, a sprint or a review waits for other work of the project, and why.
   Studio wakes nobody and announces nothing while the awaited work moves.
   The wait ends by itself when the awaited work is done.
+  Studio refuses a wait for work that needs the waiting work first, also through dependencies.
 - **Pause and resume of a project** (built on the server, 2026-12-29).
   One action stops every agent of the project at once, also in the middle of a tool call.
   The end of the pause starts each agent that the pause stopped once its machine and a place are available.
@@ -681,7 +687,7 @@ an agent has stopped and nudges it back, or tells its lead.
   A team with a working member or open work cannot be finished.
   Reopening work clears the team's finished status.
   A lead can pause its own teams.
-  A paused project reports no stall.
+  A paused project or team reports no stall.
   The rules are the same in every deployment mode.
 - **Usage-limit pauses are not stalls** (built). An agent stopped by a usage
   limit is resumed when the limit resets, and the pause never counts toward

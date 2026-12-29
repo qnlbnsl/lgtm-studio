@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -31,13 +32,16 @@ type stallFixture struct {
 	lead, team   testAgent
 	sprint, task string
 	now          time.Time
-	pending      []string // agents that wait for a queued list
+	pending      []string // agents that wait for the result of a run
+	drawings     []string // agents that wait for a queued list of drawings
+	crashes      uint32   // how often a crashed program starts again
 	hung         []string // agents whose turn does not end
 	writing      []string // agents that write output all the time
 	told         map[string]bool
 	starts       []string // what the Teams part was asked to start
 	startWaits   string
 	startRefused error
+	signedOut    string // why no sign-in of an agent works
 }
 
 func newStallFixture(t *testing.T, backend string) *stallFixture {
@@ -124,10 +128,18 @@ func (f *stallFixture) part(t *testing.T) *agents.Service {
 	s := agents.NewService(f.db, nil, f.registry, filingCommands{f.commands}, projects.NewService(f.db, nil, f.registry, nil, nil, t.Context()), nil, t.Context())
 	s.WorkerBoard = b
 	s.SetStallHooks(agents.StallHooks{Watch: func(context.Context, machines.Querier) (*webv1.StallWatch, error) {
-		return &webv1.StallWatch{On: true, WorkerMinutes: 10, LeadMinutes: 20}, nil
-	}, PendingRuns: []agents.RunPending{testruns.RunPending, func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+		return &webv1.StallWatch{On: true, WorkerMinutes: 10, LeadMinutes: 20, CrashRestarts: f.crashes}, nil
+	}, PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending, func(_ context.Context, _ *store.Tx, ids, _ []string) (bool, error) {
 		return slices.ContainsFunc(f.pending, func(id string) bool { return slices.Contains(ids, id) }), nil
 	}}})
+	s.DrawingsPending = func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+		return slices.ContainsFunc(f.drawings, func(id string) bool { return slices.Contains(ids, id) }), nil
+	}
+	if f.signedOut != "" {
+		s.SetSignIns(agents.SignInHooks{StartStanding: func(_ context.Context, _ machines.Querier, _, harness, id string) (agents.StartStanding, error) {
+			return agents.StartStanding{SignInID: id, Harness: harness, Refused: f.signedOut}, nil
+		}})
+	}
 	b.SetWake(s.WakeAgent)
 	s.RegisterRequestHooks(agents.RequestHooks{Supervised: true, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
 	s.StartForLead = func(_ context.Context, _ *store.Tx, _, lead string, request *linkv1.StartWorkerRequest) (string, error) {
@@ -140,8 +152,17 @@ func (f *stallFixture) part(t *testing.T) *agents.Service {
 // act carries out an action for the only work on the notice.
 func (f *stallFixture) act(t *testing.T, action webv1.StalledWorkAction, key string) (*webv1.ActOnStalledWorkResponse, error) {
 	t.Helper()
+	return f.actOn(t, f.shown(t, action), key)
+}
+
+// shown is the action of a person who sees the notice now.
+func (f *stallFixture) shown(t *testing.T, action webv1.StalledWorkAction) *webv1.ActOnStalledWorkRequest {
+	t.Helper()
 	request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: f.stalled(t)[0], Action: action}
-	return f.actOn(t, request, key)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return tx.QueryRow(ctx, "SELECT revision FROM stalled_work WHERE project_id=$1 AND work_key=$2", f.project, request.WorkId).Scan(&request.Revision)
+	})
+	return request
 }
 
 func (f *stallFixture) actOn(t *testing.T, request *webv1.ActOnStalledWorkRequest, key string) (*webv1.ActOnStalledWorkResponse, error) {
@@ -269,7 +290,7 @@ func (f *stallFixture) defining(t *testing.T) {
 func (f *stallFixture) text(t *testing.T) (text string) {
 	t.Helper()
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		return tx.QueryRow(ctx, "SELECT body FROM stalled_work WHERE project_id=$1", f.project).Scan(&text)
+		return tx.QueryRow(ctx, "SELECT trim(CASE WHEN cause=1 THEN way||' '||body ELSE body||' '||way END) FROM stalled_work WHERE project_id=$1", f.project).Scan(&text)
 	})
 	return text
 }
@@ -985,7 +1006,7 @@ func TestStalledWorkActions(t *testing.T) {
 			refusal(t, err, "No reviewer of another vendor is available.")
 			f.wantStalled(t, "A refused start keeps the notice", "task/"+f.task)
 			f.startRefused, f.startWaits = nil, "The machine has no free place."
-			request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: "task/" + f.task, Action: actReviewer}
+			request := f.shown(t, actReviewer)
 			reply, err := f.actOn(t, request, "two")
 			done(t, f, err)
 			if reply.GetWaitsBecause() != f.startWaits {
@@ -1062,7 +1083,7 @@ func TestStalledWorkActions(t *testing.T) {
 		},
 		"paused": func(t *testing.T, f *stallFixture) {
 			f.quiet(t, 0, 50*time.Minute)
-			request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: f.stalled(t)[0], Action: actWake}
+			request := f.shown(t, actWake)
 			f.exec(t, "INSERT INTO project_pauses(project_id,team_id,paused_at) VALUES($1,'',$2)", f.project, f.now)
 			_, err := f.actOn(t, request, "one")
 			refusal(t, err, "The work moved in the meantime.")

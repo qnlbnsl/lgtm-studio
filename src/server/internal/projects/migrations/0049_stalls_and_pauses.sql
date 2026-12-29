@@ -28,15 +28,22 @@ CREATE TABLE stalled_work (
     cause integer NOT NULL DEFAULT 1,
     action integer NOT NULL DEFAULT 1,
     action_agent_id text,
+    -- The assignment and the starts that the row shows. An action names it.
+    revision text NOT NULL DEFAULT '',
+    -- What brings the work back. It stands before the body when the cause is another one.
+    way text NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, work_key)
 );
 CREATE INDEX stalled_work_key ON stalled_work (work_key);
 
--- What a project waits for outside its own work, from the sweep that saw it first.
+-- What a project waits for outside its own work, from the sweep that saw it first. A wait that a notice
+-- announced stays without a time after its end, so that it is announced again only after progress.
 CREATE TABLE project_long_waits (
     project_id text NOT NULL,
     wait_key text NOT NULL,
-    since timestamptz NOT NULL,
+    since timestamptz,
+    stall_id text NOT NULL DEFAULT '',
+    progress text NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, wait_key)
 );
 

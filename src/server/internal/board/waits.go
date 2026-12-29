@@ -19,8 +19,8 @@ const OpenWait = `EXISTS (SELECT 1 FROM sprints ws WHERE ws.id = ww.for_sprint_i
 
 const waitReasonLimit = 1024
 
-// workPlace is a sprint, or one task of it.
-type workPlace struct{ Sprint, Task string }
+// WorkPlace is a sprint, or one task of it.
+type WorkPlace struct{ Sprint, Task string }
 
 // WaitForWork records or ends a wait of the caller's work.
 func (b *Board) WaitForWork(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.WaitForWorkRequest) (*linkv1.WaitForWorkResult, error) {
@@ -55,7 +55,7 @@ func (b *Board) WaitForWork(ctx context.Context, tx *store.Tx, agentID string, r
 	if done {
 		return nil, invalid("The awaited work is done.")
 	}
-	if circle, err := waitsFor(ctx, tx, awaited, work); err != nil {
+	if circle, err := WaitsFor(ctx, tx, awaited, work); err != nil {
 		return nil, err
 	} else if circle {
 		return nil, invalid("The awaited work waits for this work.")
@@ -77,7 +77,7 @@ func projectsChanged(tx *store.Tx, projectID string) error {
 }
 
 // waitPlace finds the task or the sprint that a request names, and whether it is done.
-func waitPlace(ctx context.Context, tx *store.Tx, projectID string, task, sprint *string, fields string) (place workPlace, done bool, err error) {
+func waitPlace(ctx context.Context, tx *store.Tx, projectID string, task, sprint *string, fields string) (place WorkPlace, done bool, err error) {
 	if (task == nil) == (sprint == nil) {
 		return place, false, invalid("Exactly one of " + fields + " is needed.")
 	}
@@ -93,9 +93,10 @@ func waitPlace(ctx context.Context, tx *store.Tx, projectID string, task, sprint
 	return place, done, err
 }
 
-// waitsFor reports whether the end of one piece of work depends on another one through recorded waits.
-func waitsFor(ctx context.Context, tx *store.Tx, from, target workPlace) (bool, error) {
-	seen, next := map[workPlace]bool{}, []workPlace{from}
+// WaitsFor reports whether the end of one piece of work needs another one first, through waits on purpose
+// and the dependencies of sprints and tasks.
+func WaitsFor(ctx context.Context, tx *store.Tx, from, target WorkPlace) (bool, error) {
+	seen, next := map[WorkPlace]bool{}, []WorkPlace{from}
 	for len(next) > 0 {
 		at := next[0]
 		next = next[1:]
@@ -106,12 +107,18 @@ func waitsFor(ctx context.Context, tx *store.Tx, from, target workPlace) (bool, 
 			continue
 		}
 		seen[at] = true
-		rows, err := tx.Query(ctx, `SELECT for_sprint_id, for_task_id FROM work_waits
-WHERE sprint_id = $1 AND ($2 = '' OR task_id IN ('', $2))`, at.Sprint, at.Task)
+		// A review also needs the submission of its subject.
+		rows, err := tx.Query(ctx, `SELECT ww.for_sprint_id, ww.for_task_id FROM work_waits ww
+WHERE ww.sprint_id = $1 AND ($2 = '' OR ww.task_id IN ('', $2)) AND `+OpenWait+`
+UNION
+SELECT d.id, '' FROM sprints s JOIN sprints d ON d.id = ANY(s.depends_on) WHERE s.id = $1 AND d.phase_id <> 'done'
+UNION
+SELECT d.sprint_id, d.id FROM tasks t JOIN tasks d ON d.id = ANY(t.depends_on) OR d.id = t.subject_task_id
+WHERE t.sprint_id = $1 AND ($2 = '' OR t.id = $2) AND t.state NOT IN ('done', 'dropped') AND d.state NOT IN ('done', 'dropped')`, at.Sprint, at.Task)
 		if err != nil {
 			return false, err
 		}
-		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[workPlace])
+		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[WorkPlace])
 		if err != nil {
 			return false, err
 		}

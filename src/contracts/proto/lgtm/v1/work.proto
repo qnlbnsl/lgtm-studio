@@ -919,7 +919,8 @@ message GetImportProgressResponse {
   repeated ImportBuildWork build_work = 10;
   // One row for each approved deliverable, in the order of its sprint.
   repeated ImportReviewProgress reviews = 11;
-  // One of queued, running, blocked or done. Only a complete import is done.
+  // One of queued, running, blocked or done. It is queued until the owner chooses the delivery, blocked after a
+  // refusal, and running while Studio publishes and the lead finishes. Only a complete import is done.
   string delivery = 12;
   // The lists that run or wait in the drawing, and the last finished one.
   repeated ImportDrawingWork drawing = 13;

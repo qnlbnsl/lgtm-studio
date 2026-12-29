@@ -378,7 +378,8 @@ const (
 	StalledWorkKind_STALLED_WORK_KIND_TASK StalledWorkKind = 1
 	// A sprint that is unfinished while its lead is idle or ended.
 	StalledWorkKind_STALLED_WORK_KIND_SPRINT StalledWorkKind = 2
-	// A submitted sprint without a reviewer.
+	// A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
+	// paused after its reviews. Only the owner can go on, on the page of the deliverables.
 	StalledWorkKind_STALLED_WORK_KIND_REVIEW StalledWorkKind = 3
 	// A project that is unfinished while its lead is idle.
 	StalledWorkKind_STALLED_WORK_KIND_PROJECT StalledWorkKind = 4
@@ -390,6 +391,9 @@ const (
 	StalledWorkKind_STALLED_WORK_KIND_MACHINE StalledWorkKind = 7
 	// An agent that ended and still holds its folder. Studio takes no folder away.
 	StalledWorkKind_STALLED_WORK_KIND_HELD_FOLDER StalledWorkKind = 8
+	// The delivery of a verified import. It was refused, and only the owner can go on, on the page of the
+	// deliverables. Or its pull request has had no result for a long time.
+	StalledWorkKind_STALLED_WORK_KIND_DELIVERY StalledWorkKind = 9
 )
 
 // Enum value maps for StalledWorkKind.
@@ -404,6 +408,7 @@ var (
 		6: "STALLED_WORK_KIND_REVIEW_BROWSER",
 		7: "STALLED_WORK_KIND_MACHINE",
 		8: "STALLED_WORK_KIND_HELD_FOLDER",
+		9: "STALLED_WORK_KIND_DELIVERY",
 	}
 	StalledWorkKind_value = map[string]int32{
 		"STALLED_WORK_KIND_UNSPECIFIED":    0,
@@ -415,6 +420,7 @@ var (
 		"STALLED_WORK_KIND_REVIEW_BROWSER": 6,
 		"STALLED_WORK_KIND_MACHINE":        7,
 		"STALLED_WORK_KIND_HELD_FOLDER":    8,
+		"STALLED_WORK_KIND_DELIVERY":       9,
 	}
 )
 
@@ -2539,6 +2545,8 @@ type StalledWork struct {
 	Action StalledWorkAction `protobuf:"varint,11,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
 	// The lead that the action wakes, or the agent that it resumes. Absent for every other action.
 	ActionAgentId *string `protobuf:"bytes,12,opt,name=action_agent_id,json=actionAgentId,proto3,oneof" json:"action_agent_id,omitempty"`
+	// Names the assignment of the work and the starts of its agents, as this record shows them.
+	Revision      string `protobuf:"bytes,13,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2653,6 +2661,13 @@ func (x *StalledWork) GetAction() StalledWorkAction {
 func (x *StalledWork) GetActionAgentId() string {
 	if x != nil && x.ActionAgentId != nil {
 		return *x.ActionAgentId
+	}
+	return ""
+}
+
+func (x *StalledWork) GetRevision() string {
+	if x != nil {
+		return x.Revision
 	}
 	return ""
 }
@@ -2961,7 +2976,9 @@ type ActOnStalledWorkRequest struct {
 	// StalledWork.id.
 	WorkId string `protobuf:"bytes,3,opt,name=work_id,json=workId,proto3" json:"work_id,omitempty"`
 	// StalledWork.action. Another action than the work has now is refused.
-	Action        StalledWorkAction `protobuf:"varint,4,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
+	Action StalledWorkAction `protobuf:"varint,4,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
+	// StalledWork.revision. Work that was assigned or started again since then is refused.
+	Revision      string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3022,6 +3039,13 @@ func (x *ActOnStalledWorkRequest) GetAction() StalledWorkAction {
 		return x.Action
 	}
 	return StalledWorkAction_STALLED_WORK_ACTION_UNSPECIFIED
+}
+
+func (x *ActOnStalledWorkRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
 }
 
 // ActOnStalledWorkResponse confirms the action.
@@ -6796,7 +6820,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\fProjectStall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12=\n" +
 	"\fannounced_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vannouncedAt\x12(\n" +
-	"\x04work\x18\x03 \x03(\v2\x14.lgtm.v1.StalledWorkR\x04work\"\x84\x04\n" +
+	"\x04work\x18\x03 \x03(\v2\x14.lgtm.v1.StalledWorkR\x04work\"\xa0\x04\n" +
 	"\vStalledWork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.lgtm.v1.StalledWorkKindR\x04kind\x12\x14\n" +
@@ -6810,7 +6834,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x05cause\x18\n" +
 	" \x01(\x0e2\x19.lgtm.v1.StalledWorkCauseR\x05cause\x122\n" +
 	"\x06action\x18\v \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\x12+\n" +
-	"\x0faction_agent_id\x18\f \x01(\tH\x04R\ractionAgentId\x88\x01\x01B\n" +
+	"\x0faction_agent_id\x18\f \x01(\tH\x04R\ractionAgentId\x88\x01\x01\x12\x1a\n" +
+	"\brevision\x18\r \x01(\tR\brevisionB\n" +
 	"\n" +
 	"\b_task_idB\f\n" +
 	"\n" +
@@ -6844,13 +6869,14 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_team_id\"\x17\n" +
-	"\x15ResumeProjectResponse\"\xa0\x01\n" +
+	"\x15ResumeProjectResponse\"\xbc\x01\n" +
 	"\x17ActOnStalledWorkRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x19\n" +
 	"\bstall_id\x18\x02 \x01(\tR\astallId\x12\x17\n" +
 	"\awork_id\x18\x03 \x01(\tR\x06workId\x122\n" +
-	"\x06action\x18\x04 \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\"V\n" +
+	"\x06action\x18\x04 \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\"V\n" +
 	"\x18ActOnStalledWorkResponse\x12(\n" +
 	"\rwaits_because\x18\x01 \x01(\tH\x00R\fwaitsBecause\x88\x01\x01B\x10\n" +
 	"\x0e_waits_because\"\x95\x01\n" +
@@ -7209,7 +7235,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1fSTALLED_WORK_ACTION_START_AGENT\x10\x03\x12!\n" +
 	"\x1dSTALLED_WORK_ACTION_WAKE_LEAD\x10\x04\x12$\n" +
 	" STALLED_WORK_ACTION_RESUME_AGENT\x10\x05\x12%\n" +
-	"!STALLED_WORK_ACTION_OPEN_MACHINES\x10\x06*\xb0\x02\n" +
+	"!STALLED_WORK_ACTION_OPEN_MACHINES\x10\x06*\xd0\x02\n" +
 	"\x0fStalledWorkKind\x12!\n" +
 	"\x1dSTALLED_WORK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STALLED_WORK_KIND_TASK\x10\x01\x12\x1c\n" +
@@ -7219,7 +7245,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x17STALLED_WORK_KIND_START\x10\x05\x12$\n" +
 	" STALLED_WORK_KIND_REVIEW_BROWSER\x10\x06\x12\x1d\n" +
 	"\x19STALLED_WORK_KIND_MACHINE\x10\a\x12!\n" +
-	"\x1dSTALLED_WORK_KIND_HELD_FOLDER\x10\b*\xa4\x01\n" +
+	"\x1dSTALLED_WORK_KIND_HELD_FOLDER\x10\b\x12\x1e\n" +
+	"\x1aSTALLED_WORK_KIND_DELIVERY\x10\t*\xa4\x01\n" +
 	"\fImportStatus\x12\x1d\n" +
 	"\x19IMPORT_STATUS_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19IMPORT_STATUS_IN_PROGRESS\x10\x01\x12\x1a\n" +

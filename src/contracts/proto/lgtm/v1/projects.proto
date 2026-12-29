@@ -695,6 +695,8 @@ message StalledWork {
   StalledWorkAction action = 11;
   // The lead that the action wakes, or the agent that it resumes. Absent for every other action.
   optional string action_agent_id = 12;
+  // Names the assignment of the work and the starts of its agents, as this record shows them.
+  string revision = 13;
 }
 
 // StalledWorkCause says why a piece of work stands still.
@@ -746,7 +748,8 @@ enum StalledWorkKind {
   STALLED_WORK_KIND_TASK = 1;
   // A sprint that is unfinished while its lead is idle or ended.
   STALLED_WORK_KIND_SPRINT = 2;
-  // A submitted sprint without a reviewer.
+  // A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
+  // paused after its reviews. Only the owner can go on, on the page of the deliverables.
   STALLED_WORK_KIND_REVIEW = 3;
   // A project that is unfinished while its lead is idle.
   STALLED_WORK_KIND_PROJECT = 4;
@@ -758,6 +761,9 @@ enum StalledWorkKind {
   STALLED_WORK_KIND_MACHINE = 7;
   // An agent that ended and still holds its folder. Studio takes no folder away.
   STALLED_WORK_KIND_HELD_FOLDER = 8;
+  // The delivery of a verified import. It was refused, and only the owner can go on, on the page of the
+  // deliverables. Or its pull request has had no result for a long time.
+  STALLED_WORK_KIND_DELIVERY = 9;
 }
 
 // WorkWait says that a task or a sprint waits on purpose. Nobody is woken for it while the awaited
@@ -814,6 +820,8 @@ message ActOnStalledWorkRequest {
   string work_id = 3;
   // StalledWork.action. Another action than the work has now is refused.
   StalledWorkAction action = 4;
+  // StalledWork.revision. Work that was assigned or started again since then is refused.
+  string revision = 5;
 }
 
 // ActOnStalledWorkResponse confirms the action.

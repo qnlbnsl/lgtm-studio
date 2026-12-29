@@ -55,7 +55,10 @@ type Limits struct {
 type Service struct {
 	// StartForLead starts a worker for a lead that did not ask for it, by the rules of its start_worker. It
 	// returns why the start waits, or nothing.
-	StartForLead        func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
+	StartForLead func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
+	// DrawingsPending reports whether a list of drawings of one of the agents is queued. Such a list also
+	// needs the machine of the project lead.
+	DrawingsPending     func(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error)
 	FinishPendingImport func(context.Context, *store.Tx, string) error
 	CancelImportMap     func(context.Context, *store.Tx, string) error
 	modelPolicy         *modelpolicy.Service

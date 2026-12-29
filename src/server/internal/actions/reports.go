@@ -221,11 +221,12 @@ func (p *Part) endMachineRuns(ctx context.Context, tx *store.Tx, machineID, cond
 	return nil
 }
 
-// RunPending reports whether a run started by this agent still owes it a result.
-func RunPending(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error) {
+// RunPending reports whether a run started by one of the agents still owes it a result. A run on a machine
+// that is away owes none.
+func RunPending(ctx context.Context, tx *store.Tx, agentIDs, away []string) (bool, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM action_runs
- WHERE starter_agent_id=ANY($1) AND (ended_at IS NULL OR notice_pending))`, agentIDs).Scan(&pending)
+ WHERE starter_agent_id=ANY($1) AND (ended_at IS NULL AND NOT machine_id=ANY($2) OR notice_pending))`, agentIDs, append([]string{}, away...)).Scan(&pending)
 	return pending, err
 }
 

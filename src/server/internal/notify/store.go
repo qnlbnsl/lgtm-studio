@@ -71,7 +71,8 @@ func Defaults() *lgtmv1.NotificationSettings {
 func Read(ctx context.Context, q Querier) (*lgtmv1.NotificationSettings, error) {
 	var revision int64
 	var data []byte
-	err := q.QueryRow(ctx, "SELECT revision, settings FROM notification_settings WHERE id = 1").Scan(&revision, &data)
+	var follow bool
+	err := q.QueryRow(ctx, "SELECT revision, settings, stalls_follow_questions FROM notification_settings WHERE id = 1").Scan(&revision, &data, &follow)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Defaults(), nil
 	}
@@ -92,6 +93,9 @@ func Read(ctx context.Context, q Querier) (*lgtmv1.NotificationSettings, error) 
 		}
 		if s.Quiet == nil {
 			s.Quiet = defaultQuiet()
+		}
+		if stalled := lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED; follow && eventOn(s, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION) && !eventOn(s, stalled) {
+			s.Events = append(s.Events, stalled)
 		}
 	}
 	s.Revision = uint64(revision)
@@ -186,7 +190,7 @@ func saveSettings(ctx context.Context, tx *store.Tx, next *lgtmv1.NotificationSe
 	}
 	var revision int64
 	if err := tx.QueryRow(ctx, `
-UPDATE notification_settings SET revision = revision + 1, settings = $1 WHERE id = 1 RETURNING revision`, data).Scan(&revision); err != nil {
+UPDATE notification_settings SET revision = revision + 1, settings = $1, stalls_follow_questions = false WHERE id = 1 RETURNING revision`, data).Scan(&revision); err != nil {
 		return nil, err
 	}
 	if err := tx.Record(store.ChangeRef{Topic: settingsTopic, Key: settingsKey, Change: store.Saved}); err != nil {

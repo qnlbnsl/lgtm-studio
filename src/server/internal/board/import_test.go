@@ -78,6 +78,12 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 	})
 }
 
+// publishRefusal is a reason of the publisher for the owner.
+type publishRefusal string
+
+func (r publishRefusal) Error() string         { return string(r) }
+func (r publishRefusal) OwnerSentence() string { return string(r) }
+
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"local", "handover", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal", "personal-handover", "personal-github", "personal-github-offline", "personal-fast-forward", "personal-retry-local"} {
@@ -331,7 +337,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error {
 					if delivery == "github-offline" {
-						return importProblem("No account.")
+						return publishRefusal("No account.")
 					}
 					published = true
 					return nil
@@ -427,6 +433,11 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						t.Fatal("verified delivery left the refresh pending", refresh, err)
 					}
 				}
+				var problem string
+				wantProblem := map[string]string{"github-offline": "No account.", "retry-local": "The local merge could not finish. The verified import is still on its branch."}[delivery]
+				if err := tx.QueryRow(ctx, "SELECT delivery_problem FROM project_stages WHERE project_id='p1'").Scan(&problem); err != nil || problem != wantProblem {
+					t.Fatalf("The delivery was refused with %q, want %q: %v", problem, wantProblem, err)
+				}
 				if delivery == "github" || delivery == "github-offline" {
 					var saved string
 					if err := tx.QueryRow(ctx, "SELECT verified_commit FROM import_github_delivery WHERE project_id='p1'").Scan(&saved); err != nil || saved != head {
@@ -445,8 +456,14 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if !published || current.PhaseID != "publishing" || err != nil {
 						t.Fatal("Merge was not queued", err)
 					}
+					if _, err := tx.Exec(ctx, "INSERT INTO project_merges(project_id,delivery_error) VALUES('p1','The base changed.')"); err != nil {
+						return err
+					}
 					if err := b.ImportBlocked(ctx, tx, "p1"); err != nil {
 						return err
+					}
+					if err := tx.QueryRow(ctx, "SELECT delivery_problem FROM project_stages WHERE project_id='p1'").Scan(&problem); err != nil || problem != "The base changed." {
+						t.Fatalf("The refusal of GitHub became %q: %v", problem, err)
 					}
 					current, _, err = readStage(ctx, tx, "p1")
 					if err != nil || current.PhaseID != "delivery" {
@@ -683,6 +700,7 @@ func TestManualImportBlocked(t *testing.T) {
 			f := fixture(t)
 			f.write("decline manual publication", func(ctx context.Context, tx *store.Tx) error {
 				if _, err := tx.Exec(ctx, `CREATE TABLE import_github_delivery(project_id text);
+ CREATE TABLE project_merges(project_id text,delivery_error text);
  UPDATE projects SET kind='import',import_request_id='request' WHERE id='p1';
  UPDATE project_stages SET phase_id='publishing' WHERE project_id='p1'`); err != nil {
 					return err

@@ -27,8 +27,11 @@ func TestPersonStartsTheAgentOfStalledWork(t *testing.T) {
 			i.write("DELETE FROM stalled_work WHERE project_id=$1", i.project)
 			i.write("DELETE FROM project_stalls WHERE project_id=$1", i.project)
 			i.write("INSERT INTO project_stalls(project_id,id,announced_at) VALUES($1,$2,$3)", i.project, id, time.Now())
+			var revision string
+			i.read(`SELECT (SELECT coalesce(max(e.number),0) FROM task_events e WHERE e.task_id=t.id AND e.kind IN (3,4,8))::text||'/'||coalesce(a.id,'')||'/'||coalesce(a.start_id,'')||'//'
+ FROM tasks t LEFT JOIN agents a ON a.id=t.holder_agent_id WHERE t.id=$1`, []any{task}, &revision)
 			i.write("INSERT INTO stalled_work(project_id,work_key,kind,title,body,task_id,since) VALUES($1,$2,1,'Page','It is stalled.',$3,$4)", i.project, "task/"+task, task, time.Now())
-			return &webv1.ActOnStalledWorkRequest{ProjectId: i.project, StallId: id, WorkId: "task/" + task, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_START_AGENT}
+			return &webv1.ActOnStalledWorkRequest{ProjectId: i.project, StallId: id, WorkId: "task/" + task, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_START_AGENT, Revision: revision}
 		}
 		act := func(request *webv1.ActOnStalledWorkRequest, key string) (*webv1.ActOnStalledWorkResponse, error) {
 			t.Helper()

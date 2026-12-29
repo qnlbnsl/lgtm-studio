@@ -36,10 +36,14 @@ func TestUpgradeExistingPlanRounds(t *testing.T) {
 		}
 		before[file.Name()] = &fstest.MapFile{Data: data}
 	}
-	// The plans of the fixture use today's code, which writes the columns of migration 0028.
-	columns, err := fs.ReadFile(part.Files, "0028_extras_approval.sql")
-	if err != nil {
-		t.Fatal(err)
+	// The plans of the fixture use today's code, which writes the columns of migrations 0028 and 0031.
+	var columns []byte
+	for _, name := range []string{"0028_extras_approval.sql", "0031_delivery_problem.sql"} {
+		data, err := fs.ReadFile(part.Files, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns = append(append(columns, data...), '\n')
 	}
 	for name, file := range before {
 		if strings.HasPrefix(name, "0015_") {
@@ -61,7 +65,7 @@ VALUES ('a', 'plan1', 2, 1, 't1', 'E1', 2, 'A major.', 2), ('b', 'plan2', 2, 1, 
 		return err
 	})
 	f.write("The columns that the upgrade adds could not be removed", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE end_result_statements DROP COLUMN scope")
+		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE project_stages DROP COLUMN delivery_problem; ALTER TABLE end_result_statements DROP COLUMN scope")
 		return err
 	})
 	if err := f.db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), part); err != nil {

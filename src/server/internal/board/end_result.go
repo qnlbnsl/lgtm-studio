@@ -663,6 +663,11 @@ UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agr
 	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return err
 	}
+	if p.Import {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: p.ID, Change: store.Saved}); err != nil {
+			return err
+		}
+	}
 	return b.tellProjectLead(ctx, tx, p, "The owner reopened the end result, which is a draft again.")
 }
 

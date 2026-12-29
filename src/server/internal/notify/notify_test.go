@@ -697,3 +697,30 @@ func TestProjectStallNotification(t *testing.T) {
 		t.Fatalf("The notifications are %v.", list)
 	}
 }
+
+// The approval of an import's deliverables and the first choice of its delivery ring once each. A refused
+// delivery is on the stall notice and rings no question.
+func TestImportQuestionNotification(t *testing.T) {
+	t.Parallel()
+	const approval, merge = lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE
+	f := newFixture(t, "notify_import", true)
+	f.turnOn([]lgtmv1.NotifyEvent{approval, merge, lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE}, nil)
+	changed := []store.ChangeRef{{Topic: "projects", Key: "project", Change: store.Saved}}
+	f.exec(changed, `UPDATE projects SET import_request_id = 'import', import_scope_ready = true, import_status = 1;
+INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256, end_result_agreed) VALUES ('project', 'repository', 'define', decode(repeat('00', 32), 'hex'), false)`)
+	list := f.waitFor("The approval", inState(approval, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	if n := find(list, approval); n.GetTitle() != "The deliverables of Phone app wait for your approval." || n.GetRoute() != "/p/project/deliverables" {
+		t.Fatalf("The approval is %v.", n)
+	}
+	f.exec(changed, "UPDATE project_stages SET phase_id = 'delivery', end_result_agreed = true, delivery_problem = 'GitHub blocks it.'")
+	f.finishSprint("sprint-1")
+	list = f.waitFor("The sprint after the refusal", func(list []*lgtmv1.Notification) bool { return len(list) > 1 })
+	if find(list, merge) != nil {
+		t.Fatal("A refused delivery rang as a question.")
+	}
+	f.exec(changed, "UPDATE project_stages SET delivery_problem = ''")
+	list = f.waitFor("The choice", inState(merge, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	if n := find(list, merge); len(list) != 3 || n.GetTitle() != "The verified import of Phone app waits for your choice of the delivery." {
+		t.Fatalf("The notifications are %v.", list)
+	}
+}
