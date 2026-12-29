@@ -420,11 +420,11 @@ check('the repository shows projects changing a screen and the recorded design f
 });
 
 check('the design editor shows itself while one of its files is still on its way', async ({ page, site }) => {
-  await page.route(display + '/**', (route) => new URL(route.request().url()).pathname === '/editor'
-    ? route.fulfill({ contentType: 'text/html', body: '<h1>Editor</h1><img src="/never.png">' }) : new Promise<void>(() => {}));
-  await page.goto(site.origin + '/#' + repositoryDesign + '/file/palette/colour');
-  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
-  const editor = page.locator('.dz-live').filter({ has: page.locator('iframe') });
+  await page.route(display + '/**', (route) => route.request().url().endsWith('/never.png') ? new Promise<void>(() => {})
+    : route.fulfill({ contentType: 'text/html', body: '<h1>Editor</h1><img src="/never.png">' }));
+  await page.goto(site.origin + '/#' + projectDesign + '/screen/inbox');
+  await page.getByRole('button', { name: 'Edit design', ...exact }).click();
+  const editor = page.getByRole('dialog').locator('.dz-live');
   await expect(editor.frameLocator('iframe').getByRole('heading', { name: 'Editor' })).toBeVisible();
   await expect(editor.getByRole('status')).toHaveCount(0);
 });
