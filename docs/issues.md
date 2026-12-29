@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2812.
+The highest number in use on 2026-12-29 was 2813.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 112 entries
+### P2: 113 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -4536,3 +4536,14 @@ The reviewers stopped again at the same limit until the lead sent the same text 
 What must hold: the reviewer receives the text of the lead after the brief, marked as advice that changes no required check, or the start is refused with a clear reason.
 Every deployment mode behaves in the same way.
 Where: `StartWorker` in `src/server/internal/teams/tools.go`, where the brief of `PrepareImportReview` replaces the task.
+
+## 2813. A review verdict that follows a sentence on the same line is not counted
+
+Priority: P2. Area: import.
+Found on 2026-12-29 during an import. State: open.
+A reviewer passed every check and wrote its verdict directly after a sentence, without a new line.
+Studio reads only the last line of the answer, and that line must hold nothing but the verdict.
+The verdict was refused as malformed, and another reviewer had to start.
+What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
+Every deployment mode behaves in the same way.
+Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
