@@ -184,3 +184,19 @@ func TestPageFilesAreCompressedAndKept(t *testing.T) {
 		}
 	}
 }
+
+// A content policy inside a page counts for the scripts after it, so the script that reports the
+// first drawing stands before it. Text that only looks like a policy moves nothing.
+func TestThePaintedScriptStandsBeforeThePagesOwnPolicy(t *testing.T) {
+	t.Parallel()
+	const policy = `<META content="script-src 'self'" HTTP-EQUIV="Content-Security-Policy">`
+	for page, want := range map[string]string{
+		"<!doctype html><head><title>a</title>" + policy + "<p>b": "<!doctype html><head><title>a</title>" + paintedScript + policy + "<p>b",
+		"<p>plain": "<p>plain" + paintedScript,
+		"<!-- " + policy + " --><script>x='" + policy + "'</script><body>": "<!-- " + policy + " --><script>x='" + policy + "'</script><body>" + paintedScript,
+	} {
+		if got := string(withPaintedScript([]byte(page))); got != want {
+			t.Errorf("The page became %q, want %q.", got, want)
+		}
+	}
+}

@@ -419,6 +419,16 @@ check('the repository shows projects changing a screen and the recorded design f
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
 });
 
+check('the design editor shows itself while one of its files is still on its way', async ({ page, site }) => {
+  await page.route(display + '/**', (route) => new URL(route.request().url()).pathname === '/editor'
+    ? route.fulfill({ contentType: 'text/html', body: '<h1>Editor</h1><img src="/never.png">' }) : new Promise<void>(() => {}));
+  await page.goto(site.origin + '/#' + repositoryDesign + '/file/palette/colour');
+  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
+  const editor = page.locator('.dz-live').filter({ has: page.locator('iframe') });
+  await expect(editor.frameLocator('iframe').getByRole('heading', { name: 'Editor' })).toBeVisible();
+  await expect(editor.getByRole('status')).toHaveCount(0);
+});
+
 check('the place of a screen shows Loading until its page has loaded, also after a change of state', async ({ page, site }) => {
   const held: (() => void)[] = [];
   await page.route(site.server + pages + '**', async (route) => {

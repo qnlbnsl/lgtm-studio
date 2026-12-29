@@ -1,6 +1,7 @@
 package mockups
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"strings"
@@ -39,7 +40,8 @@ type savedFiles struct {
 	reads singleflight.Group
 }
 
-func (f savedFile) cost() int { return len(f.data) + savedFileEntry }
+// cost counts the whole buffer, which can be larger than the file in it.
+func (f savedFile) cost() int { return cap(f.data) + savedFileEntry }
 
 func (c *savedFiles) get(key savedFileKey) ([]byte, bool) {
 	c.mu.Lock()
@@ -64,6 +66,9 @@ func (c *savedFiles) put(key savedFileKey, data []byte) {
 	}
 	if c.files == nil {
 		c.files = make(map[savedFileKey]*list.Element)
+	}
+	if cap(data)-len(data) > len(data)/8 {
+		data = bytes.Clone(data) // The rest of a buffer that grew while it was read is not kept.
 	}
 	file := savedFile{key, data}
 	c.files[key] = c.order.PushFront(file)

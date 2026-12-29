@@ -146,9 +146,11 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
       if (e.source === frame.current?.contentWindow && e.data === 'lgtm-frame-painted') setLoaded(true);
     };
     addEventListener('message', painted);
-    const timer = arrived && setTimeout(() => setLoaded(true), page || flow ? 10_000 : 0);
+    const timer = arrived && setTimeout(() => setLoaded(true), 10_000);
     return () => { removeEventListener('message', painted); if (timer) clearTimeout(timer); };
   }, [url, loaded, arrived]);
+  // The design editor shows its own progress.
+  const covered = !url || (page || flow) && !loaded;
   if (error && flow) return <span class="dz-ph" role="alert">{error}</span>;
   if (error) return <div class="row" style={{ flexWrap: 'wrap' }} role="alert">
     <span>{error}</span>
@@ -164,7 +166,7 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
     sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
     tabindex={interactive ? 0 : -1}
     style={{ width: '100%', height: '100%', display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none' }}
-  />}{!loaded && <span class="dz-ph" role="status">{tx('app.app.loading')}</span>}</div>;
+  />}{covered && <span class="dz-ph" role="status">{tx('app.app.loading')}</span>}</div>;
 }
 
 export const showDesignEditor = (place: MockupPlace, title: string) => act.openDialog({ type: 'server-design-editor', place, title });

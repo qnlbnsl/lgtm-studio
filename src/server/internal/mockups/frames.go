@@ -152,19 +152,23 @@ func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (ht
 
 // openPage opens a frame of a recorded page. The pages of one folder at one
 // commit share an address, so the browser fetches the files that they share
-// once. The address names the page's file.
+// once. The address names the page's file. The suffix is part of what they share,
+// because a flow and a preview of one page serve its folder at different paths.
 func (s *Service) openPage(ctx context.Context, t target, handler http.Handler, p place, commit, entry, suffix string) (*webv1.MockupFrame, error) {
 	spec := display.Spec{Handler: handler, KeyInPath: true}
 	if fullCommit(commit) {
-		spec.Share = strings.Join([]string{t.key(), p.machine, p.checkout, commit, path.Dir(entry)}, "\x00")
+		spec.Share = strings.Join([]string{t.key(), p.machine, p.checkout, commit, path.Dir(entry), suffix}, "\x00")
+	}
+	frame, err := s.openFrame(ctx, t, spec)
+	if err != nil {
+		return nil, err
+	}
+	if fullCommit(commit) {
 		// The browser asks for the page as soon as it has the address, so its read starts now.
 		go func(ctx context.Context) { _, _ = s.readSaved(ctx, p, commit, entry) }(context.WithoutCancel(ctx))
 	}
-	frame, err := s.openFrame(ctx, t, spec)
-	if err == nil {
-		frame.Url += suffix + url.PathEscape(path.Base(entry))
-	}
-	return frame, err
+	frame.Url += suffix + url.PathEscape(path.Base(entry))
+	return frame, nil
 }
 
 func (s *Service) openFrame(ctx context.Context, t target, spec display.Spec) (*webv1.MockupFrame, error) {

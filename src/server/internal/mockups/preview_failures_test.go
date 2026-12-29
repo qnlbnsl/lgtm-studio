@@ -215,6 +215,19 @@ func TestSavedFilesStayWithinTheirBudget(t *testing.T) {
 	if _, ok := files.get(key(10)); ok {
 		t.Fatal("a file over the limit was kept")
 	}
+	// A file read in pieces leaves a larger buffer, which counts or goes.
+	files.drop()
+	for n := range 40 {
+		grown := make([]byte, savedFileLimit/4, savedFileLimit)
+		files.put(key(n), grown)
+	}
+	held := 0
+	for entry := files.order.Front(); entry != nil; entry = entry.Next() {
+		held += cap(entry.Value.(savedFile).data)
+	}
+	if held == 0 || held > savedFilesBytes {
+		t.Fatal("the kept buffers are over the budget", held)
+	}
 	// Empty files count too, also when several reviews store them at once.
 	var group sync.WaitGroup
 	for worker := range 4 {

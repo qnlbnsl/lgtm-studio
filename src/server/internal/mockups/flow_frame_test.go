@@ -95,6 +95,51 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 	}
 }
 
+// A flow and a preview of the same page can be open together. They serve its folder at different
+// paths, so each needs an address of its own.
+func TestAFlowAndAPreviewOfOnePageAnswerSideBySide(t *testing.T) {
+	t.Parallel()
+	listener := display.New(display.Options{})
+	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
+	s := New(Options{Display: listener})
+	const entry = "design/mockups/inbox/index.html"
+	p, commit := place{machine: "one", checkout: "/checkout"}, strings.Repeat("a", 40)
+	read := func(context.Context, string) ([]byte, error) { return []byte("<h1>Inbox</h1>"), nil }
+	s.saved.put(savedFileKey{p.machine, p.checkout, commit, entry}, []byte("<h1>Inbox</h1>"))
+	t.Cleanup(s.saved.drop)
+	bundle, suffix := bundlePage(entry, read)
+	var addresses []string
+	for range 4 {
+		for _, open := range []struct {
+			handler http.Handler
+			suffix  string
+		}{{display.CommitPage(entry, read), ""}, {bundle, suffix}} {
+			frame, err := s.openPage(t.Context(), target{repositoryID: "repo"}, open.handler, p, commit, entry, open.suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			addresses = append(addresses, frame.GetUrl())
+		}
+	}
+	for range 10 {
+		for _, address := range addresses {
+			res, err := http.Get(server.URL + address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("The page at %s answered %d.", address, res.StatusCode)
+			}
+		}
+	}
+	if addresses[0] != addresses[2] || addresses[1] != addresses[3] || addresses[0] == addresses[1] {
+		t.Fatal("the pages do not share the addresses they should", addresses[:4])
+	}
+}
+
 func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	t.Parallel()
 	db := migrated.NewStore(t, "mock_frame_team", projects.Migrations(), Migrations())

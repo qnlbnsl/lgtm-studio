@@ -7,6 +7,7 @@
 package display
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -19,12 +20,15 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -664,6 +668,27 @@ const paintedScript = `<script>document.currentScript.remove();if(parent!==windo
 	`if(list.getEntriesByName("first-contentful-paint").length){observer.disconnect();parent.postMessage("lgtm-frame-painted","*")}` +
 	`}).observe({type:"paint",buffered:true})</script>`
 
+// withPaintedScript adds the script to a page: at its end, or before a content policy of the page's
+// own, which would refuse the script after it.
+func withPaintedScript(page []byte) []byte {
+	at, offset := len(page), 0
+	for tokens := html.NewTokenizer(bytes.NewReader(page)); tokens.Next() != html.ErrorToken; {
+		start := offset
+		offset += len(tokens.Raw())
+		token := tokens.Token()
+		if token.DataAtom == atom.Body {
+			break
+		}
+		if token.DataAtom == atom.Meta && slices.ContainsFunc(token.Attr, func(a html.Attribute) bool {
+			return a.Key == "http-equiv" && strings.EqualFold(strings.TrimSpace(a.Val), "content-security-policy")
+		}) {
+			at = start
+			break
+		}
+	}
+	return slices.Concat(page[:at], []byte(paintedScript), page[at:])
+}
+
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.
 func CommitPage(entry string, read func(context.Context, string) ([]byte, error)) http.Handler {
@@ -710,7 +735,7 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 		} else {
 			header.Set("Cache-Control", "no-store")
 			if r.Context().Value(onPagesKey{}) != nil {
-				data = append(data[:len(data):len(data)], paintedScript...)
+				data = withPaintedScript(data)
 			}
 		}
 		header.Set("Content-Security-Policy", mockPagePolicy)
