@@ -32664,6 +32664,15 @@ The column Checked showed 0 while most components and screens had passed their c
 During the work, the column now counts each check that is valid for the current drawing.
 Finishing the import and the final delivery still need the check of the registered drawing.
 
+## 2798. One agent's link saves went into the drawing one page at a time
+
+Priority: P2. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Claude Code runs the calls of a tool that changes something one after another, so each save round held one page of each agent.
+One call can now hold the links of up to 32 pages, and all of them go into the drawing with one opening.
+Each page gets its own answer, and one wrong page does not refuse the others.
+A real Claude Code sent several pages in one call during the review.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

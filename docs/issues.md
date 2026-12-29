@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2798.
+The highest number in use on 2026-12-28 was 2799.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 108 entries
+### P2: 107 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2798.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726.
@@ -83,7 +83,7 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592, 2796.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 220 entries
+### P3: 221 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -93,7 +93,7 @@ There is no such entry.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -4426,17 +4426,16 @@ The owner sees a picture of new buttons before they are built.
 Every deployment mode behaves in the same way.
 Where: `StopAgent` and `ResumeAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, and the chat menu in `src/client/ui/src/screens/chat.tsx`.
 
-## 2798. One agent's link saves still go into the drawing one page at a time
+## 2799. Four small gaps remain when one call saves the links of many pages
 
-Priority: P2. Area: import.
-Found on 2026-12-28 during a real import, after the repair of issue 2791. State: open.
-Studio puts all waiting saves into the drawing together.
-In the first rounds of a real import, each round held exactly one call from each of three agents, although each agent had sent about thirty calls at once.
-The likely reason is that the harness of the agent runs the calls of one tool one after another, so only one of them waits at the server.
-The test of the repair sent its ten calls side by side, so it did not show this.
-Three pages are saved in one round and no longer one, but thirty pages of one agent still need thirty rounds of one to two minutes.
-What must hold: one call can hold the links of several pages, as a capture list holds several pages.
-Each page keeps its own answer, and one wrong page does not refuse the others.
-A test drives this through a real harness and not only through calls to the server.
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2798. State: open.
+Pages of one call can fall into two save rounds.
+When the machine is offline or the editor is busy in the second round, the whole call answers with an error and does not name the pages that are already saved.
+Very long refusals of many pages can make the answer larger than 64 KiB, and saved pages then read as refused.
+A stop of one agent no longer cancels the editor while a round holds several pages, but nothing of that agent is saved.
+No test covers a stop or a lost scope with several pages in one call.
+In each case a repeated call is safe, and it answers for the saved pages from their receipts.
+What must hold: the answer always names each page that is saved.
 Every deployment mode behaves in the same way.
-Where: `AddUiFlowRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`, and `src/server/internal/mockups/ui_flow.go`.
+Where: `src/server/internal/mockups/ui_flow.go`.
