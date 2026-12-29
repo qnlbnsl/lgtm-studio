@@ -3963,3 +3963,14 @@ The app also handles the changes of a person.
 When both changed the same part, the app tells the agent what the person changed, and the agent tries again.
 The screens for a wrong or breaking change of a person, such as a deleted screen, are still to be designed.
 The deployment modes differ only in where the runner is: in personal mode it is on the same computer.
+
+What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the version in Studio.
+
+- `@open-pencil/embed` opens a file in a framed editor and hands each save to the page around it, so a bundled editor needs no server.
+- Pages, named sections and the `arrange` tool can keep a file tidy, and an agent can use them without additions by Studio.
+- A script of the Plugin API can change a whole file in one run, from the command line and without an open editor.
+- One file can publish its components as a library, and other files can use it.
+- The size of a file decides how fast it opens: version 0.19.0 needs as long as the present one for the file of the first import.
+- OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
+- OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
+- A draft proposal (number 3061) would compare and merge two versions of a design file by layer.
