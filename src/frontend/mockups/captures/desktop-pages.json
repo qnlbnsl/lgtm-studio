@@ -1,0 +1,117 @@
+[
+  {
+    "id": "desktop-launch",
+    "name": "LGTM Studio",
+    "source_path": "src/client/electron/launch/index.html",
+    "demo_click": "#demo-ready",
+    "states": [
+      {
+        "name": "starting",
+        "route": "/static/desktop/launch/desktop-launch.html?still=1",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "ready",
+        "route": "/static/desktop/launch/desktop-launch-ready.html?still=1",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "debug",
+        "route": "/static/desktop/launch/desktop-launch-debug.html?still=1",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      }
+    ]
+  },
+  {
+    "id": "desktop-logs",
+    "name": "Personal logs",
+    "source_path": "src/client/electron/service-logs.html",
+    "demo_click": "#pause",
+    "states": [
+      {
+        "name": "entries",
+        "route": "/static/desktop/logs/desktop-logs.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "filtered",
+        "route": "/static/desktop/logs/desktop-logs-filtered.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "no-matches",
+        "route": "/static/desktop/logs/desktop-logs-no-matches.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "waiting",
+        "route": "/static/desktop/logs/desktop-logs-waiting.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "paused",
+        "route": "/static/desktop/logs/desktop-logs-paused.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "omitted",
+        "route": "/static/desktop/logs/desktop-logs-omitted.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "disconnected",
+        "route": "/static/desktop/logs/desktop-logs-disconnected.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      }
+    ]
+  },
+  {
+    "id": "desktop-failure",
+    "name": "explain",
+    "source_path": "src/client/electron/main.mjs",
+    "demo_click": "button",
+    "states": [
+      {
+        "name": "unreachable",
+        "route": "/static/desktop/failure/desktop-failure.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "replaced",
+        "route": "/static/desktop/failure/desktop-failure-replaced.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      },
+      {
+        "name": "moved",
+        "route": "/static/desktop/failure/desktop-failure-moved.html",
+        "selector": "html",
+        "clicks": [],
+        "instances": []
+      }
+    ]
+  }
+]

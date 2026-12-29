@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./chunk-start-workflows.js","./chunk-preload-helper.js"])))=>i.map(i=>d[i]);
+import{t as e}from"./chunk-preload-helper.js";import{prepare as t}from"../shared/runtime.js";t(`light`,`/workflows/flow/global/build-loop/diagram?details=1`);var{mountWorkflow:n}=await e(async()=>{let{mountWorkflow:e}=await import(`./chunk-start-workflows.js`);return{mountWorkflow:e}},__vite__mapDeps([0,1]),import.meta.url);await n(`global-workflow-editor`,`conflict`);

@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./chunk-design-plan.js","./chunk-preload-helper.js"])))=>i.map(i=>d[i]);
+import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`light`,`/r/dockside/design/architecture?finding=cycle-approve-products`);var{designPlan:r,openPlanState:i}=await e(async()=>{let{designPlan:e,openPlanState:t}=await import(`./chunk-design-plan.js`);return{designPlan:e,openPlanState:t}},__vite__mapDeps([0,1]),import.meta.url);await n(await r(`finding`)),await i(`finding`);

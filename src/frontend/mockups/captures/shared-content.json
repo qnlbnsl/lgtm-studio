@@ -1,0 +1,2678 @@
+[
+  {
+    "id": "shared-menu",
+    "name": "Menu",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/app.tsx",
+      "src/client/ui/src/dialogs.tsx",
+      "src/client/ui/src/screens/addons-page.tsx",
+      "src/client/ui/src/screens/agent-session.tsx",
+      "src/client/ui/src/screens/architecture/page.tsx",
+      "src/client/ui/src/screens/architecture/system.tsx",
+      "src/client/ui/src/screens/browser.tsx",
+      "src/client/ui/src/screens/center.tsx",
+      "src/client/ui/src/screens/chat-controls.tsx",
+      "src/client/ui/src/screens/chat.tsx",
+      "src/client/ui/src/screens/design.tsx",
+      "src/client/ui/src/screens/files.tsx",
+      "src/client/ui/src/screens/git.tsx",
+      "src/client/ui/src/screens/home/attention.tsx",
+      "src/client/ui/src/screens/messages.tsx",
+      "src/client/ui/src/screens/mission.tsx",
+      "src/client/ui/src/screens/project.tsx",
+      "src/client/ui/src/screens/questions.tsx",
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/terminal.tsx",
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/screens/workflows/editor.tsx",
+      "src/client/ui/src/screens/workflows/list.tsx",
+      "src/client/ui/src/screens/workflows/phase.tsx",
+      "src/client/ui/src/signins.tsx",
+      "src/client/ui/src/terminal-launch.tsx",
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"menu-start\"] > button",
+    "states": [
+      {
+        "name": "closed-field",
+        "selector": "[data-state=\"closed\"] > button",
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Open sample menu"
+          }
+        ]
+      },
+      {
+        "name": "closed-dusk",
+        "selector": "[data-state=\"closed\"] > button",
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Open sample menu"
+          }
+        ]
+      },
+      {
+        "name": "disabled-field",
+        "selector": "[data-state=\"disabled\"] > button",
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Disabled sample"
+          }
+        ]
+      },
+      {
+        "name": "disabled-dusk",
+        "selector": "[data-state=\"disabled\"] > button",
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Disabled sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-start-field",
+        "selector": "[data-state=\"menu-start\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-start\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-start-dusk",
+        "selector": "[data-state=\"menu-start\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-start\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-end-field",
+        "selector": "[data-state=\"menu-end\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-end\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-end-dusk",
+        "selector": "[data-state=\"menu-end\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-end\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-top-field",
+        "selector": "[data-state=\"menu-top\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-top\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-top-dusk",
+        "selector": "[data-state=\"menu-top\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-top\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-right-field",
+        "selector": "[data-state=\"menu-right\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-right\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      },
+      {
+        "name": "menu-right-dusk",
+        "selector": "[data-state=\"menu-right\"] .menu",
+        "clicks": [
+          "[data-state=\"menu-right\"] > button"
+        ],
+        "route": "/shared-menu.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample actions"
+          },
+          {
+            "property": "group",
+            "value": "Garden"
+          },
+          {
+            "property": "item1",
+            "value": "Choose mint"
+          },
+          {
+            "property": "item2",
+            "value": "Selected"
+          },
+          {
+            "property": "item3",
+            "value": "Other"
+          },
+          {
+            "property": "item4",
+            "value": "Hint"
+          },
+          {
+            "property": "note4",
+            "value": "Sample explanation"
+          },
+          {
+            "property": "item5",
+            "value": "Unavailable"
+          },
+          {
+            "property": "note5",
+            "value": "Disabled sample"
+          },
+          {
+            "property": "item6",
+            "value": "Remove"
+          },
+          {
+            "property": "note6",
+            "value": "Sample"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-dialog",
+    "name": "Dialog",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/agent-files.tsx",
+      "src/client/ui/src/dialogs.tsx",
+      "src/client/ui/src/folder-picker.tsx",
+      "src/client/ui/src/harnesses.tsx",
+      "src/client/ui/src/screens/add-runner.tsx",
+      "src/client/ui/src/screens/addons-page.tsx",
+      "src/client/ui/src/screens/addons-step.tsx",
+      "src/client/ui/src/screens/architecture/export-page.tsx",
+      "src/client/ui/src/screens/browser-tool.tsx",
+      "src/client/ui/src/screens/chat-controls.tsx",
+      "src/client/ui/src/screens/computers.tsx",
+      "src/client/ui/src/screens/create-repository.tsx",
+      "src/client/ui/src/screens/design.tsx",
+      "src/client/ui/src/screens/files.tsx",
+      "src/client/ui/src/screens/git.tsx",
+      "src/client/ui/src/screens/home/centers.tsx",
+      "src/client/ui/src/screens/mocks.tsx",
+      "src/client/ui/src/screens/model-defaults.tsx",
+      "src/client/ui/src/screens/models/context.tsx",
+      "src/client/ui/src/screens/models/team-review.tsx",
+      "src/client/ui/src/screens/pull-requests.tsx",
+      "src/client/ui/src/screens/repo.tsx",
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/terminal.tsx",
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/screens/workflows/list.tsx",
+      "src/client/ui/src/screens/workflows/next-picker.tsx",
+      "src/client/ui/src/screens/workflows/run.tsx",
+      "src/client/ui/src/screens/workflows/transition.tsx",
+      "src/client/ui/src/signins.tsx",
+      "src/client/ui/src/tool-output.tsx"
+    ],
+    "demo_click": "#open-default",
+    "states": [
+      {
+        "name": "dialog-default-field",
+        "selector": "[data-state=\"dialog-default\"] .dialog",
+        "clicks": [
+          "#open-default"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample default"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-default-dusk",
+        "selector": "[data-state=\"dialog-default\"] .dialog",
+        "clicks": [
+          "#open-default"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample default"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-narrow-field",
+        "selector": "[data-state=\"dialog-narrow\"] .dialog",
+        "clicks": [
+          "#open-narrow"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample narrow"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-narrow-dusk",
+        "selector": "[data-state=\"dialog-narrow\"] .dialog",
+        "clicks": [
+          "#open-narrow"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample narrow"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-wide-field",
+        "selector": "[data-state=\"dialog-wide\"] .dialog",
+        "clicks": [
+          "#open-wide"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample wide"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-wide-dusk",
+        "selector": "[data-state=\"dialog-wide\"] .dialog",
+        "clicks": [
+          "#open-wide"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample wide"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-folder-picker-field",
+        "selector": "[data-state=\"dialog-folder-picker\"] .dialog",
+        "clicks": [
+          "#open-folder-picker"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample folder-picker"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-folder-picker-dusk",
+        "selector": "[data-state=\"dialog-folder-picker\"] .dialog",
+        "clicks": [
+          "#open-folder-picker"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample folder-picker"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-new-project-field",
+        "selector": "[data-state=\"dialog-new-project\"] .dialog",
+        "clicks": [
+          "#open-new-project"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample new-project"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-new-project-dusk",
+        "selector": "[data-state=\"dialog-new-project\"] .dialog",
+        "clicks": [
+          "#open-new-project"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample new-project"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-track-field",
+        "selector": "[data-state=\"dialog-track\"] .dialog",
+        "clicks": [
+          "#open-track"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample track"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-track-dusk",
+        "selector": "[data-state=\"dialog-track\"] .dialog",
+        "clicks": [
+          "#open-track"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample track"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-signin-wide-field",
+        "selector": "[data-state=\"dialog-signin-wide\"] .dialog",
+        "clicks": [
+          "#open-signin-wide"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample signin-wide"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "terminalNote",
+            "value": "Local terminal layout sample. No terminal session is started."
+          },
+          {
+            "property": "command",
+            "value": "sample sign-in"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-signin-wide-dusk",
+        "selector": "[data-state=\"dialog-signin-wide\"] .dialog",
+        "clicks": [
+          "#open-signin-wide"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample signin-wide"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "terminalNote",
+            "value": "Local terminal layout sample. No terminal session is started."
+          },
+          {
+            "property": "command",
+            "value": "sample sign-in"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-addons-sheet-field",
+        "selector": "[data-state=\"dialog-addons-sheet\"] .dialog",
+        "clicks": [
+          "#open-addons-sheet"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample addons-sheet"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-addons-sheet-dusk",
+        "selector": "[data-state=\"dialog-addons-sheet\"] .dialog",
+        "clicks": [
+          "#open-addons-sheet"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample addons-sheet"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-model-editor-field",
+        "selector": "[data-state=\"dialog-model-editor\"] .dialog",
+        "clicks": [
+          "#open-model-editor"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample model-editor"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-model-editor-dusk",
+        "selector": "[data-state=\"dialog-model-editor\"] .dialog",
+        "clicks": [
+          "#open-model-editor"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample model-editor"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-model-sheet-field",
+        "selector": "[data-state=\"dialog-model-sheet\"] .dialog",
+        "clicks": [
+          "#open-model-sheet"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample model-sheet"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-model-sheet-dusk",
+        "selector": "[data-state=\"dialog-model-sheet\"] .dialog",
+        "clicks": [
+          "#open-model-sheet"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample model-sheet"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-context-field",
+        "selector": "[data-state=\"dialog-context\"] .dialog",
+        "clicks": [
+          "#open-context"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample context"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-context-dusk",
+        "selector": "[data-state=\"dialog-context\"] .dialog",
+        "clicks": [
+          "#open-context"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "context",
+            "value": "Garden workspace"
+          },
+          {
+            "property": "title",
+            "value": "Sample context"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-team-review-dialog-field",
+        "selector": "[data-state=\"dialog-team-review-dialog\"] .dialog",
+        "clicks": [
+          "#open-team-review-dialog"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample team-review-dialog"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-team-review-dialog-dusk",
+        "selector": "[data-state=\"dialog-team-review-dialog\"] .dialog",
+        "clicks": [
+          "#open-team-review-dialog"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample team-review-dialog"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-sm-field",
+        "selector": "[data-state=\"dialog-sm\"] .dialog",
+        "clicks": [
+          "#open-sm"
+        ],
+        "route": "/shared-dialog.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample sm"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      },
+      {
+        "name": "dialog-sm-dusk",
+        "selector": "[data-state=\"dialog-sm\"] .dialog",
+        "clicks": [
+          "#open-sm"
+        ],
+        "route": "/shared-dialog.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample sm"
+          },
+          {
+            "property": "text",
+            "value": "A sample dialog with a footer and form submission."
+          },
+          {
+            "property": "value",
+            "value": "Garden"
+          },
+          {
+            "property": "submit",
+            "value": "Save sample"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-toasts",
+    "name": "Toasts",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/app.tsx"
+    ],
+    "demo_click": "#demo-click",
+    "states": [
+      {
+        "name": "success-field",
+        "selector": "[data-state=\"notifications\"] .toast:not(.error)",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Sample saved."
+          }
+        ]
+      },
+      {
+        "name": "success-dusk",
+        "selector": "[data-state=\"notifications\"] .toast:not(.error)",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Sample saved."
+          }
+        ]
+      },
+      {
+        "name": "error-field",
+        "selector": "[data-state=\"notifications\"] .toast.error",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "error",
+            "value": "Sample could not save."
+          }
+        ]
+      },
+      {
+        "name": "error-dusk",
+        "selector": "[data-state=\"notifications\"] .toast.error",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "error",
+            "value": "Sample could not save."
+          }
+        ]
+      },
+      {
+        "name": "notifications-field",
+        "selector": "[data-state=\"notifications\"] .toasts",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Sample saved."
+          },
+          {
+            "property": "error",
+            "value": "Sample could not save."
+          }
+        ]
+      },
+      {
+        "name": "notifications-dusk",
+        "selector": "[data-state=\"notifications\"] .toasts",
+        "clicks": [
+          "#demo-click"
+        ],
+        "route": "/shared-toasts.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Sample saved."
+          },
+          {
+            "property": "error",
+            "value": "Sample could not save."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-resizer",
+    "name": "Resizer",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/app.tsx",
+      "src/client/ui/src/screens/files.tsx",
+      "src/client/ui/src/screens/git.tsx",
+      "src/client/ui/src/screens/messages.tsx",
+      "src/client/ui/src/screens/mission.tsx",
+      "src/client/ui/src/screens/questions.tsx",
+      "src/client/ui/src/screens/workflows/editor.tsx"
+    ],
+    "demo_click": "#demo-click",
+    "states": [
+      {
+        "name": "left-field",
+        "selector": "[data-state=\"left\"] .resizer",
+        "hover": "[data-state=\"left\"] .resizer",
+        "clicks": [
+          "[data-state=\"left\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=light#/home"
+      },
+      {
+        "name": "left-dusk",
+        "selector": "[data-state=\"left\"] .resizer",
+        "hover": "[data-state=\"left\"] .resizer",
+        "clicks": [
+          "[data-state=\"left\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=dark#/home"
+      },
+      {
+        "name": "right-field",
+        "selector": "[data-state=\"right\"] .resizer",
+        "hover": "[data-state=\"right\"] .resizer",
+        "clicks": [
+          "[data-state=\"right\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=light#/home"
+      },
+      {
+        "name": "right-dusk",
+        "selector": "[data-state=\"right\"] .resizer",
+        "hover": "[data-state=\"right\"] .resizer",
+        "clicks": [
+          "[data-state=\"right\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=dark#/home"
+      },
+      {
+        "name": "list-field",
+        "selector": "[data-state=\"list\"] .resizer",
+        "hover": "[data-state=\"list\"] .resizer",
+        "clicks": [
+          "[data-state=\"list\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=light#/home"
+      },
+      {
+        "name": "list-dusk",
+        "selector": "[data-state=\"list\"] .resizer",
+        "hover": "[data-state=\"list\"] .resizer",
+        "clicks": [
+          "[data-state=\"list\"] .resizer"
+        ],
+        "route": "/shared-resizer.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-rich",
+    "name": "Rich",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/architecture/guide.tsx",
+      "src/client/ui/src/screens/chat-controls.tsx",
+      "src/client/ui/src/screens/messages.tsx",
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"active\"] .cmd button",
+    "states": [
+      {
+        "name": "active-field",
+        "selector": "[data-state=\"active\"] > .mc-prose",
+        "route": "/shared-rich.html?theme=light#/home"
+      },
+      {
+        "name": "active-dusk",
+        "selector": "[data-state=\"active\"] > .mc-prose",
+        "route": "/shared-rich.html?theme=dark#/home"
+      },
+      {
+        "name": "inert-field",
+        "selector": "[data-state=\"inert\"] > .mc-prose",
+        "route": "/shared-rich.html?theme=light#/home"
+      },
+      {
+        "name": "inert-dusk",
+        "selector": "[data-state=\"inert\"] > .mc-prose",
+        "route": "/shared-rich.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-cited",
+    "name": "Cited",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/questions.tsx"
+    ],
+    "demo_click": "#demo-click",
+    "states": [
+      {
+        "name": "citation-field",
+        "selector": "[data-state=\"citation\"] > p",
+        "route": "/shared-cited.html?theme=light#/home"
+      },
+      {
+        "name": "citation-dusk",
+        "selector": "[data-state=\"citation\"] > p",
+        "route": "/shared-cited.html?theme=dark#/home"
+      },
+      {
+        "name": "paragraphs-field",
+        "selector": "[data-state=\"paragraphs\"] > .qc-part",
+        "route": "/shared-cited.html?theme=light#/home"
+      },
+      {
+        "name": "paragraphs-dusk",
+        "selector": "[data-state=\"paragraphs\"] > .qc-part",
+        "route": "/shared-cited.html?theme=dark#/home"
+      },
+      {
+        "name": "single-paragraph-field",
+        "selector": "[data-state=\"single-paragraph\"] > .qc-part",
+        "route": "/shared-cited.html?theme=light#/home"
+      },
+      {
+        "name": "single-paragraph-dusk",
+        "selector": "[data-state=\"single-paragraph\"] > .qc-part",
+        "route": "/shared-cited.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-code-box",
+    "name": "CodeBox",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/harnesses.tsx",
+      "src/client/ui/src/screens/questions.tsx",
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"text\"] .qc-copy",
+    "states": [
+      {
+        "name": "text-field",
+        "selector": "[data-state=\"text\"] .qc-code",
+        "route": "/shared-code-box.html?theme=light#/home"
+      },
+      {
+        "name": "text-dusk",
+        "selector": "[data-state=\"text\"] .qc-code",
+        "route": "/shared-code-box.html?theme=dark#/home"
+      },
+      {
+        "name": "children-field",
+        "selector": "[data-state=\"children\"] .qc-code",
+        "route": "/shared-code-box.html?theme=light#/home"
+      },
+      {
+        "name": "children-dusk",
+        "selector": "[data-state=\"children\"] .qc-code",
+        "route": "/shared-code-box.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-tool-body",
+    "name": "ToolBody",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"output\"] button[aria-expanded]",
+    "states": [
+      {
+        "name": "raw-field",
+        "selector": "[data-state=\"raw\"] .tool-line",
+        "route": "/shared-tool-body.html?theme=light#/home"
+      },
+      {
+        "name": "raw-dusk",
+        "selector": "[data-state=\"raw\"] .tool-line",
+        "route": "/shared-tool-body.html?theme=dark#/home"
+      },
+      {
+        "name": "output-field",
+        "selector": "[data-state=\"output\"] .tool-box",
+        "route": "/shared-tool-body.html?theme=light#/home"
+      },
+      {
+        "name": "output-dusk",
+        "selector": "[data-state=\"output\"] .tool-box",
+        "route": "/shared-tool-body.html?theme=dark#/home"
+      },
+      {
+        "name": "diff-field",
+        "selector": "[data-state=\"diff\"] .tool-box",
+        "route": "/shared-tool-body.html?theme=light#/home"
+      },
+      {
+        "name": "diff-dusk",
+        "selector": "[data-state=\"diff\"] .tool-box",
+        "route": "/shared-tool-body.html?theme=dark#/home"
+      },
+      {
+        "name": "expanded-field",
+        "selector": "[data-state=\"output\"] .tool-box",
+        "clicks": [
+          "[data-state=\"output\"] button[aria-expanded]"
+        ],
+        "route": "/shared-tool-body.html?theme=light#/home"
+      },
+      {
+        "name": "expanded-dusk",
+        "selector": "[data-state=\"output\"] .tool-box",
+        "clicks": [
+          "[data-state=\"output\"] button[aria-expanded]"
+        ],
+        "route": "/shared-tool-body.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-attachments",
+    "name": "Attachments",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"draft\"] .att-img:first-child .att-x",
+    "states": [
+      {
+        "name": "draft-field",
+        "selector": "[data-state=\"draft\"] > .att",
+        "route": "/shared-attachments.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "fileName",
+            "value": "garden.txt"
+          },
+          {
+            "property": "fileNote",
+            "value": "240 B · Sample document"
+          },
+          {
+            "property": "imageName",
+            "value": "garden-small.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Resized from 4 KB to 800 B"
+          },
+          {
+            "property": "original",
+            "value": "Send original"
+          }
+        ]
+      },
+      {
+        "name": "draft-dusk",
+        "selector": "[data-state=\"draft\"] > .att",
+        "route": "/shared-attachments.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "fileName",
+            "value": "garden.txt"
+          },
+          {
+            "property": "fileNote",
+            "value": "240 B · Sample document"
+          },
+          {
+            "property": "imageName",
+            "value": "garden-small.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Resized from 4 KB to 800 B"
+          },
+          {
+            "property": "original",
+            "value": "Send original"
+          }
+        ]
+      },
+      {
+        "name": "sent-field",
+        "selector": "[data-state=\"sent\"] > .att",
+        "route": "/shared-attachments.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "imageSize",
+            "value": "4 KB"
+          },
+          {
+            "property": "fileName",
+            "value": "garden.txt"
+          },
+          {
+            "property": "fileNote",
+            "value": "240 B · Sample document"
+          }
+        ]
+      },
+      {
+        "name": "sent-dusk",
+        "selector": "[data-state=\"sent\"] > .att",
+        "route": "/shared-attachments.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "imageSize",
+            "value": "4 KB"
+          },
+          {
+            "property": "fileName",
+            "value": "garden.txt"
+          },
+          {
+            "property": "fileNote",
+            "value": "240 B · Sample document"
+          }
+        ]
+      },
+      {
+        "name": "working-field",
+        "selector": "[data-state=\"working\"] > .att",
+        "route": "/shared-attachments.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "imageName",
+            "value": "garden.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Resizing…"
+          }
+        ]
+      },
+      {
+        "name": "working-dusk",
+        "selector": "[data-state=\"working\"] > .att",
+        "route": "/shared-attachments.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "imageName",
+            "value": "garden.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Resizing…"
+          }
+        ]
+      },
+      {
+        "name": "original-field",
+        "selector": "[data-state=\"original\"] > .att",
+        "route": "/shared-attachments.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "imageName",
+            "value": "garden.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Original, 4 KB"
+          },
+          {
+            "property": "original",
+            "value": "Send resized"
+          }
+        ]
+      },
+      {
+        "name": "original-dusk",
+        "selector": "[data-state=\"original\"] > .att",
+        "route": "/shared-attachments.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "imageName",
+            "value": "garden.svg"
+          },
+          {
+            "property": "imageSize",
+            "value": "Original, 4 KB"
+          },
+          {
+            "property": "original",
+            "value": "Send resized"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-diff-view",
+    "name": "DiffView",
+    "source_path": "src/client/ui/src/agent-files.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/workflows/change.tsx",
+      "src/client/ui/src/screens/workflows/history.tsx",
+      "src/client/ui/src/screens/workflows/profile.tsx"
+    ],
+    "demo_click": "#demo-click",
+    "states": [
+      {
+        "name": "changes-field",
+        "selector": "[data-state=\"changes\"] .af-diff",
+        "route": "/shared-diff-view.html?theme=light#/home"
+      },
+      {
+        "name": "changes-dusk",
+        "selector": "[data-state=\"changes\"] .af-diff",
+        "route": "/shared-diff-view.html?theme=dark#/home"
+      },
+      {
+        "name": "unchanged-field",
+        "selector": "[data-state=\"unchanged\"] .af-diff",
+        "route": "/shared-diff-view.html?theme=light#/home"
+      },
+      {
+        "name": "unchanged-dusk",
+        "selector": "[data-state=\"unchanged\"] .af-diff",
+        "route": "/shared-diff-view.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-code-editor",
+    "name": "CodeEditor",
+    "source_path": "src/client/ui/src/editor.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/files.tsx",
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/screens/workflows/phase.tsx",
+      "src/client/ui/src/screens/workflows/profile.tsx"
+    ],
+    "demo_click": "#demo-click",
+    "states": [
+      {
+        "name": "editable-field",
+        "selector": "[data-state=\"editable\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=light#/home"
+      },
+      {
+        "name": "editable-dusk",
+        "selector": "[data-state=\"editable\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=dark#/home"
+      },
+      {
+        "name": "read-only-field",
+        "selector": "[data-state=\"read-only\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=light#/home"
+      },
+      {
+        "name": "read-only-dusk",
+        "selector": "[data-state=\"read-only\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=dark#/home"
+      },
+      {
+        "name": "linked-line-field",
+        "selector": "[data-state=\"linked-line\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=light#/home"
+      },
+      {
+        "name": "linked-line-dusk",
+        "selector": "[data-state=\"linked-line\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=dark#/home"
+      },
+      {
+        "name": "wrapped-field",
+        "selector": "[data-state=\"wrapped\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=light#/home"
+      },
+      {
+        "name": "wrapped-dusk",
+        "selector": "[data-state=\"wrapped\"] .fx-editor",
+        "route": "/shared-code-editor.html?theme=dark#/home"
+      }
+    ]
+  },
+  {
+    "id": "shared-folder-picker",
+    "name": "FolderPickerDialog",
+    "source_path": "src/client/ui/src/folder-picker.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/create-repository.tsx",
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/setup.tsx"
+    ],
+    "demo_click": "#open-folders",
+    "states": [
+      {
+        "name": "folders-field",
+        "selector": "[data-state=\"folders\"] .dialog",
+        "clicks": [
+          "#open-folders"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "folder1",
+            "value": "garden"
+          },
+          {
+            "property": "folderNote1",
+            "value": "Git repository"
+          },
+          {
+            "property": "folder2",
+            "value": "notes"
+          },
+          {
+            "property": "folder3",
+            "value": "empty"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "folders-dusk",
+        "selector": "[data-state=\"folders\"] .dialog",
+        "clicks": [
+          "#open-folders"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "folder1",
+            "value": "garden"
+          },
+          {
+            "property": "folderNote1",
+            "value": "Git repository"
+          },
+          {
+            "property": "folder2",
+            "value": "notes"
+          },
+          {
+            "property": "folder3",
+            "value": "empty"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "empty-field",
+        "selector": "[data-state=\"empty\"] .dialog",
+        "clicks": [
+          "#open-empty"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/empty"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "part2",
+            "value": "empty"
+          },
+          {
+            "property": "separator2",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "No folders to show."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "empty-dusk",
+        "selector": "[data-state=\"empty\"] .dialog",
+        "clicks": [
+          "#open-empty"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/empty"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "part2",
+            "value": "empty"
+          },
+          {
+            "property": "separator2",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "No folders to show."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "offline-field",
+        "selector": "[data-state=\"offline\"] .dialog",
+        "clicks": [
+          "#open-offline"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Workstation is disconnected. Reconnect the machine to browse its folders."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "offline-dusk",
+        "selector": "[data-state=\"offline\"] .dialog",
+        "clicks": [
+          "#open-offline"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Workstation is disconnected. Reconnect the machine to browse its folders."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "loading-field",
+        "selector": "[data-state=\"loading\"] .dialog",
+        "clicks": [
+          "#open-loading"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/loading"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Loading folders…"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "loading-dusk",
+        "selector": "[data-state=\"loading\"] .dialog",
+        "clicks": [
+          "#open-loading"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/loading"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Loading folders…"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "error-field",
+        "selector": "[data-state=\"error\"] .dialog",
+        "clicks": [
+          "#open-error"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/error"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Nothing exists at /sample/error on Workstation."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "error-dusk",
+        "selector": "[data-state=\"error\"] .dialog",
+        "clicks": [
+          "#open-error"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/error"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "status",
+            "value": "Nothing exists at /sample/error on Workstation."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "cut-field",
+        "selector": "[data-state=\"cut\"] .dialog",
+        "clicks": [
+          "#open-cut"
+        ],
+        "route": "/shared-folder-picker.html?theme=light#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/cut"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "part2",
+            "value": "cut"
+          },
+          {
+            "property": "separator2",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "folder1",
+            "value": "garden"
+          },
+          {
+            "property": "folderNote1",
+            "value": "Git repository"
+          },
+          {
+            "property": "folder2",
+            "value": "notes"
+          },
+          {
+            "property": "folder3",
+            "value": "empty"
+          },
+          {
+            "property": "status",
+            "value": "Only the first 1,000 folders are shown. Type a path to open a folder beyond this list."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      },
+      {
+        "name": "cut-dusk",
+        "selector": "[data-state=\"cut\"] .dialog",
+        "clicks": [
+          "#open-cut"
+        ],
+        "route": "/shared-folder-picker.html?theme=dark#/home",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Choose a sample folder"
+          },
+          {
+            "property": "machine",
+            "value": "Workstation"
+          },
+          {
+            "property": "label",
+            "value": "Folder on Workstation"
+          },
+          {
+            "property": "value",
+            "value": "/sample/cut"
+          },
+          {
+            "property": "go",
+            "value": "Go"
+          },
+          {
+            "property": "up",
+            "value": "Up"
+          },
+          {
+            "property": "root",
+            "value": "/"
+          },
+          {
+            "property": "part1",
+            "value": "sample"
+          },
+          {
+            "property": "separator1",
+            "value": "/"
+          },
+          {
+            "property": "part2",
+            "value": "cut"
+          },
+          {
+            "property": "separator2",
+            "value": "/"
+          },
+          {
+            "property": "hidden",
+            "value": "Show hidden folders"
+          },
+          {
+            "property": "folder1",
+            "value": "garden"
+          },
+          {
+            "property": "folderNote1",
+            "value": "Git repository"
+          },
+          {
+            "property": "folder2",
+            "value": "notes"
+          },
+          {
+            "property": "folder3",
+            "value": "empty"
+          },
+          {
+            "property": "status",
+            "value": "Only the first 1,000 folders are shown. Type a path to open a folder beyond this list."
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          },
+          {
+            "property": "submit",
+            "value": "Add this folder"
+          }
+        ]
+      }
+    ]
+  }
+]

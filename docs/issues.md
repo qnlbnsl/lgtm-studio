@@ -9,7 +9,6 @@ No entry is ever deleted.
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
 The highest number in use on 2026-12-29 was 2830.
-The numbers 2814 to 2824 belong to entries that the first import wrote on the base branch.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -61,13 +60,13 @@ There is no such entry.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 - 2829, import: The design file of an import is hard to read and heavy to open.
 
-### P2: 115 entries
+### P2: 121 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
 - Chat: 2016, 2074, 2284.
 - Design: 2662, 2759, 2768.
-- Desktop: 2541.
+- Desktop: 2541, 2814.
 - Git: 2052, 2091.
 - Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827, 2828.
 - Installation: 1646, 2089, 2687, 2688.
@@ -82,10 +81,10 @@ There is no such entry.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592, 2796.
+- Website: 1902, 1923, 2526, 2592, 2796, 2815, 2819, 2820, 2821, 2822.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 225 entries
+### P3: 230 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -95,7 +94,7 @@ There is no such entry.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799, 2807.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799, 2807, 2823, 2824.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -108,7 +107,7 @@ There is no such entry.
 - Tests and actions: 1840, 1843, 1895, 1933, 1950, 1963, 1964, 1974, 1975, 1984, 2000, 2001, 2002, 2010, 2019, 2020, 2041, 2054, 2065, 2066, 2077, 2094, 2285, 2446, 2489, 2519, 2579, 2580, 2583, 2601, 2693, 2694.
 - Usage: 1960, 2703.
 - Voice: 2472.
-- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2826, 2830.
+- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2816, 2817, 2818, 2826, 2830.
 - Workflows: 1958, 1959, 2537, 2546, 2586, 2603.
 
 ### Waits for the owner: 38 entries
@@ -4549,6 +4548,131 @@ The verdict was refused as malformed, and another reviewer had to start.
 What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
 Every deployment mode behaves in the same way.
 Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
+
+## 2814. The browser of the desktop application shrinks to 300 pixels while Inspect is on
+
+Priority: P2. Area: desktop.
+Found on 2026-12-28 by the import of this repository. State: open.
+The canvas of the browser gets the class `inspect` while a person inspects a page.
+The same class name styles the small Inspect button in the top bar, and that rule sets a maximum width of 300 pixels.
+The canvas therefore becomes a narrow column, and the page in it is hard to use.
+What must hold: the canvas keeps its full width while Inspect is on.
+Only the desktop application shows this browser, in every deployment mode.
+Where: `.inspect` in `src/client/ui/src/css/base.css`, `.bw-canvas.inspect` in `css/browser.css`, and `screens/address-browser.tsx`.
+
+## 2815. The Files and Git pages of a repository hide their file list on a wide screen
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The shell around a page hides the list of the page unless its caller sets `list`.
+A project sets it for its Files and Git pages, and a repository never sets it.
+The styles for a wide window then hide the file list and the list of changes, so a person cannot choose a file there.
+What must hold: the Files and Git pages of a repository show the same lists as those of a project.
+Every deployment mode behaves in the same way.
+Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
+
+## 2816. The merge review shows zero commits when it opens from the repository overview
+
+Priority: P3. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The overview opens the review with the fixed number zero, because it does not know the number of commits.
+The review takes this number as a fact.
+The same review shows the right number when it opens from the Git page of a project.
+What must hold: the review shows the real number of commits, or no number.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/screens/center.tsx`, at `server-merge-review`, and `ServerMergeReview` in `screens/git.tsx`.
+
+## 2817. The result of a finished sprint shows a question mark in place of an icon
+
+Priority: P3. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The line about the latest product review asks for the icon `file-check`, and the icon set does not hold it.
+The website then draws a question mark.
+What must hold: every icon name in the source exists in the icon set, and a check finds a missing one.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/screens/workflow.tsx` and `src/client/ui/src/icons.ts`.
+
+## 2818. The hash of a commit runs under the picture of its author in a narrow history list
+
+Priority: P3. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+A row of the history keeps the author, the hash and the time on one line.
+In a narrow list the name of the author has no width left, and its picture does not give way.
+The picture then covers the start of the hash.
+What must hold: no part of the row covers another part at any width of the list.
+Every deployment mode behaves in the same way.
+Where: `.git-commit-row .meta` and `.git-author` in `src/client/ui/src/css/git.css`.
+
+## 2819. The About page names the wrong licence of LGTM Studio
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The server sends the text "Apache License 2.0" as the licence of LGTM Studio.
+The file `LICENSE` and the packages name the GNU Affero General Public License, version 3 only.
+The owner chose that licence on 2026-11-14.
+Two tests expect the wrong text, so they hold the fault in place.
+What must hold: the About page names the licence of the file `LICENSE`.
+Every deployment mode behaves in the same way.
+Where: the constant `Licence` in `src/server/internal/settings/status.go`, `stage_two_rest_b_settings_test.go` in `src/server/integration/link/`, and `src/client/ui/e2e/settings.spec.ts`.
+
+## 2820. A link to a task that is not loaded opens an unfinished page
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+A message, a question and an agent thread can name a task.
+When the website has not loaded that task, their link uses the short address of a task, without its sprint.
+That address shows "Task is not connected yet" beside the thread.
+The service does send tasks, so the page for a task exists under the address with the sprint.
+What must hold: the short address opens the task, or says that the task no longer exists.
+Every deployment mode behaves in the same way.
+Where: `taskPathById` in `src/client/ui/src/data.ts`, the entry `task` of `REAL_VIEWS` in `app.tsx`, `screens/messages.tsx` and `thread.tsx`.
+
+## 2821. The bottom bar of the Models step breaks its text into single letters on a phone
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The first-run setup shows a bar with a status text and three buttons.
+The buttons keep their width on a phone, so the text gets the width of one letter.
+The bar then grows over most of the window and covers the table of models.
+The settings page has a rule that wraps this bar, and that rule leaves the first-run setup out.
+What must hold: the text and the buttons of the bar wrap onto separate lines in a narrow window.
+Every deployment mode behaves in the same way.
+Where: `.model-save-bar` in `src/client/ui/src/css/models.css`.
+
+## 2822. The Discover step of an import breaks its heading into single letters on a phone
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: open.
+The step keeps the map and the progress side by side in a window of 390 pixels.
+The progress takes almost the whole width, so the heading of the map runs down the page one letter at a time.
+The map itself is not visible.
+What must hold: the map and the progress stand below each other in a narrow window.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/css/import-discover.css`.
+
+## 2823. The preview browser reads a saved page before its own steps have finished
+
+Priority: P3. Area: import.
+Found on 2026-12-29 by the import of this repository. State: open.
+Some sample pages reach their state by pressing a control after they load.
+The browser waits 200 milliseconds and then reads the page, unless the page sets `data-state-ready`.
+The page `start-connect` in the state `connecting` still shows an enabled button at that moment, and the finished page has no enabled control.
+Studio then asks the reviewer for a click that cannot work.
+What must hold: a sample page with its own steps sets `data-state-ready` to `false` first and to `true` at the end, and the guide for sample pages says so.
+Until then, a call with an explicit `data-theme` waits longer and reads the finished page.
+Every deployment mode behaves in the same way.
+Where: `deploy/review-browser/browser.mjs` and `src/frontend/mockups/records/start-steps.ts`.
+
+## 2824. The sample build does not notice when its stand-in for the server address is not used
+
+Priority: P3. Area: import.
+Found on 2026-12-29 by the review of the import of this repository. State: open.
+The build of the sample pages replaces one value in the product file `address.ts`.
+It finds this file by its fixed path.
+When the product file moves, the build succeeds without the replacement, and the page `start-connect` in the state `fixed-error` shows the wrong form.
+What must hold: the build fails when it did not make the replacement.
+Only the sample pages are affected, in every deployment mode.
+Where: the function `load` in `src/frontend/mockups/host/build.mjs`.
 
 ## 2826. Whether Studio can be built on Visual Studio Code is not investigated
 

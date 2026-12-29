@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-start-setup.js";await e(`start-setup-repositories`,`github-signed-out`);

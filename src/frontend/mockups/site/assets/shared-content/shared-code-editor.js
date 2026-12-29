@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-content-demo.js";import{CodeEditor as t}from"../shared/product/editor.js";e(`shared-code-editor`,t);

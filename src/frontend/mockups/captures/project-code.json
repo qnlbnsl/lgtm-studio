@@ -1,0 +1,991 @@
+[
+  {
+    "page": "shared-files",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx:has(.cm-content) .fx-where",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-tree",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx:has(.fx-tree [role=\"treeitem\"][aria-expanded=\"true\"]) .fx-where",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The empty file pane is .fx-state[data-empty], not the .empty markup of shared-empty; retain its page layout and text."
+    ]
+  },
+  {
+    "page": "shared-files-unsaved",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx:has(.fx-unsaved) .fx-where",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-commit-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".dialog:has(#fx-commit-msg) .dialog-head",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-new-entry-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".dialog:has(#fx-entry-path) .dialog-head",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-archive-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".dialog:has(.fx-archive) .dialog-head",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-no-file-open",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx-state[data-empty]",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The empty file pane is .fx-state[data-empty], not the .empty markup of shared-empty; retain its page layout and text.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-offline",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]",
+      ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx-mach > .dot.failed",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The lgtm repository row has no working-pulse dot while its runner is offline; omit that placement.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Files status and empty panes use .fx-state with page-specific icon, title, path or download button instead of the .empty grid in shared-empty. Keep these panes drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-files-reading",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".fx:has(.fx-pick) .fx-mach",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Files status and empty panes use .fx-state with page-specific icon, title, path or download button instead of the .empty grid in shared-empty. Keep these panes drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-git",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-file) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Icon-and-text commit actions also differ from the square plus-only icon-sm master. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "The Git ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 280 pixels for changes or 340 for history rather than the demo's 320. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar and file actions, including Refresh Git and Stage, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-split",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(table.diff.split) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Icon-and-text commit actions also differ from the square plus-only icon-sm master. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "The Git ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 280 pixels for changes or 340 for history rather than the demo's 320. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar and file actions, including Refresh Git and Stage, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-history",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-split.history) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "Branch tags are .git-ref with a git-branch or pin icon and a head class, while shared-tag is a plain .tag text span. Keep the branch tags drawn from the page.",
+      "The Git ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 280 pixels for changes or 340 for history rather than the demo's 320. Keep the page-specific list edge drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar actions, including Refresh Git, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-conflict",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-split.conflicts) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Icon-and-text commit actions also differ from the square plus-only icon-sm master. Keep these actions drawn from the page.",
+      "The Git view tablist has .count children and a Conflicts button, while each conflict block has a three-button Use ours/theirs/both .seg with selection and resolved-file disabled states. The shared-segmented master has two group buttons and optional .seg-n counts. The rows-2/columns-2 layout pair is hidden on this tab. Keep the tablist and choice controls drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar actions, including Refresh Git, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-clean",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-clean:has-text(\"Nothing to commit\")) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "Git empty states use Empty with circle-check, history, git-branch, triangle-alert or loader-circle icons and sometimes descriptive children; shared-empty/icon-field has only an inbox icon and title, and description-field has no icon. Keep these empty states drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar actions, including Refresh Git, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-no-commits",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-bar .seg button:nth-child(2)[aria-pressed=\"true\"]) .git-clean:has-text(\"No commits\")",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "Git empty states use Empty with circle-check, history, git-branch, triangle-alert or loader-circle icons and sometimes descriptive children; shared-empty/icon-field has only an inbox icon and title, and description-field has no icon. Keep these empty states drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar actions, including Refresh Git, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-git-no-worktrees",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git > .git-clean:has-text(\"No worktrees\")",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git empty states use Empty with circle-check, history, git-branch, triangle-alert or loader-circle icons and sometimes descriptive children; shared-empty/icon-field has only an inbox icon and title, and description-field has no icon. Keep these empty states drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-git-offline",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]",
+      ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git:has(.git-bar [role=\"status\"]) .git-bar",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The lgtm repository row has no working-pulse dot while its runner is offline; omit that placement.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar actions, including Refresh Git, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added.",
+      "The failed Git status read leaves w.ready false, so Changes renders Empty with a triangle-alert icon and the failure title, not a file list or ListResizer. The shared-empty/icon-field master uses inbox. Keep this empty state drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-git-error",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git > .git-clean:has-text(\"The checkout could not be read.\")",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git empty states use Empty with circle-check, history, git-branch, triangle-alert or loader-circle icons and sometimes descriptive children; shared-empty/icon-field has only an inbox icon and title, and description-field has no icon. Keep these empty states drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-git-reading",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".git > .git-clean:has-text(\"Reading\u2026\")",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git empty states use Empty with circle-check, history, git-branch, triangle-alert or loader-circle icons and sometimes descriptive children; shared-empty/icon-field has only an inbox icon and title, and description-field has no icon. Keep these empty states drawn from the page.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-git-merge-review-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/git\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/git\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Git"
+          }
+        ]
+      }
+    ],
+    "wait": ".dialog:has(.dialog-body [aria-busy=\"false\"]) .dialog-head",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "Git toolbar buttons use runtime disabled states on .btn.sm; shared-button/disabled-field is full size, not small. Icon-and-text commit actions also differ from the square plus-only icon-sm master. Keep these actions drawn from the page.",
+      "Git segmented controls use a tablist with .count children and an optional Conflicts button, plus a separate rows-2/columns-2 layout pair; shared-segmented uses two group buttons with clipboard-list/inbox icons or .seg-n counts. Keep these controls drawn from the page.",
+      "The Git ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 280 pixels for changes or 340 for history rather than the demo's 320. Keep the page-specific list edge drawn from the page.",
+      "Merge facts use the same MergeFacts component as shared-merge-facts, with feature/console into master and fixture-specific evidence, counts and subrows instead of demo/layout into main. Keep these facts drawn from the page after the finished captures.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "Enabled text-only Git toolbar and file actions, including Refresh Git and Stage, match shared-button/sm-field after label overrides. They stay drawn from the page because all captures are finished; no new placement is added."
+    ]
+  },
+  {
+    "page": "shared-terminal",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".wt-term:has(.term-host) .term-status",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The empty file pane is .fx-state[data-empty], not the .empty markup of shared-empty; retain its page layout and text."
+    ]
+  },
+  {
+    "page": "shared-terminal-ended",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".wt-term:has(.term-state.error-text) .term-status",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The empty file pane is .fx-state[data-empty], not the .empty markup of shared-empty; retain its page layout and text."
+    ]
+  },
+  {
+    "page": "shared-terminal-offline",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs",
+      "lead-chat"
+    ],
+    "without": [
+      ".tabrow > a.tab[href$=\"/files\"]",
+      ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse"
+    ],
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/files\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Files"
+          }
+        ]
+      }
+    ],
+    "wait": ".wt-term:has(.term-bar.error) .term-status",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Board, Files, Git and Settings use inactive-field; replace only the active tab with current-field via without. Chats, Messages, Actions, Design and Agents are plain inactive/current tabs but are not common to import pages; place per page.",
+      "Questions fits warn-field when its count is positive (override label and count), otherwise inactive-field/current-field; place per page. End result and Deliverables have changing count/state and are page-specific.",
+      "Command center uses layout-dashboard and short; Import center uses layers. icon-field and short-field use house, so neither matches. Status has a nested tab-word; TalkToggle and TalkPick have different structure. Map is a plain tab confined to import pages.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "Whole ThreadView and Composer have fixture-specific messages, controls and children; draw from the page. The common Agent actions ellipsis is placed alone. ContextMeter, avatars and model/account controls vary by agent and require page-specific comparisons.",
+      "The lgtm repository row has no working-pulse dot while its runner is offline; omit that placement.",
+      "The lead-pane Resizer has tip=false, min=320, a container-dependent maximum and reset=null; shared-resizer/right-field has a tooltip, min=200, max=520 and reset=320. Keep the pane edge drawn from the page.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Go to file input uses .input inside .fx-find.search, whose search layout changes its left padding to 28 pixels; shared-input/placeholder-field is a bare input. Keep the search field drawn from the page.",
+      "The Files ListResizer uses the same Resizer as shared-resizer/list-field, but its fallback is 300 rather than the demo's 320 pixels. Keep the page-specific list edge drawn from the page.",
+      "The offline Files pane uses .fx-state[data-empty] with a monitor icon and machine status, not the .empty grid or inbox icon of shared-empty. Keep the pane above the terminal drawn from the page."
+    ]
+  },
+  {
+    "page": "shared-terminal-where-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar"
+    ],
+    "without": [],
+    "instances": [],
+    "wait": ".dialog:has(.tw) .dialog-head",
+    "undrawn": [
+      "Tree numeric indicators use .state.warn, not .count.warn (base.css:402-403); their padding, shape and size differ. Draw them from the page.",
+      "Other navigation, project tree and account rows have icon and child structures unlike shared masters. Only the lgtm repository activity dot is common while tree expansion varies.",
+      "Breadcrumbs and Live wrapper have route-specific children. The Live dot is placed separately; do not place its parent.",
+      "Menus, file trees, editor, diff/history/conflict content and terminal use screen-specific children and icons. No whole-parent placement fits these structures. Dialog fields and actions vary by opened state and are drawn from the page.",
+      "Counted Bell masters are blocked by the capture-tool check; retain the page drawing.",
+      "The sidebar Resizer has an edge handle, fold-on-tap and collapse-under-minimum behavior from app.tsx; shared-resizer left/right demos have no handle or collapse actions. Keep the sidebar edge drawn from the page.",
+      "The Home view behind the destination dialog uses the Needs attention type .seg with All and fixture-derived request kinds and .seg-n counts; shared-segmented/count-field has just two sample buttons. Keep this background control drawn from the page."
+    ]
+  }
+]

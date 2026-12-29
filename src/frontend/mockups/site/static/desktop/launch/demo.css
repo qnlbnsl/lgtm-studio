@@ -1,0 +1,23 @@
+/* Demo only: the top corner leaves the app logo and bottom status unobstructed. */
+.demo-controls {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--sidebar);
+  font: 13px Inter, system-ui, sans-serif;
+  -webkit-app-region: no-drag;
+}
+.demo-controls div { display: flex; gap: 8px; margin-top: 8px; }
+.demo-controls button {
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.demo-controls button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
