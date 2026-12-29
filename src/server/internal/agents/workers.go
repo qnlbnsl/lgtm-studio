@@ -872,6 +872,12 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
 		return StartedWorker{}, err
 	}
+	// The delivery branch belongs to the lead, even when a step starts
+	// from a different revision. A shared checkout delivers with its lead.
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN $2 THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END
+ FROM projects p JOIN agents l ON l.id=$3 WHERE p.id=$1`, lead.projectID, worker.Branch != nil, request.LeadID).Scan(&start.TestBaseBranch); err != nil {
+		return StartedWorker{}, err
+	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
 		// A reviewer's new branch starts from the reviewed commit.
@@ -1749,6 +1755,7 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
        a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path,
+       CASE WHEN a.branch IS NOT NULL AND a.role <> 'lead' THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END,
        p.import_start_commit IS NOT NULL AND a.id = p.lead_agent_id AND a.branch IS NOT NULL AND a.branch = p.branch
            AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
@@ -1759,7 +1766,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &recoverImport); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &start.TestBaseBranch, &recoverImport); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)

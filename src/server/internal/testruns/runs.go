@@ -517,7 +517,7 @@ WHERE id = $1`, runID, outcome, bell); err != nil {
 	if err := p.finishMutations(ctx, tx, runID, class, outcome); err != nil {
 		return err
 	}
-	if class != "mutation" && (outcome == legFailed || outcome == legPassed) {
+	if class != "mutation" {
 		if err := p.compareCompletedRun(ctx, tx, runID, repositoryID, outcome); err != nil {
 			return err
 		}
@@ -543,6 +543,11 @@ UPDATE test_runs SET bell = false WHERE repository_id = $1 AND bell
 			if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Removed}); err != nil {
 				return err
 			}
+		}
+	}
+	if bell {
+		if err := tx.QueryRow(ctx, "SELECT bell FROM test_runs WHERE id=$1", runID).Scan(&bell); err != nil {
+			return err
 		}
 	}
 	if bell {

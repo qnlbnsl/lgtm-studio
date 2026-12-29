@@ -70,6 +70,14 @@ func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
 	if !run.covers(d, paths[:1], paths[:1]) {
 		t.Fatal("A verified old failure hid the passing test for this task.")
 	}
+	run.items["unit/linux"]["pkg TestA"] = 3
+	if !run.covers(d, paths, paths) {
+		t.Fatal("A verified unchanged skip blocked an accepted run.")
+	}
+	run.accepted = false
+	if run.covers(d, paths, paths) {
+		t.Fatal("An unverified skip counted toward coverage.")
+	}
 }
 
 func TestLegacyTaskCoverage(t *testing.T) {

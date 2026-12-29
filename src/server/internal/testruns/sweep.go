@@ -154,7 +154,7 @@ ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED`, commandLifetime.Seconds())
 			return err
 		}
 		for _, run := range runs {
-			if err := failPackingRun(ctx, tx, run.RepositoryID, run.ID); err != nil {
+			if err := p.failPackingRun(ctx, tx, run.RepositoryID, run.ID); err != nil {
 				return err
 			}
 		}

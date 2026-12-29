@@ -549,6 +549,14 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: repeated string tools = 100;
    */
   tools: string[];
+
+  /**
+   * The local branch that receives this work. The runner computes the merge
+   * base with this branch when testing and again when finishing the task.
+   *
+   * @generated from field: string test_base_branch = 101;
+   */
+  testBaseBranch: string;
 };
 
 /**

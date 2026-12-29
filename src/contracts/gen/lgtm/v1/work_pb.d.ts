@@ -905,7 +905,7 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
 export declare const TaskSchema: GenMessage<Task>;
 
 /**
- * AcceptedTestFailure groups the identical failures on one operating system.
+ * AcceptedTestFailure groups the failures also present on the base on one operating system.
  *
  * @generated from message lgtm.v1.AcceptedTestFailure
  */

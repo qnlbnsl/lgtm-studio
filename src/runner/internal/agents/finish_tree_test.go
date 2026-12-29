@@ -12,7 +12,6 @@ import (
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
 // TestFinishTreeOnlyForTheHead is issue 1173: the runner names the tree of a finish's commit only
@@ -49,13 +48,12 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	git("init", "--quiet", "--template=", "--initial-branch=main")
 	tested := commit("tested.txt")
-	if err := testsource.RecordBase(t.Context(), root, tested, testsource.Options{}); err != nil {
-		t.Fatal(err)
-	}
+	git("branch", "delivery")
+
 	checkOmitted := func(file string, clean bool) {
 		t.Helper()
 		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
-		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil || req.BaseCommit != tested {
+		if err := observeFinish(t.Context(), root, "delivery", req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil || req.BaseCommit != "" {
 			t.Fatalf("Observed %v, wanted %q, err=%v", req, file, err)
 		}
 		// The head is the record of the work only when the checkout holds nothing else.
@@ -100,6 +98,14 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 			git("restore", "--", name)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "lgtm-test-base"), []byte(head), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkOmitted("later.txt", true)
+	req := &linkv1.FinishTaskRequest{Commit: &head, BaseCommit: head}
+	if err := observeFinish(t.Context(), root, "delivery", req); err != nil || req.BaseCommit != tested {
+		t.Fatalf("finish trusted an altered worktree marker: %v %v", req, err)
+	}
 	git("checkout", "--quiet", "--detach", tested)
 	if tree := finishTree(t.Context(), root, tested); tree == nil {
 		t.Fatal("the commit that the checkout holds as its detached head named no tree")
@@ -109,10 +115,10 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	// The runner names the head itself, whatever the agent sent, and names none that it cannot read.
 	forged := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Commit: &tested, HeadCommit: &head, UncommittedChanges: true}
-	if err := observeFinish(t.Context(), root, forged); err != nil || forged.GetHeadCommit() != tested || forged.UncommittedChanges {
+	if err := observeFinish(t.Context(), root, "delivery", forged); err != nil || forged.GetHeadCommit() != tested || forged.UncommittedChanges {
 		t.Fatalf("The finish named the head %q (%v), want %q.", forged.GetHeadCommit(), err, tested)
 	}
-	if err := observeFinish(t.Context(), "", forged); err != nil || forged.HeadCommit != nil {
+	if err := observeFinish(t.Context(), "", "delivery", forged); err != nil || forged.HeadCommit != nil {
 		t.Fatalf("A finish without a checkout named the head %q (%v).", forged.GetHeadCommit(), err)
 	}
 	// A lead's question for a reviewer names the head too, with uncommitted files or without.
@@ -139,7 +145,7 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	if commit, uncommitted := finishHead(t.Context(), root); commit != nil || uncommitted {
 		t.Fatalf("An unreadable checkout gave the head %v and uncommitted changes %t.", commit, uncommitted)
 	}
-	if err := observeFinish(t.Context(), root, &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}); err != errFinishCheckout {
+	if err := observeFinish(t.Context(), root, "delivery", &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}); err != errFinishCheckout {
 		t.Fatalf("The finish in an unreadable checkout gave %v, want %v.", err, errFinishCheckout)
 	}
 	if os.WriteFile(index, saved, 0o600) != nil {

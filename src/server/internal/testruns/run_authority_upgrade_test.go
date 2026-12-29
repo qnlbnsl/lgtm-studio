@@ -94,6 +94,10 @@ func before(t *testing.T, f *fixture, changes ...string) {
 	for _, change := range append(changes, "ALTER TABLE definitions DROP COLUMN revoked_at",
 		"ALTER TABLE workflow_assignments DROP COLUMN stop_refused", "ALTER TABLE workflow_assignments DROP COLUMN stop_refused_at", "ALTER TABLE test_jobs DROP COLUMN left_running",
 		"DROP TABLE workflow_work",
+		"DROP TABLE test_run_comparisons", "DROP INDEX test_base_attempts",
+		"ALTER TABLE test_task_runs DROP COLUMN accepted_failures", "ALTER TABLE test_task_runs DROP COLUMN base_commit",
+		"ALTER TABLE test_runs DROP COLUMN base_commit", "ALTER TABLE test_runs DROP COLUMN comparison_suite",
+		"ALTER TABLE test_runs DROP COLUMN comparison_limited", "ALTER TABLE test_runs DROP COLUMN comparison_problem", "ALTER TABLE test_runs DROP COLUMN accepted_failures",
 		"UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'", "UPDATE schema_migrations SET version = 16 WHERE part = 'testruns'") {
 		workflowtest.Exec(t, f.store, change)
 	}

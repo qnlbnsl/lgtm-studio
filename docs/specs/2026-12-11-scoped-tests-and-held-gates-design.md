@@ -38,11 +38,19 @@ Approval of Actions workflow contents is a separate requirement.
 
 On 2026-12-29, the owner allowed a task and the final project review to finish with verified existing failures.
 The rule is the same in every deployment mode.
-The runner supplies the starting commit of the task worktree.
-For a full project run, it supplies the common ancestor of the tested head and the target branch.
-Studio reuses a clean run of the same suite at that commit under the same test definition.
-If none exists, Studio starts one and shares it across tasks.
-The failing test names must match exactly on each operating system.
+Studio supplies the delivery branch for a task or project.
+The runner computes the merge base of the tested commit and that branch.
+It checks the merge base again when the task finishes.
+Studio shares an open base run of the same suite and test definition across tasks.
+A completed base run must still have all its results on every required operating system.
+The next request after an unusable run starts another attempt.
+Studio allows three attempts per hour for that base commit, suite and definition.
+The builder and lead hear why Studio stopped retrying.
+The builder waits for the comparison and receives one final message.
+A base run never rings the owner's bell.
+Studio clears the bell for a run whose failures it accepts.
+Every remaining failure must also have failed by name on the same operating system on the base.
+A test skipped now must also have been skipped on the base.
 A new failure, a vanished test or an incomplete run blocks completion.
 A command that reports only a suite exit status must pass.
 The task records the accepted names, the suite, the operating system, the base commit and both run identifiers.

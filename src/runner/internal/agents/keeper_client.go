@@ -1227,21 +1227,22 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 			// The parent may have reattached after restarting. The saved start
 			// still identifies the tool scope granted to the keeper.
 			start, _ := r.readStartRequest(request.GetStartId())
-			importing := startToolScope(start).importLead
-			if err = r.prepareTestSource(ctx, folder, request.GetAgentId(), request.GetStartId(), importing, tests); err != nil {
+			scope := startToolScope(start)
+			if err = r.prepareTestSource(ctx, folder, request.GetAgentId(), request.GetStartId(), scope, tests); err != nil {
 				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 			}
 		}
 		// A keeper runs with the agent's environment only, which names no Git, so the client adds
 		// the tree of a finish's commit that the keeper could not name (rule 57 of the testing client).
-		if finish := request.GetFinishTask(); finish != nil && finish.TreeId == nil {
+		if finish := request.GetFinishTask(); finish != nil {
 			r.mu.Lock()
 			folder := ""
 			if l.checkout != nil {
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			if err = observeFinish(ctx, folder, finish); err != nil {
+			start, _ := r.readStartRequest(request.GetStartId())
+			if err = observeFinish(ctx, folder, start.GetTestBaseBranch(), finish); err != nil {
 				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 			}
 		}

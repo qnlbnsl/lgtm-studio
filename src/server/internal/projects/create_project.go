@@ -806,6 +806,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
+	if mergeTarget != nil {
+		start.TestBaseBranch = *mergeTarget
+	}
 	if handoff != nil {
 		start.WorktreeStartPoint = &handoff.head
 	}

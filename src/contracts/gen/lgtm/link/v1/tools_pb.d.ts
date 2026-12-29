@@ -3715,7 +3715,7 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
   uncommittedChanges: boolean;
 
   /**
-   * The worktree's recorded starting commit, supplied only by the runner.
+   * The merge base with the delivery branch, supplied only by the runner.
    *
    * @generated from field: string base_commit = 152;
    */

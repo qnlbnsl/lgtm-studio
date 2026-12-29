@@ -388,7 +388,7 @@ export declare type TestSource = Message<"lgtm.link.v1.TestSource"> & {
   deletedPathIndices: number[];
 
   /**
-   * Worktree starting commit or the merge base for a project run.
+   * Merge base of the tested commit and the delivery branch.
    *
    * @generated from field: string base_commit = 9;
    */

@@ -912,7 +912,7 @@ type TestSource struct {
 	// Zero-based positions in changed_paths that Git reports as deleted, in
 	// increasing order. An absent entry gives no evidence of deletion.
 	DeletedPathIndices []uint32 `protobuf:"varint,8,rep,packed,name=deleted_path_indices,json=deletedPathIndices,proto3" json:"deleted_path_indices,omitempty"`
-	// Worktree starting commit or the merge base for a project run.
+	// Merge base of the tested commit and the delivery branch.
 	BaseCommit    string `protobuf:"bytes,9,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

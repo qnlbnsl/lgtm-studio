@@ -8427,7 +8427,7 @@ type FinishTaskRequest struct {
 	// True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
 	// fills it, never the agent. False also when the runner cannot read the checkout.
 	UncommittedChanges bool `protobuf:"varint,151,opt,name=uncommitted_changes,json=uncommittedChanges,proto3" json:"uncommitted_changes,omitempty"`
-	// The worktree's recorded starting commit, supplied only by the runner.
+	// The merge base with the delivery branch, supplied only by the runner.
 	BaseCommit    string `protobuf:"bytes,152,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

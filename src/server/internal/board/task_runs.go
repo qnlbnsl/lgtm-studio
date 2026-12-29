@@ -98,7 +98,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' AND r.comparison_su
 	case problem != "":
 		return nil, refuse(refusal, problem)
 	case indexed && unknownBase:
-		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a recorded base and a bounded diff.")
+		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a known merge base and a bounded diff.")
 	case len(selection.Uncovered) > 0:
 		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", selection.Uncovered[0]))
 	case indexed && missing != "":
@@ -106,7 +106,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' AND r.comparison_su
 	case proof == "pending" || proof == "inconclusive" || proof == "failed":
 		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
 	}
-	need := "A passing run or identical named failures verified on the worktree base are required. Check read_test_run for the comparison."
+	need := "A passing run or named failures verified on the merge base are required. Check read_test_run for the comparison."
 	if testsFirst {
 		need = "A run with a failed test item is required before the implementation."
 	}
@@ -115,7 +115,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' AND r.comparison_su
 }
 
 // A run of uncommitted work counts for the commit of the same tree. The runner
-// computes the changed paths from its worktree base. A different base can give
+// computes the changed paths from the merge base. A different base can give
 // a different selection even on that tree, so check the task's files as well.
 func matchingTaskRun(ctx context.Context, tx querier, task taskRow, req *linkv1.FinishTaskRequest, testsFirst bool) (*taskTestEvidence, error) {
 	base := req.GetBaseCommit()
@@ -269,7 +269,8 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 				for _, item := range items {
 					outcome := linkv1.TestItemOutcome(actual[item])
 					failed := outcome == linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED
-					if outcome != linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED && !(failed && slices.Contains(run.failed, leg)) {
+					verifiedSkip := run.accepted && outcome == linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_SKIPPED
+					if outcome != linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED && !verifiedSkip && !(failed && slices.Contains(run.failed, leg)) {
 						return false
 					}
 					if (run.accepted || len(run.failed) == 0 || failed) && run.related(suite, item, files) {

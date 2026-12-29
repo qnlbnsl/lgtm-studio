@@ -1367,9 +1367,12 @@ type StartAgent struct {
 	// The names of the Studio tools of the start, from the profile that the server pinned to the
 	// agent and what its assignment allows. The runner offers these tools and no other one. tool_set
 	// names only the kind of the conversation.
-	Tools         []string `protobuf:"bytes,100,rep,name=tools,proto3" json:"tools,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tools []string `protobuf:"bytes,100,rep,name=tools,proto3" json:"tools,omitempty"`
+	// The local branch that receives this work. The runner computes the merge
+	// base with this branch when testing and again when finishing the task.
+	TestBaseBranch string `protobuf:"bytes,101,opt,name=test_base_branch,json=testBaseBranch,proto3" json:"test_base_branch,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1687,6 +1690,13 @@ func (x *StartAgent) GetTools() []string {
 		return x.Tools
 	}
 	return nil
+}
+
+func (x *StartAgent) GetTestBaseBranch() string {
+	if x != nil {
+		return x.TestBaseBranch
+	}
+	return ""
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4671,7 +4681,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xf2\x0f\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\x9c\x10\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4720,7 +4730,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecovery\x122\n" +
 	"\x15recover_import_branch\x18a \x01(\bR\x13recoverImportBranch\x122\n" +
 	"\x15import_refresh_commit\x18b \x01(\tR\x13importRefreshCommit\x12\x14\n" +
-	"\x05tools\x18d \x03(\tR\x05toolsB\x0f\n" +
+	"\x05tools\x18d \x03(\tR\x05tools\x12(\n" +
+	"\x10test_base_branch\x18e \x01(\tR\x0etestBaseBranchB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

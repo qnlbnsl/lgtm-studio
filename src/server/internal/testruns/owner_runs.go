@@ -188,7 +188,7 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		}
 	}
 	if !link.ValidTestSource(source) || source.GetCommit() == "" || source.GetWithChanges() || (expectedCommit != "" && source.GetCommit() != expectedCommit) {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	// The held source is the one that the server stores for the tree, by rule 19. When the server
 	// already held the tree, its bytes differ from this packing's, because git archive stamps the
@@ -214,17 +214,17 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		}
 	}
 	if !found || differs {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	definition, err := ParseDefinition(effective.Text)
 	if err != nil {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	suites := definition.Suites
 	if len(requested) > 0 {
 		suites = slices.DeleteFunc(suites, func(suite Suite) bool { return !slices.Contains(requested, suite.Key) })
 		if len(suites) != len(requested) {
-			return failPackingRun(ctx, tx, repositoryID, runID)
+			return p.failPackingRun(ctx, tx, repositoryID, runID)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -239,15 +239,23 @@ WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SH
 	return p.finishRunIfDone(ctx, tx, runID)
 }
 
-func failPackingRun(ctx context.Context, tx *store.Tx, repositoryID, runID string) error {
-	tag, err := tx.Exec(ctx, `
-UPDATE test_runs SET state = 'errored', bell = true, packing_machine_id = NULL,
+func (p *Part) failPackingRun(ctx context.Context, tx *store.Tx, repositoryID, runID string) error {
+	var bell bool
+	err := tx.QueryRow(ctx, `
+UPDATE test_runs SET state = 'errored', bell = comparison_suite='', packing_machine_id = NULL,
     started_at = coalesce(started_at, created_at), finished_at = clock_timestamp()
-WHERE id = $1 AND packing_machine_id IS NOT NULL AND finished_at IS NULL`, runID)
-	if err != nil || tag.RowsAffected() == 0 {
+WHERE id = $1 AND packing_machine_id IS NOT NULL AND finished_at IS NULL RETURNING bell`, runID).Scan(&bell)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: runID, Change: store.Saved}); err != nil {
+	if bell {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: runID, Change: store.Saved}); err != nil {
+			return err
+		}
+	} else if err := p.compareCompletedRun(ctx, tx, runID, repositoryID, legErrored); err != nil {
 		return err
 	}
 	return recordRun(tx, repositoryID, runID)

@@ -286,6 +286,9 @@ message StartAgent {
   // agent and what its assignment allows. The runner offers these tools and no other one. tool_set
   // names only the kind of the conversation.
   repeated string tools = 100;
+  // The local branch that receives this work. The runner computes the merge
+  // base with this branch when testing and again when finishing the task.
+  string test_base_branch = 101;
 }
 
 // AgentRunMode is how the runner runs a harness for one start. The interactive run mode slice.

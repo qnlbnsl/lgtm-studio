@@ -426,7 +426,7 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		// since 2026-12-19 the start carries the decision of the Agents part (issue 2447).
 		MapTools: !f.agents.noMapTools,
 		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
-		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
+		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget), TestBaseBranch: mergeTarget,
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
