@@ -656,8 +656,8 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 	for _, item := range gone {
 		declared[identityOf(item.SourcePath, item.Name, item.Route)] = map[string]bool{}
 	}
-	// A refresh releases the items whose sources changed, and a team that a replacement followed or
-	// the owner deleted leaves its items. Another team can take both over.
+	// A refresh releases the items whose sources changed, and a team without a sprint or one that the
+	// owner deleted leaves its items. Another team can take both over.
 	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team,
  source_commit='' OR inventory_team<>'' AND NOT EXISTS(SELECT 1 FROM teams t WHERE t.id=ui_items.inventory_team AND NOT t.deleted AND cardinality(t.sprint_ids)>0) FROM ui_items
  WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3`, repo, project, cell)

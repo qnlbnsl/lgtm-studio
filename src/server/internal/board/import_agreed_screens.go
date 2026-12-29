@@ -379,7 +379,7 @@ func sprintInterfaceGap(ctx context.Context, q querier, project, sprint string, 
 		return "", err
 	}
 	// The team that declared a route declares its states too. Before a declaration, and after its team
-	// was replaced, the inventory decides.
+	// was deleted, the inventory decides.
 	mine := func(id string, sprints []int) bool {
 		held := false
 		for _, item := range items {
