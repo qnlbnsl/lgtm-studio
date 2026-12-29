@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -29,6 +30,11 @@ func TestImportWorkersAndCompleteness(t *testing.T) {
 func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
 	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "automatic")
+}
+
+func TestSQLiteReviewBrowserOutage(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "outage")
 }
 
 func TestSQLiteUnavailableVerification(t *testing.T) {
@@ -341,6 +347,15 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			return nil
 		}
+		checkPermission := func() {
+			t.Helper()
+			ask := &modelpolicy.ReviewAsk{Lead: lead, Project: "p1", Subject: builder1,
+				WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}
+			work, err := b.askedWork(ctx, tx, ask)
+			if err != nil || work != r.Work || ask.Sprint != r.Sprint || ask.Label != r.Label {
+				t.Fatal("the outage changed the work covered by the owner's permission", err)
+			}
+		}
 		if scenario == "preview-failed" {
 			if err := failImportPreview(ctx, tx, id); err != nil {
 				return err
@@ -355,6 +370,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err = PrepareImportReview(ctx, tx, lead, builder1); err == nil || !strings.Contains(err.Error(), "preview command ended") {
 				t.Fatal("review restarted during outage", err)
 			}
+			checkPermission()
 			if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
 				return err
 			}
@@ -582,6 +598,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := PrepareImportReview(ctx, tx, lead, builder1); err == nil {
 				t.Fatal("started another reviewer during outage")
 			}
+			checkPermission()
 			return nil
 		}
 		if scenario == "browser" {
