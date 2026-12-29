@@ -23,10 +23,10 @@ const setupLimit = importlimits.SetupBytes
 // Committed object names bind paths to the bytes checked at delivery. Git
 // never traverses a symbolic link when listing a literal tree path.
 func (c *Checkout) importObjects(ctx context.Context, head string, paths []string) (map[string]string, bool) {
-	return c.treeObjects(ctx, head, paths, true)
+	return c.treeObjects(ctx, head, paths, nil)
 }
 
-func (c *Checkout) treeObjects(ctx context.Context, head string, paths []string, dirs bool) (map[string]string, bool) {
+func (c *Checkout) treeObjects(ctx context.Context, head string, paths []string, dirs map[string]bool) (map[string]string, bool) {
 	objects := map[string]string{}
 	if len(paths) > importlimits.Paths {
 		return nil, false
@@ -53,7 +53,11 @@ func (c *Checkout) treeObjects(ctx context.Context, head string, paths []string,
 			}
 			switch fields[0] {
 			case "040000":
-				if !dirs || !slices.Contains(batch, p) {
+				if !slices.Contains(batch, p) {
+					continue
+				}
+				if dirs != nil {
+					dirs[p] = true
 					continue
 				}
 				fallthrough

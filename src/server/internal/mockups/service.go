@@ -113,6 +113,7 @@ func newTarget(project, repository string) (target, error) {
 
 func publicError(err error) error {
 	var ce *connect.Error
+	var preview *previewProblem
 	switch {
 	case err == nil:
 		return nil
@@ -122,6 +123,11 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNotFound), errors.Is(err, pgx.ErrNoRows):
 		return connect.NewError(connect.CodeNotFound, store.NewDomainError("The project, repository or mockup was not found."))
+	case errors.As(err, &preview):
+		if preview.outside {
+			return connect.NewError(connect.CodeInvalidArgument, errInvalid)
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, errMissingPath)
 	case errors.Is(err, errNoCheckout), errors.Is(err, errNoAgent), errors.Is(err, errMissingPath), errors.Is(err, errNoDesign),
 		errors.Is(err, store.ErrRequestFingerprintUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, err)

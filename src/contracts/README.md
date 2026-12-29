@@ -561,19 +561,34 @@ On 2026-12-29, link revision 9 gained three fields for import results.
 In every deployment mode, `ResolveObjects.preview_dependencies` includes local files in the digest of each preview page.
 The runner follows static references in pages, stylesheets and scripts without running the code.
 The setup records the dependencies and the Git object of each file.
-A missing file blocks delivery.
+The runner resolves paths inside the same folders as the preview frame.
+A folder reference includes its index page when one exists.
+A clear reference to a missing or inaccessible local file blocks delivery.
+A bare stylesheet import counts as local only when the file exists relative to the stylesheet.
+An unresolved template, a package name or a script the parser cannot read does not block delivery.
 The agent receives the repository path in `CallError.preview_path`.
+A file outside the folders served by the preview gets a different refusal from a missing file.
+If the reference leaves the repository, the same field carries the reference for the agent to correct.
 
 The runner checks the same files when it reads the setup.
 A missing or changed file leaves only the affected previews out of the restored record.
 The server compares `RepositoryInventory.stale_assets` separately from the setup file so it also notices a repair.
+Only the original folder can refresh previews when the setup file is unchanged.
+That refresh leaves the saved setup commit, newer records and trigger approvals alone.
+Returning from a feature branch restores the previews that match again.
 The drawing depends on the design contract, tokens and other recorded inputs.
 The introduction and the navigation guide in the design folder describe how to review the product.
 Changes to those guides leave the drawing current.
 When a drawing input changes, the same drawing stays available with `DesignFile.outdated` set to true.
 The field `uncommitted` still describes changes to the drawing in the working folder.
 
+On 2026-12-29, Studio separated the display of a verified result from the delivery of an import.
+Only the owner can end an import with delivery still open.
+The import stays partial so the owner can retry delivery.
+Studio shows its verified result when delivery is the only remaining work.
 When a finished import stays on its branch, `RepositoryScan.setup_commit` reads the verified commit in the original repository.
 The server can then show the drawing and previews without switching branches or changing the working folder.
 A newer repository record takes precedence.
+A temporary read failure keeps the result pending.
+A permanent refusal or a missing commit ends the automatic attempt for that result.
 The next delivery can still arrive as a squash.

@@ -155,7 +155,7 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
  WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS), inv.Branch, int32(web.ImportStatus_IMPORT_STATUS_PARTIAL), int32(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.ResumableImportProjectId, &remote, &mainBranch, &applied, &stale)
-		if err == nil && m.Action == "" && newSetup(inv, applied, stale) {
+		if err == nil && m.Action == "" && (newSetup(inv, applied) || changedAssets(inv, applied, stale)) {
 			saw, err = readSetupRecords(ctx, q, repo, inv.Source)
 		}
 		return err
@@ -179,7 +179,12 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
 		var fresh *foundSetup
-		if newSetup(inv, applied, stale) {
+		if changedAssets(inv, applied, stale) {
+			// A different set of stale previews is never a different saved setup.
+			if !otherFolder && out.State == "ready" && !saw.kept && !saw.loses(inv) {
+				fresh = &foundSetup{repo: repo, saw: saw, assetsOnly: true, waits: setupWaits(out) || saw.works}
+			}
+		} else if newSetup(inv, applied) {
 			fresh = &foundSetup{repo: repo, saw: saw, waits: otherFolder && !portable || setupWaits(out) || saw.works}
 			// An earlier version, or a local delivery, recorded a commit without the object of its setup.
 			unnamed := applied == "" && out.Commit != ""
@@ -246,12 +251,23 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 	if out.ActiveImportProjectId != "" || !direct && out.ResumableImportProjectId != "" {
 		return nil, nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
-	// The definitions are read before anything changes, so a machine that cannot answer refuses the
-	// import, and the same request can be sent again.
-	// A dependency change in an otherwise identical setup updates only the
-	// recorded previews and drawing. It cannot stage definitions or settings.
-	assetsOnly := apply != nil && applied != "" && inv.SetupObject == applied && stale != inv.StaleAssets
-	if !assetsOnly && s.importDefinitions != nil && m.Action != "finish" && m.Action != "register_tests" {
+	if m.Action == "restore" && inv.SetupObject != "" && inv.SetupObject == applied && out.State == "ready" {
+		if apply == nil || !apply.assetsOnly || stale == inv.StaleAssets || otherFolder {
+			return connect.NewResponse(out), nil, nil
+		}
+		err = s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := apply.hold(ctx, tx, c.machineID, inv.Source); err != nil {
+				return err
+			}
+			return s.refreshAssets(ctx, tx, repo, c, inv, index, inv.StaleAssets)
+		})
+		return connect.NewResponse(out), nil, err
+	}
+	if apply != nil && apply.assetsOnly {
+		return nil, nil, setupChanged()
+	}
+	// Read the definitions before applying a new setup.
+	if s.importDefinitions != nil && m.Action != "finish" && m.Action != "register_tests" {
 		out.ProposedDefinitions, out.DefinitionProblems, err = s.importDefinitions(ctx, repo, c.machineID, c.path, inv.Head)
 		if err != nil {
 			return nil, nil, err
@@ -315,11 +331,7 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		out.Summary, out.Design, out.Screens, out.State = m.Summary, m.Design, m.Screens, "committed"
 		object = s.committedSetup(ctx, c, out.Commit)
 	case "restore":
-		if object != "" && object == applied && stale == inv.StaleAssets && prior == "ready" && !otherFolder && (apply != nil || !unsaved) {
-			// Another read applied this setup first.
-			return connect.NewResponse(out), nil, nil
-		}
-		if inv.Summary == "" || prior != "" && !unsaved && !move && !(prior == "ready" && newSetup(inv, applied, stale)) {
+		if inv.Summary == "" || prior != "" && !unsaved && !move && !(prior == "ready" && newSetup(inv, applied)) {
 			return nil, nil, readOnly()
 		}
 		out.Commit, out.Summary, out.State = inv.Head, inv.Summary, "ready"
@@ -346,7 +358,7 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 				return err
 			}
 		}
-		if !assetsOnly && definition != nil && s.registerTests != nil && (m.Action == "register_tests" || m.Action == "restore") {
+		if definition != nil && s.registerTests != nil && (m.Action == "register_tests" || m.Action == "restore") {
 			if err := s.registerTests(ctx, tx, repo, *definition); err != nil {
 				return err
 			}
@@ -372,17 +384,13 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		// A guide that did not exist at the check has no lock. When the owner saves one now, it stays.
 		memory := setupMemory(out.Summary, inv.RepositoryGuide)
 		guide := guideMark(memory)
-		if assetsOnly {
-			guide = apply.saw.appliedGuide
-		} else {
-			tag, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
+		tag, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
  ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body WHERE $3`, repo, memory, apply == nil || apply.saw.hasGuide)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != 1 {
-				return setupChanged()
-			}
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return setupChanged()
 		}
 		if m.Action != "finish" {
 			_, err := tx.Exec(ctx, `UPDATE repository_imports SET setup_commit=$2,setup_guide=$3,setup_stale_assets=$5,
