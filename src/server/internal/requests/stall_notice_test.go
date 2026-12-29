@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -125,6 +126,38 @@ func (f *stallFixture) quiet(t *testing.T, from, to time.Duration) {
 		f.sweep(t, at)
 		f.idle(t)
 	}
+}
+
+// repeat sweeps until the time to. The lead answers each reminder with one turn that calls
+// again and then ends.
+func (f *stallFixture) repeat(t *testing.T, from, to time.Duration, again func(n int, at time.Time)) {
+	t.Helper()
+	seen := f.commands.count()
+	for at := from; at <= to; at += 5 * time.Minute {
+		f.sweep(t, at)
+		if n := f.commands.count(); n > seen {
+			seen = n
+			f.exec(t, "UPDATE agents SET last_output_at=$2 WHERE id=$1", f.lead.id, f.now.Add(at))
+			again(n, f.now.Add(at))
+		}
+		f.idle(t)
+	}
+}
+
+// verifying puts the sprint of an import into a verification that stalled for a reason.
+func (f *stallFixture) verifying(t *testing.T, reason string) {
+	t.Helper()
+	f.importing(t)
+	f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
+	f.exec(t, "UPDATE sprints SET phase_id='verify' WHERE id=$1", f.sprint)
+	f.output(t, "collect", "Evidence.", f.now)
+	f.output(t, "verify", board.IncompleteReview+"Verification stalled. "+reason, f.now)
+}
+
+func (f *stallFixture) output(t *testing.T, phase, text string, at time.Time) {
+	t.Helper()
+	f.exec(t, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,at)
+ SELECT $1,coalesce(max(number),0)+1,$2,$3,false,$4 FROM sprint_outputs WHERE sprint_id=$1`, f.sprint, phase, text, at)
 }
 
 // toolCall leaves a tool call of the active turn open.
@@ -509,17 +542,16 @@ func TestStallNotice(t *testing.T) {
 			}
 		}},
 		scenario{"stalledVerification", func(t *testing.T, f *stallFixture) {
-			f.importing(t)
-			f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
-			f.exec(t, "UPDATE sprints SET phase_id='verify' WHERE id=$1", f.sprint)
-			f.exec(t, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,at) VALUES($1,1,'collect','Evidence.',false,$2)", f.sprint, f.now)
-			f.exec(t, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,at) VALUES($1,2,'verify',$2,false,$3)", f.sprint, board.IncompleteReview+"Verification stalled. The page did not load.", f.now)
+			f.verifying(t, "The page did not load.")
 			f.quiet(t, 0, 25*time.Minute)
 			f.want(t, 0, 0, "Before the time of the leads passed")
 			f.move(t, f.lead.id, 26*time.Minute)
 			f.quiet(t, 27*time.Minute, 3*time.Hour)
 			if len(f.wakes(f.lead.id)) != 1 || len(f.wakes(f.team.id)) != 0 {
 				t.Fatalf("Wakes for a stalled verification: %v", f.commands.commands)
+			}
+			if text := f.wakes(f.lead.id)[0]; !strings.Contains(text, "The page did not load.") || !strings.Contains(text, "Resolve the verification issue before retrying.") {
+				t.Fatalf("The reminder does not say what to resolve: %q", text)
 			}
 			f.want(t, 1, 1, "A stalled verification that the lead ignores")
 		}},
@@ -533,6 +565,78 @@ func TestStallNotice(t *testing.T) {
 				t.Fatalf("Reminders in Define: %q", wakes)
 			}
 			f.want(t, 1, 1, "A definition that its lead left")
+		}},
+	)
+	// A lead that repeats itself for two days hears of it three times at most, and the owner once.
+	const days = 48 * time.Hour
+	repeats := func(name string, least int, start func(*testing.T, *stallFixture), again func(*testing.T, *stallFixture, int, time.Time)) {
+		scenarios = append(scenarios, scenario{"repeats/" + name, func(t *testing.T, f *stallFixture) {
+			start(t, f)
+			f.repeat(t, 0, days, func(n int, at time.Time) { again(t, f, n, at) })
+			if lead, team := len(f.wakes(f.lead.id)), len(f.wakes(f.team.id)); max(lead, team) < least || max(lead, team) > 3 {
+				t.Errorf("The project lead got %d reminders and the team lead %d", lead, team)
+			}
+			f.want(t, 1, 1, "A lead that repeats itself")
+		}})
+	}
+	repeats("verification", 1, func(t *testing.T, f *stallFixture) { f.verifying(t, "The decoder is missing.") },
+		func(t *testing.T, f *stallFixture, _ int, at time.Time) {
+			f.output(t, "verify", board.IncompleteReview+"Verification stalled. The decoder is missing.", at)
+		})
+	repeats("otherFailures", 2, func(t *testing.T, f *stallFixture) { f.verifying(t, "Failure 0.") },
+		func(t *testing.T, f *stallFixture, n int, at time.Time) {
+			f.output(t, "verify", fmt.Sprintf("%sVerification stalled. Failure %d.", board.IncompleteReview, n), at)
+		})
+	repeats("define", 1, func(t *testing.T, f *stallFixture) { f.defining(t) }, func(t *testing.T, f *stallFixture, _ int, _ time.Time) {
+		f.exec(t, "UPDATE project_stages SET end_result_revision=end_result_revision+1 WHERE project_id=$1", f.project)
+	})
+	repeats("importPhases", 1, func(t *testing.T, f *stallFixture) {
+		f.importing(t)
+		f.exec(t, "DELETE FROM tasks WHERE id=$1", f.task)
+		f.exec(t, "UPDATE sprints SET phase_id='inventory' WHERE id=$1", f.sprint)
+	}, func(t *testing.T, f *stallFixture, _ int, at time.Time) {
+		f.output(t, "inventory", "The same inventory.", at)
+	})
+	repeats("sprintPhases", 1, func(*testing.T, *stallFixture) {},
+		func(t *testing.T, f *stallFixture, _ int, at time.Time) { f.output(t, "build", "The same step.", at) })
+	repeats("rejectedTask", 1, func(t *testing.T, f *stallFixture) {
+		w := f.agent(t, f.team.id, levelAsk)
+		f.exec(t, "UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", w.id)
+		f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$2 WHERE id=$1", f.task, w.id)
+	}, func(t *testing.T, f *stallFixture, _ int, at time.Time) {
+		f.exec(t, `INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,outcome,at)
+ SELECT $1,coalesce(max(number),0)+1,8,$2,false,2,$3 FROM task_events WHERE task_id=$1`, f.task, f.team.id, at)
+	})
+	scenarios = append(scenarios,
+		scenario{"defineOwnerActs", func(t *testing.T, f *stallFixture) {
+			f.defining(t)
+			again := func(int, time.Time) {
+				f.exec(t, "UPDATE project_stages SET end_result_revision=end_result_revision+1 WHERE project_id=$1", f.project)
+			}
+			f.repeat(t, 0, 2*time.Hour, again)
+			f.want(t, 1, 1, "A definition that its lead left")
+			// The lead works for a moment without a result.
+			f.move(t, f.lead.id, 2*time.Hour+time.Minute)
+			f.repeat(t, 2*time.Hour+2*time.Minute, 4*time.Hour, again)
+			f.want(t, 1, 1, "After a short movement in Define")
+			f.exec(t, "INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text,origin) VALUES($1,900,1,$2,900,'user','Go on.','owner')", f.lead.id, f.now.Add(4*time.Hour))
+			f.repeat(t, 4*time.Hour+time.Minute, 7*time.Hour, again)
+			if n := len(f.wakes(f.lead.id)); n != 2 {
+				t.Errorf("The lead got %d reminders, want one before and one after the owner's message", n)
+			}
+			f.want(t, 2, 1, "A second stall after the owner's message")
+		}},
+		scenario{"mapScan", func(t *testing.T, f *stallFixture) {
+			f.quiet(t, 0, 20*time.Minute)
+			f.exec(t, `INSERT INTO architecture_jobs(id,repository_id,state,stage,folder_id,machine_id,checkout_path,use_agent,refresh,started_at,updated_at)
+ SELECT 'scan',repository_id,1,1,'','','',false,true,$2,$2 FROM projects WHERE id=$1`, f.project, f.now.Add(20*time.Minute))
+			f.quiet(t, 21*time.Minute, 2*time.Hour)
+			f.want(t, 0, 0, "While the map is scanned")
+			f.exec(t, "UPDATE architecture_jobs SET state=2,finished_at=$1", f.now.Add(2*time.Hour+30*time.Second))
+			f.quiet(t, 2*time.Hour+time.Minute, 2*time.Hour+30*time.Minute)
+			f.want(t, 0, 0, "Less than half an hour after the scan")
+			f.quiet(t, 2*time.Hour+31*time.Minute, 2*time.Hour+32*time.Minute)
+			f.want(t, 1, 1, "Half an hour after the scan")
 		}},
 	)
 	for _, state := range []string{"question", "answeredProducts", "finalDraft", "map", "mapErrored"} {

@@ -255,7 +255,7 @@ func (s *Service) noticeStands(ctx context.Context, tx *store.Tx, key string) (b
 		query = `SELECT EXISTS(SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND s.phase_id='verify'` + running
 	case "import":
 		w.Worker = id
-		query = `SELECT EXISTS(SELECT 1 FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1 AND ps.phase_id='import'` + running
+		query = `SELECT EXISTS(SELECT 1 FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1 AND ps.phase_id IN ('define','import')` + running
 	case "start":
 		w.Worker = id
 		query = `SELECT EXISTS(SELECT 1 FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1 AND a.state IN ('starting','failed')` + running
@@ -271,6 +271,17 @@ func (s *Service) noticeStands(ctx context.Context, tx *store.Tx, key string) (b
 	progress, err := w.progress(ctx, tx)
 	if err != nil {
 		return false, err
+	}
+	if kind == "import" {
+		// The owner has the next step of this definition, or its map. A later stall is told again.
+		var waits bool
+		if err := tx.QueryRow(ctx, "SELECT ps.phase_id='define' AND NOT ("+leadDefines+") FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1", id).Scan(&waits); err != nil {
+			return false, err
+		}
+		if waits {
+			_, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET reported=false WHERE work_id=$1", key)
+			return false, err
+		}
 	}
 	err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM work_recovery_budgets WHERE work_id=$1 AND progress=$2)", key, progress).Scan(&same)
 	return same, err
@@ -426,6 +437,7 @@ func (s *Service) noticeFrom(ctx context.Context, tx *store.Tx, lead string, now
  UNION ALL SELECT a.started_at FROM agents a JOIN projects p ON p.id=a.project_id WHERE p.lead_agent_id=$1
  UNION ALL SELECT e.at FROM task_events e JOIN tasks t ON t.id=e.task_id JOIN projects p ON p.id=t.project_id WHERE p.lead_agent_id=$1
  UNION ALL SELECT o.at FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id JOIN projects p ON p.id=s.project_id WHERE p.lead_agent_id=$1
+ UNION ALL SELECT coalesce(j.finished_at,j.updated_at) FROM architecture_jobs j JOIN projects p ON p.repository_id=j.repository_id WHERE p.lead_agent_id=$1
  UNION ALL SELECT r.closed_at FROM requests r JOIN projects p ON p.id=r.project_id WHERE p.lead_agent_id=$1
  ) x WHERE x.at IS NOT NULL ORDER BY x.at DESC LIMIT 1`, lead).Scan(&last)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -442,6 +454,7 @@ func (s *Service) projectMoves(ctx context.Context, tx *store.Tx, lead string, n
  OR EXISTS(SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  OR EXISTS(SELECT 1 FROM posts b WHERE b.project_id=p.id AND b.to_owner AND b.status=2 AND NOT b.purged)
  OR EXISTS(SELECT 1 FROM review_series r WHERE r.project_id=p.id AND r.state IN (3,4))
+ OR EXISTS(SELECT 1 FROM architecture_jobs j WHERE j.repository_id=p.repository_id AND j.state=1)
  FROM projects p WHERE p.lead_agent_id=$2`, now, lead).Scan(&moves)
 	if err != nil || moves {
 		return moves, err
@@ -491,37 +504,44 @@ type recovery struct {
 	Reported                          bool
 }
 
-// A claim changes the recipient of a reminder. Only completing or reviewing work
-// earns another budget. A sprint also advances when its phase or outputs change.
+// progress returns two marks of the work. A new milestone renews the whole budget, so an
+// agent must not be able to reach one by repeating itself. Another step renews only the
+// recipients of a reminder and the notice to the owner, within the attempts that are left.
 // The identifiers of the work are enough, so that a stored key can be checked too.
 func (w stalledWork) progress(ctx context.Context, tx *store.Tx) (string, error) {
-	var n int
-	var phase string
+	var milestone, step string
 	var err error
 	switch w.Kind {
 	case "task":
-		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM task_events WHERE task_id=$1 AND (kind=8 OR (kind=5 AND outcome=1))", w.Task).Scan(&n)
+		// The first result is a milestone. After it, a task can be sent back again and again.
+		err = tx.QueryRow(ctx, `SELECT (CASE WHEN EXISTS(SELECT 1 FROM task_events WHERE task_id=$1 AND kind=5 AND outcome=1) THEN 1 ELSE 0 END)::text,
+ (SELECT count(*) FROM task_events WHERE task_id=$1 AND (kind=8 OR (kind=5 AND outcome=1)))::text`, w.Task).Scan(&milestone, &step)
 	case "lead":
-		var outputs int
-		err = tx.QueryRow(ctx, `SELECT phase_id,(SELECT count(*) FROM sprint_outputs WHERE sprint_id=$1),
- (SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=$1 AND (e.kind=8 OR (e.kind=5 AND e.outcome=1))) FROM sprints WHERE id=$1`, w.Sprint).Scan(&phase, &outputs, &n)
-		phase = fmt.Sprintf("%s/%d", phase, outputs)
+		err = tx.QueryRow(ctx, `SELECT (SELECT count(DISTINCT t.id) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=s.id AND e.kind=5 AND e.outcome=1)::text
+ ||'/'||(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id AND o.by_owner)::text,
+ s.phase_id||'/'||(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)::text
+ ||'/'||(SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=s.id AND (e.kind=8 OR (e.kind=5 AND e.outcome=1)))::text
+ FROM sprints s WHERE s.id=$1`, w.Sprint).Scan(&milestone, &step)
 	case "import":
-		var outputs, defined int
-		err = tx.QueryRow(ctx, `SELECT ps.phase_id,ps.end_result_revision+(SELECT count(*) FROM import_discovery d WHERE d.project_id=p.id AND (d.waived OR d.state IN ('mapped','reused','reported')))
- +(SELECT count(*) FROM requests r WHERE r.project_id=p.id AND r.outcome=7 AND NOT EXISTS(SELECT 1 FROM work_recoveries wr WHERE wr.request_id=r.id)),
- (SELECT count(*) FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id WHERE s.project_id=p.id),
- (SELECT count(*) FROM sprints WHERE project_id=p.id AND phase_id='done')+(SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=p.id AND (e.kind=8 OR (e.kind=5 AND e.outcome=1)))
- FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1`, w.Worker).Scan(&phase, &defined, &outputs, &n)
-		phase = fmt.Sprintf("%s/%d/%d", phase, defined, outputs)
+		// The definition moves on when the owner acts. A saved draft is no progress.
+		err = tx.QueryRow(ctx, `SELECT ps.phase_id||'/'||(CASE WHEN ps.end_result_agreed THEN 1 ELSE 0 END)::text||'/'||(CASE WHEN p.import_extras<>'' THEN 1 ELSE 0 END)::text
+ ||'/'||(SELECT count(*) FROM requests r WHERE r.project_id=p.id AND r.outcome=7)::text
+ ||'/'||(SELECT coalesce(max(i.number),0) FROM thread_items i WHERE i.agent_id=p.lead_agent_id AND i.kind='user' AND coalesce(i.origin,'owner')='owner')::text
+ ||'/'||(SELECT count(*) FROM sprints s WHERE s.project_id=p.id AND s.phase_id='done')::text
+ ||'/'||(SELECT count(DISTINCT t.id) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=p.id AND e.kind=5 AND e.outcome=1)::text,
+ (SELECT count(*) FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id WHERE s.project_id=p.id)::text
+ FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1`, w.Worker).Scan(&milestone, &step)
 	case "start":
 		// Enqueuing a start records a usage binding even when the start fails.
 		// Only a process that actually ran can have recorded a turn.
-		err = tx.QueryRow(ctx, "SELECT count(*) FROM usage_turns WHERE agent_id=$1", w.Worker).Scan(&n)
+		err = tx.QueryRow(ctx, "SELECT count(*)::text FROM usage_turns WHERE agent_id=$1", w.Worker).Scan(&step)
 	case "review":
-		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM sprint_outputs WHERE sprint_id=$1", w.Sprint).Scan(&n)
+		// The same failure again is no step. Only a review leaves this phase, and the
+		// next submission has a new number.
+		err = tx.QueryRow(ctx, `SELECT coalesce(max(CASE WHEN phase_id='collect' THEN number END),0)::text,
+ count(DISTINCT CASE WHEN phase_id='verify' THEN text END)::text FROM sprint_outputs WHERE sprint_id=$1`, w.Sprint).Scan(&milestone, &step)
 	}
-	return fmt.Sprintf("%s/%d", phase, n), err
+	return milestone + "|" + step, err
 }
 
 func (s *Service) loadBudget(ctx context.Context, tx *store.Tx, w stalledWork, r *recovery) error {
@@ -539,9 +559,18 @@ func (s *Service) loadBudget(ctx context.Context, tx *store.Tx, w stalledWork, r
 		if err := s.withdrawRecovery(ctx, tx, w.id()); err != nil {
 			return err
 		}
-		*r = recovery{}
-		_, err = tx.Exec(ctx, `INSERT INTO work_recovery_budgets(work_id,progress,attempts,tried,reported) VALUES($1,$2,0,0,false)
- ON CONFLICT(work_id) DO UPDATE SET progress=$2,attempts=0,tried=0,reported=false,reminder_revision=0`, w.id(), progress)
+		was, _, _ := strings.Cut(previous, "|")
+		milestone, _, _ := strings.Cut(progress, "|")
+		var left recovery
+		if previous != "" && was == milestone {
+			left.Attempts = r.Attempts
+			if r.Attempts >= recoveryLimit {
+				left.Tried = r.Tried
+			}
+		}
+		*r = left
+		_, err = tx.Exec(ctx, `INSERT INTO work_recovery_budgets(work_id,progress,attempts,tried,reported) VALUES($1,$2,$3,$4,false)
+ ON CONFLICT(work_id) DO UPDATE SET progress=excluded.progress,attempts=excluded.attempts,tried=excluded.tried,reported=false,reminder_revision=0`, w.id(), progress, r.Attempts, r.Tried)
 		if err != nil {
 			return err
 		}
@@ -765,7 +794,14 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if status == "failed" || status == "stopped" || silent {
 		r.Tried |= unavailable
 	} else {
-		if w.Kind == "import" {
+		switch w.Kind {
+		case "review":
+			stalled, err := board.StalledVerification(ctx, tx, w.Sprint)
+			if err != nil {
+				return err
+			}
+			text += stalled
+		case "import":
 			left, err := importLeft(ctx, tx, w.ProjectLead)
 			if err != nil {
 				return err

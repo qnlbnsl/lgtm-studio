@@ -450,7 +450,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			return false, err
 		}
 		if held {
-			return true, b.importHandoff(ctx, tx, p, id, "verify", worker, p.LeadID, "Deliverable "+sprint.label()+": "+text+" Keep this submission. Resolve the verification issue before retrying. Continue independent work. No repair approval is needed. When ready, "+importReviewerStart(team))
+			return true, b.importHandoff(ctx, tx, p, id, "verify", worker, p.LeadID, "Deliverable "+sprint.label()+": "+text+resolveVerification+" Continue independent work. No repair approval is needed. When ready, "+importReviewerStart(team))
 		}
 		return true, b.importHandoff(ctx, tx, p, id, "verify", worker, p.LeadID, "Deliverable "+sprint.label()+": "+text+" Continue verification of the same submission. Retain completed checks. Do not redo implementation or ask for approval. "+importReviewerStart(team))
 	}

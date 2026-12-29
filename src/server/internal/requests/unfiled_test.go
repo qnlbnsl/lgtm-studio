@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
@@ -55,7 +56,7 @@ func filingBackends(t *testing.T, run func(*testing.T, *store.Store)) {
 var filingDatabases = []string{"PostgreSQL", "SQLite"}
 
 func filingParts() []store.Migrations {
-	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
+	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations(), architecture.Migrations()}
 }
 
 func filingStore(t *testing.T, backend string) *store.Store {
