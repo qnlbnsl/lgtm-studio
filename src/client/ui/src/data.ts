@@ -248,6 +248,17 @@ export function pendingProposals(s: State, p: Project): number[] {
   if (p.kind === 'import' && (!importActive(p) || pending.phaseId === 'define' && !p.importScopeReady)) return [];
   return pending.numbers;
 }
+/** The step of an import that the owner takes on the page of its deliverables. One approval also saves the decisions about
+ * the proposals, so it stands alone only without them. A delivery that works leaves its phase in the same write, so an
+ * import that is still in it needs the owner. */
+export function importStep(s: State, p: Project): 'approval' | 'delivery' | undefined {
+  const stage = s.stages?.get(p.id);
+  if (!stage || !importActive(p)) return undefined;
+  if (stage.phaseId === 'delivery') return 'delivery';
+  return stage.unagreed && (stage.phaseId !== 'define' || p.importScopeReady) && !pendingProposals(s, p).length ? 'approval' : undefined;
+}
+/** A decision has a page of its own, and the contract gives it no time. Another request opens in place. */
+export const isDecision = (r: Request): boolean => r.proposalNumber !== undefined || !!r.importRetry || !!r.importStep;
 // Combine only for navigation. Answer forms and agent controls must only see actual requests.
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.
 export function ownerDecisions(s: State, project?: Id): Request[] {
@@ -260,7 +271,13 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
     title: deliverableLabel(s, p.id, number) ?? `Review proposal ${number}`, proposalNumber: number, createdAt: 0,
   })));
-  return [...retries, ...proposals, ...requests];
+  const steps = s.projects.flatMap((p): Request[] => {
+    const step = project && p.id !== project ? undefined : importStep(s, p);
+    const count = sprintsOf(s, p.id).length;
+    return step ? [{ id: `${step}:${p.id}`, project: p.id, agent: p.lead, kind: step === 'delivery' ? 'merge' : 'approval', status: 'open',
+      title: step === 'delivery' && count ? tx('import_plan.deliver', { count }) : tx('import_center.review.button'), importStep: step, createdAt: 0 }] : [];
+  });
+  return [...retries, ...steps, ...proposals, ...requests];
 }
 /** The number and the short title of the deliverable that a statement names, in the words of the approval. */
 const deliverableLabel = (s: State, project: Id, statement: number): string | undefined => {
@@ -315,7 +332,7 @@ export function projectStatus(s: State, p: Project): Status {
   if (p.archived) return { word: tx('data.project_status.archived'), tone: null };
   if (p.archiving) return { word: tx('data.project_status.archiving'), tone: 'warn' };
   const n = answerableRequests(s, { project: p.id }).length;
-  const decisions = pendingProposals(s, p).length + importRetries(s, p).length;
+  const decisions = pendingProposals(s, p).length + importRetries(s, p).length + (importStep(s, p) ? 1 : 0);
   if (decisions) return { word: tx('chats.waiting'), tone: 'warn', n: decisions + n };
   if (n) return { word: tx('data.project_status.open_requests', { count: n }), tone: 'warn', n };
   if (p.runWord) return p.runWord;
@@ -380,5 +397,5 @@ export const questionRoute = (r: Request): string => `/p/${r.project}/questions/
 // Where a link to a request leads. A question or an approval opens in the Questions view,
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
-export const routeForRequest = (s: State, r: Request): string => r.importRetry ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
+export const routeForRequest = (s: State, r: Request): string => r.importRetry || r.importStep ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

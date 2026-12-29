@@ -7,7 +7,7 @@ import { requestRepositoryId as repositoryOf } from './views';
 import { useState } from 'preact/hooks';
 import { Icon, cx, go, ago, clock, useNow, HOUR } from '../../lib';
 import {
-  ownerDecisions, routeForRequest, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest,
+  ownerDecisions, isDecision, routeForRequest, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest,
   STAGES, stageWord,
 } from '../../data';
 import { Avatar, Menu } from '../../ui';
@@ -66,8 +66,7 @@ function FilterMenu({ label, value, items, onPick }: { label: string; value: Id 
 function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request; now: number; ex: boolean; onToggle: () => void }) {
   const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a?.team ? teamOf(s, a.team) : undefined;
   const isOpen = r.status === 'open'; const waited = now - r.createdAt;
-  // A proposal and an import retry have a page of their own. Another request opens in place.
-  const linked = r.proposalNumber !== undefined || !!r.importRetry;
+  const linked = isDecision(r);
   if (linked) { const to = () => go(routeForRequest(s, r)); toggle = to; ex = false; }
   return <>
     <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={linked ? undefined : ex} onClick={toggle}>
@@ -87,8 +86,8 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
           <span class="truncate">{a?.name}{t?.area ? <span class="faint"> · {t.area}</span> : ''}</span>
         </span>
       </td>
-      <td data-col="waiting" class={cx('num rq-wait', isOpen && r.proposalNumber === undefined && !r.importRetry && waited >= HOUR && 'long')}>
-        {(r.proposalNumber !== undefined || r.importRetry) ? tx('chats.waiting') : isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
+      <td data-col="waiting" class={cx('num rq-wait', isOpen && !linked && waited >= HOUR && 'long')}>
+        {linked ? tx('chats.waiting') : isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
       </td>
     </tr>
     {ex && <tr class="rq-detail">

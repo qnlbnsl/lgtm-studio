@@ -2,7 +2,7 @@
 //
 // The strip stands above the conversation and the view, so it never covers a message or the message field.
 // It holds statements and actions, and it takes no answer.
-import { StalledWorkAction as Action, StalledWorkCause as Cause, type ProjectStall, type StalledWork } from '@lgtm/api/projects';
+import { StalledWorkAction as Action, StalledWorkCause as Cause, StalledWorkKind as Kind, type ProjectStall, type StalledWork } from '@lgtm/api/projects';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { AgentPause } from '@lgtm/api/agents';
 import { useState } from 'preact/hooks';
@@ -38,11 +38,11 @@ function causeOf(s: State, x: StalledWork): string {
 
 /** The place of the stalled work. */
 function placeOf(s: State, project: Project, x: StalledWork): string {
+  // Only the owner continues a delivery and a deliverable that paused after its reviews. A review with an agent waits for a sign-in.
+  if (x.kind === Kind.DELIVERY || x.kind === Kind.REVIEW && x.cause === Cause.OTHER && !x.agentId) return resultRoute(project.id);
   const task = x.taskId ? s.tasks.find((y) => y.id === x.taskId) : undefined;
   if (task) return taskPath(task);
   if (x.taskId) return `/p/${project.id}/task/${x.taskId}`;
-  // Such work of an import waits for the owner: a refused delivery, or a review that paused after repeated rejection.
-  if (project.kind === 'import' && x.cause === Cause.OTHER && x.action === Action.NONE) return resultRoute(project.id);
   if (x.sprintId) return `/p/${project.id}/sprint/${x.sprintId}`;
   if (x.runnerId) return '/machines';
   return x.agentId ? `/p/${project.id}/conversation/${x.agentId}` : '/p/' + project.id;

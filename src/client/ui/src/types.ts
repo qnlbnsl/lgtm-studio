@@ -181,6 +181,8 @@ export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
   importRetry?: boolean;
+  /** The step of an import that waits for the owner on the page of its deliverables. */
+  importStep?: 'approval' | 'delivery';
   /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
   importChoice?: string;
   /** Selected sample options, independent of the displayed answer. */
@@ -336,6 +338,8 @@ export interface State {
   pendingProposals?: Map<Id, { phaseId: string; numbers: number[] }>;
   /** The deliverables of each import, by the number of the statement that names them. */
   deliverables?: Map<Id, Record<number, Deliverable>>;
+  /** The phase of each project, and whether its end result is written and not agreed. */
+  stages?: Map<Id, { phaseId: string; unagreed: boolean }>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];
