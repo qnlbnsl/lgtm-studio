@@ -34,11 +34,11 @@ func ValidCommit(p *link.PushBranch) bool {
 		return true
 	}
 	v := p.VerifiedImport
-	if v != nil && (v.BaseCommit != c.BaseCommit || v.VerifiedCommit != c.VerifiedCommit) ||
+	if v != nil && (v.BaseCommit != c.BaseCommit || v.VerifiedCommit != c.VerifiedCommit || v.BaseBranch != c.BaseBranch) ||
 		v == nil && (!IsLocalBranch(p.Branch) || p.RemoteBranch != p.Branch) {
 		return false
 	}
-	return line(c.Title) && line(c.GetAuthor().GetName()) && line(c.GetAuthor().GetEmail()) &&
+	return line(c.Title) && line(c.BaseBranch) && !IsLocalBranch(c.BaseBranch) && line(c.GetAuthor().GetName()) && line(c.GetAuthor().GetEmail()) &&
 		!strings.ContainsAny(c.Author.Name+c.Author.Email, "<>") &&
 		commit.MatchString(c.BaseCommit) && commit.MatchString(c.VerifiedCommit) && c.BaseCommit != c.VerifiedCommit &&
 		(c.PublishedCommit == "" || commit.MatchString(c.PublishedCommit))

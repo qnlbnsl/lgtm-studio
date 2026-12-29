@@ -179,7 +179,7 @@ func importCommit(ctx context.Context, tx *store.Tx, job dueMergeDelivery) (c *l
 		problem, err = connections.MissingAccount(ctx, tx, owner+"/"+name)
 		return nil, problem, err
 	}
-	c = &linkv1.ImportCommit{Title: strings.Join(strings.Fields(job.title), " "), Author: author}
+	c = &linkv1.ImportCommit{Title: strings.Join(strings.Fields(job.title), " "), Author: author, BaseBranch: job.target}
 	if v := job.verified; v != nil {
 		c.BaseCommit, c.VerifiedCommit, c.PublishedCommit = v.BaseCommit, v.VerifiedCommit, v.PreviousBasic
 		return c, "", nil

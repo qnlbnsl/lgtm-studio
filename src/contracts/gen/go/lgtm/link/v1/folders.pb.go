@@ -2210,8 +2210,11 @@ type ImportCommit struct {
 	// The commit that Studio published last for this import. A later publication goes on top of it.
 	// Empty for the first one.
 	PublishedCommit string `protobuf:"bytes,5,opt,name=published_commit,json=publishedCommit,proto3" json:"published_commit,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The branch that the pull request goes to. GitHub must hold the base commit in it, so that no
+	// commit before the import travels along.
+	BaseBranch    string `protobuf:"bytes,6,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportCommit) Reset() {
@@ -2275,6 +2278,13 @@ func (x *ImportCommit) GetVerifiedCommit() string {
 func (x *ImportCommit) GetPublishedCommit() string {
 	if x != nil {
 		return x.PublishedCommit
+	}
+	return ""
+}
+
+func (x *ImportCommit) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
 	}
 	return ""
 }
@@ -3336,14 +3346,16 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12I\n" +
 	"\x0fverified_import\x18\a \x01(\v2 .lgtm.link.v1.VerifiedImportPushR\x0everifiedImport\x12?\n" +
 	"\rimport_commit\x18\b \x01(\v2\x1a.lgtm.link.v1.ImportCommitR\fimportCommitB\x0f\n" +
-	"\r_first_commit\"\xcc\x01\n" +
+	"\r_first_commit\"\xed\x01\n" +
 	"\fImportCommit\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x121\n" +
 	"\x06author\x18\x02 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\x06author\x12\x1f\n" +
 	"\vbase_commit\x18\x03 \x01(\tR\n" +
 	"baseCommit\x12'\n" +
 	"\x0fverified_commit\x18\x04 \x01(\tR\x0everifiedCommit\x12)\n" +
-	"\x10published_commit\x18\x05 \x01(\tR\x0fpublishedCommit\"\x8e\x02\n" +
+	"\x10published_commit\x18\x05 \x01(\tR\x0fpublishedCommit\x12\x1f\n" +
+	"\vbase_branch\x18\x06 \x01(\tR\n" +
+	"baseBranch\"\x8e\x02\n" +
 	"\x12VerifiedImportPush\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +

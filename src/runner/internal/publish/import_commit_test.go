@@ -58,7 +58,7 @@ func (f *importFixture) save(name, text string) string {
 func (f *importFixture) publish(tip, published string) (*link.PushBranchResult, error) {
 	f.t.Helper()
 	c := &link.ImportCommit{Title: "Import the repository", Author: &link.GitIdentity{Name: "octo", Email: importAddress, Sign: true},
-		BaseCommit: f.base, VerifiedCommit: tip, PublishedCommit: published}
+		BaseBranch: "main", BaseCommit: f.base, VerifiedCommit: tip, PublishedCommit: published}
 	machine := &link.GetPushTokenResponse{MachineCredentials: true}
 	if !f.automatic {
 		return Push(f.t.Context(), f.dir, &link.PushBranch{Branch: importdestination.Branch, RemoteBranch: importdestination.Branch, ImportCommit: c}, machine, "machine", f.key)
@@ -203,4 +203,161 @@ func TestImportCommitKeepsEveryCheck(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The commits before the import may hold private addresses, so only a base on GitHub can be published on.
+func TestImportNeedsItsBaseOnGitHub(t *testing.T) {
+	t.Parallel()
+	objects := func(f *importFixture) string {
+		return fixtureGit(f.t, f.remote, "cat-file", "--batch-all-objects", "--batch-check") + fixtureGit(f.t, f.remote, "for-each-ref")
+	}
+	for _, scenario := range []string{"local base", "local base beside a moved one", "no base branch"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f := newImportFixture(t, false)
+			f.git("switch", "main")
+			switch scenario {
+			case "local base beside a moved one":
+				f.save("theirs", "Pushed work")
+				f.git("push", "origin", "main")
+				f.git("reset", "--hard", f.base)
+			case "no base branch":
+				fixtureGit(t, f.remote, "update-ref", "-d", "refs/heads/main")
+			}
+			f.base = f.save("private", "Work that was never pushed")
+			f.git("switch", importdestination.Branch)
+			f.git("reset", "--hard", f.base)
+			tip, before := f.save(".lgtm/studio.json", "{}"), objects(f)
+			if _, err := f.publish(tip, ""); err == nil || err.Error() != "The base commit of the import is not on GitHub. Push the base branch first." {
+				t.Fatalf("The publication gave %v.", err)
+			}
+			if objects(f) != before {
+				t.Fatal("A refused publication reached the remote.")
+			}
+		})
+	}
+	t.Run("moved base", func(t *testing.T) {
+		t.Parallel()
+		f := newImportFixture(t, false)
+		host := newImportHost(t, f.remote)
+		host.save("other", "Later work")
+		host.git("push", "origin", "main")
+		f.published(f.save(".lgtm/studio.json", "{}"), "", f.base)
+	})
+}
+
+// importHost is GitHub, or another person, with an own copy of the remote.
+type importHost struct {
+	t   *testing.T
+	dir string
+}
+
+func newImportHost(t *testing.T, remote string) *importHost {
+	t.Helper()
+	h := &importHost{t: t, dir: t.TempDir()}
+	h.git("clone", remote, ".")
+	h.git("config", "user.name", "Host")
+	h.git("config", "user.email", "host@example.test")
+	h.git("switch", "main")
+	return h
+}
+
+func (h *importHost) git(args ...string) string { return fixtureGit(h.t, h.dir, args...) }
+
+func (h *importHost) save(name, text string) {
+	h.t.Helper()
+	if err := os.WriteFile(filepath.Join(h.dir, name), []byte(text), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	h.git("add", ".")
+	h.git("commit", "-m", name)
+}
+
+// merge delivers the import onto a base with an unrelated change of a file.
+func (h *importHost) merge(method string) {
+	h.t.Helper()
+	h.git("fetch", "origin")
+	branch := "origin/" + importdestination.Branch
+	h.save("other", h.git("rev-parse", "HEAD"))
+	switch method {
+	case "merge":
+		h.git("merge", "--no-ff", "-m", "Merge the import", branch)
+	case "squash":
+		h.git("merge", "--squash", branch)
+		h.git("commit", "-m", "Merge the import")
+	case "rebase":
+		h.git("switch", "--detach", branch)
+		h.git("rebase", "main")
+		h.git("branch", "-f", "main", "HEAD")
+		h.git("switch", "main")
+	}
+	h.git("push", "origin", "main")
+}
+
+// setup commits a guide and the setup document that Studio writes over it.
+func (f *importFixture) setup(name string) string {
+	f.t.Helper()
+	f.save("design/"+name+".html", name)
+	source := f.save(".lgtm/repository.md", name)
+	return f.save(".lgtm/studio.json", `{"version":1,"source":"`+source+`","objects":{".lgtm/repository.md":"`+f.git("rev-parse", "HEAD:.lgtm/repository.md")+`"},"summary":"`+name+`"}`)
+}
+
+// Each import of the repository recognizes the branch that the last one left on GitHub, whose
+// publication the server of a new project does not know.
+func TestNextImportRecognizesTheLastOne(t *testing.T) {
+	t.Parallel()
+	for _, methods := range [][]string{{"squash", "squash"}, {"rebase", "squash"}, {"squash", "merge"}} {
+		for _, twice := range []bool{false, true} {
+			t.Run(strings.Join(methods, " then ")+map[bool]string{true: " of two publications"}[twice], func(t *testing.T) {
+				t.Parallel()
+				bothWays(t, func(t *testing.T, f *importFixture) {
+					host := newImportHost(t, f.remote)
+					publish := func(name, last string) string {
+						t.Helper()
+						result, err := f.publish(f.setup(name), last)
+						if err != nil {
+							t.Fatalf("The import %s is refused: %v", name, err)
+						}
+						return result.GetRemoteCommit()
+					}
+					for number, method := range append(methods, "") {
+						name := string(rune('a' + number))
+						last := publish(name, "")
+						if twice {
+							publish(name+" again", last)
+						}
+						if method == "" {
+							break
+						}
+						host.merge(method)
+						f.git("fetch", "origin", "main")
+						f.base = f.git("rev-parse", "FETCH_HEAD")
+						f.git("switch", "-C", importdestination.Branch, f.base)
+					}
+				})
+			})
+		}
+	}
+}
+
+// GitHub's copy of the import differs from what the branch holds, so the branch stays.
+func TestNextImportKeepsUndeliveredContent(t *testing.T) {
+	t.Parallel()
+	bothWays(t, func(t *testing.T, f *importFixture) {
+		host := newImportHost(t, f.remote)
+		if _, err := f.publish(f.setup("a"), ""); err != nil {
+			t.Fatal(err)
+		}
+		host.git("fetch", "origin")
+		host.save("other", "Later work")
+		host.git("merge", "--squash", "origin/"+importdestination.Branch)
+		host.save("design/a.html", "Not what the import holds")
+		host.git("push", "origin", "main")
+		f.git("fetch", "origin", "main")
+		f.base = f.git("rev-parse", "FETCH_HEAD")
+		f.git("switch", "-C", importdestination.Branch, f.base)
+		if _, err := f.publish(f.setup("b"), ""); err == nil || err.Error() != errImportOccupied.Error() {
+			t.Fatalf("The branch with undelivered content was taken over: %v", err)
+		}
+	})
 }

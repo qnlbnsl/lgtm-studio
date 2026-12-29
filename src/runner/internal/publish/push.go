@@ -104,7 +104,7 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 	}
 	repo := repository{dir: dir, git: git, env: environment()}
 	local, destination := request.GetBranch(), request.GetRemoteBranch()
-	if !importdestination.ValidCommit(request) {
+	if c := request.GetImportCommit(); !importdestination.ValidCommit(request) || c != nil && !repo.validBranch(ctx, c.BaseBranch) {
 		return nil, errImportChanged
 	}
 	if v := request.GetVerifiedImport(); v != nil {

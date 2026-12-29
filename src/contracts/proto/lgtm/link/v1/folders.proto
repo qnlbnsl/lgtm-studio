@@ -507,6 +507,9 @@ message ImportCommit {
   // The commit that Studio published last for this import. A later publication goes on top of it.
   // Empty for the first one.
   string published_commit = 5;
+  // The branch that the pull request goes to. GitHub must hold the base commit in it, so that no
+  // commit before the import travels along.
+  string base_branch = 6;
 }
 
 // Bind an import push to the reviewed revision and the original GitHub base.

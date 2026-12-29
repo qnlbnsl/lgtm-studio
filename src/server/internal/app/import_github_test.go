@@ -243,7 +243,7 @@ func TestImportOpensItsPullRequestWithASignIn(t *testing.T) {
 					push := i.push(remote)
 					var title string
 					i.read("SELECT name FROM projects WHERE id=$1", []any{i.project}, &title)
-					want := &linkv1.ImportCommit{Title: title, Author: &linkv1.GitIdentity{Name: "Octo", Email: importPublicAddress, Sign: true}, BaseCommit: i.head, VerifiedCommit: head}
+					want := &linkv1.ImportCommit{Title: title, Author: &linkv1.GitIdentity{Name: "Octo", Email: importPublicAddress, Sign: true}, BaseCommit: i.head, VerifiedCommit: head, BaseBranch: "main"}
 					if !squash {
 						want = nil
 					}

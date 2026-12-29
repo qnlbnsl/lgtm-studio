@@ -435,7 +435,7 @@ func (h *commandHandler) validPush(request *linkv1.PushBranch) bool {
 		return false
 	}
 	for _, value := range []string{request.GetFolderId(), request.GetResolvedPath(), request.GetFirstCommit(),
-		request.GetBranch(), request.GetRemoteBranch(), request.GetImportCommit().GetTitle(),
+		request.GetBranch(), request.GetRemoteBranch(), request.GetImportCommit().GetTitle(), request.GetImportCommit().GetBaseBranch(),
 		request.GetImportCommit().GetAuthor().GetName(), request.GetImportCommit().GetAuthor().GetEmail()} {
 		if h.filter.containsSecret(value) {
 			return false

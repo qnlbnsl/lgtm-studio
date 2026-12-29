@@ -1104,6 +1104,14 @@ export declare type ImportCommit = Message<"lgtm.link.v1.ImportCommit"> & {
    * @generated from field: string published_commit = 5;
    */
   publishedCommit: string;
+
+  /**
+   * The branch that the pull request goes to. GitHub must hold the base commit in it, so that no
+   * commit before the import travels along.
+   *
+   * @generated from field: string base_branch = 6;
+   */
+  baseBranch: string;
 };
 
 /**

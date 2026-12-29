@@ -13,6 +13,7 @@ import (
 
 var (
 	errImportHistory  = errors.New("The import history includes changes outside Studio setup and design assets. Review the branch before publishing.")
+	errImportBase     = errors.New("The base commit of the import is not on GitHub. Push the base branch first.")
 	errImportOccupied = errors.New("The remote import branch is already in use. Its contents were left unchanged.")
 )
 
@@ -28,14 +29,40 @@ func (repo repository) pushImportCommit(ctx context.Context, target transfer, c 
 	if _, ok := checkout.ImportHistory(c.BaseCommit, tip, func(args ...string) (string, error) { return repo.output(ctx, args...) }); !ok {
 		return nil, errImportHistory
 	}
+	if err := repo.requireBase(ctx, target.remote, c); err != nil {
+		return nil, err
+	}
+	target.onRemote = c.BaseCommit
 	prior, err := target.fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if prior != "" && prior != c.PublishedCommit && !repo.isAncestor(ctx, prior, tip) && !repo.publishes(ctx, prior, c) {
+	if prior != "" && prior != c.PublishedCommit && !repo.isAncestor(ctx, prior, tip) && !repo.publishes(ctx, prior, c) &&
+		!checkout.MergedImportTip(prior, c.BaseCommit, func(args ...string) (string, error) { return repo.output(ctx, args...) }) {
 		return nil, errImportOccupied
 	}
 	return repo.publishCommitOf(ctx, target, c, prior, credentials, machine, key)
+}
+
+// requireBase confirms that the remote base branch holds the base commit. Without it the commits before
+// the import, which the owner did not publish, would go along with the one commit.
+func (repo repository) requireBase(ctx context.Context, from remote, c *link.ImportCommit) error {
+	tip, err := transfer{remote: from, branch: "refs/heads/" + c.BaseBranch}.remoteTip(ctx)
+	if err != nil {
+		return err
+	}
+	if tip == "" {
+		return errImportBase
+	}
+	if tip != c.BaseCommit {
+		if err := from.fetchCommit(ctx, tip); err != nil {
+			return errGit
+		}
+		if !repo.isAncestor(ctx, c.BaseCommit, tip) {
+			return errImportBase
+		}
+	}
+	return nil
 }
 
 // publishes recognizes a commit of this import whose publication the server did not learn of.

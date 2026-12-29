@@ -188,7 +188,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		push := action.PushBranch
 		if push == nil || !runUUID.MatchString(push.GetFolderId()) ||
 			(push.VerifiedImport == nil && !validWorktreeBranch(push.GetBranch())) ||
-			(push.VerifiedImport != nil && (!importdestination.ValidPush(push) || !validWorktreeBranch(push.VerifiedImport.BaseBranch))) || !validWorktreeBranch(push.GetRemoteBranch()) || !importdestination.ValidCommit(push) ||
+			(push.VerifiedImport != nil && (!importdestination.ValidPush(push) || !validWorktreeBranch(push.VerifiedImport.BaseBranch))) || !validWorktreeBranch(push.GetRemoteBranch()) || !importdestination.ValidCommit(push) || (push.ImportCommit != nil && !validWorktreeBranch(push.ImportCommit.BaseBranch)) ||
 			!validResolvedPath(push.GetResolvedPath()) || !validOptionalReportText(push.FirstCommit, firstCommitTextLimit) {
 			break
 		}
@@ -198,7 +198,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		var single *linkv1.ImportCommit
 		if c := push.ImportCommit; c != nil {
-			single = &linkv1.ImportCommit{Title: c.Title, Author: copyGitIdentity(c.Author), BaseCommit: c.BaseCommit, VerifiedCommit: c.VerifiedCommit, PublishedCommit: c.PublishedCommit}
+			single = &linkv1.ImportCommit{Title: c.Title, Author: copyGitIdentity(c.Author), BaseCommit: c.BaseCommit, VerifiedCommit: c.VerifiedCommit, PublishedCommit: c.PublishedCommit, BaseBranch: c.BaseBranch}
 		}
 		return string(CommandPushBranch), &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{

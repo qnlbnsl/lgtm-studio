@@ -80,7 +80,7 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	source, destination = "", "lgtm-studio-import"
 	const replacement = "0190a000-0000-7000-8000-000000000001"
 	binding = &linkv1.VerifiedImportPush{ReplacementProjectId: replacement, Repository: "owner/project", BaseBranch: "main", BaseCommit: first, VerifiedCommit: second}
-	single = &linkv1.ImportCommit{Title: "Import", Author: &linkv1.GitIdentity{Name: "octo", Email: "42+octo@users.noreply.github.com", Sign: true}, BaseCommit: first, VerifiedCommit: second, PublishedCommit: first}
+	single = &linkv1.ImportCommit{Title: "Import", Author: &linkv1.GitIdentity{Name: "octo", Email: "42+octo@users.noreply.github.com", Sign: true}, BaseCommit: first, VerifiedCommit: second, PublishedCommit: first, BaseBranch: "main"}
 	verifiedID := dispatch()
 	data := storetest.Scalar[[]byte](t, f.obs, "SELECT payload FROM link_commands WHERE id = $1", verifiedID)
 	var verified linkv1.Command
