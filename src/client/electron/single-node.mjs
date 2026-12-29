@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from 'node:https';
 import { X509Certificate } from 'node:crypto';
+import { refusedFolder } from './refused-folder.mjs';
 import { approveRunner, getServer, signIn } from './calls.mjs';
 
 export const localWebsite = 'https://127.0.0.1:18878';
@@ -16,7 +17,7 @@ export function desktopURL(configured) {
 }
 
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
-function startupFailure(step, output, code, signal) {
+function startupFailure(step, output, code, signal, runnerDir) {
   /** @type {[RegExp, string][]} */
   const causes = [
     [/editor archive failed its checksum check/i, 'The downloaded editor archive failed its checksum check.'],
@@ -43,7 +44,7 @@ function startupFailure(step, output, code, signal) {
     [/failed to (fetch|resolve|download)|network is unreachable|no such host|timeout|timed out|proxyconnect|connection reset/i, 'The network request failed.'],
     [/packaged desktop images are missing/i, 'Install the matching local images for this desktop release.'],
   ];
-  const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
+  const cause = refusedFolder(output, runnerDir) || causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
   const summary = `Studio stopped while ${step}. ${cause} ${exitDetail(code, signal)}`;
   // Never print the raw Docker output, which can contain credentials.
   console.error(summary);
@@ -100,7 +101,7 @@ function prepareStack(here, data, signal, onProgress, ...action) {
     child.once('close', (code, reason) => {
       if (signal.aborted) return reject(signal.reason);
       if (code === 0) return resolve(undefined);
-      reject(startupFailure(step, diagnostic, code, reason));
+      reject(startupFailure(step, diagnostic, code, reason, join(data, 'runner')));
     });
   });
 }

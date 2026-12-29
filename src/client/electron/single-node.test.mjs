@@ -82,6 +82,19 @@ exit 2
   assert.doesNotMatch(progress.join(' '), /private-fixture-value/);
 });
 
+test('the Compose desktop names the folder that its runner refuses', async t => {
+  t.mock.method(console, 'error', () => {});
+  const dir = await mkdtemp(join(tmpdir(), 'studio refused '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'single-node.sh'), `[ "\${3:-}" = enroll ] || exit 0
+echo '{"level":"ERROR","msg":"join_failed","code":"folder_refused","folder":"/home/someone","permissions":"775","foreign":false}' >&2
+exit 1
+`);
+  await writeFile(join(dir, 'website.crt'), '');
+  await assert.rejects(startSingleNode(dir, dir, new AbortController().signal, () => {}, process.env, () => {},
+    async () => ({ body: { product: PRODUCT, contract: WEB_CONTRACT } })), /refused the folder “\/home\/someone”\. Its permissions are 775/);
+});
+
 test('an unexpected local runner exit reports the same status to the desktop and the logger', async t => {
   const log = t.mock.method(console, 'error', () => {});
   const dir = await mkdtemp(join(tmpdir(), 'studio runner '));

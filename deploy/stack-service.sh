@@ -282,21 +282,25 @@ build_images() {
 }
 
 write_unit() {
-    local docker temp
+    local docker temp template target
     docker=$(command -v docker)
     safe_path "$docker" || fail 'The path of docker holds a character that a unit file cannot carry.'
     mkdir -p -- "${unit_file%/*}" || fail 'The systemd user unit folder could not be created.'
-    temp=$(mktemp -- "$unit_file.XXXXXX") || fail 'A temporary unit file could not be created.'
-    sed -e "s|@LGTM_STACK_NAME@|$name|g" \
-        -e "s|@LGTM_STACK_STATE_DIR@|$state|g" \
-        -e "s|@LGTM_STACK_SETTINGS@|$settings|g" \
-        -e "s|@LGTM_STACK_ADMIN_FILE@|$website_credential|g" \
-        -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
-        -e "s|@LGTM_STACK_REPO@|$repo|g" \
-        -e "s|@LGTM_STACK_DOCKER@|$docker|g" \
-        "$here/lgtm-stack.service" >"$temp" &&
-        chmod 0644 -- "$temp" && mv -T -- "$temp" "$unit_file" ||
-        { rm -f -- "$temp"; fail 'The systemd user unit could not be written.'; }
+    for template in lgtm-stack-recover.service lgtm-stack.service; do
+        target=$unit_file
+        [[ $template == lgtm-stack.service ]] || target=$recover_unit_file
+        temp=$(mktemp -- "$target.XXXXXX") || fail 'A temporary unit file could not be created.'
+        sed -e "s|@LGTM_STACK_NAME@|$name|g" \
+            -e "s|@LGTM_STACK_STATE_DIR@|$state|g" \
+            -e "s|@LGTM_STACK_SETTINGS@|$settings|g" \
+            -e "s|@LGTM_STACK_ADMIN_FILE@|$website_credential|g" \
+            -e "s|@LGTM_STACK_PATH@|$(service_path)|g" \
+            -e "s|@LGTM_STACK_REPO@|$repo|g" \
+            -e "s|@LGTM_STACK_DOCKER@|$docker|g" \
+            "$here/$template" >"$temp" &&
+            chmod 0644 -- "$temp" && mv -T -- "$temp" "$target" ||
+            { rm -f -- "$temp"; fail 'The systemd user unit could not be written.'; }
+    done
     manage_unit daemon-reload
 }
 
@@ -597,7 +601,7 @@ cmd_remove() {
     remove_backup_timer
     if [[ -e $unit_file ]]; then
         manage_unit disable --now "$unit"
-        rm -f -- "$unit_file" || fail "The unit file $unit_file could not be removed."
+        rm -f -- "$unit_file" "$recover_unit_file" || fail "The unit file $unit_file could not be removed."
         manage_unit daemon-reload
     fi
     printf 'removed the user service %s and kept the data in %s and the volume %s\n' \
@@ -636,6 +640,7 @@ volume=${name}_pgdata
 unit=$name.service
 backup_timer=$name-backup.timer
 unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
+recover_unit_file=${unit_file%.service}-recover.service
 
 partial=''
 resume_unit=0

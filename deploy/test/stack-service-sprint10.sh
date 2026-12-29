@@ -152,6 +152,20 @@ managed_runner_unit() {
         chmod 0755 -- "$bin"
 }
 
+# The recovery is a service of its own, so its end cannot take the stack down. It ends with the stack.
+install_and_remove_cover_the_recovery_service() {
+    installed_stack || return 1
+    local unit=$units/lgtm-s10-proof.service recover=$units/lgtm-s10-proof-recover.service
+    grep -qx 'Wants=lgtm-s10-proof-recover.service' "$unit" &&
+        grep -qx 'PartOf=lgtm-s10-proof.service' "$recover" && grep -qx 'After=lgtm-s10-proof.service' "$recover" &&
+        grep -q "^ExecStart=.*/deploy/stack-recover.sh$" "$recover" && ! grep -q '^ExecStop' "$recover" &&
+        ! grep -Eq '@LGTM_[A-Z_]+@' "$unit" "$recover" || return 1
+    stack remove && [[ ! -e $unit && ! -e $recover ]] || return 1
+    # An update of an earlier installation adds it.
+    installed_stack && rm -- "$units/lgtm-s10-proof-recover.service" && stack update --no-backup --no-runner &&
+        [[ -f $units/lgtm-s10-proof-recover.service ]]
+}
+
 # The line number of the first log line that matches the pattern.
 log_line() {
     grep -n -m 1 -E -- "$1" "$FAKE_LOG" | cut -d: -f1
@@ -370,7 +384,7 @@ setup() {
     export TEST_COMPOSE=$(command -v docker)
     write_fakes || return 1
     # The stack's copy runs the fake installer beside it.
-    cp -- "$root/deploy/"{stack-service.sh,up.sh,compose.yaml,web-address.sh,lgtm-stack.service} "$work/repo/deploy/" &&
+    cp -- "$root/deploy/"{stack-service.sh,up.sh,compose.yaml,web-address.sh,lgtm-stack.service,lgtm-stack-recover.service} "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-runner.sh.fake" "$work/repo/deploy/install-runner.sh" || return 1
     mkdir -p -- "$work/repo/src/contracts/linkrevision" &&
         printf 'package linkrevision\n\nconst Current = 9\n' >"$work/repo/src/contracts/linkrevision/revision.go" || return 1
@@ -385,6 +399,7 @@ if ! setup; then
     exit 1
 fi
 check service_checks_networks_before_restart_or_update
+check install_and_remove_cover_the_recovery_service
 check update_updates_the_runner_after_the_stack
 check update_leaves_a_managed_runner_to_its_server
 check update_installs_a_managed_runner_of_another_revision
