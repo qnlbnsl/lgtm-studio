@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -294,7 +295,7 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 }
 
 // openSessionWithSetup opens a session with the start's options.
-func openSessionWithSetup(ctx context.Context, process *guardProcess, directory *os.File, setup acpSessionSetup) (*acpSession, error) {
+func openSessionWithSetup(ctx context.Context, process *guardProcess, directory *os.File, setup acpSessionSetup) (_ *acpSession, err error) {
 	harness, resumeID := setup.Harness, setup.ResumeID
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
@@ -312,6 +313,14 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	succeeded := false
 	defer func() {
 		if !succeeded {
+			select {
+			case <-s.done:
+				if err == error(acpSetupFailed) && s.readErr == io.EOF {
+					// The account check names a harness that died before it answered.
+					err = fmt.Errorf("%w: %w", errHarnessDied, acpSetupFailed)
+				}
+			default:
+			}
 			_ = process.Input.Close()
 			_ = process.Output.Close()
 			<-s.drained

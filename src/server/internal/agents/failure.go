@@ -5,6 +5,7 @@ import "github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 // failureSentences are the server's fixed sentences for the stored failure reasons of an agent.
 var failureSentences = map[string]string{
 	"account_unreadable":     agentreports.IdentityUnreadable,
+	"account_check_died":     "The harness did not start or died during the account check.",
 	"account_blocked":        "The account was blocked.",
 	"quota_exhausted":        "The account ran out of usage.",
 	"adapter_missing":        "The harness's adapter is missing on the machine.",

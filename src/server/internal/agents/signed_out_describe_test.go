@@ -73,9 +73,12 @@ func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
 	for _, tc := range []struct {
 		reason          linkv1.AgentReportReason
 		message, stored string
+		checks          int
 	}{
-		{linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED, "", "account_changed"},
-		{linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, agentreports.IdentityUnreadable, "account_unreadable"},
+		{linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED, "", "account_changed", 1},
+		{linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, agentreports.IdentityUnreadable, "account_unreadable", 1},
+		// A harness that died says nothing about the account.
+		{linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED, "", "account_check_died", 0},
 	} {
 		t.Run(tc.stored, func(t *testing.T) {
 			f := newSettlementFixture(t)
@@ -99,8 +102,8 @@ func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
 					})
 				})
 			}
-			if checks != 1 {
-				t.Fatalf("Expected one check for the released start, got %d.", checks)
+			if checks != tc.checks {
+				t.Fatalf("Expected %d checks for the released start, got %d.", tc.checks, checks)
 			}
 			f.requireLead(t, lead, "failed", "", 0, tc.stored, true, false, 2)
 			requireDescribeCommands(t, f.leadRecordsFixture, machine, 0)

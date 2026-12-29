@@ -326,7 +326,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			if err != nil {
 				return err
 			}
-			if ended && (reason == "worktree_refused" || reason == "account_unreadable") && report.ObservedSelection == nil {
+			if ended && (reason == "worktree_refused" || reason == "account_unreadable" || reason == "account_check_died") && report.ObservedSelection == nil {
 				if err = s.modelPolicy.CancelUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
