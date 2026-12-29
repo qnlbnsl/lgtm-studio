@@ -6,6 +6,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { readFigFile } from '@open-pencil/core/io/formats/fig'
 import { TextEditor } from '@open-pencil/core/text'
 import { listPrototypeLinks } from '@open-pencil/scene-graph'
+import { getLayerOverride } from '@open-pencil/scene-graph/instances'
 import { UndoManager } from '@open-pencil/scene-graph/undo'
 
 const { mode, master, home, instance, receipt } = JSON.parse(process.env.UI_CHECK)
@@ -25,8 +26,7 @@ function inspect(g, label, hint) {
   const placed = texts(g, instance)
   assert.deepEqual(placed.map(n => n.text), ['', hint])
   if (hint === 'Mine') {
-    const overrides = g.getNode(instance).instanceOverrides.descendants
-    assert.equal(overrides.get(placed[1].id).get('text'), hint)
+    assert.equal(getLayerOverride(g, placed[1], 'text'), hint)
   }
   assert.ok(layers(g, receipt).some(n => n.type === 'VECTOR'))
   assert.ok(layers(g, receipt).some(n => n.fills?.some(f => f.type === 'IMAGE')))
@@ -45,9 +45,9 @@ if (mode === 'initial') {
   const layer = texts(graph, instance)[1]
   const input = new TextEditor({})
   const actions = createTextActions({
-    graph, undo: new UndoManager(), state: {},
+    graph, undo: new UndoManager({ apply() { assert.fail("Unexpected undo during a text edit.") } }), state: {},
     getTextEditor: () => input, getRenderer: () => null, getRenderers: () => [],
-    requestRender() {}, runLayoutForNode() {},
+    requestRender() {}, runLayoutForNode() {}, emitEditorEvent() {},
   })
   actions.startTextEditing(layer.id)
   input.selectAll()

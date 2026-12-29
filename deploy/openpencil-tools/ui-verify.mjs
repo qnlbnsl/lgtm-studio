@@ -5,6 +5,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { TextEditor } from '@open-pencil/core/text';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
+import { getLayerOverride } from '@open-pencil/scene-graph/instances';
 import { UndoManager } from '@open-pencil/scene-graph/undo';
 
 // Use the editor's text commit path with no canvas. The instance owns the
@@ -12,9 +13,9 @@ import { UndoManager } from '@open-pencil/scene-graph/undo';
 function replaceText(graph, layer, text) {
   const input = new TextEditor({});
   const actions = createTextActions({
-    graph, undo:new UndoManager(), state:{},
+    graph, undo:new UndoManager({ apply() { assert.fail("Unexpected undo during a text edit.") } }), state:{},
     getTextEditor:()=>input, getRenderer:()=>null, getRenderers:()=>[],
-    requestRender(){}, runLayoutForNode(){},
+    requestRender(){}, runLayoutForNode(){}, emitEditorEvent(){},
   });
   actions.startTextEditing(layer.id);
   input.selectAll();
@@ -127,7 +128,7 @@ export async function verifyImport(request) {
     assert.equal(body.width,160);
     const [line] = placed.getChildren(body.id);
     assert.equal(line.width,100);
-    assert.equal(copy.instanceOverrides.descendants.get(line.id).get('width'),100);
+    assert.equal(getLayerOverride(placed,line,'width'),100);
     assert.deepEqual(placed.getChildren(body.id).map(n=>n.text),names.map((_,j)=>pages[i].Key+' '+j));
   }
   const [first] = saved.drawings;
@@ -351,7 +352,7 @@ export async function verifyImport(request) {
   const reopened = await readFigFile(file,{populate:'all'});
   const hint = reopened.getChildren(instance).find(n=>n.name==='Hint');
   assert.equal(hint.text,'Owner label');
-  assert.equal(reopened.getNode(instance).instanceOverrides.descendants.get(hint.id).get('text'),'Owner label');
+  assert.equal(getLayerOverride(reopened,hint,'text'),'Owner label');
   assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
   assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
   const mixed = await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[home,{...next,Key:'another',Node:'',Snapshot:''}]},canSave:true},file);

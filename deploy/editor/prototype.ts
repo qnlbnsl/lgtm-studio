@@ -185,6 +185,8 @@ function hasPrototypeRecord(graph: SceneGraph, node: SceneNode): boolean {
 }
 
 function requirePrototypeRecord(graph: SceneGraph, node: SceneNode): void {
+  // The editor represents its document as a FRAME, including for overlay destinations.
+  if (node.id === graph.rootId) throw new Error('A prototype link cannot use the document root')
   if (!hasPrototypeRecord(graph, node)) {
     throw new Error(`Layer "${node.name}" is inside an instance and has no separate record for links`)
   }
@@ -333,7 +335,7 @@ export function setPrototypeLink(
 ): string {
   const node = graph.getNode(nodeId)
   if (!node) throw new Error(`Node "${nodeId}" not found`)
-  if (node.type === 'CANVAS' || node.type === 'DOCUMENT') {
+  if (node.type === 'CANVAS') {
     throw new Error('A link goes on a layer, not on a page')
   }
   requirePrototypeRecord(graph, node)

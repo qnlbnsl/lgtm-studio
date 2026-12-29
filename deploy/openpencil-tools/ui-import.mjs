@@ -10,7 +10,7 @@ import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@o
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
-import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
+import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
 import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
@@ -102,7 +102,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     let x = box.x;
     if (box.hidden) {
       graph.updateNode(node.id,{ visible:false });
-      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,'visible',false);
+      setLayerOverride(graph,node,'visible',false);
       continue;
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
@@ -142,7 +142,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     }
     graph.updateNode(node.id,{x,y:box.y,...fields});
     for (const [field,value] of Object.entries(fields)) {
-      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,field,value);
+      setLayerOverride(graph,node,field,value);
     }
   }
   graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
@@ -332,7 +332,7 @@ async function edit(graph,job,begin) {
       for (const id of [...Object.keys(job.Retired ?? {}),...missingDestinations]) {
         if (onPage.has(id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
       }
-      replaceTree(graph,old,fresh,retained);
+      replaceTree(graph,old,fresh,retained,{ parseInstanceLayerId, parseOverridePathKey });
       // replaceTree may reuse an ID for a renamed sibling. Never silently
       // transfer its click. Refuse the save while the old link can be removed.
       if (linked.length) {

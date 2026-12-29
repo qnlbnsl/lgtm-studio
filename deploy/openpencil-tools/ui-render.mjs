@@ -1,11 +1,11 @@
 // Draws one layer the way a browser paints an element, for the comparison with its screenshot.
 // The export tool trims the picture to its ink and draws it at twice its size, so the content moves
 // and the letters blur. Here the picture is the browser's: the same pixels around the same box.
-import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
+import { headlessRenderer } from '@open-pencil/core/io/formats/raster';
 import { hasItalic } from './ui-fonts.mjs';
 import { dashOf } from './jsx.mjs';
 import { roundPrimitive } from './ui-spec.mjs';
-import { applyGradientFill } from '../core/dist/canvas/fills.js';
+import { applyGradientFill } from '../core/dist/canvas/fills/paint.js';
 import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
 import { shapeText } from '../core/dist/canvas/text/shape.js';
 
@@ -460,7 +460,7 @@ function dashes(ck, renderer) {
  * the box fills the picture, on a transparent ground.
  */
 export async function renderLayer(graph, root, picture) {
-  const ck = await initCanvasKit(), renderer = await headlessRenderer();
+  const renderer = await headlessRenderer(), { ck } = renderer;
   renderer.nodePaths.clear();
   baselines.clear(); scales.clear(); unders.clear(); sizes.clear();
   renderer.invalidateAllPictures();
