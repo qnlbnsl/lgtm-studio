@@ -434,7 +434,7 @@ func (s *Service) fetchSignInInstallations(ctx context.Context, loginKey string)
 type signInCover struct {
 	loginKey string
 	identity *linkv1.GitIdentity
-	// public is the identity with GitHub's no-reply address instead of the person's own.
+	// public is the identity with the login instead of the person's name.
 	public *linkv1.GitIdentity
 }
 
@@ -446,28 +446,29 @@ func coveringSignIn(ctx context.Context, q settings.Querier, repository string) 
 		return signInCover{}, false, nil
 	}
 	var cover signInCover
-	var name, email, login string
+	var name, login string
 	var id int64
 	err := q.QueryRow(ctx, `
-SELECT s.login_key, s.author_name, s.author_email, a.login, coalesce(a.user_id, 0)
+SELECT s.login_key, s.author_name, a.login, coalesce(a.user_id, 0)
 FROM github_sign_ins s
 JOIN github_accounts a ON a.login_key = s.login_key AND a.via = 'sign_in' AND NOT a.refused
 JOIN github_sign_in_installations i ON i.login_key = s.login_key
 WHERE i.account_key = lower($1) AND (i.all_repositories OR lower($2) = ANY (i.repositories))
-ORDER BY i.installation_id LIMIT 1`, owner, repository).Scan(&cover.loginKey, &name, &email, &login, &id)
+ORDER BY i.installation_id LIMIT 1`, owner, repository).Scan(&cover.loginKey, &name, &login, &id)
 	if isNoRows(err) {
 		return signInCover{}, false, nil
 	}
 	if err != nil {
 		return signInCover{}, false, err
 	}
-	cover.identity = &linkv1.GitIdentity{Name: name, Email: email, Sign: true}
+	// A commit can become public, so it never carries the person's own address.
+	cover.identity = &linkv1.GitIdentity{Name: name, Email: noReplyAddress(id, login), Sign: true}
 	cover.public = &linkv1.GitIdentity{Name: login, Email: noReplyAddress(id, login), Sign: true}
 	return cover, true, nil
 }
 
-// SignInIdentity replaces the identity of a Git choice with the person's GitHub name and verified
-// address, and turns signing on, when the person's sign-in covers the choice's repository. It asks
+// SignInIdentity replaces the identity of a Git choice with the person's GitHub name and
+// GitHub's no-reply address, and turns signing on, when the person's sign-in covers the choice's repository. It asks
 // GitHub nothing, so a start of an agent can call it in its write.
 func SignInIdentity(ctx context.Context, q settings.Querier, choice settings.GitChoice) (settings.GitChoice, error) {
 	cover, ok, err := mountedSignIn(ctx, q, choice.Repository)

@@ -269,7 +269,7 @@ The owner also decided that Studio's commits are signed.
   The server registers the public key on the person's GitHub account with `POST /user/ssh_signing_keys`.
   The client signs through the environment of the agent's processes, not through the repository's own settings, so a folder the person added keeps its configuration.
   The environment sets `gpg.format ssh`, `user.signingkey` and `commit.gpgsign true` with `GIT_CONFIG_COUNT`, and the author with `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`.
-  The commit author is the person's GitHub name and a verified email from `GET /user/emails`.
+  The commit author is the person's GitHub name and GitHub's no-reply address, by a decision of 2026-12-29.
   GitHub then shows Studio's commits as verified.
 - **App permissions this needs.** Besides contents, pull requests, workflows and metadata, the App needs two account permissions: "SSH signing keys" (read and write) and "Email addresses" (read).
 - **App permissions for checks and issues.** The owner decided on 2026-12-08 that the App also asks for "Checks" (read), "Commit statuses" (read), "Actions" (read and write) and "Issues" (read and write). Agents watch a pull request's checks, read the logs of its workflows, re-run its jobs, and work from issues. An App made before this change keeps its old permissions until its owner adds these in the App's settings on GitHub, and each installation then accepts them once.
