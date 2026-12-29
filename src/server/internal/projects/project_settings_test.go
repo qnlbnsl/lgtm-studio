@@ -231,7 +231,7 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 		return nil
 	}
 	// The Agents part owns this table on the server. The fixture keeps only what an archive reads.
-	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL)")
+	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL, machine_id text, start_id text, writer_closed boolean, resume_mark text, sign_in_renewal text, role text, started_by_agent_id text)")
 	execProjectMigrationSQL(t, f.observer, "CREATE TABLE teams (id text PRIMARY KEY, project_id text NOT NULL, deleted boolean NOT NULL)")
 	repo := seedSprintFiveRepository(t, f.observer)
 	f.addFolder(t, f.machine, repo, "/work/settings", nil)

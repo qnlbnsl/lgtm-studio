@@ -134,6 +134,8 @@ Do not open a separate product review round for an import.
 - On resume, read the session report and call `read_import_extras`. Continue only unfinished work and changed paths. For Needs refresh, inspect the changed paths at `remaining.revision`. Resolve any reported merge conflict in the import worktree. Preserve unrelated assets and approvals. Wait for any pending map, reconcile the guide, then call `move_project` to `delivery` even for a map-only refresh.
 - When Studio reports the fetched merge commit of an earlier delivery, merge exactly this commit into the import branch. Never change the owner's checkout.
 - Do not push a team branch, publish a pull request or merge into the base branch. Studio handles delivery to the approved destination. Without automatic delivery, only the owner can choose Keep on branch. Report the actual delivery status.
+- When you hold a task, a sprint or its review back until other work is done, record it with `wait_for_work`. Studio then wakes nobody for it and reports no stall. The wait ends by itself.
+- Interrupt a team with `pause_team`. With `resume`, its agents go on where they stopped.
 - Continue approved work without waiting for status confirmations. Ask only about missing authority, real conflicts or blockers you cannot resolve.
 
 ## Managed preview status

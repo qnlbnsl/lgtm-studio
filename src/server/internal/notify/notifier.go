@@ -33,14 +33,15 @@ const (
 
 // eventText is the text of each event's message, under its title.
 var eventText = map[lgtmv1.NotifyEvent]string{
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION:      "An agent asks a question.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL:      "An agent asks for approval.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE:         "A merge waits for you.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED:  "An agent errored.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE:   "A sprint is done.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT: "An account is near its limit.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_POST_WAITING:  "A post waits for your reply.",
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN:   "A nightly full run settled.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION:        "An agent asks a question.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL:        "An agent asks for approval.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE:           "A merge waits for you.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED:    "An agent errored.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE:     "A sprint is done.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT:   "An account is near its limit.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_POST_WAITING:    "A post waits for your reply.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN:     "A nightly full run settled.",
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED: "Nothing in the project moves.",
 }
 
 // source turns the records of one topic of the change feed into candidates.
@@ -54,11 +55,11 @@ type source struct {
 }
 
 // sources are the records that make notifications: requests make questions and approvals, a
-// waiting merge of a project, a failed agent, a sprint in the lane Done, an account near its
+// waiting merge and the stall notice of a project, a failed agent, a sprint in the lane Done, an account near its
 // limit, and a post that waits for the owner's reply.
 var sources = []source{
 	{topic: "requests", one: requestOne, all: requestAll},
-	{topic: "projects", one: mergeOne, all: mergeAll},
+	{topic: "projects", one: projectOne, all: projectAll},
 	{topic: "agents", one: agentOne, all: agentAll},
 	{topic: "sprints", one: sprintOne, all: sprintAll},
 	{topic: "usage_accounts", one: accountOne, all: accountAll},
@@ -80,7 +81,7 @@ func eventSource(event lgtmv1.NotifyEvent) string {
 	switch event {
 	case lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL:
 		return "requests"
-	case lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE:
+	case lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED:
 		return "projects"
 	case lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED:
 		return "agents"
@@ -196,9 +197,42 @@ func mergeAll(ctx context.Context, q Querier, _ time.Time) ([]candidate, error) 
 	return collect(rows, err, scanMerge)
 }
 
+const stallSelect = `SELECT n.id, n.project_id, p.name, coalesce(p.kind, ''), coalesce(p.repository_id, '') FROM project_stalls n JOIN projects p ON p.id = n.project_id
+WHERE NOT EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = n.project_id AND u.team_id = '') `
+
+func scanStall(row pgx.CollectableRow) (candidate, error) {
+	var id, name string
+	var at place
+	err := row.Scan(&id, &at.projectID, &name, &at.kind, &at.repositoryID)
+	return candidate{
+		event: lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED, sourceID: id, sourceKey: at.projectID,
+		title: "The project " + name + " is stalled.", route: at.route(""),
+	}, err
+}
+
+func projectOne(ctx context.Context, q Querier, key string, now time.Time) ([]candidate, error) {
+	merges, err := mergeOne(ctx, q, key, now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, stallSelect+`AND n.project_id = $1`, key)
+	stalls, err := collect(rows, err, scanStall)
+	return append(merges, stalls...), err
+}
+
+func projectAll(ctx context.Context, q Querier, now time.Time) ([]candidate, error) {
+	merges, err := mergeAll(ctx, q, now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, stallSelect+`ORDER BY n.announced_at LIMIT $1`, sweepLimit)
+	stalls, err := collect(rows, err, scanStall)
+	return append(merges, stalls...), err
+}
+
 const agentSelect = `SELECT a.id, a.name, coalesce(a.failure_reason, ''), coalesce(a.start_id, ''), a.created_at, a.project_id,
     coalesce(p.kind, ''), coalesce(p.repository_id, ''), a.harness
-FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.state = 'failed' AND a.failure_reason <> 'paused' `
+FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.state = 'failed' AND a.failure_reason IS DISTINCT FROM 'paused' `
 
 func scanAgent(row pgx.CollectableRow) (candidate, error) {
 	var id, name, reason, startID, harness string
