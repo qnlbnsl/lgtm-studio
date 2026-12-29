@@ -2539,6 +2539,8 @@ type StalledWork struct {
 	Action StalledWorkAction `protobuf:"varint,11,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
 	// The lead that the action wakes, or the agent that it resumes. Absent for every other action.
 	ActionAgentId *string `protobuf:"bytes,12,opt,name=action_agent_id,json=actionAgentId,proto3,oneof" json:"action_agent_id,omitempty"`
+	// Names the assignment of the work and the starts of its agents, as this record shows them.
+	Revision      string `protobuf:"bytes,13,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2653,6 +2655,13 @@ func (x *StalledWork) GetAction() StalledWorkAction {
 func (x *StalledWork) GetActionAgentId() string {
 	if x != nil && x.ActionAgentId != nil {
 		return *x.ActionAgentId
+	}
+	return ""
+}
+
+func (x *StalledWork) GetRevision() string {
+	if x != nil {
+		return x.Revision
 	}
 	return ""
 }
@@ -2961,7 +2970,9 @@ type ActOnStalledWorkRequest struct {
 	// StalledWork.id.
 	WorkId string `protobuf:"bytes,3,opt,name=work_id,json=workId,proto3" json:"work_id,omitempty"`
 	// StalledWork.action. Another action than the work has now is refused.
-	Action        StalledWorkAction `protobuf:"varint,4,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
+	Action StalledWorkAction `protobuf:"varint,4,opt,name=action,proto3,enum=lgtm.v1.StalledWorkAction" json:"action,omitempty"`
+	// StalledWork.revision. Work that was assigned or started again since then is refused.
+	Revision      string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3022,6 +3033,13 @@ func (x *ActOnStalledWorkRequest) GetAction() StalledWorkAction {
 		return x.Action
 	}
 	return StalledWorkAction_STALLED_WORK_ACTION_UNSPECIFIED
+}
+
+func (x *ActOnStalledWorkRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
 }
 
 // ActOnStalledWorkResponse confirms the action.
@@ -6796,7 +6814,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\fProjectStall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12=\n" +
 	"\fannounced_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vannouncedAt\x12(\n" +
-	"\x04work\x18\x03 \x03(\v2\x14.lgtm.v1.StalledWorkR\x04work\"\x84\x04\n" +
+	"\x04work\x18\x03 \x03(\v2\x14.lgtm.v1.StalledWorkR\x04work\"\xa0\x04\n" +
 	"\vStalledWork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.lgtm.v1.StalledWorkKindR\x04kind\x12\x14\n" +
@@ -6810,7 +6828,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x05cause\x18\n" +
 	" \x01(\x0e2\x19.lgtm.v1.StalledWorkCauseR\x05cause\x122\n" +
 	"\x06action\x18\v \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\x12+\n" +
-	"\x0faction_agent_id\x18\f \x01(\tH\x04R\ractionAgentId\x88\x01\x01B\n" +
+	"\x0faction_agent_id\x18\f \x01(\tH\x04R\ractionAgentId\x88\x01\x01\x12\x1a\n" +
+	"\brevision\x18\r \x01(\tR\brevisionB\n" +
 	"\n" +
 	"\b_task_idB\f\n" +
 	"\n" +
@@ -6844,13 +6863,14 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_team_id\"\x17\n" +
-	"\x15ResumeProjectResponse\"\xa0\x01\n" +
+	"\x15ResumeProjectResponse\"\xbc\x01\n" +
 	"\x17ActOnStalledWorkRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x19\n" +
 	"\bstall_id\x18\x02 \x01(\tR\astallId\x12\x17\n" +
 	"\awork_id\x18\x03 \x01(\tR\x06workId\x122\n" +
-	"\x06action\x18\x04 \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\"V\n" +
+	"\x06action\x18\x04 \x01(\x0e2\x1a.lgtm.v1.StalledWorkActionR\x06action\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\"V\n" +
 	"\x18ActOnStalledWorkResponse\x12(\n" +
 	"\rwaits_because\x18\x01 \x01(\tH\x00R\fwaitsBecause\x88\x01\x01B\x10\n" +
 	"\x0e_waits_because\"\x95\x01\n" +

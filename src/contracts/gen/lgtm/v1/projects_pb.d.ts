@@ -1019,6 +1019,13 @@ export declare type StalledWork = Message<"lgtm.v1.StalledWork"> & {
    * @generated from field: optional string action_agent_id = 12;
    */
   actionAgentId?: string | undefined;
+
+  /**
+   * Names the assignment of the work and the starts of its agents, as this record shows them.
+   *
+   * @generated from field: string revision = 13;
+   */
+  revision: string;
 };
 
 /**
@@ -1211,6 +1218,13 @@ export declare type ActOnStalledWorkRequest = Message<"lgtm.v1.ActOnStalledWorkR
    * @generated from field: lgtm.v1.StalledWorkAction action = 4;
    */
   action: StalledWorkAction;
+
+  /**
+   * StalledWork.revision. Work that was assigned or started again since then is refused.
+   *
+   * @generated from field: string revision = 5;
+   */
+  revision: string;
 };
 
 /**

@@ -548,6 +548,8 @@ On the website contract, `PauseProject` and `ResumeProject` do the same for a pr
 `Project.stall` is the one stall notice of a project, and `Project.waits` lists the waits.
 A stall notice is not a request, so it takes no answer.
 Each piece of stalled work names its cause and the one action that a person can take, and `ActOnStalledWork` carries that action out.
+`StalledWork.revision` names the assignment and the starts that the notice shows.
+The call sends that revision back, and the server refuses work that was assigned, started, stopped or paused since then.
 `AgentPause` counts the agents of the pause and those that have stopped, and names the machines of the others.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.

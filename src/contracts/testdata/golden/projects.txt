@@ -458,6 +458,7 @@ message lgtm.v1.StalledWork
   10 cause lgtm.v1.StalledWorkCause
   11 action lgtm.v1.StalledWorkAction
   12 action_agent_id string optional
+  13 revision string
 message lgtm.v1.WorkWait
   1 sprint_id string
   2 task_id string optional
@@ -480,6 +481,7 @@ message lgtm.v1.ActOnStalledWorkRequest
   2 stall_id string
   3 work_id string
   4 action lgtm.v1.StalledWorkAction
+  5 revision string
 message lgtm.v1.ActOnStalledWorkResponse
   1 waits_because string optional
 enum lgtm.v1.StalledWorkKind

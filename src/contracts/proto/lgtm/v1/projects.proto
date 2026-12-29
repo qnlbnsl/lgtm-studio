@@ -695,6 +695,8 @@ message StalledWork {
   StalledWorkAction action = 11;
   // The lead that the action wakes, or the agent that it resumes. Absent for every other action.
   optional string action_agent_id = 12;
+  // Names the assignment of the work and the starts of its agents, as this record shows them.
+  string revision = 13;
 }
 
 // StalledWorkCause says why a piece of work stands still.
@@ -814,6 +816,8 @@ message ActOnStalledWorkRequest {
   string work_id = 3;
   // StalledWork.action. Another action than the work has now is refused.
   StalledWorkAction action = 4;
+  // StalledWork.revision. Work that was assigned or started again since then is refused.
+  string revision = 5;
 }
 
 // ActOnStalledWorkResponse confirms the action.

@@ -68,7 +68,7 @@ function Recover({ s, project, stall, x }: { s: State; project: Project; stall: 
   if (!text) return <span />;
   const busy = workBusy(stalledSubject(stall.id, x.id));
   // A press that began on one action ends with it, so other work that takes its place gets a button of its own.
-  return <button key={[project.id, stall.id, x.id, x.action, x.actionAgentId].join(' ')} type="button" class="btn sm" disabled={busy} aria-busy={busy}
+  return <button key={[project.id, stall.id, x.id, x.action, x.revision].join(' ')} type="button" class="btn sm" disabled={busy} aria-busy={busy}
     onClick={once(() => actOnStalledWork(project.id, stall.id, x))}>{text}</button>;
 }
 
