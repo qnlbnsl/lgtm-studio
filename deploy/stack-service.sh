@@ -56,8 +56,26 @@ offline() {
     stack_compose --profile setup run --rm --no-deps -T --entrypoint "$program" prepare "$@"
 }
 
-unit_active() {
-    systemctl --user is-active --quiet "$unit" 2>/dev/null
+unit_state() {
+    systemctl --user show --property=ActiveState --value "$1" 2>/dev/null
+}
+
+# stop_units ends the recovery and then the stack, also when the stack's service only waits for its
+# next automatic start, which would otherwise come in the middle of an offline operation.
+# It leaves the state of the stack's service before the stop in unit_before. It also arms the start
+# at the exit of this script, so a failure below does not cancel a start for good. A caller that
+# must not start the stack again sets resume_unit to 0.
+stop_units() {
+    unit_before=$(unit_state "$unit")
+    [[ ! -e $recover_unit_file ]] || manage_unit stop "$recover_unit"
+    [[ ! -e $unit_file ]] || manage_unit stop "$unit"
+    case $unit_before in
+        active | activating | reloading) resume_unit=1 ;;
+    esac
+    # systemd runs ExecStop only after a start that succeeded.
+    if [[ $unit_before == activating ]]; then
+        stack_compose --profile website-port down
+    fi
 }
 
 manage_unit() {
@@ -286,7 +304,7 @@ write_unit() {
     docker=$(command -v docker)
     safe_path "$docker" || fail 'The path of docker holds a character that a unit file cannot carry.'
     mkdir -p -- "${unit_file%/*}" || fail 'The systemd user unit folder could not be created.'
-    for template in lgtm-stack-recover.service lgtm-stack.service; do
+    for template in lgtm-stack.recover.service lgtm-stack.service; do
         target=$unit_file
         [[ $template == lgtm-stack.service ]] || target=$recover_unit_file
         temp=$(mktemp -- "$target.XXXXXX") || fail 'A temporary unit file could not be created.'
@@ -309,11 +327,10 @@ write_unit() {
 # finds one.
 remove_backup_timer() {
     local timer_file=${unit_file%/*}/$backup_timer service_file=${unit_file%/*}/$name-backup.service
-    [[ -e $timer_file || -e $service_file ]] || return 0
-    if [[ -e $timer_file ]]; then
-        systemctl --user disable --now "$backup_timer" ||
-            fail "systemctl --user disable --now $backup_timer failed."
-    fi
+    # Without the timer, the service file belongs to another stack that has this name.
+    [[ -e $timer_file ]] || return 0
+    systemctl --user disable --now "$backup_timer" ||
+        fail "systemctl --user disable --now $backup_timer failed."
     rm -f -- "$timer_file" "$service_file" || fail "The backup timer $timer_file could not be removed."
     manage_unit daemon-reload
     printf 'removed the nightly backup timer %s\n' "$backup_timer"
@@ -356,10 +373,7 @@ require_stopped() {
 
 # Stop the unit for the length of a backup or a restore. The exit trap starts it again.
 pause_unit() {
-    if unit_active; then
-        manage_unit stop "$unit"
-        resume_unit=1
-    fi
+    stop_units
     require_stopped
 }
 
@@ -412,7 +426,7 @@ runner_installer() {
 
 # A unit that systemd starts again after a failure counts as running.
 runner_active() {
-    case $(systemctl --user show --property=ActiveState --value lgtm-runner.service 2>/dev/null) in
+    case $(unit_state lgtm-runner.service) in
         active | activating | reloading) return 0 ;;
         *) return 1 ;;
     esac
@@ -534,9 +548,9 @@ cmd_update() {
     # The images are built while the old stack still serves.
     build_images
     if runner_active; then runner_ran=1; fi
-    if unit_active; then
-        manage_unit stop "$unit"
-    elif [[ $plan == replace ]]; then
+    stop_units
+    resume_unit=0
+    if [[ $unit_before == inactive || $unit_before == failed ]] && [[ $plan == replace ]]; then
         # Retry an interrupted ExecStop before the offline backup.
         stack_compose --profile website-port down
     fi
@@ -600,7 +614,9 @@ cmd_remove() {
     lock_home
     remove_backup_timer
     if [[ -e $unit_file ]]; then
-        manage_unit disable --now "$unit"
+        stop_units
+        resume_unit=0
+        manage_unit disable "$unit"
         rm -f -- "$unit_file" "$recover_unit_file" || fail "The unit file $unit_file could not be removed."
         manage_unit daemon-reload
     fi
@@ -640,10 +656,13 @@ volume=${name}_pgdata
 unit=$name.service
 backup_timer=$name-backup.timer
 unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
-recover_unit_file=${unit_file%.service}-recover.service
+# The name of a stack holds no dot, so no other stack can have this unit.
+recover_unit=$name.recover.service
+recover_unit_file=${unit_file%/*}/$recover_unit
 
 partial=''
 resume_unit=0
+unit_before=''
 backup_dir=''
 trap cleanup EXIT
 trap 'exit 129' HUP

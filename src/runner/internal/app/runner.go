@@ -133,6 +133,20 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 	return nil
 }
 
+// CheckFolder reports whether Run could open the state folder, and it leaves the folder as it was.
+func CheckFolder(opts Options) int {
+	opts = withDefaults(opts)
+	folder, err := openState(opts)
+	if err != nil {
+		reportStateFailure(newOutgoingLogger(opts.Stderr, link.NewOutgoingFilter()), "runner_start_failed", err)
+		return 1
+	}
+	if folder.Close() != nil {
+		return 1
+	}
+	return 0
+}
+
 // The systemd unit leaves the runner stopped after this status.
 const unsafeStoreExitStatus = 78
 

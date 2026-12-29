@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { checkContract } from './contract.mjs';
 import { createInterface } from 'node:readline';
 import { readFile, unlink } from 'node:fs/promises';
@@ -154,9 +154,16 @@ export async function startSingleNode(here, data, signal, onExit, runnerEnv = pr
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);
   }
-  const client = spawn(join(data, 'bin/lgtm-runner'), ['run'], {
-    env: { ...runnerEnv, LGTM_RUNNER_STATE_DIR: join(data, 'runner') }, stdio: 'ignore', signal,
+  const runner = join(data, 'bin/lgtm-runner');
+  const env = { ...runnerEnv, LGTM_RUNNER_STATE_DIR: join(data, 'runner') };
+  // The runner's own output goes nowhere, because its agents outlive this app and would keep the pipe.
+  const refused = await new Promise(resolve => {
+    execFile(runner, ['check-folder'], { env, signal, timeout: 10000, killSignal: 'SIGKILL' },
+      (_error, _output, log) => resolve(refusedFolder(log, env.LGTM_RUNNER_STATE_DIR)));
   });
+  signal.throwIfAborted();
+  if (refused) throw new Error(refused);
+  const client = spawn(runner, ['run'], { env, stdio: 'ignore', signal });
   let spawnFailed = false;
   client.once('error', () => { spawnFailed = true; });
   client.once('close', (code, reason) => {
