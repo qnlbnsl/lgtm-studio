@@ -79,9 +79,10 @@ func newSetupFixture(t *testing.T, db *store.Store) *setupFixture {
 		`CREATE TABLE repositories(id text PRIMARY KEY,name text,main_branch text,remote text,scratch boolean DEFAULT false,removed boolean DEFAULT false)`,
 		`CREATE TABLE repository_folders(id text PRIMARY KEY,repository_id text,machine_id text,resolved_path text)`,
 		`CREATE TABLE projects(id text PRIMARY KEY,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
- import_status int,import_request_id text,archived boolean DEFAULT false,deleted boolean DEFAULT false)`,
+ import_status int,import_request_id text,archived boolean DEFAULT false,deleted boolean DEFAULT false,
+ branch text,import_start_commit text,import_extras_inventory text)`,
 		`CREATE TABLE project_merges(project_id text PRIMARY KEY,state text)`,
-		`CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text NOT NULL DEFAULT '',` + appliedColumns + `)`,
+		`CREATE TABLE repository_imports(repository_id text PRIMARY KEY REFERENCES repositories(id),state text,folder_id text,commit_id text NOT NULL DEFAULT '',` + appliedColumns + `)`,
 		`CREATE TABLE agents(id text PRIMARY KEY,state text,machine_id text)`,
 		`CREATE TABLE machines(id text PRIMARY KEY)`,
 		`INSERT INTO machines VALUES('m'),('m2')`,
@@ -580,5 +581,133 @@ func TestDeliveredSetupIsNotAdopted(t *testing.T) {
 		f.contains = []string{setupHead}
 		f.read("f")
 		f.wantApplied("/shop b")
+	})
+}
+
+// onPostgres runs a test of two writes at once. SQLite has one writer.
+func onPostgres(t *testing.T) *setupFixture {
+	return newSetupFixture(t, migrated.NewStore(t, "setups", actions.Migrations()))
+}
+
+// The owner saves the guide while the write compares the records of the repository.
+func TestSetupKeepsAGuideSavedDuringTheCheck(t *testing.T) {
+	t.Parallel()
+	for name, saved := range map[string]bool{"first guide": false, "changed guide": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := onPostgres(t)
+			f.finished()
+			f.exec("INSERT INTO import_options VALUES('import','source')")
+			if saved {
+				f.exec("INSERT INTO chat_read_ups VALUES('r','The shop.')")
+			}
+			// The check reads this table, so it takes long enough for a second write.
+			f.exec("DROP TABLE import_design_checkouts")
+			f.exec("CREATE VIEW import_design_checkouts AS SELECT CAST('import' AS text) AS project_id,CAST(0 AS bigint) AS revision FROM (SELECT pg_sleep(0.5)) slow")
+			var owner sync.WaitGroup
+			f.full = func() {
+				f.full = nil
+				owner.Go(func() {
+					for f.text(`SELECT CAST(count(*) AS text) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()
+ AND state='active' AND query LIKE '%import_design_checkouts%'`) == "0" {
+						if t.Context().Err() != nil {
+							return
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+					f.exec("INSERT INTO chat_read_ups VALUES('r','Written by hand.') ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body")
+				})
+			}
+			f.read("f")
+			owner.Wait()
+			if body := f.text("SELECT body FROM chat_read_ups"); body != "Written by hand." {
+				t.Fatalf("the guide of the owner is lost: %q", body)
+			}
+		})
+	}
+}
+
+// The start of an agent locks its machine and then the repository. A setup and an import that begin at
+// the same time wait for it.
+func TestSetupAndAgentStartDoNotDeadlock(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"automatic", "restore", "start_import"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := onPostgres(t)
+			var agent sync.WaitGroup
+			f.full = func() {
+				f.full = nil
+				locked := make(chan struct{})
+				agent.Go(func() {
+					if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+						_, err := tx.Exec(ctx, "SELECT id FROM machines WHERE id='m' FOR NO KEY UPDATE")
+						close(locked)
+						if err != nil {
+							return err
+						}
+						// The other write has reached its first lock by then.
+						time.Sleep(300 * time.Millisecond)
+						_, err = tx.Exec(ctx, "SELECT id FROM repositories WHERE id='r' FOR UPDATE")
+						return err
+					}); err != nil {
+						t.Error("the agent start failed", err)
+					}
+				})
+				<-locked
+			}
+			switch name {
+			case "automatic":
+				if got := f.read("f"); got.Commit != setupHead || got.SetupProblem != "" {
+					t.Error(got)
+				}
+			case "restore":
+				if _, err := f.files.RepositorySetup(t.Context(), keyed(f.fixture, &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: name, Head: setupHead})); err != nil {
+					t.Error(err)
+				}
+			case "start_import":
+				f.edit(func(inv *web.RepositoryInventory) {
+					inv.IsolatedSetup, inv.Summary, inv.SetupObject = true, "", ""
+					inv.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
+				})
+				f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, _, point string, _ *web.ImportLeadChoice, _ []string, _ bool) (string, error) {
+					if _, err := tx.Exec(ctx, "SELECT id FROM machines WHERE id=$1 FOR NO KEY UPDATE", machine); err != nil {
+						return "", err
+					}
+					_, err := tx.Exec(ctx, "INSERT INTO projects(id,repository_id,folder_id,import_start_commit) VALUES('new',$1,$2,$3)", repo, folder, point)
+					return "new", err
+				}, func(context.Context, *store.Tx, string, *string, []string, []string, string) error { return nil })
+				if _, err := f.files.RepositorySetup(t.Context(), keyed(f.fixture, &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: name, Head: setupHead, ExpectedBranch: proto.String("main")})); err != nil {
+					t.Error(err)
+				}
+			}
+			agent.Wait()
+		})
+	}
+}
+
+// Two clones hold different commits after the applied one. The scan of the second only proved that it
+// contains the applied commit, so it does not replace what the first applied meanwhile.
+func TestSetupOfASlowerCloneIsNotApplied(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.read("f")
+		f.exec("INSERT INTO repository_folders VALUES('f2','r','m2','/clone')")
+		clone := proto.CloneOf(f.folders["/shop"])
+		clone.Head, clone.SetupObject = strings.Repeat("c", 40), strings.Repeat("3", 40)
+		f.folders["/clone"] = clone
+		f.contains = []string{setupHead}
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.SetupObject = setupLater, setupEdited })
+		f.full = func() {
+			f.full = nil
+			f.read("f")
+		}
+		if got := f.read("f2"); got.SetupProblem != "" {
+			t.Error(got)
+		}
+		f.wantApplied("/shop a", "/shop b")
+		if commit := f.text("SELECT setup_commit FROM repository_imports"); commit != setupLater {
+			t.Fatal(commit)
+		}
 	})
 }

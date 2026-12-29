@@ -42,12 +42,12 @@ func (portableMachine) Online(string) bool { return true }
 
 func TestPortableComponentRestore(t *testing.T) {
 	t.Parallel()
-	checkPortableComponentRestore(t, migrated.NewStore(t, "portable_components", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+	checkPortableComponentRestore(t, migrated.NewStore(t, "portable_components", machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
 }
 
 func TestSQLitePortableComponentRestore(t *testing.T) {
 	t.Parallel()
-	db := migrated.OpenSQLite(t, agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
+	db := migrated.OpenSQLite(t, machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	checkPortableComponentRestore(t, db)
 }
 

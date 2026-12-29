@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -55,8 +56,10 @@ func checkImportedDesign(t *testing.T, db *store.Store) {
 		id := fmt.Sprintf("item-%d", i)
 		m.Components = append(m.Components, &link.MockComponentRecord{Id: id, Name: id, DemoPath: "mock/" + id + ".html"})
 	}
-	listener := display.New(display.Options{Ports: []int{0}, BindHost: "localhost"})
+	listener := display.New(display.Options{})
 	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
 	files := map[string]string{
 		"tokens.css": `/* --unused: red; */ :root { --color-bg: #fff; --space-1: 4px; }
             :root[data-theme="dark"] { --color-bg: rgb(8 5 9 / .45) }`,
@@ -142,7 +145,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 			t.Fatal(err)
 		}
 		defer listener.Release(reply.Msg.Frame.Id)
-		res, err := http.Get(reply.Msg.Frame.Url)
+		res, err := http.Get(server.URL + reply.Msg.Frame.Url)
 		if err != nil {
 			t.Fatal(err)
 		}

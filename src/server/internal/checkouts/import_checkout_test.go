@@ -20,7 +20,8 @@ func TestImportReplacementBranch(t *testing.T) {
 	for _, tip := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
 		db := migrated.OpenSQLite(t)
 		f := &fixture{t: t, db: db, files: &fileService{Service: New(db, nil, nil, nil)}}
-		f.exec(`CREATE TABLE projects (id text, repository_id text,kind text,archived boolean,deleted boolean DEFAULT false,import_status integer DEFAULT 1,branch text,folder_id text,import_start_commit text,import_extras_inventory text);
+		f.exec(`CREATE TABLE projects (id text, repository_id text,kind text,archived boolean,deleted boolean DEFAULT false,import_status integer DEFAULT 1,branch text,folder_id text,import_start_commit text,import_extras_inventory text,lead_agent_id text,import_request_id text);
+CREATE TABLE machines (id text); CREATE TABLE repositories (id text); CREATE TABLE agents (id text,machine_id text);
 CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', setup_object text NOT NULL DEFAULT '')`)
 		head := strings.Repeat("a", 40)
 		inv := &web.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, ImportTip: tip, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}

@@ -141,19 +141,24 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(out), nil, nil
 	}
 	out.DirectImport = inv.IsolatedSetup && s.startImport != nil
-	var repo, source, remote, mainBranch, applied, appliedCommit string
+	var repo, source, remote, mainBranch, applied string
+	var saw setupRecords
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
+		err := q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
  CASE WHEN ip.import_status=$5 OR ip.folder_id<>f.id OR ip.machine_id<>f.machine_id OR ip.merge_target<>$6 THEN CAST(ip.id AS text) ELSE '' END,
  CASE WHEN ip.import_status IN ($7,$8) AND ip.folder_id=f.id AND ip.machine_id=f.machine_id AND ip.merge_target=$6 THEN CAST(ip.id AS text) ELSE '' END,
- coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(i.setup_object,''),coalesce(i.setup_commit,'')
+ coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(i.setup_object,'')
  FROM repository_folders f JOIN repositories r ON r.id=f.repository_id AND NOT r.scratch LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN projects ip ON ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status IN ($5,$7,$8)
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS), inv.Branch, int32(web.ImportStatus_IMPORT_STATUS_PARTIAL), int32(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.ResumableImportProjectId, &remote, &mainBranch, &applied, &appliedCommit)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS), inv.Branch, int32(web.ImportStatus_IMPORT_STATUS_PARTIAL), int32(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.ResumableImportProjectId, &remote, &mainBranch, &applied)
+		if err == nil && m.Action == "" && newSetup(inv, applied) {
+			saw, err = readSetupRecords(ctx, q, repo, inv.Source)
+		}
+		return err
 	})
 	if err != nil {
 		return nil, nil, publicerr.OrUnreachable(err)
@@ -175,27 +180,17 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 	if m.Action == "" {
 		var fresh *foundSetup
 		if newSetup(inv, applied) {
-			fresh = &foundSetup{repo: repo, base: appliedCommit, waits: otherFolder && !portable || setupWaits(out)}
-			if !fresh.waits {
-				var loses bool
-				err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-					var err error
-					loses, err = setupLoses(ctx, q, repo, inv)
-					return err
-				})
-				if err != nil {
-					return nil, nil, publicerr.OrUnreachable(err)
-				}
-				// An earlier version, or a local delivery, recorded a commit without the object of its setup.
-				unnamed := applied == "" && out.Commit != ""
-				switch {
-				case !loses:
-					fresh.base = cmp.Or(appliedCommit, out.Commit)
-				case unnamed && !otherFolder && inv.Head == out.Commit:
-					fresh.adopt = true
-				default:
-					fresh, out.SavedSetupDiffers = nil, true
-				}
+			fresh = &foundSetup{repo: repo, saw: saw, waits: otherFolder && !portable || setupWaits(out) || saw.works}
+			// An earlier version, or a local delivery, recorded a commit without the object of its setup.
+			unnamed := applied == "" && out.Commit != ""
+			switch {
+			case fresh.waits:
+			case !saw.loses(inv):
+				fresh.base = cmp.Or(saw.appliedCommit, out.Commit)
+			case unnamed && !otherFolder && inv.Head == out.Commit:
+				fresh.adopt = true
+			default:
+				fresh, out.SavedSetupDiffers = nil, true
 			}
 		}
 		if err := s.triggerStatus(ctx, repo, folder, out); err != nil {
@@ -332,6 +327,15 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		out.State = "ready"
 	}
 	err = s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		if apply != nil {
+			err = apply.hold(ctx, tx, c.machineID, inv.Source)
+		} else {
+			err = lockSetup(ctx, tx, repo, c.machineID)
+		}
+		if err != nil {
+			return err
+		}
 		// The approval of a trigger names its setup file, so an approval of an earlier file does not
 		// cover the new one. Studio keeps it, and the owner sees that the file changed.
 		if m.Action == "restore" && inv.SetupObject != "" && apply == nil {
@@ -356,29 +360,16 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		if tag.RowsAffected() != 1 {
 			return refuse(connect.CodeAborted, "The import changed. Refresh the checkout.")
 		}
-		var guide string
-		if apply != nil {
-			if err := holdRepository(ctx, tx, repo, c.machineID); err != nil {
-				return err
-			}
-			if loses, err := setupLoses(ctx, tx, repo, inv); err != nil {
-				return err
-			} else if loses {
-				return setupChanged()
-			}
-			if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT body FROM chat_read_ups WHERE repository_id=$1),'')", repo).Scan(&guide); err != nil {
-				return err
-			}
-		}
 		// A standalone component library can be recorded only in the index.
 		if m.Action != "finish" && s.importAssets != nil && (out.Design != "" || len(out.Screens) > 0 || len(index) > 0) {
 			if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, out.Commit, out.Design, out.Screens, index); err != nil {
 				return err
 			}
 		}
+		// A guide that did not exist at the check has no lock. When the owner saves one now, it stays.
 		memory := setupMemory(out.Summary, inv.RepositoryGuide)
 		tag, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
- ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body WHERE NOT $3 OR chat_read_ups.body=$4`, repo, memory, apply != nil, guide)
+ ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body WHERE $3`, repo, memory, apply == nil || apply.saw.hasGuide)
 		if err != nil {
 			return err
 		}

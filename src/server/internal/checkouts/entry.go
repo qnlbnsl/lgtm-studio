@@ -74,6 +74,9 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 	}
 	// Claim the import through the repository key. The new project and its lead command commit together.
 	err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := lockSetup(ctx, tx, repo, out.MachineId); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state)
  VALUES($1,$2,'importing') ON CONFLICT(repository_id) DO UPDATE SET
  folder_id=excluded.folder_id,state=excluded.state,commit_id=''
