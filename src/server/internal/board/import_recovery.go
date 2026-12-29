@@ -118,11 +118,20 @@ func importRepairBrief(ctx context.Context, q querier, task taskRow) (string, er
 	var previous string
 	if task.HolderEnded && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
 		var branch string
-		if err := q.QueryRow(ctx, `SELECT coalesce(a.branch,l.branch,'') FROM agents a LEFT JOIN agents l ON l.id=a.started_by_agent_id WHERE a.id=$1`, task.Holder).Scan(&branch); err != nil {
+		var counted bool
+		// The review counts a holder that delivered work or shares the checkout. The unsubmitted work of
+		// another holder is reused only on its own branch, where the review counts that holder too.
+		if err := q.QueryRow(ctx, `SELECT coalesce(a.branch,l.branch,''), a.branch IS NULL OR $3 NOT IN (1,4) OR EXISTS (SELECT FROM task_events e
+    WHERE e.task_id=$2 AND e.agent_id=a.id AND e.kind=5 AND (e.outcome=1 OR e.commit IS NOT NULL))
+FROM agents a LEFT JOIN agents l ON l.id=a.started_by_agent_id WHERE a.id=$1`, task.Holder, task.ID, int32(task.Kind)).Scan(&branch, &counted); err != nil {
 			return "", err
 		}
-		if branch != "" {
+		switch {
+		case branch == "":
+		case counted:
 			previous = "Inspect the previous holder's branch " + branch + " for work to reuse before making changes.\n"
+		default:
+			previous = "The previous holder submitted no work. If you do not work on its branch " + branch + ", take nothing from it, because the review would not know its author. Your lead can start a builder on that branch.\n"
 		}
 	}
 	var review, summary string

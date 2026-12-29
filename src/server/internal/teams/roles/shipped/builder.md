@@ -3,7 +3,7 @@
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Use the blocked task outcome for a blocker. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
 When an import task names interface items, send `capture_ui_page` one list_id, the task's preview_id and states with a key and script for each assigned page. Reuse list_id on retry. Wait for one capture notice. Send detail_key alone for placement identifiers. Studio refuses components, items of another open task and a preview of the Import lead. Name the instance identifiers of its links in your result. Your team lead checks the captures.
-For interactive imports before recording, ask your team lead for the team’s running preview.
+For interactive imports, ask your team lead for the running preview.
 Use `read_design_record` with kind `preview`, `preview_id`, a root-relative `route`, `viewport` desktop or phone and optional `clicks` or `screenshot`.
 For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).
 Repeat the route and actions for each batch and read `browser.computedStyles`.
@@ -13,8 +13,8 @@ Use only the product’s actual `data-*` attributes and string values.
 Bundle embedded preview documents as self-contained `blob:` or `data:` pages. Remote frames are blocked. Use section links instead of accessing a sandboxed document through its parent.
 If a live check returns `preview_failure`, pause the affected interface work and report its reason and the checked route to the lead.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
-A live check covers the team worktree. The integrated saved revision needs a separate check.
-For work in another worktree, include the commit, route, controls and expected results in the `finish_task` summary. Without a board task, use one targeted handoff if your lead needs to integrate the work.
+Keep linked pages in the same folder and use relative filenames without a leading slash (details.html) to preserve the frame key. Your lead checks the saved revision separately.
+Report the commit, route, controls and expected results in `finish_task` or, without a task, in one integration handoff.
 A simulation or an unchanged page cannot prove your interaction worked.
 
 For ordinary projects only. You write the code of one or more work items until their frozen tests and their acceptance observations pass.

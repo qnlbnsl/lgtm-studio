@@ -45,15 +45,18 @@ func WorkRequest(role v1.AgentRole, workArea v1.ModelWorkArea, c linkv1.WorkerCo
 // ResumeTaskRequest rejects stale claims before a restart can bind a second
 // author to submitted work. Dispatch checks the claim again before transport.
 func (s *Service) ResumeTaskRequest(ctx context.Context, tx Querier, agent, task string) (ResolveRequest, error) {
-	var claimed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tasks
-WHERE id=$1 AND state='claimed' AND holder_agent_id=$2)`, task, agent).Scan(&claimed); err != nil {
-		return ResolveRequest{}, err
-	}
-	if !claimed {
+	var blocked bool
+	err := tx.QueryRow(ctx, `SELECT state='blocked' FROM tasks
+WHERE id=$1 AND state IN ('claimed','blocked') AND holder_agent_id=$2`, task, agent).Scan(&blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ResolveRequest{}, ErrAssignment
 	}
-	return s.TaskRequest(ctx, tx, task)
+	if err != nil {
+		return ResolveRequest{}, err
+	}
+	r, err := s.TaskRequest(ctx, tx, task)
+	r.ResumeBlocked = blocked
+	return r, err
 }
 
 // TaskRequest derives classification and relationships from saved board data.
@@ -89,6 +92,12 @@ func (s *Service) TaskRequest(ctx context.Context, q Querier, task string) (Reso
 	}
 	req.ProjectID = project
 	req.ReviewedSubjectID = subject
+	if r == v1.AgentRole_AGENT_ROLE_BUILDER {
+		req.PreferredBuilderVendor, err = s.importBuilderVendor(ctx, q, project, task)
+		if err != nil {
+			return ResolveRequest{}, err
+		}
+	}
 	// A read-only boundary cannot contain writable files or production permissions.
 	req.ReadOnly = readOnly && r == v1.AgentRole_AGENT_ROLE_BUILDER && len(files) == 0 && slices.Contains(required, v1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) && !slices.Contains(required, v1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE)
 	if r == v1.AgentRole_AGENT_ROLE_TEST_WRITER {
@@ -136,14 +145,17 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
-	var data, request []byte
+	var data []byte
 	var start, state string
-	err := tx.QueryRow(ctx, `SELECT resolution,request,start_id,state FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, agent).Scan(&data, &request, &start, &state)
+	err := tx.QueryRow(ctx, `SELECT resolution,start_id,state FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, agent).Scan(&data, &start, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrAssignment
 	}
 	if err != nil {
 		return nil, err
+	}
+	if state == "blocked" || state == "cancelled" {
+		return nil, ErrAssignment
 	}
 	old := &v1.ModelResolution{}
 	if err = proto.Unmarshal(data, old); err != nil {
@@ -153,32 +165,35 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if err != nil {
 		return nil, err
 	}
-	// A worker that handed its task back holds it no more. Taking it again is a new assignment
-	// (issue 2560).
-	continues := old.TaskId == task && old.ClassificationRevision == r.ClassificationRevision && state == "active"
-	if continues {
-		var starting, holds bool
+	granted := old.UserModelGrantId != "" || old.ReviewExceptionGrantId != ""
+	// A handoff releases the task and needs a fresh assignment. A blocker
+	// keeps the holder, including when the review could not wake its author.
+	if old.TaskId == task && old.ClassificationRevision == r.ClassificationRevision {
+		var starting bool
+		var held string
 		if err = tx.QueryRow(ctx, `SELECT state='starting' AND start_id=$2,
- EXISTS (SELECT FROM tasks WHERE id=$3 AND state='claimed' AND holder_agent_id=$1) FROM agents WHERE id=$1`, agent, start, task).Scan(&starting, &holds); err != nil {
+ coalesce((SELECT state FROM tasks WHERE id=$3 AND holder_agent_id=$1),'') FROM agents WHERE id=$1`, agent, start, task).Scan(&starting, &held); err != nil {
 			return nil, err
 		}
-		if starting {
+		correction := held == "blocked" && r.Request.Key.Kind == md.Builder && !granted
+		switch {
+		case state == "active" && starting:
 			return old, nil
+		case state == "completed" && correction:
+			return old, s.ReturnForChanges(ctx, tx, agent, task)
+		case state == "active" && (held == "claimed" || correction):
+			binding, err := s.Binding(ctx, tx, agent)
+			if err != nil {
+				return nil, err
+			}
+			_, err = s.ValidateContinuation(ctx, tx, binding)
+			return old, err
 		}
-		continues = holds
-	}
-	if continues {
-		binding, err := s.Binding(ctx, tx, agent)
-		if err != nil {
-			return nil, err
-		}
-		_, err = s.ValidateContinuation(ctx, tx, binding)
-		return old, err
 	}
 	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
 		return nil, err
 	}
-	if state == "blocked" || old.UserModelGrantId != "" || old.ReviewExceptionGrantId != "" {
+	if granted {
 		return nil, ErrAssignment
 	}
 	r.Request.TargetMachine = old.Placement.MachineId

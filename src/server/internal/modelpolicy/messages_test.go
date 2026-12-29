@@ -147,7 +147,7 @@ func TestContinuationChecksActualMachineAccountRevisionAndMode(t *testing.T) {
 }
 
 // A blocked task stays with its worker until the lead decides, so the lead can reach the worker and
-// the worker can finish it. No other holder or state gains that, and no start does (issue 2568).
+// the worker can finish it. Only its holder can resume it. A fresh start still needs a claim.
 func TestContinuationReachesTheHolderOfABlockedTask(t *testing.T) {
 	t.Parallel()
 	s, db := fixture(t)
@@ -191,7 +191,7 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,stat
 			if err := s.checkTaskBinding(ctx, tx, r, "worker", "claimed"); (err == nil) != (tc.state == "claimed") {
 				t.Errorf("A start for a %s task gave %v.", tc.state, err)
 			}
-			if _, err := s.ResumeTaskRequest(ctx, tx, "worker", "task"); (err == nil) != (tc.state == "claimed") {
+			if _, err := s.ResumeTaskRequest(ctx, tx, "worker", "task"); (err == nil) != tc.reached {
 				t.Errorf("A resume for a %s task gave %v.", tc.state, err)
 			}
 		}

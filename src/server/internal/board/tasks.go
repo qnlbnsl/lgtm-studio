@@ -1596,8 +1596,14 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		}
 	}
 	outcome := req.GetOutcome()
+	commit := req.Commit
+	if importing && req.GetCommit() != req.GetHeadCommit() {
+		// A blocker or handoff can name a commit the runner did not see.
+		// Only a verified commit is evidence of a contribution.
+		commit = nil
+	}
 	if err := addEvent(ctx, tx, task.ID, event{
-		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: req.Commit,
+		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: commit,
 		note: req.GetSummary(),
 	}); err != nil {
 		return nil, err
