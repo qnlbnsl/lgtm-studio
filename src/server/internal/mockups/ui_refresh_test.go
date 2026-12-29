@@ -47,30 +47,8 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		return machinecalls.Result{Data: []byte(data), Reply: &link.CallReply{Result: &link.CallReply_ReadFile{ReadFile: &link.FileInfo{Size: uint64(len(data))}}}}
 	})})
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		// The settings of this import are already promoted. That must not block a capture.
-		if _, err := tx.Exec(ctx, `
-INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
-INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit,import_extras)
-VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main','request','`+started+`','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}');
-INSERT INTO import_options(project_id,setup_policy,promoted) VALUES ('import','manual',true);
-INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
-VALUES ('lead','import','machine','Lead','codex',2,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
- ('first','import','machine','First','codex',2,'working',false,'first-start','run',1,1,1,1,1,'team_lead','lead','Draw','first','/first'),
- ('second','import','machine','Second','codex',2,'working',false,'second-start','run',1,1,1,1,1,'team_lead','lead','Draw','second','/second');
-INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELECT id,1,1,transaction_timestamp(),1,'user','Import.' FROM agents;`); err != nil {
+		if err := setupUIImport(ctx, tx, started); err != nil {
 			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256) VALUES ('import','repo','import',true,$1)", make([]byte, 32)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
- VALUES ('sprint','import','repo',1,'Screens','- Draw the interface.',1,'execute',1,1,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
-			return err
-		}
-		for i, team := range []string{"first", "second"} {
-			if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES ($1,'import',$2,$1,$3)", team, i+1, []string{"sprint"}); err != nil {
-				return err
-			}
 		}
 		declare := func(agent string, req *link.RecordUiInventoryRequest) (*link.RecordUiInventoryResult, string) {
 			t.Helper()
@@ -456,4 +434,33 @@ func checkUndrawnRoute(t *testing.T, ctx context.Context, tx *store.Tx, declare 
 	alias.States = nil
 	refuse("first", "agreed screen", alias)
 	refuse("first", "agreed screen", alias, other)
+}
+
+func setupUIImport(ctx context.Context, tx *store.Tx, started string) error {
+	// The settings of this import are already promoted. That must not block a capture.
+	if _, err := tx.Exec(ctx, `
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit,import_extras)
+VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main','request','`+started+`','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}');
+INSERT INTO import_options(project_id,setup_policy,promoted) VALUES ('import','manual',true);
+INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
+VALUES ('lead','import','machine','Lead','codex',2,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
+ ('first','import','machine','First','codex',2,'working',false,'first-start','run',1,1,1,1,1,'team_lead','lead','Draw','first','/first'),
+ ('second','import','machine','Second','codex',2,'working',false,'second-start','run',1,1,1,1,1,'team_lead','lead','Draw','second','/second');
+INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELECT id,1,1,transaction_timestamp(),1,'user','Import.' FROM agents;`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256) VALUES ('import','repo','import',true,$1)", make([]byte, 32)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('sprint','import','repo',1,'Screens','- Draw the interface.',1,'execute',1,1,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
+		return err
+	}
+	for i, team := range []string{"first", "second"} {
+		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES ($1,'import',$2,$1,$3)", team, i+1, []string{"sprint"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
