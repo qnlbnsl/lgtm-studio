@@ -42,11 +42,10 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT a.agent_id,a.start_id,a.state,(t.id=$2 OR ($3 AND t.kind IN (1,2)))
+	rows, err := q.Query(ctx, `SELECT a.agent_id,a.start_id,CASE WHEN a.state='blocked' AND `+replacedAuthor+` THEN 'replaced' ELSE a.state END,(t.id=$2 OR ($3 AND t.kind IN (1,2)))
  FROM model_policy_assignments a JOIN tasks t ON t.id=a.task_id
  WHERE t.project_id=$1 AND t.id<>$4 AND (
-  ((t.id=$2 OR ($3 AND t.kind IN (1,2))) AND (a.state IN ('active','completed') OR
-   (a.state='blocked' AND NOT EXISTS(SELECT FROM model_policy_assignments newer WHERE newer.task_id=a.task_id AND newer.state IN ('active','completed') AND (newer.created_at,newer.id)>(a.created_at,a.id))))) OR
+  ((t.id=$2 OR ($3 AND t.kind IN (1,2))) AND a.state IN ('active','completed','blocked')) OR
   (t.kind=3 AND (t.subject_task_id=$2 OR ($3 AND t.whole_flow_review)) AND a.state IN ('active','completed'))
  ) ORDER BY a.agent_id,a.start_id LIMIT 257`, req.ProjectID, req.ReviewedSubjectID, req.WholeFlow, reviewTask)
 	if err != nil {
@@ -55,6 +54,10 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	req.AuthorVendors = nil
 	return s.collectReviewEvidence(ctx, q, req, rows)
 }
+
+// replacedAuthor holds for a blocked assignment whose task another assignment took over.
+const replacedAuthor = `EXISTS(SELECT 1 FROM model_policy_assignments newer
+ WHERE newer.task_id=a.task_id AND newer.state IN ('active','completed') AND (newer.created_at,newer.id)>(a.created_at,a.id))`
 
 // A round is a review of the sprint, not a verdict on a single task.
 // Recheck the opening lead and the sprint's contributors on each dispatch
@@ -81,13 +84,10 @@ WHERE t.id=$1 AND t.project_id=$2 AND t.kind=3 AND t.subject_task_id IS NULL
 		return err
 	}
 	rows, err := q.Query(ctx, `
-SELECT a.agent_id, a.start_id, a.state, t.kind <> 3
+SELECT a.agent_id, a.start_id, CASE WHEN a.state='blocked' AND `+replacedAuthor+` THEN 'replaced' ELSE a.state END, t.kind <> 3
 FROM model_policy_assignments a JOIN tasks t ON t.id=a.task_id
 WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 AND (
-  (t.kind<>3 AND (a.state IN ('active','completed') OR
-    (a.state='blocked' AND NOT EXISTS(SELECT 1 FROM model_policy_assignments newer
-       WHERE newer.task_id=a.task_id AND newer.state IN ('active','completed')
-         AND (newer.created_at,newer.id)>(a.created_at,a.id))))) OR
+  (t.kind<>3 AND a.state IN ('active','completed','blocked')) OR
   (t.kind=3 AND t.series_id=(SELECT series_id FROM tasks WHERE id=$4)
     AND t.round=(SELECT round FROM tasks WHERE id=$4) AND a.state IN ('active','completed'))
 ) ORDER BY a.agent_id,a.start_id LIMIT 257`, req.ProjectID, sprint, req.WholeFlow, reviewTask)
@@ -146,6 +146,20 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 		if e.state == "blocked" {
 			return &UnverifiedAuthor{AgentID: e.agent, Blocked: true}
 		}
+		if e.state == "replaced" {
+			// The replacement can continue from this author's last commit, so every vendor that the
+			// author ran on counts. The replacement supplies the verified evidence.
+			selection, err := s.Selection(ctx, q, e.agent, e.start)
+			if err != nil {
+				return err
+			}
+			for _, o := range selection.GetObservations() {
+				if vendor := s.modelVendor(o.GetSelection().GetCanonicalModel()); vendor != "" && !slices.Contains(req.AuthorVendors, vendor) {
+					req.AuthorVendors = append(req.AuthorVendors, vendor)
+				}
+			}
+			continue
+		}
 		if err = s.VerifiedProcess(ctx, q, e.agent, e.start); err != nil {
 			if !e.author && errors.Is(err, ErrAssignment) {
 				continue
@@ -181,10 +195,18 @@ func (s *Service) observedVendor(ctx context.Context, q Querier, agent, start st
 		return "", err
 	}
 	canonical := observed.Observations[len(observed.Observations)-1].GetSelection().GetCanonicalModel()
-	for _, m := range s.catalog().Models {
-		if m.Canonical == canonical || slices.Contains(m.Aliases, canonical) {
-			return m.Vendor, nil
-		}
+	if vendor := s.modelVendor(canonical); vendor != "" {
+		return vendor, nil
 	}
 	return "", ErrAssignment
+}
+
+// modelVendor returns the vendor of a model of the catalog, or nothing.
+func (s *Service) modelVendor(canonical string) string {
+	for _, m := range s.catalog().Models {
+		if m.Canonical == canonical || slices.Contains(m.Aliases, canonical) {
+			return m.Vendor
+		}
+	}
+	return ""
 }

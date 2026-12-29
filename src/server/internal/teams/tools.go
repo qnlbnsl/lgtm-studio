@@ -200,7 +200,16 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 				return nil, err
 			}
 			if worker.Role == "builder" {
-				sentence += " A new builder may take over from the last commit without asking the owner. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch to get a new branch."
+				commit, _, err := lastCommit(ctx, tx, req.GetAssignTask().GetTaskId())
+				if err != nil {
+					return nil, err
+				}
+				// Only a commit that start_worker uses is promised.
+				from := " A new builder may take over without asking the owner. It starts from the commit of your checkout."
+				if commit != "" {
+					from = " A new builder may take over from the last commit " + commit + " without asking the owner."
+				}
+				sentence += from + " Uncommitted changes of the old builder do not reach it. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch to get a new branch."
 			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil
@@ -528,13 +537,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Review:            review,
 		}
 		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
-			// The runner observed the clean head at the last finish. Start a
-			// replacement on the machine that has that commit.
-			err := tx.QueryRow(ctx, `SELECT t.head_commit,e.agent_id FROM tasks t
-JOIN projects p ON p.id=t.project_id JOIN task_events e ON e.task_id=t.id
-WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND t.head_commit IS NOT NULL AND e.kind=$2
-ORDER BY e.number DESC LIMIT 1`, start.TaskID, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED)).Scan(&start.StartPoint, &start.StartPointAgent)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			var err error
+			if start.StartPoint, start.StartPointAgent, err = lastCommit(ctx, tx, start.TaskID); err != nil {
 				return nil, err
 			}
 		}
@@ -693,6 +697,20 @@ ORDER BY e.number DESC LIMIT 1`, start.TaskID, int32(webv1.TaskEventKind_TASK_EV
 		// Link admits only the tools of the contract, so this is a request that Link would have refused.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The call names no tool."))
 	}
+}
+
+// lastCommit returns the clean head that the runner observed at the last finish of an import task, and
+// the agent whose machine has it. A replacement of the task's builder starts there. Both are empty when
+// the last finish left uncommitted changes, and outside an import.
+func lastCommit(ctx context.Context, tx *store.Tx, task string) (commit, agent string, err error) {
+	err = tx.QueryRow(ctx, `SELECT t.head_commit,e.agent_id FROM tasks t
+JOIN projects p ON p.id=t.project_id JOIN task_events e ON e.task_id=t.id
+WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND t.head_commit IS NOT NULL AND e.kind=$2
+ORDER BY e.number DESC LIMIT 1`, task, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED)).Scan(&commit, &agent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return commit, agent, err
 }
 
 // agentRole maps a role of the tools to the role of an agent. Any other value is unspecified,

@@ -158,3 +158,67 @@ SELECT 'next',project_id,sprint_id,3,'Printer','Repair the printer.',kind,files,
 		return nil
 	})
 }
+
+// A restart asks who holds the task. An assignment that a refused start cancelled, or that a changed
+// classification blocked, does not take the task from its builder.
+func TestRestartWithoutActiveAssignmentKeepsHeldTask(t *testing.T) {
+	for _, state := range []string{"cancelled", "blocked", "completed"} {
+		t.Run(state, func(t *testing.T) {
+			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+				s, p := f.service, f.service.modelPolicy
+				work := board.New(f.db, s.registry, nil)
+				work.SetModelPolicy(p)
+				s.WorkerBoard = work
+				var w StartedWorker
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					var err error
+					if w, err = s.StartWorker(ctx, tx, f.machine, WorkerStart{LeadID: f.lead, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, TaskID: "build"}); err != nil {
+						return err
+					}
+					return p.DispatchAttempt(ctx, tx, w.Resolution.Id)
+				})
+				report := f.started(t, w)
+				held := "claimed"
+				switch state {
+				case "blocked":
+					f.exec(t, "UPDATE tasks SET classification_revision=classification_revision+1 WHERE id='build'")
+					f.write(t, func(ctx context.Context, tx *store.Tx) error { return p.InvalidateTask(ctx, tx, "build") })
+				case "completed":
+					// The review asked for changes while the author could not continue.
+					held = "blocked"
+					f.exec(t, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id=$1", w.ID)
+				default:
+					f.exec(t, "UPDATE model_policy_assignments SET state='cancelled' WHERE agent_id=$1", w.ID)
+				}
+				f.exec(t, "UPDATE tasks SET state=$1,holder_agent_id=$2 WHERE id='build'", held, w.ID)
+				f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL,worktree_path='/work/printer' WHERE id=$1", w.ID)
+				first := w.StartID
+				for range 2 {
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return s.ApplyAgentEnded(ctx, tx, f.machine, report.ended(report.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED))
+					})
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						var status, reason, start string
+						if err := tx.QueryRow(ctx, "SELECT state,coalesce(failure_reason,''),start_id FROM agents WHERE id=$1", w.ID).Scan(&status, &reason, &start); err != nil {
+							return err
+						}
+						if status != "starting" || start == w.StartID {
+							t.Fatalf("The builder that holds the %s task became %s (%s).", held, status, reason)
+						}
+						saved, err := p.Selection(ctx, tx, w.ID, start)
+						if err != nil {
+							return err
+						}
+						w.StartID, w.Resolution = start, saved.Requested
+						return p.DispatchAttempt(ctx, tx, saved.Requested.Id)
+					})
+					report = f.started(t, w)
+					f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", w.ID)
+				}
+				if first == w.StartID {
+					t.Fatal("The builder did not start again.")
+				}
+			})
+		})
+	}
+}

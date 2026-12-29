@@ -63,7 +63,7 @@ func (w *correctionWorkers) StartWorker(ctx context.Context, tx *store.Tx, machi
 func TestTaskCorrection(t *testing.T) {
 	t.Parallel()
 	for _, db := range []string{"PostgreSQL", "SQLite"} {
-		for _, outcome := range []string{"return", "replace"} {
+		for _, outcome := range []string{"return", "replace", "reclassified"} {
 			t.Run(db+"/"+outcome, func(t *testing.T) {
 				workers := &correctionWorkers{reviewWorkers: reviewWorkers{fakeWorkers: &fakeWorkers{}}}
 				var f toolsFixture
@@ -192,18 +192,28 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	must(lead, &linkv1.UpdateTaskRequest{TaskId: task, Brief: proto.String("Fix the icon size.")})
 	// A new start would now prefer the other model. The author can only
 	// continue on its own verified process.
-	if outcome == "replace" {
-		exec("UPDATE agents SET start_id='different' WHERE id=$1", builder.WorkerId)
+	if outcome != "return" {
+		if outcome == "replace" {
+			exec("UPDATE agents SET start_id='different' WHERE id=$1", builder.WorkerId)
+		} else {
+			// A changed classification blocks the author's assignment. Its commit stays in the work.
+			must(lead, &linkv1.UpdateTaskRequest{TaskId: task, ComplexityReason: "Now two components."})
+		}
 		reason := call(lead, assign).GetRefusal().GetSentence()
 		post.Text = "Check the icon size again."
 		if got := must(lead, post).GetPost().WakeOutcomes[0].Refusal; got != v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING {
 			t.Fatal(got)
 		}
-		for _, want := range []string{"new builder", "last commit", "start_worker", "task_id", "stop_worker", "without asking the owner"} {
+		for _, want := range []string{"new builder", "last commit " + commit, "Uncommitted changes", "start_worker", "task_id", "stop_worker", "without asking the owner"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("Missing %q in %q", want, reason)
 			}
 		}
+		exec("UPDATE projects SET import_request_id=NULL")
+		if other := call(lead, assign).GetRefusal().GetSentence(); !strings.Contains(other, "commit of your checkout") || strings.Contains(other, commit) {
+			t.Errorf("The refusal promises a commit that no start uses: %q", other)
+		}
+		exec("UPDATE projects SET import_request_id='import'")
 		noSecondWriter := func() {
 			t.Helper()
 			if r := call(lead, start); r.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD {
@@ -241,6 +251,15 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 			t.Fatal(err)
 		}
 		return
+	}
+	// A model or an account that is no longer allowed holds back the restored assignment.
+	allowed := author
+	for _, forbid := range []func(){func() { author.Authorized = false }, func() { author.Models = nil }} {
+		forbid()
+		if call(lead, assign).GetRefusal() == nil {
+			t.Fatal("A forbidden model took the correction.")
+		}
+		author = allowed
 	}
 	got := must(lead, assign).GetAssignTask()
 	if !proto.Equal(got.ModelResolution, builder.ModelResolution) || len(workers.messages) != 1 || !strings.Contains(workers.messages[0], commit) {

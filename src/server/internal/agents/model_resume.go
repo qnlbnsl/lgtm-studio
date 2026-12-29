@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -68,22 +69,25 @@ func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine
 		if err != nil {
 			return r, err
 		}
-		// The selection identifies the process. Its first task may have
-		// finished before the lead assigned another to the same start.
+		// The selection identifies the process. Its first task may have finished before the lead
+		// assigned another to the same start, so the last assignment of the start names the task. Its
+		// state does not decide: a refused start or a changed classification ends an assignment, and the
+		// builder still holds the task. ResumeTaskRequest checks that.
 		if !first && selection.Requested.Selection != nil {
-			var task string
-			err = q.QueryRow(ctx, `SELECT active.task_id FROM agents a
-JOIN model_policy_assignments active ON active.agent_id=a.id AND active.start_id=a.start_id
+			var task, state string
+			err = q.QueryRow(ctx, `SELECT last.task_id, last.state FROM agents a
+JOIN model_policy_assignments last ON last.agent_id=a.id AND last.start_id=a.start_id
 JOIN model_policy_assignments original ON original.agent_id=a.id AND original.start_id=a.start_id
-WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3 AND active.state='active'`,
-				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task)
-			if err != nil && err != pgx.ErrNoRows {
+WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3
+ORDER BY last.created_at DESC, last.id DESC LIMIT 1`,
+				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task, &state)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return r, err
 			}
-			if task == "" && r.TaskID != "" {
-				return r, modelpolicy.ErrAssignment
+			// An agent that started without a task goes back to that after its task is finished.
+			if err == nil && (r.TaskID != "" || state != "completed") {
+				r.TaskID = task
 			}
-			r.TaskID = task
 		}
 		if r.TaskID != "" {
 			r, err = s.modelPolicy.ResumeTaskRequest(ctx, q, agent, r.TaskID)
