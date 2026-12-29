@@ -844,7 +844,7 @@ func (s *stack) website(t *testing.T, site string, cookie string) *http.ServeMux
 		mux.Handle("/.harness/", http.StripPrefix("/.harness", s.controls(t)))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") || strings.HasPrefix(r.URL.Path, "/lgtm.link.v1.") {
+		if strings.HasPrefix(r.URL.Path, "/lgtm.v1.") || strings.HasPrefix(r.URL.Path, "/lgtm.link.v1.") || strings.HasPrefix(r.URL.Path, "/frames/") {
 			proxy.ServeHTTP(w, r)
 			return
 		}

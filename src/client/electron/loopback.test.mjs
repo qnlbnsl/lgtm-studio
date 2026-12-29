@@ -266,6 +266,16 @@ test('the packaged interface answers itself, and a secure server receives only i
     assert.equal((await call(origin + path)).text, 'server', path);
   }
   assert.deepEqual(seen[0], ['/lgtm.v1.SessionService/SignIn', target.host, target.origin]);
+  // A recorded page is served below the website's own address, and never gains its origin.
+  const frame = '/frames/' + 'k'.repeat(52) + '/';
+  const page = await call(origin + frame + 'style.css');
+  assert.equal(page.text, 'server');
+  assert.match(page.headers['content-security-policy'], /^sandbox (?!.*allow-same-origin)/);
+  for (const path of ['/frames/', '/frames/short/', '/frames/index.html']) {
+    const refused = await call(origin + path);
+    assert.equal(refused.status, 404, path);
+    assert.match(refused.headers['content-security-policy'], /^sandbox /, path);
+  }
   // Preview frames of a secure server load at their own addresses.
   assert.equal(await bridge.local('https://localhost:1/frame'), undefined);
 

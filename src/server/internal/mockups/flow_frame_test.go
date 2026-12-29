@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -56,8 +57,10 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+	listener := display.New(display.Options{})
 	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
 	svc := New(Options{Store: db, Display: listener, Machines: flowMachine{}})
 	req := &webv1.OpenDesignFlowFrameRequest{RepositoryId: "repo", Commit: commit, Screen: "Inbox", State: "Empty", Path: "flows/other.html"}
 	if _, err := svc.OpenDesignFlowFrame(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeNotFound {
@@ -74,7 +77,7 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 		t.Fatal(err)
 	}
 	frame := reply.Msg.GetFrame()
-	httpReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, frame.GetUrl(), nil)
+	httpReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+frame.GetUrl(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,14 +120,16 @@ func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+	listener := display.New(display.Options{})
 	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
 	svc := New(Options{Store: db, Display: listener, Machines: flowMachine{}})
 	reply, err := svc.OpenMockFrame(ctx, connect.NewRequest(&webv1.OpenMockFrameRequest{ProjectId: "project", ScreenId: "inbox"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reply.Msg.GetFrame().GetUrl(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+reply.Msg.GetFrame().GetUrl(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,7 +55,7 @@ import { addonsOffered } from './server/addons';
 import { workflowsOffered } from './server/workflows';
 import { browserAvailable, designPage, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
-import { mockupsOffered } from './server/mockups';
+import { mockupsOffered, useMockups } from './server/mockups';
 import { Login, FirstRun, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
 import { Connect } from './screens/connect';
 import { Welcome } from './screens/setup';
@@ -774,6 +774,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   useProjectRuns(project, real);
   // The project's action runs stay open while it is shown, so the Actions tab can carry the failed-full-run mark.
   const realFullRunFailed = useFailedFullRun(project, real);
+  // An import shows Design once it has recorded a screen.
+  const drawn = !!useMockups({ projectId: project.id }, importing && mockupsOffered()).value?.screens.length;
   const realDefined = !inDefine(project.id);
   const realStage = projectStage(project.id);
   const p3 = route.parts[3]; const q = route.query.toString();
@@ -819,6 +821,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
     { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
+    ...(drawn ? [{ id: 'design', label: tx('app.project_navigation.design') }] : []),
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     { id: 'files', label: tx('app.project_navigation.files') },

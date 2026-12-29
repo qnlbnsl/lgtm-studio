@@ -1,6 +1,7 @@
 package display
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ func (l *Listener) serveFrame(f *frame) http.Handler {
 		}
 		var own *http.Cookie
 		if f.keyInPath {
-			if key, ok := takePathKey(r); !ok || !sameKey(key, f.key) {
+			if key, ok := takePathKey(r, keyPathPrefix); !ok || !sameKey(key, f.key) {
 				http.NotFound(w, r)
 				return
 			}
@@ -53,6 +54,44 @@ func (l *Listener) serveFrame(f *frame) http.Handler {
 		}
 		l.pass(w, r, f, now, own)
 	})
+}
+
+// Pages serves the recorded pages below /frames/<key>/ in front of the server's other routes. The
+// website therefore reaches them wherever it reaches its calls, also behind a proxy that passes on
+// one port. The path shares the website's origin, so every answer below it, also a refusal, carries
+// the sandbox that takes that origin away.
+func (l *Listener) Pages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path+"/", pagesPrefix) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", pageSandbox)
+		w.Header().Set("Cache-Control", "no-store")
+		key, _ := takePathKey(r, pagesPrefix)
+		f, now := l.page(key), l.options.Now()
+		if f == nil || f.isEnded() || f.expired(now) {
+			http.NotFound(w, r)
+			return
+		}
+		// The end of the frame ends its running requests, as the end of a display port does.
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(f.life, cancel)()
+		l.pass(w, r.WithContext(ctx), f, now, nil)
+	})
+}
+
+// page returns the open frame of Pages with a key, or nil.
+func (l *Listener) page(key string) *frame {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, f := range l.frames {
+		if f.onPages && sameKey(key, f.key) {
+			return f
+		}
+	}
+	return nil
 }
 
 // pass hands an authorized request to the frame's handler, without the website's cookies.
