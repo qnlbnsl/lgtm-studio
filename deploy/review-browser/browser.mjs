@@ -263,25 +263,112 @@ async function embeddedDocuments(root, frameDenied) {
   return frames
 }
 
+// The start of each page in document order. The report leads with the main
+// area, so a change in the sidebar can fall outside the text it carries.
+const documentStarts = new WeakMap()
+
 async function snapshot(frame) {
-  return frame.evaluate(() => {
+  const { start, ...view } = await frame.evaluate(() => {
     const root = document.body
     const css = getComputedStyle(root)
-    const controls = [...document.querySelectorAll('button,input,select,textarea,a,[role="button"],[role="tab"],summary')]
-      .filter(el => el.getClientRects().length).slice(0, 24)
+    // An open dialog comes first, then the main area, then the rest. A later
+    // dialog usually covers an earlier one.
+    const shown = el => el.getClientRects().length && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    const dialogs = [...root.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]')]
+      .filter(el => shown(el) && !el.closest('[aria-hidden="true"],[inert]')).reverse()
+    const areas = []
+    for (const el of [...dialogs, ...[...root.querySelectorAll('main,[role="main"]')].filter(shown)]) {
+      if (!areas.some(area => area.contains(el))) areas.push(el)
+    }
+    // Take whole lines out, so that a short text never cuts another word.
+    function without(text, part) {
+      const lines = '\n' + text + '\n'
+      const at = part ? lines.indexOf('\n' + part + '\n') : -1
+      return at < 0 ? text : (lines.slice(0, at) + '\n' + lines.slice(at + part.length + 2)).trim()
+    }
+    const whole = root.innerText.trim()
+    const texts = []
+    let rest = whole
+    areas.forEach((area, i) => {
+      let text = area.innerText.trim()
+      areas.slice(0, i).forEach((inner, n) => { if (area.contains(inner)) text = without(text, texts[n]) })
+      texts.push(text)
+      rest = without(rest, text)
+    })
+    const describe = el => [
+      el.localName, el.getAttribute('aria-label') || el.innerText || el.placeholder || el.id || el.type,
+      el.disabled ? 'disabled' : '', el.checked ? 'checked' : '',
+      ...['expanded','pressed','selected'].filter(name => el.getAttribute('aria-' + name) === 'true'),
+    ].filter(Boolean).join(' ').trim().slice(0, 80)
+    const found = [...document.querySelectorAll('button,input,select,textarea,a,[role="button"],[role="tab"],summary')]
+      .filter(el => el.getClientRects().length)
+    const rank = el => (areas.findIndex(area => area.contains(el)) + 1) || areas.length + 1
+    const controls = found.map(el => [rank(el), el]).sort((a, b) => a[0] - b[0]).map(([, el]) => describe(el))
+    // Studio asks for a working interaction when the report names a button,
+    // link or summary. Keep one of them within the shortest list.
+    const usable = controls.findIndex(text => /^(button|summary|a) /.test(text) && !text.endsWith(' disabled'))
+    if (areas.length && usable > 3) controls.splice(3, 0, ...controls.splice(usable, 1))
     return {
-      text: root.innerText.trim().slice(0, 1250),
-      controls: controls.map(el => [
-        el.localName, el.getAttribute('aria-label') || el.innerText || el.placeholder || el.id || el.type,
-        el.disabled ? 'disabled' : '', el.checked ? 'checked' : '',
-        ...['expanded','pressed','selected'].filter(name => el.getAttribute('aria-' + name) === 'true'),
-      ].filter(Boolean).join(' ').trim().slice(0, 80)),
+      start: [whole.slice(0, 1250), found.slice(0, 24).map(describe)],
+      text: [...texts, rest].filter(Boolean).join('\n\n').slice(0, 1250),
+      controls: controls.slice(0, 24),
       elements: [...root.querySelectorAll('*')].filter(el => el.getClientRects().length).length,
       stylesheets: document.styleSheets.length,
       background: css.backgroundColor, font: css.fontFamily.slice(0, 96),
       width: innerWidth, contentWidth: root.scrollWidth, height: root.scrollHeight,
     }
   })
+  // Compare here. The page can replace its own JSON.stringify.
+  documentStarts.set(view, JSON.stringify(start))
+  return view
+}
+
+// Count the visible elements that say their content is still loading, in the
+// page and in the documents that it embeds.
+async function loadingElements(root) {
+  const frames = [root]
+  for (let i = 0; i < frames.length && frames.length < 16; i++) frames.push(...frames[i].childFrames())
+  const counts = await Promise.all(frames.slice(0, 16).map(frame => frame.evaluate(() => {
+    const body = document.body
+    if (!body) return 0
+    const found = [...document.querySelectorAll('[aria-busy="true"]')]
+    if (body.textContent.includes('Loading')) {
+      found.push(...[...body.querySelectorAll('*')].filter(el => /^Loading(…|\.\.\.)$/.test(el.textContent.trim())))
+    }
+    return found.filter(el => el.getClientRects().length && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })).length
+  }).catch(() => 0)))
+  return counts.reduce((sum, n) => sum + n, 0)
+}
+
+// Fit the visible page into the link budget. Prefer a lower quality at full
+// size, then the largest scale that fits.
+const imageBytes = 32 * 1024
+async function capture(page) {
+  const qualities = [60, 30, 12]
+  const full = {}
+  for (const quality of qualities) {
+    const jpeg = await page.screenshot({ type: 'jpeg', quality, timeout: 1800 })
+    if (jpeg.length <= imageBytes) return { jpeg, scale: 1 }
+    full[quality] = jpeg.length
+  }
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const { cssVisualViewport: view } = await cdp.send('Page.getLayoutMetrics')
+    const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight }
+    for (const scale of [0.75, 0.5, 0.35, 0.25]) {
+      for (const quality of qualities) {
+        // A smaller picture holds more detail per pixel. Skip a step that
+        // cannot fit, but always try the last one.
+        if (full[quality] * scale * scale > imageBytes && (scale > 0.25 || quality > 12)) continue
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality, clip: { ...clip, scale } })
+        const jpeg = Buffer.from(data, 'base64')
+        if (jpeg.length <= imageBytes) return { jpeg, scale }
+        full[quality] = jpeg.length / scale / scale
+      }
+    }
+  } finally {
+    await cdp.detach().catch(() => {})
+  }
 }
 
 function validStyleOptions({ style_properties: properties, style_selector: selector, style_attributes: attributes, color_scheme: scheme }) {
@@ -538,6 +625,30 @@ async function inspect(options, res) {
       }, attributes)
       await frame.waitForTimeout(200)
     }
+    // Give content that is still loading a short time. Do not wait again for
+    // the content that outlasted it, because a page can be meant to stay so.
+    let lasting = 0
+    async function finishLoading(clicksLeft) {
+      let count = await loadingElements(frame)
+      if (count > lasting) {
+        const until = Math.min(Date.now() + 3000, arrivalLimit - clicksLeft * 1500)
+        let calm = 0
+        while (calm < 2 && Date.now() < until) {
+          await frame.waitForTimeout(100)
+          count = await loadingElements(frame)
+          calm = count > lasting ? 0 : calm + 1
+        }
+        lasting = count
+        // The page can also have opened another one in that time.
+        return arrived()
+      }
+      lasting = count
+      return true
+    }
+    if (ready && !loadFailure && !await finishLoading(clicks.length)) {
+      ready = null
+      keyIssue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
+    }
     // Only the first and last snapshots travel with the report. Keep the
     // blocked frames even if a later click closes them or leaves the page.
     const blocked = new Set()
@@ -587,7 +698,7 @@ async function inspect(options, res) {
         else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
         completed++
         await frame.waitForTimeout(200)
-        incomplete = !await arrived()
+        incomplete = !await arrived() || (!loadFailure && !await finishLoading(clicks.length - completed))
         if (incomplete) keyIssue('The page that click ' + completed + ' opened did not finish loading. This snapshot is incomplete.')
         const previous = after ?? before
         // A page without a body has no snapshot. The reason is already named.
@@ -597,7 +708,8 @@ async function inspect(options, res) {
         const previousDOM = { ...previous, media: undefined }
         const next = await mediaSample(page, frame)
         const visualChange = media && next && (media.playing !== next.playing || (stable && media.pixels !== next.pixels))
-        changes.push(JSON.stringify(previousDOM) !== JSON.stringify(after) || !!visualChange)
+        changes.push(JSON.stringify(previousDOM) !== JSON.stringify(after) ||
+          documentStarts.get(previous) !== documentStarts.get(after) || !!visualChange)
         if (next) {
           if (media?.progressing && (next.kind !== 'video' || next.playing)) next.progressing = true
           after.media = next
@@ -664,14 +776,11 @@ async function inspect(options, res) {
       report.errors.unshift(report.styleError)
     }
     if (screenshot === true) {
-      for (const quality of [60, 30, 12]) {
-        const jpeg = await page.screenshot({ type: 'jpeg', quality, timeout: 1800 })
-        if (jpeg.length <= 32 * 1024) {
-          report.screenshot = jpeg.toString('base64')
-          break
-        }
-      }
-      if (!report.screenshot) report.screenshotOmitted = 'The image exceeds the link budget.'
+      const picture = await capture(page)
+      if (picture) {
+        report.screenshot = picture.jpeg.toString('base64')
+        if (picture.scale < 1) report.screenshotScale = picture.scale
+      } else report.screenshotOmitted = 'The image exceeds the link budget.'
     }
     if (live) {
       await page.goto('about:blank')
