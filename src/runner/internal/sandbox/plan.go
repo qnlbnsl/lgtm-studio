@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +98,9 @@ const (
 	RowTmpfs
 	// RowRemountRO makes the mount at Target read-only, without the mounts inside it.
 	RowRemountRO
+	// RowData shows a read-only file at Target with the content of the open descriptor File. Only
+	// bubblewrap has it.
+	RowData
 )
 
 // Row is one path that the sandbox shows. A later row lies over an earlier one.
@@ -336,6 +340,12 @@ func NewPlan(spec Spec) (*Plan, error) {
 				if !within(resolved, realGit) && checkoutOverlap(checkouts, resolved, resolved) {
 					return nil, errors.New("sandbox: a Git settings path exposes the linked main checkout: " + path)
 				}
+				if name == "config" && len(checkouts) > 0 && platformKind == KindBubblewrap {
+					if err := plan.showCheckoutConfig(spec, path); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				plan.bind(path, path, false)
 			}
 		}
@@ -372,6 +382,51 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	ok = true
 	return plan, nil
+}
+
+// hiddenCheckoutSetting ends the Git config that an agent sees of a repository whose main checkout is
+// hidden. The folder that it names does not exist. Git reads the setting only for the main checkout,
+// so that Git refuses "git status" there instead of reporting every hidden file as deleted (issue
+// 2572). A linked worktree has a working folder of its own. The setting core.bare would do the same,
+// but Git would then let a push move the branch that the main checkout has open.
+const hiddenCheckoutSetting = "\n[core]\n\tworktree = /the-main-checkout-is-hidden-from-this-agent\n"
+
+// showCheckoutConfig shows the config of the common Git folder with hiddenCheckoutSetting. A repository
+// with the extension worktreeConfig keeps its config as it is, because Git then reads the setting for
+// each linked worktree as well. HiddenCheckout tells the agent about the folder in both cases.
+func (p *Plan) showCheckoutConfig(spec Spec, path string) error {
+	config, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(strings.ToLower(string(config)), "worktreeconfig") {
+		p.bind(path, path, false)
+		return nil
+	}
+	file, err := os.CreateTemp(Folder(spec.StateFolder), "git-config-")
+	if err != nil {
+		return err
+	}
+	p.opened = append(p.opened, file)
+	if err := os.Remove(file.Name()); err != nil {
+		return err
+	}
+	if _, err := file.WriteString(string(config) + hiddenCheckoutSetting); err != nil {
+		return err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	p.Rows = append(p.Rows, Row{Kind: RowData, Target: path, File: file})
+	return nil
+}
+
+// HiddenCheckout returns the main checkout that the sandbox of a linked worktree hides, or "".
+func HiddenCheckout(agentFolder, gitFolder string) string {
+	if paths := linkedMainCheckoutPaths(Spec{AgentFolder: agentFolder, GitFolder: gitFolder}); len(paths) > 0 {
+		return paths[0]
+	}
+	return ""
 }
 
 // hiddenEntryName is the empty file of the sandbox's folder that nobody may read, which the plan
