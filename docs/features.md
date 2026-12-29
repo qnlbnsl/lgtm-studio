@@ -3970,6 +3970,8 @@ What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 
 - Pages, named sections and the `arrange` tool can keep a file tidy, and an agent can use them without additions by Studio.
 - A script of the Plugin API can change a whole file in one run, from the command line and without an open editor.
 - One file can publish its components as a library, and other files can use it.
+- The 599 components of the first import were refused as a library, because they pass its size limit.
+- The command line cannot place a library component in a file; the open editor can.
 - The size of a file decides how fast it opens: version 0.19.0 needs as long as the present one for the file of the first import.
 - OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
 - OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
