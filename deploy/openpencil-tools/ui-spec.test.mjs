@@ -590,7 +590,7 @@ test('A gradient on the component itself keeps its name and requires a complete 
   const draw = gradient => renderSpec({...job,Capture:{script:{},spec:{...frame,gradients:[gradient]}}},new Map());
   const {root,jsx} = draw(paint);
   assert.deepEqual(root.gradients,[paint]);
-  assert.equal(root.name,'button [1234]');
+  assert.equal(root.name,'button');
   assert.match(jsx,/^<Component /);
   assert.throws(()=>draw({color:'#2255bb'}),/background gradient/);
   assert.throws(()=>draw({...paint,points:[[0,0],[1],[2,3]]}),/gradient that cannot be drawn/);

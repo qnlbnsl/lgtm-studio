@@ -109,7 +109,7 @@ export async function verifyImport(request) {
     const values = Object.fromEntries(overrides.map(t=>[t.property,t.value]));
     const x = Key==='left' ? 8 : 20;
     const boxes = [{...panel,x,w:160,children:labels.map(l=>({t:'text',x:4,y:l.y,w:100,h:l.h}))}];
-    return {Action:'capture',Kind:'screen',Key,Name:Key,Masters:{panel:stored.node},Links:{},
+    return {Action:'capture',Kind:'screen',Key,Name:'Billing',Area:'Settings',Screen:'Billing',GroupKey:'billing',State:Key,Masters:{panel:stored.node},Links:{},
       Capture:{fonts,script:{instances:[{key:'panel',overrides}]},
         spec:{...panel,children:[{...panel,t:'instance',of:'panel',text:values,boxes}]}}};
   }
@@ -119,6 +119,16 @@ export async function verifyImport(request) {
   assert.equal(saved.drawings.length,2,saved.nextError);
   file = grouped.get('document');
   const placed = await readFigFile(file,{populate:'all'});
+  const [left,right] = saved.drawings.map(draw=>placed.getNode(draw.node));
+  const section = placed.getNode(left.parentId);
+  assert.equal(section.type,'SECTION');
+  assert.equal(section.name,'Billing');
+  assert.equal(placed.getNode(section.parentId).name,'Settings');
+  assert.equal(placed.getNode(placed.getNode(stored.node).parentId).name,'Components');
+  assert.equal(right.parentId,section.id);
+  assert.deepEqual([left.name,right.name],['left','right']);
+  assert.equal(left.y,right.y);
+  assert.ok(left.x+left.width < right.x && right.x+right.width < section.width);
   for (const [i,draw] of saved.drawings.entries()) {
     assert.equal(saved.checks[i].placement,true,saved.checks[i].problem);
     const copy = placed.getNode(draw.instances[0].node_id);
@@ -140,6 +150,8 @@ export async function verifyImport(request) {
   again.Capture.script.instances[0].overrides[0].value = 'Replaced';
   const redrawn = await run(again);
   assert.equal(redrawn.instances[0].node_id,first.instances[0].node_id);
+  const repeatedState = (await readFigFile(file,{populate:'all'})).getNode(first.node);
+  assert.deepEqual([repeatedState.parentId,repeatedState.x,repeatedState.y],[section.id,left.x,left.y]);
   assert.equal((await run({...again,Action:'check'})).placement,true);
   const stale = await run({...page('left'),Node:first.node,Action:'check'});
   assert.equal(stale.placement,false);
@@ -205,12 +217,12 @@ export async function verifyImport(request) {
   await assert.rejects(run({...master,Action:'check',
     Capture:{...master.Capture,spec:{...master.Capture.spec,picture}}}),
     /captured without the page behind it/);
-  const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Masters:{button:button.node},Links:{},
+  const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Area:'Orders',Screen:'Home',State:'Default',GroupKey:'home',Masters:{button:button.node},Links:{},
     Capture:{script:{instances:[{key:'button',overrides:[{property:'Label',value:''}]}]},
       spec:{...frame,children:[{...frame,t:'instance',of:'button',text:{Label:''}}]}} };
   const source = await run(home);
   const instance = source.instances[0].node_id;
-  const next = { Action:'capture',Kind:'screen',Key:'next',Name:'Next',Masters:{},Links:{},
+  const next = { Action:'capture',Kind:'screen',Key:'next',Name:'Next',Area:'Receipts',Screen:'Next',State:'Paid',GroupKey:'next',Masters:{},Links:{},
     Capture:{script:{},spec:{...frame,children:[
       {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,'+pixel},
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
@@ -361,6 +373,11 @@ export async function verifyImport(request) {
   const kept = await readFigFile(mixed.get('document'),{populate:'all'});
   assert.equal(kept.getChildren(instance).find(n=>n.name==='Hint').text,'Owner label');
   file = original;
+  const movedRoot = await readFigFile(file,{populate:'all'});
+  movedRoot.updateNode(home.Node,{x:249});
+  const owner = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',movedRoot,{renderThumbnail:false});
+  file = new Blob([owner.data]);
+  assert.equal((await run(home)).preserved,true,'Do not undo an owner move during a recapture.');
   graph.updateNode(instance,{x:17});
   const {data}=await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
   file=new Blob([data]);

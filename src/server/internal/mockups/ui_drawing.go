@@ -71,6 +71,7 @@ type uiJob struct {
 	repo                                          string
 	LayerCounts                                   map[string]int `json:",omitempty"`
 	Action, Key, Node, Snapshot, Name, Kind, Path string
+	Area, Screen, State, GroupKey, ScreenID       string `json:",omitempty"`
 	PendingSnapshot                               string
 	fallback                                      bool
 	Masters                                       map[string]string
@@ -121,13 +122,18 @@ func selectedUI(extras *web.ImportExtras, cell, source string) bool {
 	return false
 }
 
-func uiItem(ctx context.Context, tx *store.Tx, repo, project, key string, extras *web.ImportExtras) (*pb.UiItem, string, string, bool, error) {
-	item := &pb.UiItem{Key: key}
-	var cell, path, snap string
+type uiInventoryItem struct {
+	*pb.UiItem
+	cell, screenIDs, agreedStates string
+}
+
+func uiItem(ctx context.Context, tx *store.Tx, repo, project, key string, extras *web.ImportExtras) (*uiInventoryItem, string, string, bool, error) {
+	item := &uiInventoryItem{UiItem: &pb.UiItem{Key: key}}
+	var path, snap string
 	var checked, released bool
-	err := tx.QueryRow(ctx, `SELECT cell,source_path,component_name,route,state,node_id,design_path,snapshot,
- checked AND placement_ok AND interaction_ok AND visual_ok,source_commit='' FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project).Scan(&cell, &item.SourcePath, &item.Name, &item.Route, &item.State, &item.NodeId, &path, &snap, &checked, &released)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !selectedUI(extras, cell, item.SourcePath) {
+	err := tx.QueryRow(ctx, `SELECT cell,screen_ids,agreed_states,source_path,component_name,route,state,node_id,design_path,snapshot,
+ checked AND placement_ok AND interaction_ok AND visual_ok,source_commit='' FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project).Scan(&item.cell, &item.screenIDs, &item.agreedStates, &item.SourcePath, &item.Name, &item.Route, &item.State, &item.NodeId, &path, &snap, &checked, &released)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !selectedUI(extras, item.cell, item.SourcePath) {
 		err = errUIScope
 	} else if err == nil && released {
 		err = errUIReleased
@@ -369,9 +375,8 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 	}
 	job.Node, job.Snapshot, job.Path = item.NodeId, snap, path
-	job.Kind, job.Name = "component", item.Name+" · "+item.State
-	if item.Route != "" {
-		job.Kind, job.Name = "screen", item.Route+" · "+item.State
+	if err := job.nameDrawing(ctx, tx, c.target, item); err != nil {
+		return nil, err
 	}
 	if job.Path == "" {
 		if capReq == nil {
@@ -389,12 +394,12 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		return nil, errUIScope
 	}
 	if capReq != nil {
-		if !validUIScript(item, capReq.Script) {
+		if !validUIScript(item.UiItem, capReq.Script) {
 			return nil, errInvalid
 		}
 		job.Capture.Preview = capReq.PreviewId
 		job.Capture.Script = capReq.Script
-		if job.Capture.Task, err = captureTask(ctx, tx, c, role, item); err != nil {
+		if job.Capture.Task, err = captureTask(ctx, tx, c, role, item.UiItem); err != nil {
 			return nil, err
 		}
 		job.Capture.Landed = item.Route
@@ -412,7 +417,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 				return nil, errUIScope
 			}
 		}
-		if item.NodeId == "" || json.Unmarshal(data, &job.Capture) != nil || !validUIScript(item, job.Capture.Script) {
+		if item.NodeId == "" || json.Unmarshal(data, &job.Capture) != nil || !validUIScript(item.UiItem, job.Capture.Script) {
 			return nil, errUIScope
 		}
 	}

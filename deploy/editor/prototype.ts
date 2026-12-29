@@ -377,8 +377,7 @@ export function setPrototypeLink(
         throw new Error(`Destination "${target.name}" is a ${target.type}, not a frame`)
       }
       requirePrototypeRecord(graph, target)
-      const parent = target.parentId ? graph.getNode(target.parentId) : undefined
-      if (navigation === 'NAVIGATE' && parent?.type !== 'CANVAS') {
+      if (navigation === 'NAVIGATE' && !isScreenRoot(graph, target)) {
         throw new Error(
           `Destination "${target.name}" is inside another layer; NAVIGATE goes to a top-level frame`
         )
@@ -470,12 +469,20 @@ export function flowStartOf(node: SceneNode): string | null {
   return point ? (point.name ?? '') : null
 }
 
+// A section groups states on the canvas. A frame inside another frame
+// still belongs to that screen and cannot serve as a navigation target.
+function isScreenRoot(graph: SceneGraph, node: SceneNode): boolean {
+  const parent = node.parentId ? graph.getNode(node.parentId) : undefined
+  if (parent?.type === 'CANVAS') return true
+  if (node.type !== 'FRAME' || parent?.type !== 'SECTION' || !parent.parentId) return false
+  return graph.getNode(parent.parentId)?.type === 'CANVAS'
+}
+
 /** Makes a top-level frame the start of a flow, as Figma's flow starting point does; null clears it. */
 export function setFlowStart(graph: SceneGraph, frameId: string, name: string | null): void {
   const node = graph.getNode(frameId)
   if (!node) throw new Error(`Node "${frameId}" not found`)
-  const parent = node.parentId ? graph.getNode(node.parentId) : undefined
-  if (node.type !== 'FRAME' || parent?.type !== 'CANVAS') {
+  if (node.type !== 'FRAME' || !isScreenRoot(graph, node)) {
     throw new Error(`Node "${node.name}" is not a top-level frame`)
   }
   if (name === null) {

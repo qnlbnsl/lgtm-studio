@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
+import { importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
 
 const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
 
@@ -199,7 +200,7 @@ export function renderSpec(job, masters) {
   valid(!defaults.size, 'The text property "' + defaults.keys().next().value + '" has no text on the page.');
   valid(!lost, 'The component at "' + lost?.selector + '" is in the list of the page, but the page does not show it.');
   if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
-  Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
+  Object.assign(root,{ name: importName(job), x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
   return { jsx, images, gradients, placements, measurements, root };
@@ -216,15 +217,13 @@ export function backdropProblem(job) {
 // A nested layer or a different kind of node cannot stand in for the item.
 export function importedRoot(graph, job) {
   const recorded = graph.getNode(job.Node);
-  if (job.Action !== 'capture') return recorded;
-  // A new file may reuse the old numeric ID for another imported item.
-  const otherKey = recorded?.name?.match(/ \[([0-9a-f]{12})\]$/)?.[1];
-  if (recorded && (otherKey===job.Key.slice(0,12) ||
-      (!otherKey && graph.getNode(recorded.parentId)?.type === 'CANVAS'))) return recorded;
   const type = job.Kind === 'component' ? 'COMPONENT' : 'FRAME';
-  const name = job.Name + ' [' + job.Key.slice(0,12) + ']';
-  const matches = [...graph.nodes.values()].filter(n => n.type === type && n.name === name &&
-    graph.getNode(n.parentId)?.type === 'CANVAS');
+  // A recorded layer stays protected even when the owner moved or renamed it.
+  // Another file can reuse the same numeric ID for an unrelated import.
+  if (recorded?.type===type && (matchesImport(recorded,job.Key) ||
+      (!importKey(recorded) && !/ \[[a-f0-9]{12}\]$/i.test(recorded.name) && onBoard(graph,recorded)))) return recorded;
+  if (job.Action!=='capture') return;
+  const matches = [...graph.nodes.values()].filter(n => n.type===type && onBoard(graph,n) && matchesImport(n,job.Key));
   if (matches.length > 1) throw Error('Several top-level layers have this import key.');
   return matches[0];
 }
@@ -794,7 +793,7 @@ export function placingRoots(graph, jobs) {
   for (const node of graph.nodes.values()) {
     if (node.type!=='INSTANCE' || !drawn.has(node.componentId)) continue;
     let root = node;
-    while (graph.getNode(root.parentId) && graph.getNode(root.parentId).type!=='CANVAS') root = graph.getNode(root.parentId);
+    while (graph.getNode(root.parentId) && !onBoard(graph,root)) root = graph.getNode(root.parentId);
     if (!drawn.has(root.id) && !roots.has(root.id)) roots.set(root.id,snapshots(graph,root));
   }
   return roots;
@@ -830,7 +829,7 @@ export function checkedRoots(graph, jobs = []) {
     if (known) roots.set(root.id,hash.digest('hex'));
   }
   for (const node of graph.nodes.values()) {
-    if (graph.getNode(node.parentId)?.type!=='CANVAS') continue;
+    if (!onBoard(graph,node)) continue;
     if (node.type==='COMPONENT') proof(node);
     if (node.type==='FRAME') frames.push(node);
   }

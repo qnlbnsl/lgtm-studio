@@ -260,6 +260,25 @@ function refused(label, change) {
   check(label, /instance|top-level frame|document root/i.test(error?.message ?? ''), error?.message)
 }
 
+// A screen in a named section can receive a link and start a flow.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const section = graph.createNode('SECTION', editor.state.currentPageId, { name: 'Billing' })
+  const start = frame(editor, 'Cart')
+  const target = frame(editor, 'Payment', section.id)
+  const nested = frame(editor, 'Card', target.id)
+  setPrototypeLink(graph, start.id, { destinationId: target.id })
+  setFlowStart(graph, target.id, 'Checkout')
+  refused('a nested frame is not a screen', () => setPrototypeLink(graph, start.id, { destinationId: nested.id }))
+  refused('a nested frame cannot start a flow', () => setFlowStart(graph, nested.id, 'Wrong'))
+  const saved = await reopen(graph)
+  const payment = layer(saved, 'Payment')
+  check('a section screen receives navigation', firstLink(saved, layer(saved, 'Cart'))?.destinationId === payment.id)
+  check('a section screen can start a flow', !!payment.source.fig.rawNodeFields.prototypeStartingPoint)
+  editor.dispose()
+}
+
 // OpenPencil 0.19 represents the document root as a frame.
 {
   const editor = createEditor()

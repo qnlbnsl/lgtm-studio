@@ -204,7 +204,7 @@ func uiDetails(ctx context.Context, tx *store.Tx, c caller, role, team, tool str
 		return uiRefusal(errUIScope)
 	}
 	if role == "builder" {
-		task, err := captureTask(ctx, tx, c, role, item)
+		task, err := captureTask(ctx, tx, c, role, item.UiItem)
 		if err != nil || task != capture.Task {
 			return uiRefusal(errUIScope)
 		}

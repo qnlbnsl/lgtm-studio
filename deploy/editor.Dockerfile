@@ -62,7 +62,7 @@ RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 # Run the offline collaboration check where the upstream workspace dependencies resolve.
 RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
     && bun ./lgtm-shared-document.mjs
-COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-fonts.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
 RUN mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
@@ -93,6 +93,13 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
 FROM build AS worker-build
 COPY --from=openpencil_adapter session.mjs session.test.mjs build-session.sh /src/packages/mcp/
 RUN sh packages/mcp/build-session.sh /tmp/worker
+
+FROM build AS organizer-build
+COPY --from=openpencil_adapter ui-organize.mjs ui-layout.mjs ui-area-export.mjs ui-area-export.test.mjs ui-catalog.mjs ui-organize.test.mjs ui-catalog.test.mjs build-session.sh /src/packages/mcp/
+RUN sh packages/mcp/build-session.sh /tmp/organizer organize
+
+FROM scratch AS design-organizer
+COPY --from=organizer-build /tmp/organizer/ /
 
 FROM scratch AS design-worker
 COPY --from=worker-build /tmp/worker/ /

@@ -70,3 +70,39 @@ Run the two-actor test from the repository root against the exported helper.
 LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs" \
   go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
 ```
+
+## Opening a smaller copy of an import
+
+The organizer runs locally with Node.js and the files in its build folder.
+It uses the same pinned OpenPencil source as the editor.
+Build it once from the Studio repository root.
+
+```sh
+source_ref=$(sed -n 's/^        openpencil: //p' deploy/compose.yaml)
+docker buildx build -f deploy/editor.Dockerfile --target design-organizer \
+  --build-context "openpencil=$source_ref" \
+  --build-context integration=deploy/editor \
+  --build-context openpencil_adapter=deploy/openpencil-tools \
+  --output type=local,dest=out/design-organizer third_party/open-pencil
+```
+
+Keep the build folder together. The export needs no running container or web server.
+Use a new output directory for each export.
+This command reads the grouped Studio drawing and produces a searchable index and smaller files.
+
+```sh
+node --max-old-space-size=8192 out/design-organizer/openpencil-organize.mjs \
+  design/import-interface.fig --grouped out/areas
+```
+
+Open `out/areas/index.html` locally to find a screen and its states.
+Open the corresponding drawing in OpenPencil.
+Each area includes the components it uses.
+Links between files appear in the index and in `areas.json`.
+The exports are independent copies. Save edits to the registered source in Studio to share them.
+
+For the original Studio import with two pages and fingerprinted layer names, replace `--grouped` with the matching `.lgtm/studio.json` path.
+The organizer matches each sample page and state exactly once.
+It stops on missing or ambiguous samples.
+It also writes a complete grouped `all.fig` and an `inventory.json` report after checking the links on reopen.
+It leaves the input file, registration and recorded checks untouched.
