@@ -748,7 +748,8 @@ enum StalledWorkKind {
   STALLED_WORK_KIND_TASK = 1;
   // A sprint that is unfinished while its lead is idle or ended.
   STALLED_WORK_KIND_SPRINT = 2;
-  // A submitted sprint without a reviewer.
+  // A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
+  // paused after its reviews. Only the owner can go on, on the page of the deliverables.
   STALLED_WORK_KIND_REVIEW = 3;
   // A project that is unfinished while its lead is idle.
   STALLED_WORK_KIND_PROJECT = 4;
@@ -760,6 +761,9 @@ enum StalledWorkKind {
   STALLED_WORK_KIND_MACHINE = 7;
   // An agent that ended and still holds its folder. Studio takes no folder away.
   STALLED_WORK_KIND_HELD_FOLDER = 8;
+  // The delivery of a verified import. It was refused, and only the owner can go on, on the page of the
+  // deliverables. Or its pull request has had no result for a long time.
+  STALLED_WORK_KIND_DELIVERY = 9;
 }
 
 // WorkWait says that a task or a sprint waits on purpose. Nobody is woken for it while the awaited

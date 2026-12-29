@@ -5620,7 +5620,8 @@ type GetImportProgressResponse struct {
 	BuildWork []*ImportBuildWork `protobuf:"bytes,10,rep,name=build_work,json=buildWork,proto3" json:"build_work,omitempty"`
 	// One row for each approved deliverable, in the order of its sprint.
 	Reviews []*ImportReviewProgress `protobuf:"bytes,11,rep,name=reviews,proto3" json:"reviews,omitempty"`
-	// One of queued, running, blocked or done. Only a complete import is done.
+	// One of queued, running, blocked or done. It is queued until the owner chooses the delivery, blocked after a
+	// refusal, and running while Studio publishes and the lead finishes. Only a complete import is done.
 	Delivery string `protobuf:"bytes,12,opt,name=delivery,proto3" json:"delivery,omitempty"`
 	// The lists that run or wait in the drawing, and the last finished one.
 	Drawing       []*ImportDrawingWork `protobuf:"bytes,13,rep,name=drawing,proto3" json:"drawing,omitempty"`

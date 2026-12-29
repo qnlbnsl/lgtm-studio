@@ -3547,7 +3547,8 @@ export enum StalledWorkKind {
   SPRINT = 2,
 
   /**
-   * A submitted sprint without a reviewer.
+   * A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
+   * paused after its reviews. Only the owner can go on, on the page of the deliverables.
    *
    * @generated from enum value: STALLED_WORK_KIND_REVIEW = 3;
    */
@@ -3587,6 +3588,14 @@ export enum StalledWorkKind {
    * @generated from enum value: STALLED_WORK_KIND_HELD_FOLDER = 8;
    */
   HELD_FOLDER = 8,
+
+  /**
+   * The delivery of a verified import. It was refused, and only the owner can go on, on the page of the
+   * deliverables. Or its pull request has had no result for a long time.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_DELIVERY = 9;
+   */
+  DELIVERY = 9,
 }
 
 /**
