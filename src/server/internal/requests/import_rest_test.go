@@ -140,6 +140,14 @@ func TestImportRestNotices(t *testing.T) {
 			f.exec(t, "DELETE FROM project_pauses")
 			f.sweep(t, 122*time.Minute)
 			f.want(t, 1, 1, "The same refusal")
+			// Two more refusals come between two sweeps.
+			f.refuse(t, "The sign-in of GitHub is missing.", 122*time.Minute+10*time.Second)
+			f.refuse(t, "GitHub blocks the branch.", 122*time.Minute+20*time.Second)
+			f.sweep(t, 122*time.Minute+30*time.Second)
+			f.want(t, 1, 1, "Newer refusals")
+			if text := f.text(t); text != "GitHub blocks the branch." {
+				t.Fatal(text)
+			}
 			f.phase(t, "publishing", 123*time.Minute)
 			f.sweep(t, 123*time.Minute)
 			f.want(t, 1, 0, "The owner tries again")
@@ -193,6 +201,36 @@ func TestImportRestNotices(t *testing.T) {
 			f.quiet(t, 0, time.Hour)
 			f.want(t, 1, 1, "The machine of the push is away")
 			f.wantStalled(t, "The machine of the push is away", "machine/"+f.project+"/"+f.machine)
+		},
+		"awayInOwnerStep": func(t *testing.T, f *stallFixture) {
+			f.commands.setHeld(f.machine, false)
+			f.exec(t, "UPDATE projects SET import_start_commit='abc' WHERE id=$1", f.project)
+			f.exec(t, "INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'architecture','mapped',true)", f.project)
+			at := time.Duration(0)
+			for _, step := range []struct {
+				name string
+				open int
+				set  func()
+			}{
+				{"define with Extras", 0, func() {
+					f.phase(t, "define", at)
+					f.exec(t, "UPDATE project_stages SET end_result_agreed=false WHERE project_id=$1", f.project)
+				}},
+				{"define by the lead", 1, func() { f.exec(t, "UPDATE projects SET import_extras='{}' WHERE id=$1", f.project) }},
+				{"approval", 0, func() { f.exec(t, "UPDATE projects SET import_scope_ready=true WHERE id=$1", f.project) }},
+				{"import", 1, func() { f.phase(t, "import", at) }},
+				{"approval again", 0, func() { f.exec(t, "UPDATE project_stages SET end_result_agreed=false WHERE project_id=$1", f.project) }},
+				{"delivery choice", 0, func() { f.phase(t, "delivery", at) }},
+				{"handover", 1, func() { f.phase(t, "handover", at) }},
+				{"stopped lead", 0, func() { f.exec(t, "UPDATE agents SET owner_stopped_start=start_id WHERE id=$1", f.lead.id) }},
+			} {
+				step.set()
+				f.quiet(t, at, at+time.Hour)
+				if _, open := f.notices(t); open != step.open {
+					t.Errorf("While the machine is away in the step %q, %d notices are open, want %d: %v", step.name, open, step.open, f.stalled(t))
+				}
+				at += time.Hour + time.Minute
+			}
 		},
 		"signedOut": func(t *testing.T, f *stallFixture) {
 			f.phase(t, "import", 0)

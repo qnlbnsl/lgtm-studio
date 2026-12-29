@@ -671,6 +671,8 @@ an agent has stopped and nudges it back, or tells its lead.
   The owner hears of a stall once, and hears of it again only after real progress.
   A server with saved notification settings sends the new notification when questions were on.
   The notice covers an import in every phase, also after its delivery.
+  A refused step of the recovery, such as a reminder to an agent without a working sign-in, leads to the next step and at the end to the notice.
+  An offline runner is no stall while the owner has the next step of an import, or after a person stopped its lead.
   A refused delivery and a deliverable whose review is paused are on the notice at once, because only the owner can go on.
   The approval of the deliverables and the first choice of the delivery are questions, so they ring the bell and are no stall.
 - **Waits on purpose** (built, 2026-12-29).

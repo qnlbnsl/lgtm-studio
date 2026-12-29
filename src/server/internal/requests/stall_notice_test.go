@@ -42,6 +42,8 @@ type stallFixture struct {
 	startWaits   string
 	startRefused error
 	signedOut    string // why no sign-in of an agent works
+	wakeRefused  error  // why no message reaches a lead
+	folderOf     string // the agent that keeps its folder
 }
 
 func newStallFixture(t *testing.T, backend string) *stallFixture {
@@ -141,6 +143,11 @@ func (f *stallFixture) part(t *testing.T) *agents.Service {
 		}})
 	}
 	b.SetWake(s.WakeAgent)
+	if f.wakeRefused != nil {
+		b.SetWake(func(context.Context, *store.Tx, string, string, string, string, string) (bool, error) {
+			return false, f.wakeRefused
+		})
+	}
 	s.RegisterRequestHooks(agents.RequestHooks{Supervised: true, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
 	s.StartForLead = func(_ context.Context, _ *store.Tx, _, lead string, request *linkv1.StartWorkerRequest) (string, error) {
 		f.starts = append(f.starts, lead+" "+request.Role.String()+" "+request.GetTaskId()+request.GetReviewedSubjectId())

@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The task, review, sprint and standalone start arms have disjoint responsibilities.
@@ -36,8 +37,18 @@ SELECT coalesce(a.machine_id,p.machine_id) AS machine_id, s.id AS sprint,
  OR (x.state='queued' AND x.kind=3
  AND ` + board.StartableTask + `))
 UNION ALL
-SELECT a.machine_id,sp.id,p.lead_agent_id,t.id,t.title,a.id,e.number,r.task_id IS NULL,'task'
+SELECT a.machine_id,sp.id,p.lead_agent_id,t.id,t.title,a.id,e.number,r.task_id IS NULL AND NOT ` + longIdle + `,'task'
  ` + unfiledWork + `
+UNION ALL
+SELECT a.machine_id,s.id,p.lead_agent_id,x.id,x.title,a.id,coalesce(e.number,0),false,'task'
+ FROM tasks x JOIN sprints s ON s.id=x.sprint_id JOIN projects p ON p.id=s.project_id AND NOT p.deleted AND NOT p.archived
+ JOIN agents a ON a.id=x.holder_agent_id
+ LEFT JOIN task_events e ON e.task_id=x.id AND e.number=(
+ SELECT max(ev.number) FROM task_events ev WHERE ev.task_id=x.id AND ev.kind IN (3,4,8))
+ WHERE s.phase_id NOT IN ('paused','done','queued') AND x.state='claimed' AND a.state='idle' AND a.active_turn IS NULL AND ` + longIdle + `
+ AND NOT EXISTS(SELECT 1 FROM posts b WHERE b.author_agent_id=a.id AND NOT b.purged AND (b.status=2 OR b.woke AND b.action_required)
+ AND b.sent_at>COALESCE($1::timestamptz,statement_timestamp()) - interval '15 minutes')
+ AND NOT EXISTS(SELECT 1 ` + unfiledWork + ` AND t.id=x.id)
 UNION ALL
 SELECT coalesce(a.machine_id,p.machine_id),s.id,p.lead_agent_id,'',s.name,
  coalesce(a.id,''),o.number,false,'review'
@@ -75,6 +86,10 @@ SELECT a.machine_id,'',a.id,'',p.name,a.id,0,false,'import'
  AND NOT EXISTS(SELECT 1 FROM import_browser_waits b JOIN sprints s ON s.id=b.sprint_id WHERE s.project_id=p.id AND s.phase_id='verify' AND b.waiting>0)
 UNION ALL
 ` + unreadableStarts
+
+// longIdle holds for an idle holder of a task that did nothing for longer than any reminder takes. Its
+// reminder was refused, or its turn ended in a way that calls for none.
+const longIdle = `COALESCE(GREATEST(a.last_output_at,e.at),a.started_at,a.created_at)<=COALESCE($1::timestamptz,statement_timestamp()) - interval '5 minutes'`
 
 // leadDefines holds while an import's definition waits for its lead. The owner has the
 // next step once the final draft is confirmed, while the map has no result, and after
@@ -377,7 +392,8 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
  OR a.usage_hold_until>$5
  OR (a.state IN ('failed','stopped') AND a.holds_folder)
  OR EXISTS(SELECT 1 FROM agent_stop_intents i WHERE i.agent_id=a.id AND i.start_id=a.start_id)
- OR EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.note_kind=3 AND a.state='idle' AND a.usage_hold_until IS NULL)
+ OR EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.note_kind=3 AND a.state='idle' AND a.usage_hold_until IS NULL
+ AND i.began_at>$5::timestamptz - interval '30 minutes')
  OR EXISTS(SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id=a.id AND m.usage_held AND NOT m.dispatched)
  ))`, ids, w.Task, sprint, worker, now, leadOrStart).Scan(&blocked)
 	if err != nil || blocked {
@@ -425,7 +441,8 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
 }
 
 // waitsForPlace reports whether the start that the work needs waits for a place, which an agent
-// that moves can free. A start that nothing can free a place for holds nothing back.
+// that moves can free. An agent of another project can free only a place on the machine. A start that
+// nothing can free a place for, or that was refused, holds nothing back.
 func (s *Service) waitsForPlace(ctx context.Context, tx *store.Tx, w stalledWork, now time.Time) (waits bool, err error) {
 	lead := w.Worker
 	if w.Kind == "review" {
@@ -434,8 +451,8 @@ func (s *Service) waitsForPlace(ctx context.Context, tx *store.Tx, w stalledWork
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_queued_starts q WHERE q.state='waiting'
  AND (q.work LIKE 'task:'||$2||':%' OR $3 AND q.lead_agent_id=$4)
  AND EXISTS(SELECT 1 FROM agents l WHERE l.id=q.lead_agent_id AND l.state NOT IN ('failed','stopped'))
- AND EXISTS(SELECT 1 FROM agents a WHERE (a.machine_id=q.machine_id OR a.project_id=(SELECT p.id FROM projects p WHERE p.lead_agent_id=$5)) AND `+movingAgent("a")+`))`,
-		now, w.Task, w.Kind == "lead" || w.Kind == "import" || w.Kind == "review", lead, w.ProjectLead).Scan(&waits)
+ AND EXISTS(SELECT 1 FROM agents a WHERE (q.reason=$6 AND a.machine_id=q.machine_id OR a.project_id=(SELECT p.id FROM projects p WHERE p.lead_agent_id=$5)) AND `+movingAgent("a")+`))`,
+		now, w.Task, w.Kind == "lead" || w.Kind == "import" || w.Kind == "review", lead, w.ProjectLead, workflow.MachineFull).Scan(&waits)
 	return waits, err
 }
 
@@ -850,16 +867,21 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if status == "starting" || status == "working" && !silent {
 		return nil
 	}
+	away := false
 	if machine != w.Machine {
 		m, err := s.registry.TryLock(ctx, tx, machine)
-		if err != nil || !m.RunsAgents {
+		if err != nil && !errors.Is(err, machines.ErrNoMachine) {
 			return err
 		}
-		if online, err := s.actionMachineHeld(ctx, tx, m); err != nil || !online {
-			return err
+		online := err == nil && m.RunsAgents
+		if online {
+			if online, err = s.actionMachineHeld(ctx, tx, m); err != nil {
+				return err
+			}
 		}
+		away = !online
 	}
-	if status == "failed" || status == "stopped" || silent {
+	if status == "failed" || status == "stopped" || silent || away {
 		r.Tried |= unavailable
 	} else {
 		switch w.Kind {
@@ -876,15 +898,21 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 			}
 			text += left
 		}
-		if w.Worker != "" && w.Worker != target {
-			err = s.WorkerBoard.WorkerEvent(ctx, tx, w.Worker, target, w.Task, "supervisor/"+w.eventKey()+"/"+target, text, linkv1.PostKind_POST_KIND_BLOCKED)
-		} else {
-			err = s.SendNotice(ctx, tx, machine, target, target, text)
-		}
-		if err != nil {
+		err := tx.Savepoint(ctx, func(child *store.Tx) error {
+			if w.Worker != "" && w.Worker != target {
+				return s.WorkerBoard.WorkerEvent(ctx, child, w.Worker, target, w.Task, "supervisor/"+w.eventKey()+"/"+target, text, linkv1.PostKind_POST_KIND_BLOCKED)
+			}
+			return s.SendNotice(ctx, child, machine, target, target, text)
+		})
+		switch {
+		case err == nil:
+			r.Tried |= notified
+		case failsAlone(ctx, err):
+			// A refused message must not hold back the next step.
+			r.Tried |= unavailable
+		default:
 			return err
 		}
-		r.Tried |= notified
 	}
 	return save(r.Step + 1)
 }
