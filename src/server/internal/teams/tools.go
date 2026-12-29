@@ -546,7 +546,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if start.UserModelGrantID != "" {
 			if verification.Sprint != "" {
-				start.ReviewWork, _, err = board.ImportReviewWork(ctx, tx, leadID, start.ReviewedSubjectID)
+				start.ReviewWork = verification.Work
 			} else {
 				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
 			}

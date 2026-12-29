@@ -11,7 +11,6 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -85,38 +84,6 @@ FROM sprints s JOIN project_stages e ON e.project_id = s.project_id WHERE s.id =
 	return workVersion(append(values, subject.ID, subject.State, subject.Brief, subject.DoneWhen, subject.Summary, subject.revision())...)
 }
 
-// ImportReviewWork returns the version of the import deliverable that a team submitted and nobody
-// has reviewed yet: the submission, its requirement and evidence, and the recorded scope. found is
-// false when the lead has no such deliverable of the team.
-func ImportReviewWork(ctx context.Context, tx *store.Tx, lead, team string) (work string, found bool, err error) {
-	var project, importID, sprint, goal, evidence string
-	var submission int
-	err = tx.QueryRow(ctx, `
-SELECT p.id, p.import_request_id, s.id, s.goal, o.number, o.text
-FROM projects p JOIN teams t ON t.project_id = p.id
-JOIN sprints s ON s.project_id = p.id AND s.id = ANY(t.sprint_ids)
-JOIN sprint_outputs o ON o.sprint_id = s.id AND o.phase_id = 'collect'
-    AND o.number = (SELECT max(number) FROM sprint_outputs WHERE sprint_id = s.id AND phase_id = 'collect')
-WHERE p.lead_agent_id = $1 AND p.import_request_id IS NOT NULL AND t.id = $2 AND NOT t.deleted
-    AND s.phase_id = 'verify' AND NOT p.deleted AND NOT p.archived`, lead, team).Scan(&project, &importID, &sprint, &goal, &submission, &evidence)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	exclusions, err := importExclusions(ctx, tx, project)
-	if err != nil {
-		return "", false, err
-	}
-	scope, err := importSnapshot(ctx, tx, project, sprint, acceptance.Checks("sprint/"+sprint, goal, ""), exclusions)
-	if err != nil {
-		return "", false, err
-	}
-	work, err = workVersion(importID, sprint, submission, goal, evidence, scope)
-	return work, err == nil, err
-}
-
 // AskReview returns the permission that a lead asks the owner for: a reviewer of the author's
 // vendor for one review task, or for the submitted deliverable of an import team.
 func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error) {
@@ -181,12 +148,14 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 	if ask.WorkArea == webv1.ModelWorkArea_MODEL_WORK_AREA_UNSPECIFIED || ask.Complexity == linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED {
 		return "", invalid("Name the work_area and the complexity of the review, as in start_worker.")
 	}
-	work, found, err := ImportReviewWork(ctx, tx, ask.Lead, ask.Subject)
+	// Use the very same selection, evidence and label as start_worker.
+	review, err := PrepareImportReview(ctx, tx, ask.Lead, ask.Subject)
 	if err != nil {
 		return "", err
 	}
-	if !found {
+	if review.Sprint == "" {
 		return "", invalid("No import deliverable of this team waits for a review.")
 	}
-	return work, nil
+	ask.Sprint, ask.Statement, ask.Label = review.Sprint, review.Number, review.Label
+	return review.Work, nil
 }

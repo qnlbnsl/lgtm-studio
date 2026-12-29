@@ -64,16 +64,13 @@ func TestAskOwner(t *testing.T) {
 CREATE TABLE tasks (id text PRIMARY KEY, project_id text NOT NULL, sprint_id text NOT NULL, number integer NOT NULL DEFAULT 2,
     kind integer NOT NULL DEFAULT 1, state text NOT NULL DEFAULT 'queued', subject_task_id text, series_id text, round integer,
     classification_revision bigint NOT NULL DEFAULT 1);
-CREATE TABLE teams(id text,project_id text,sprint_ids text[],deleted boolean DEFAULT false);
-CREATE TABLE sprints (id text PRIMARY KEY, number integer NOT NULL, project_id text,phase_id text DEFAULT 'verify');
+CREATE TABLE sprints (id text PRIMARY KEY, number integer NOT NULL);
 INSERT INTO sprints VALUES ('sprint-1', 1);
 CREATE TABLE end_result_statements (project_id text NOT NULL, number integer NOT NULL, removed boolean NOT NULL DEFAULT false)`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-WITH team AS (INSERT INTO teams VALUES ('team-1',$1,ARRAY['sprint-1'])),
-    sprint AS (UPDATE sprints SET project_id=$1),
-    task AS (INSERT INTO tasks VALUES ('task-1', $1, 'sprint-1')),
+WITH task AS (INSERT INTO tasks VALUES ('task-1', $1, 'sprint-1')),
     review AS (INSERT INTO tasks (id, project_id, sprint_id, kind, subject_task_id) VALUES ('review-1', $1, 'sprint-1', 3, 'task-1'))
 INSERT INTO end_result_statements VALUES ($1, 2, false)`, f.project)
 		return err
@@ -236,7 +233,11 @@ type reviewPermissions struct {
 }
 
 func (r *reviewPermissions) AskReview(_ context.Context, _ *store.Tx, agent, project string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error) {
-	return &modelpolicy.ReviewAsk{Lead: agent, Project: project, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(), Permission: r.permission}, nil
+	ask := &modelpolicy.ReviewAsk{Lead: agent, Project: project, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(), Permission: r.permission}
+	if ask.Subject != "" {
+		ask.Sprint, ask.Statement, ask.Label = "sprint-1", 1, "1. Capture pages"
+	}
+	return ask, nil
 }
 
 func (r *reviewPermissions) AllowReview(_ context.Context, _ *store.Tx, ask *modelpolicy.ReviewAsk, request string) (string, bool, error) {

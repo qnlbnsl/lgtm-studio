@@ -621,6 +621,12 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	handoff := func(to, text string) error {
 		return b.importHandoff(ctx, tx, p, sprint.ID, phase.GetId(), out.actor, to, text)
 	}
+	if p.Import {
+		sprint.Name, err = importTitle(ctx, tx, p.ID, sprint.Number)
+		if err != nil {
+			return err
+		}
+	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
 	if p.Import && phase.GetId() == "verify" {
 		team, err := sprintTeam(ctx, tx, sprint.ID)

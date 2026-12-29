@@ -727,3 +727,29 @@ test('a large total never rounds up while delivery or a review is pending', () =
   expect(buildProgress({ ...input, delivery: 'done' }).overall?.pct).toBe(100);
   expect(buildProgress({ ...input, delivery: 'done', requests: SAMPLE_PROGRESS.requests }).overall!.pct).toBeLessThan(100);
 });
+
+test('a waived explorer no longer blocks delivery', () => {
+  const part = { part: 'architecture', state: 'blocked', detail: '', route: '' };
+  const input = { ...empty, delivery: 'done', sprints: [{ id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 1, total: 1 } }],
+    reviews: [{ sprintId: 'g', title: 'Guide', teamId: 'team', number: 1, reviewerId: 'r', state: 'done' }] };
+  expect(buildProgress({ ...input, discovery: [part] }).overall?.pct).toBe(99);
+  const waived = buildProgress({ ...input, discovery: [{ ...part, waived: true }] });
+  expect(waived.groups.map(g => g.id)).toEqual(['done']);
+  expect(waived.overall?.pct).toBe(100);
+});
+
+test('configuration and a shared baseline can finish without a package denominator', () => {
+  const paths = ['apps/web', 'apps/server'];
+  const part = { sprintId: '', suite: 'unit', directory: '', testsMapped: { count: 2, total: 0, totalKnown: false } };
+  const input: ProgressInput = { ...empty, delivery: 'done', decision: { suites: ['unit'] },
+    cells: paths.map(component => ({ component, kind: 'tests', timing: Timing.NOW })) };
+  const configured = paths.map(component => ({ ...part, component, testingStage: 'configure' }));
+  expect(buildProgress({ ...input, parts: configured }).overall?.pct).toBe(100);
+  const shared = { ...part, sharedComponents: paths, testingStage: 'baseline', runState: 'passed',
+    testsRun: { count: 2, total: 0, totalKnown: false } };
+  expect(buildProgress({ ...input, parts: [shared] }).overall?.pct).toBe(100);
+  const known = { ...shared, testsRun: { count: 2, total: 2, totalKnown: true } };
+  expect(buildProgress({ ...input, parts: [known] }).overall).toMatchObject({ pct: 100, done: 2, total: 2 });
+  const running = { ...known, runState: 'running', testsRun: { ...known.testsRun, count: 1 } };
+  expect(buildProgress({ ...input, delivery: 'queued', parts: [running] }).overall).toMatchObject({ pct: 33, done: 1, total: 2 });
+});

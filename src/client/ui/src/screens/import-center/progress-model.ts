@@ -12,7 +12,7 @@ export interface SprintInput {
   counts?: { done: number; total: number };
 }
 export interface RequestInput { id: string; title: string; route: string; conversation?: boolean; who: string; sprintName?: string; sprintId?: string }
-export interface DiscoveryInput { part: string; state: string; detail: string; route: string }
+export interface DiscoveryInput { waived?: boolean; part: string; state: string; detail: string; route: string }
 export interface LeftOutInput { kind: string; label: string; answer: string; component?: boolean; asYouGo?: boolean }
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
 export interface Review {
@@ -178,7 +178,7 @@ function deliverable(row: Work, requests: RequestInput[], steps: ReturnType<type
   return item;
 }
 
-function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps> })[], input: ProgressInput,
+function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps>; settledTests?: boolean })[], input: ProgressInput,
   reviews: readonly Review[], delivery: string, drawing: readonly DrawingWork[]): Overall | null {
   if (!items.length && !reviews.length) return null;
   const reviewsDone = reviews.filter(r => r.state === 'done').length;
@@ -204,7 +204,11 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
     deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length,
   };
   if (items.every(x => x.total === 0)) result.basis = 'empty';
-  if ((!total && !reviews.length) || items.some(x => x.capability && (x.total === undefined || x.reason === 'stale' && x.done === x.total))) return result;
+  // Configuration has no test denominator. A finished shared run may
+  // likewise have no per-file index. Delivery confirms those settled rows
+  // without making up a count of tests.
+  if (items.some(x => x.capability && (x.total === undefined && !x.settledTests || x.reason === 'stale' && x.done === x.total))) return result;
+  if (!total && !reviews.length && !(delivery === 'done' && items.some(x => x.settledTests))) return result;
   // A built page, its capture and its automatic check each contribute one step.
   // A task or a test contributes one. Keep the relative elapsed estimates
   // within that work, without assigning invented minute estimates to reviews.
@@ -222,7 +226,7 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
   const complete = delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
     drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
     input.sprints.every(s => s.phaseId === 'done' && reviews.some(r => r.sprintId === s.id)) &&
-    input.discovery.every(d => OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
+    input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
   const earned = share * steps + reviewsDone + Number(delivery === 'done');
   result.pct = complete ? 100 : Math.min(99, percent(earned, steps + reviews.length + 1));
   return result;
@@ -232,7 +236,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   const needs: ProgressItem[] = [], running: ProgressItem[] = [], unresolved: ProgressItem[] = [], done: ProgressItem[] = [];
   for (const d of input.discovery) {
     const base = { id: 'part:' + d.part, title: d.part, part: d.part, discoveryState: d.state, detail: d.detail, route: d.route || undefined };
-    if (OK.has(d.state)) done.push({ ...base, state: 'done' });
+    if (d.waived || OK.has(d.state)) done.push({ ...base, state: 'done' });
     else if (d.state === 'partial') unresolved.push({ ...base, state: 'unresolved' });
     else if (BAD.has(d.state)) needs.push({ ...base, state: 'blocked' });
     else running.push({ ...base, state: d.state === 'working' ? 'found' : 'queued' });
@@ -247,7 +251,19 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
     const item = deliverable(row, asks, steps);
     if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
-    return { ...item, own: row.repeated ? interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) : steps };
+    // Keep package rows free of suite-wide percentages. Count a shared
+    // execution once, on the first owner, in the overall summary only.
+    const settledTests = item.state === 'done' && (row.testingStage === 'configure' ||
+      !!row.sharedSuites && (row.runState === 'passed' || row.runState === 'failed'));
+    if (row.sharedSuites && row.testingStage === 'baseline' && !item.reason) {
+      const runs = [row.measures?.tests_run, row.sharedRuns].filter((m): m is MeasureInput => !!m);
+      if (runs.every(m => m.totalKnown)) {
+        const done = runs.reduce((n, m) => n + m.count, 0);
+        const total = runs.reduce((n, m) => n + m.total, 0);
+        return { ...item, settledTests, done, progress: done, total };
+      }
+    }
+    return { ...item, settledTests, own: row.repeated ? interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) : steps };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {

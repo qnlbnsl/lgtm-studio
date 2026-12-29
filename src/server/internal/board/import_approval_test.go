@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -389,6 +391,9 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 			if err := tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND number=1").Scan(&sprint); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, "UPDATE sprints SET name='Renamed sprint' WHERE id=$1", sprint); err != nil {
+				return err
+			}
 			team, err := TeamBrief(ctx, tx, sprint, "")
 			if err != nil {
 				return err
@@ -398,6 +403,9 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 				return err
 			}
 			for role, text := range map[string]string{"team lead": team, "import lead": opening} {
+				if strings.Contains(text, "Renamed sprint") || !strings.Contains(text, "The guide describes the repository") {
+					t.Errorf("The %s lost the original deliverable title", role)
+				}
 				for _, rule := range []string{"two linked pages", "second page is visible", "false_positive", "before handoff", "both themes"} {
 					if !strings.Contains(text, rule) {
 						t.Errorf("The %s lacks %q", role, rule)
@@ -496,6 +504,11 @@ func TestImportDeliverableIdentity(t *testing.T) {
 			if len(result.Deliverables) != 3 || result.Deliverables[2].Title != "Capture dialogs" {
 				t.Fatal(result)
 			}
+			for i := range maxEarlierWordings + 2 {
+				edit := addition(fmt.Sprintf("Revised dialog requirement %d.", i))
+				edit.Number = new(uint32(3))
+				write(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{edit}})
+			}
 			result = write(&link.WriteEndResultRequest{RemoveNumbers: []uint32{2}})
 			er, err := loadEndResult(ctx, tx, "p1")
 			if err != nil {
@@ -507,6 +520,71 @@ func TestImportDeliverableIdentity(t *testing.T) {
 			d := result.Deliverables[1]
 			if d.Statement != 3 || d.Number != 3 || er.Statements[2].DeliverableNumber != 3 || er.Statements[2].DeliverableTitle != d.Title || d.Title != "Capture dialogs" {
 				t.Fatal(result, er)
+			}
+			return nil
+		})
+	})
+}
+
+func TestImportReviewAndPermissionSelectSameSubmission(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		f.write("review two submissions of one team", func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN assignment_sprint_id text;
+ ALTER TABLE agents ADD COLUMN created_at timestamptz;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Record pages: workspace","Check artwork"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1'`); err != nil {
+				return err
+			}
+			b := f.board
+			if _, err := b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+				return err
+			}
+			if err := b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+				return err
+			}
+			var first, second string
+			if err := tx.QueryRow(ctx, "SELECT a.id,b.id FROM sprints a JOIN sprints b ON a.project_id=b.project_id WHERE a.number=1 AND b.number=2").Scan(&first, &second); err != nil {
+				return err
+			}
+			if err := b.StartTeam(ctx, tx, lead, builder1, first, ""); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE teams SET sprint_ids=ARRAY[$1::text,$2::text] WHERE id='builder-1'", second, first); err != nil {
+				return err
+			}
+			for _, id := range []string{second, first} {
+				if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='verify',name='Renamed' WHERE id=$1", id); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'collect',$2,false)", id, "Evidence "+id); err != nil {
+					return err
+				}
+			}
+			out := new(web.GetImportProgressResponse)
+			if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
+				return err
+			}
+			if len(out.Reviews) != 2 || out.Reviews[0].Title != "Record pages" || out.Reviews[1].Title != "Check artwork" {
+				t.Fatal(out)
+			}
+			for i, id := range []string{first, second} {
+				r, err := PrepareImportReview(ctx, tx, lead, builder1)
+				if err != nil {
+					return err
+				}
+				ask := &modelpolicy.ReviewAsk{Lead: lead, Subject: builder1, WorkArea: web.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: link.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}
+				work, err := b.askedWork(ctx, tx, ask)
+				label := fmt.Sprintf("%d. %s", i+1, out.Reviews[i].Title)
+				if err != nil || r.Sprint != id || !strings.Contains(r.Brief, "Evidence "+id) || r.Label != label || ask.Sprint != id || ask.Statement != int32(i+1) || ask.Label != label || work == "" || work != r.Work {
+					t.Fatal(r.Sprint, r.Label, ask, err)
+				}
+				if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done' WHERE id=$1", id); err != nil {
+					return err
+				}
 			}
 			return nil
 		})

@@ -584,6 +584,10 @@ func TestImportReviewerNamesSurviveStops(t *testing.T) {
 		if err != nil || reopened != one.Name {
 			t.Fatal(reopened, err)
 		}
+		// Discovery must be able to lock the project while a start holds settings.
+		if _, err := f.observer.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR UPDATE NOWAIT", lead.project); err != nil {
+			t.Fatal("allocating a reviewer name locked the project", err)
+		}
 		return nil
 	})
 }

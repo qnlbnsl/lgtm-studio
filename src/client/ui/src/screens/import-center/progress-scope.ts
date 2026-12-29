@@ -26,6 +26,7 @@ export interface Scope {
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
   reason?: 'pending' | 'unmapped'; stale?: boolean; testingStage?: string; runState?: string;
+  sharedRuns?: MeasureInput;
   sharedSuites?: Map<string, { mapped?: number; run?: number }>;
   /** The assets that an earlier row already counts. */
   repeated?: Measures;
@@ -66,7 +67,10 @@ function addSharedSuite(row: Work, part: Part, showCounts: boolean) {
   const counts = row.sharedSuites.get(part.suite) ?? {};
   if (showCounts) {
     if (part.testsMapped) counts.mapped = (counts.mapped ?? 0) + part.testsMapped.count;
-    if (part.testsRun) counts.run = (counts.run ?? 0) + part.testsRun.count;
+    if (part.testsRun) {
+      counts.run = (counts.run ?? 0) + part.testsRun.count;
+      row.sharedRuns = merge(row.sharedRuns, part.testsRun);
+    }
   }
   row.sharedSuites.set(part.suite, counts);
 }

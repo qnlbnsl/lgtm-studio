@@ -24,15 +24,19 @@ func pendingImportStep(ctx context.Context, q querier, project string) (string, 
 // calls for a lead turn. A different team may already be doing the rest.
 func pendingImportAction(ctx context.Context, q querier, project string) (text, queued string, err error) {
 	var number int
-	var id, phase, title string
+	var id, phase string
 	var blocked bool
-	err = q.QueryRow(ctx, `SELECT s.number,s.id,s.phase_id,s.name,
+	err = q.QueryRow(ctx, `SELECT s.number,s.id,s.phase_id,
  EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done') AS blocked
  FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done'
- ORDER BY blocked, (s.phase_id='queued') DESC,s.number LIMIT 1`, project).Scan(&number, &id, &phase, &title, &blocked)
+ ORDER BY blocked, (s.phase_id='queued') DESC,s.number LIMIT 1`, project).Scan(&number, &id, &phase, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
 	}
+	if err != nil {
+		return "", "", err
+	}
+	title, err := importTitle(ctx, q, project, number)
 	if err != nil {
 		return "", "", err
 	}
@@ -85,9 +89,9 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	if local.GetLane() != webv1.SprintLane_SPRINT_LANE_DONE {
 		return nil
 	}
-	var id, phase, title string
+	var id, phase string
 	var number, revision int
-	err = tx.QueryRow(ctx, `SELECT s.id,s.phase_id,s.name,s.number,(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)
+	err = tx.QueryRow(ctx, `SELECT s.id,s.phase_id,s.number,(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)
  FROM sprints s WHERE s.project_id=$1 AND s.phase_id NOT IN ('done','paused')
  AND (s.phase_id IN ('queued','verify') OR NOT EXISTS (
  SELECT 1 FROM teams t WHERE s.id=ANY(t.sprint_ids) AND NOT t.deleted))
@@ -97,7 +101,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
  AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
  AND (v.text LIKE $2 OR v.text LIKE $3))
- ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%", verificationHold+"%").Scan(&id, &phase, &title, &number, &revision)
+ ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%", verificationHold+"%").Scan(&id, &phase, &number, &revision)
 	if err == nil {
 		var assigned bool
 		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE project_id=$1 AND event_key=$2)`, p.ID, importStepKey(id, phase, revision)).Scan(&assigned); e != nil || assigned {
@@ -167,6 +171,10 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		return nil
 	}
 	if id != "" {
+		title, err := importTitle(ctx, tx, p.ID, number)
+		if err != nil {
+			return err
+		}
 		next = fmt.Sprintf("Deliverable %d. %s. %s", number, title, next)
 	}
 	message := fmt.Sprintf("Continue the approved import. %s Reuse prior decisions and permissions. Ask only if genuinely blocked. [Import step %d.%d]", next, number, revision)
