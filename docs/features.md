@@ -3964,6 +3964,10 @@ It can serve two agent identities working in the same authorized checkout.
 The runner prepares the edit and saves it after Studio rechecks permission.
 The live desktop connection and the scheduling limit remain planned.
 
+The [import layout](specs/2026-12-29-tidy-design-files.md#what-the-importer-and-the-organizer-now-do) groups screen states in named sections on area pages.
+The offline organizer exports smaller drawings and a searchable list of connections between files.
+The registered drawing remains the editable source in Studio.
+
 What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the previous Studio pin.
 
 - `@open-pencil/embed` opens a file in a framed editor and hands each save to the page around it, so a bundled editor needs no server.

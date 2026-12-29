@@ -2,9 +2,9 @@
   "objects": {
     ".lgtm/repository.md": "dfbc1bf7e495a70b92afca53230d2531b68ca654",
     "design/DESIGN.md": "ed30b425c48b36df0d39e53f7a51e08707c1358f",
-    "design/README.md": "586498eda36796d1c2a16bcc641eb7f055c29c5d",
+    "design/README.md": "8268464bd3d5476589696bfd56d84c8d7beac6d5",
     "design/flows.md": "8eb73a588db527eedf0103f66222adb84271b7f5",
-    "design/import-interface.fig": "ebc54431ecdf817e3d716c1a9681493ab30abb24",
+    "design/import-interface.fig": "2b3a9c898024c86f1d38407c8f7e6ca615c3b02a",
     "src/client/electron/launch/index.html": "98cc3d8fbb23dee07636715002e5d80e4c8d7104",
     "src/client/electron/main.mjs": "2bbda3f5f431fc56bd0c8b127e5e8f9f9fdd6517",
     "src/client/electron/service-logs.html": "f4912b91e76c7ccc946e8af679818f78f7814f0e",

@@ -4774,18 +4774,15 @@ Where: `ProposeCommit` in `src/server/internal/workflow/definitions.go` and `rep
 
 ## 2829. The design file of an import is hard to read and heavy to open
 
-Priority: P1. Area: import. It waits for the owner, who is deciding the new shape of the design editor.
-Found on 2026-12-29 with the first complete import. State: open.
-The import draws every screen, every state and every component on one page, which is named "Components".
-The page named "Screens" holds only a few component instances.
-All frames stand in one row, and their names are addresses with a fingerprint.
-OpenPencil draws the links only for selected layers, so the links of this row cover each other.
-The file of the first import has about 185,000 layers and 1,181 links.
-OpenPencil needed about 80 seconds to open it, and a browser tab was reset during a later attempt.
-A trial on a copy gave each area its own page, each screen its own row with its states side by side, and readable names.
-The trial took 33 seconds and kept all links.
-A file with one area opened in about 13 seconds.
-An agent cannot do this well with the OpenPencil tools, because each call loads and saves the whole file.
+Priority: P1. Area: import. State: partly fixed.
+The first complete import on 2026-12-29 placed all the screens and components in one row on the Components page.
+The file had about 185,000 layers and 1,181 links.
+OpenPencil took about 80 seconds to open it, and a browser tab was reset during a later attempt.
+
+The importer now groups screens by area and places the states of each screen side by side in a named section.
+The [organized drawing and exported copies](specs/2026-12-29-tidy-design-files.md#what-the-importer-and-the-organizer-now-do) retain all 435 states and account for all 1,181 links.
+Studio still opens the full registered drawing.
+The remaining work is to open an area directly in Studio, follow links across files and verify browser opening times.
 What must hold: an imported design opens quickly, and a person can find a screen and follow its links.
 Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
 
