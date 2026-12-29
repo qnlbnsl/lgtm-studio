@@ -108,17 +108,7 @@ wizard.describe('Import center', () => {
     await expect(page.locator('.tabrow .ic-steps')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Widgets', ...exact })).toHaveCount(0);
     const review = page.getByRole('button', { name: 'Review deliverables', ...exact });
-    await expect(review).toBeDisabled();
-    await expect(review).toHaveAccessibleDescription('Scan in progress.');
-    await review.hover();
-    await expect(page.getByRole('tooltip')).toHaveText('Scan in progress.');
-    await page.mouse.move(0, 0);
-    await review.focus();
-    await expect(review).toBeFocused();
-    await expect(page.getByRole('tooltip')).toHaveText('Scan in progress.');
-    await review.press('Enter');
-    await expect(page).toHaveURL(/#\/p\/importbilling\/center/);
-    await review.blur();
+    await expect(review).toHaveCount(0);
     await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
     // A products question opens no step while the other scouts still read. The center stays on Discover.
     studio.server.save(RequestService.method.watchRequests, productsQuestion('importbilling', billingProducts));
@@ -144,8 +134,7 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(/#\/p\/importatlas\/center\/discover/);
     await expect(page.getByRole('heading', { name: 'atlas-docs is mapped', ...exact })).toBeVisible();
     const review = page.getByRole('button', { name: 'Review deliverables', ...exact });
-    await expect(review).toBeDisabled();
-    await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+    await expect(review).toHaveCount(0);
     await expect(page.locator('.dc-next .primary')).toHaveText('Choose products');
     await shoot(page, 'discover-done');
     await page.getByRole('button', { name: 'Choose products', ...exact }).click();

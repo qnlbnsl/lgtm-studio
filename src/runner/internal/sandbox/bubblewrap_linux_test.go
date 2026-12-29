@@ -65,7 +65,6 @@ func TestBubblewrapCommandLine(t *testing.T) {
 		"--bind " + HomeFolder(l.state, l.spec.AgentID) + " " + l.home,
 		"--ro-bind " + GitConfigFile(l.state) + " " + filepath.Join(l.home, ".gitconfig"),
 		"--bind " + l.gitFolder + " " + l.gitFolder,
-		"--ro-bind " + filepath.Join(l.gitFolder, "config") + " " + filepath.Join(l.gitFolder, "config"),
 		"--chdir " + l.worktree,
 	} {
 		if !strings.Contains(options, part) {
@@ -75,17 +74,18 @@ func TestBubblewrapCommandLine(t *testing.T) {
 	// Each descriptor row names the descriptor that the child receives: 3 and up, in order.
 	fds := 0
 	for i, arg := range args[:dash] {
-		if arg == "--bind-fd" || arg == "--ro-bind-fd" {
+		if arg == "--bind-fd" || arg == "--ro-bind-fd" || arg == "--ro-bind-data" {
 			if want := strconv.Itoa(3 + fds); args[i+1] != want {
 				t.Errorf("descriptor %d is %s, want %s", fds, args[i+1], want)
 			}
 			fds++
 		}
 	}
-	if fds != 2 || len(cmd.ExtraFiles) != 2 {
-		t.Errorf("descriptor rows %d, extra files %d; want 2 and 2", fds, len(cmd.ExtraFiles))
+	if fds != 3 || len(cmd.ExtraFiles) != 3 {
+		t.Errorf("descriptor rows %d, extra files %d; want 3 and 3", fds, len(cmd.ExtraFiles))
 	}
-	for _, part := range []string{"--ro-bind-fd 3 " + filepath.Join(l.home, ".cargo"), "--bind-fd 4 " + l.worktree} {
+	for _, part := range []string{"--ro-bind-fd 3 " + filepath.Join(l.home, ".cargo"), "--bind-fd 4 " + l.worktree,
+		"--ro-bind-data 5 " + filepath.Join(l.gitFolder, "config")} {
 		if !strings.Contains(options, part) {
 			t.Errorf("command line lacks %q:\n%s", part, options)
 		}

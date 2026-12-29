@@ -161,7 +161,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}
         {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
-          {saved && !settled && !reconsider ? <ReviewDeliverables project={project} scanning={discovering && !stopped} />
+          {saved && !settled && !reconsider ? <ReviewDeliverables project={project} />
             : saved && !reconsider ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               <button type="button" class="btn primary" disabled={locked || unavailable || unread} onClick={finish}>{action}</button>

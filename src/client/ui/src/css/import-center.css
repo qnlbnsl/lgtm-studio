@@ -52,12 +52,3 @@
   .ic-steps button { gap: 4px; padding: 0 6px 0 3px; }
   .ic-sep { width: 6px; }
 }
-
-.ic-review { position: relative; display: inline-grid; }
-.ic-review [role="tooltip"] {
-  visibility: hidden; position: absolute; z-index: 1; bottom: 100%; left: 50%; transform: translateX(-50%);
-  width: max-content; padding: 4px 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm);
-  background: var(--color-raised); color: var(--color-text); font-size: var(--text-sm);
-}
-.ic-review:hover [role="tooltip"], .ic-review:focus-within [role="tooltip"] { visibility: visible; }
-.ip-scope .ic-review [role="tooltip"] { top: 100%; bottom: auto; left: 0; transform: none; }

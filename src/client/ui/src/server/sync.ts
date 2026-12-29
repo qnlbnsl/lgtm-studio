@@ -243,7 +243,7 @@ function clearRepositorySession(s: State, retainDrafts = false): void {
   s.repos = [];
   Object.assign(s, {
     expanded: {}, inspecting: {}, ui: {}, dialog: null, toasts: [],
-    subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined,
+    subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined, deliverables: undefined,
     epics: [], sprints: [], tasks: [], requests: [], threads: {}, channels: [], posts: [], notifications: [],
     gitUi: {},
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },

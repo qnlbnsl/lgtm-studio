@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, update, clock, useMedia, useQuery } from '../lib';
-import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord } from '../data';
+import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord, sprintDeliverable } from '../data';
 import { Avatar, Resizer, Menu } from '../ui';
 import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
@@ -13,6 +13,7 @@ import * as act from '../actions';
 import { openThreadView } from '../server/agent-thread';
 import { captureSession, projectRecord } from '../server/sync';
 import { approvalWaits } from './import-center/waits';
+import { DeliverableTag } from './import-center/plan';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
 import { workerStateWord } from '../server/agent-records';
@@ -83,6 +84,7 @@ function Proposal({ x, amendment, children, rationale }: {
 }
 
 function ServerStatement({ s, project, x, agreed, lead, questions, children, statements }: { statements: WireStatement[]; s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
+  const own = work.deliverableOf(x);
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
   const tasks = project.kind === 'import' && agreed ? s.tasks.filter((task) => sprints.some((sp) => sp.id === task.sprint)) : [];
@@ -97,8 +99,9 @@ function ServerStatement({ s, project, x, agreed, lead, questions, children, sta
     <dt>{tx('board.end_result.defer')}</dt><dd>{x.canDefer === undefined ? tx('board.end_result.unspecified') : x.canDefer ? tx('board.end_result.yes') : tx('board.end_result.no')}</dd>
   </dl>;
   return <li id={`mc-st-${project.id}-${x.number}`} class={cx('mc-st', state)}>
-    <span class="n num">{x.number}</span>
+    <span class="n num">{own?.number ?? x.number}</span>
     <div class="t">
+      {own && !x.pending && <h4 class="mc-st-title">{own.title}</h4>}
       {x.pending ? <Proposal x={x} amendment={amendment} rationale={rationale}>{children}</Proposal> : <>
         <RequirementText text={x.text} />
         {amendment && <details class="mc-disclosure">
@@ -269,8 +272,8 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
-        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sp.name })}>
-          <h3 class="mc-label">{tx('mission.result_revision.review_paused_name', { name: sp.name })}</h3>
+        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sprintDeliverable(s, sp).title })}>
+          <div class="mc-decide"><DeliverableTag d={sprintDeliverable(s, sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
           <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
           {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
           <button type="button" class="btn sm" disabled={work.workBusy('sprint:' + sp.id)}
@@ -282,13 +285,14 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? tx('mission.result_revision.each_proposal_needs_a_decision_before') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
-            <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
+            <div class="mc-decide">{work.deliverableOf(x) && <DeliverableTag d={work.deliverableOf(x)!} />}
+            <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: work.deliverableOf(x)?.number ?? x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
                   onChange={() => setChoices((old) => ({ ...old, [x.number]: choice }))} />
                 {choice === 'accept' ? tx('board.end_result.accept') : tx('board.end_result.drop')}
               </label>)}
-            </div>
+            </div></div>
           </ServerStatement>)}
         </ol>
       </section>}
@@ -458,10 +462,10 @@ export const showView = () => setPane('doc');
 // `children` is the chosen view. On a narrow screen one half shows at a time.
 // `list` says whether the chosen view shows its own list on the far right.
 interface ProjectShellProps {
-  s: State; project: Project; path: string; home?: boolean; tabrow?: ComponentChildren; other?: ComponentChildren;
+  s: State; project: Project; path: string; home?: boolean; tabrow?: ComponentChildren; notice?: ComponentChildren; other?: ComponentChildren;
   flush?: boolean; focus?: boolean; talkOpen?: boolean; list?: boolean; children?: ComponentChildren;
 }
-export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, talkOpen, list = true, children }: ProjectShellProps) {
+export function ProjectShell({ s, project, path, home, tabrow, notice, other, flush, focus, talkOpen, list = true, children }: ProjectShellProps) {
   const lead = leadOf(s, project);
  const scope = captureSession();
   // A narrow screen opens on the conversation where the end result is the project's first view, which is a
@@ -494,6 +498,7 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
   }, [both]);
   return <div ref={root} class={cx('mc', narrow && 'narrow')}>
     {!focus && tabrow}
+    {notice}
     <div ref={cols} class={cx('mc-cols', !(talk && side) && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={other ? tx('mission.project_shell.agent_thread') : lead.name}>
         {other || (scope && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}

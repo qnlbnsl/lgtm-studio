@@ -1132,7 +1132,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		box.RunnerProgram = r.opts.HelperExecutable
 		launch.LocalModel = request.GetModelId()
 	}
-	setup.Instructions = withRepositoryFile(withToolGuide(role, request, setup.toolServer()), repositoryText)
+	setup.Instructions = withRepositoryFile(withHiddenCheckout(withToolGuide(role, request, setup.toolServer()), launch.Sandbox), repositoryText)
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
 		if runtime.GOOS == "darwin" && launch.Sandbox != nil && request.GetHarness() == codexHarness {

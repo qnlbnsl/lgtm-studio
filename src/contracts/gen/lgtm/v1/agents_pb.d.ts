@@ -454,6 +454,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: string review_team_id = 102;
    */
   reviewTeamId: string;
+
+  /**
+   * The development tool that the machine installs before this agent starts. Present only while the
+   * agent is starting and the installation runs.
+   *
+   * @generated from field: optional string installing_tool = 103;
+   */
+  installingTool?: string | undefined;
 };
 
 /**
@@ -2368,6 +2376,13 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
    */
   ACCOUNT_UNREADABLE = 181,
+
+  /**
+   * The harness did not start or died during the account check. It says nothing about the account.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED = 182;
+   */
+  ACCOUNT_CHECK_DIED = 182,
 }
 
 /**

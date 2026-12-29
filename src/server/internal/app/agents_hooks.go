@@ -53,6 +53,9 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportAgentIdleClose: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyAgentIdleClose(ctx, tx, machineID, event.GetAgentIdleClose())
 			},
+			link.ReportAgentStartInstalling: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyAgentStartInstalling(ctx, tx, machineID, event.GetAgentStartInstalling())
+			},
 			link.ReportAgentStarted: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				if err := service.ApplyAgentStarted(ctx, tx, machineID, event.GetAgentStarted()); err != nil {
 					return err

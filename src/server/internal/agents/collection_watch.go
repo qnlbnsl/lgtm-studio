@@ -96,7 +96,9 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        coalesce(a.state = 'stopped' AND a.finished_start = a.start_id, false),
        CASE WHEN pk.import_request_id IS NOT NULL AND a.role='reviewer'
          AND a.started_by_agent_id=pk.lead_agent_id AND a.assignment_sprint_id IS NOT NULL
-         THEN 'reviews:' || a.project_id ELSE '' END
+         THEN 'reviews:' || a.project_id ELSE '' END,
+       -- The development tool that the start waits for.
+       CASE WHEN a.state = 'starting' THEN a.start_installing_tool END
 FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -252,7 +254,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn, &agent.Paused, &agent.Finished, &agent.ReviewTeamId)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn, &agent.Paused, &agent.Finished, &agent.ReviewTeamId, &agent.InstallingTool)
 	if err != nil {
 		return nil, err
 	}

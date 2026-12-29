@@ -1079,6 +1079,7 @@ const SERVER_EVENTS: [event: notify.NotifyEvent, label: string, hint: string][] 
   [notify.NotifyEvent.AGENT_FAILED, EVENTS[3]![1], EVENTS[3]![2]],
   [notify.NotifyEvent.SPRINT_DONE, EVENTS[4]![1], EVENTS[4]![2]],
   [notify.NotifyEvent.ACCOUNT_LIMIT, tx('service.extra_events.account_attention'), ''],
+  [notify.NotifyEvent.PROJECT_STALLED, tx('service.extra_events.project_stalled'), ''],
   [notify.NotifyEvent.POST_WAITING, tx('service.extra_events.board_post_awaiting_reply'), ''],
 ];
 // The mock's kind of a notification, which names its chip and its colour.

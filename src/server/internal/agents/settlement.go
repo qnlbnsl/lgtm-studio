@@ -174,7 +174,7 @@ func unsettledStartReason(outcome link.SettlementOutcome) string {
 
 func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, reason string, held, cutoff bool) error {
 	if err := s.failHeldLead(ctx, tx, machineID, target.agentID, target.startID, reason,
-		target.kind == link.CommandStartAgent, held, max(1, target.turn)); err != nil || !held || cutoff || s.commands == nil {
+		target.kind == link.CommandStartAgent, held, max(1, target.turn), ""); err != nil || !held || cutoff || s.commands == nil {
 		return err
 	}
 	// At a repair cutoff the inventory callback queues stops after all effects are applied.
@@ -193,7 +193,7 @@ func (s *Service) failSettledLead(ctx context.Context, tx *store.Tx, machineID s
 	return s.queueStopAttempt(ctx, tx, machineID, stopTarget{AgentID: target.agentID, StartID: target.startID})
 }
 
-func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64) error {
+func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, agentID, startID, reason string, beforeStart, held bool, turn int64, message string) error {
 	c, err := readModeState(ctx, tx, agentID)
 	if err != nil {
 		return err
@@ -203,7 +203,7 @@ func (s *Service) failHeldLead(ctx context.Context, tx *store.Tx, machineID, age
 		return s.stopForChange(ctx, tx, machineID, agentID, startID, c)
 	}
 	if err := s.finishLeadState(ctx, tx, agentID, "failed", reason, beforeStart, held, turn,
-		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, ""); err != nil || !held {
+		webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, message); err != nil || !held {
 		return err
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)

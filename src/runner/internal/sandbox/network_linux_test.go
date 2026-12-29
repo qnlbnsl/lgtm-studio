@@ -61,7 +61,7 @@ func TestBubblewrapCommandWithPrivateNetwork(t *testing.T) {
 	}
 	descriptors := 0
 	for _, row := range plan.Rows {
-		if row.Kind == RowBindFD {
+		if row.Kind == RowBindFD || row.Kind == RowData {
 			descriptors++
 		}
 	}

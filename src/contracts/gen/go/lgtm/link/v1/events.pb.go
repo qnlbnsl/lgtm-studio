@@ -236,6 +236,7 @@ type Event struct {
 	//	*Event_FolderScanned
 	//	*Event_ChildrenListed
 	//	*Event_SigningKeyMade
+	//	*Event_AgentStartInstalling
 	Report        isEvent_Report `protobuf_oneof:"report"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -625,6 +626,15 @@ func (x *Event) GetSigningKeyMade() *SigningKeyMade {
 	return nil
 }
 
+func (x *Event) GetAgentStartInstalling() *AgentStartInstalling {
+	if x != nil {
+		if x, ok := x.Report.(*Event_AgentStartInstalling); ok {
+			return x.AgentStartInstalling
+		}
+	}
+	return nil
+}
+
 type isEvent_Report interface {
 	isEvent_Report()
 }
@@ -814,6 +824,11 @@ type Event_SigningKeyMade struct {
 	SigningKeyMade *SigningKeyMade `protobuf:"bytes,64,opt,name=signing_key_made,json=signingKeyMade,proto3,oneof"`
 }
 
+type Event_AgentStartInstalling struct {
+	// A start waits for the installation of a development tool, or no longer waits for one.
+	AgentStartInstalling *AgentStartInstalling `protobuf:"bytes,65,opt,name=agent_start_installing,json=agentStartInstalling,proto3,oneof"`
+}
+
 func (*Event_Facts) isEvent_Report() {}
 
 func (*Event_HarnessesFound) isEvent_Report() {}
@@ -887,6 +902,8 @@ func (*Event_FolderScanned) isEvent_Report() {}
 func (*Event_ChildrenListed) isEvent_Report() {}
 
 func (*Event_SigningKeyMade) isEvent_Report() {}
+
+func (*Event_AgentStartInstalling) isEvent_Report() {}
 
 // EventAck tells the machine which events it may forget.
 //
@@ -1623,7 +1640,7 @@ var File_lgtm_link_v1_events_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\x1a\x19lgtm/v1/diagnostics.proto\"\xc8\x15\n" +
+	"\x19lgtm/link/v1/events.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/usage.proto\x1a\x19lgtm/v1/diagnostics.proto\"\xa4\x16\n" +
 	"\x05Event\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12;\n" +
 	"\vhappened_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1669,7 +1686,8 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x10agent_idle_close\x18= \x01(\v2\x1c.lgtm.link.v1.AgentIdleCloseH\x00R\x0eagentIdleClose\x12D\n" +
 	"\x0efolder_scanned\x18> \x01(\v2\x1b.lgtm.link.v1.FolderScannedH\x00R\rfolderScanned\x12G\n" +
 	"\x0fchildren_listed\x18? \x01(\v2\x1c.lgtm.link.v1.ChildrenListedH\x00R\x0echildrenListed\x12H\n" +
-	"\x10signing_key_made\x18@ \x01(\v2\x1c.lgtm.link.v1.SigningKeyMadeH\x00R\x0esigningKeyMadeB\b\n" +
+	"\x10signing_key_made\x18@ \x01(\v2\x1c.lgtm.link.v1.SigningKeyMadeH\x00R\x0esigningKeyMade\x12Z\n" +
+	"\x16agent_start_installing\x18A \x01(\v2\".lgtm.link.v1.AgentStartInstallingH\x00R\x14agentStartInstallingB\b\n" +
 	"\x06report\"$\n" +
 	"\bEventAck\x12\x18\n" +
 	"\athrough\x18\x01 \x01(\x04R\athrough\"\xe4\x02\n" +
@@ -1814,7 +1832,8 @@ var file_lgtm_link_v1_events_proto_goTypes = []any{
 	(*FolderScanned)(nil),         // 45: lgtm.link.v1.FolderScanned
 	(*ChildrenListed)(nil),        // 46: lgtm.link.v1.ChildrenListed
 	(*SigningKeyMade)(nil),        // 47: lgtm.link.v1.SigningKeyMade
-	(*v1.DiagnosticLog)(nil),      // 48: lgtm.v1.DiagnosticLog
+	(*AgentStartInstalling)(nil),  // 48: lgtm.link.v1.AgentStartInstalling
+	(*v1.DiagnosticLog)(nil),      // 49: lgtm.v1.DiagnosticLog
 }
 var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	13, // 0: lgtm.link.v1.Event.happened_at:type_name -> google.protobuf.Timestamp
@@ -1855,19 +1874,20 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	45, // 35: lgtm.link.v1.Event.folder_scanned:type_name -> lgtm.link.v1.FolderScanned
 	46, // 36: lgtm.link.v1.Event.children_listed:type_name -> lgtm.link.v1.ChildrenListed
 	47, // 37: lgtm.link.v1.Event.signing_key_made:type_name -> lgtm.link.v1.SigningKeyMade
-	5,  // 38: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
-	0,  // 39: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
-	1,  // 40: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
-	6,  // 41: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
-	1,  // 42: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
-	9,  // 43: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	11, // 44: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
-	48, // 45: lgtm.link.v1.RunnerDiagnostic.logs:type_name -> lgtm.v1.DiagnosticLog
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	48, // 38: lgtm.link.v1.Event.agent_start_installing:type_name -> lgtm.link.v1.AgentStartInstalling
+	5,  // 39: lgtm.link.v1.Facts.isolation:type_name -> lgtm.link.v1.Isolation
+	0,  // 40: lgtm.link.v1.Isolation.kind:type_name -> lgtm.link.v1.IsolationKind
+	1,  // 41: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
+	6,  // 42: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
+	1,  // 43: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
+	9,  // 44: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	11, // 45: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
+	49, // 46: lgtm.link.v1.RunnerDiagnostic.logs:type_name -> lgtm.v1.DiagnosticLog
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -1921,6 +1941,7 @@ func file_lgtm_link_v1_events_proto_init() {
 		(*Event_FolderScanned)(nil),
 		(*Event_ChildrenListed)(nil),
 		(*Event_SigningKeyMade)(nil),
+		(*Event_AgentStartInstalling)(nil),
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[3].OneofWrappers = []any{}

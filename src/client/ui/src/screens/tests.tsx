@@ -140,9 +140,19 @@ const machineName = (s: State, id: string) => s.machines.find((m) => m.id === id
 function RunsView({ s, runs, ready, base, route, empty }: { s: State; runs: TestRun[]; ready: boolean; base: string; route: Route; empty: string }) {
   const now = useNow(5000);
   const rid = route.query.get('run');
-  const sel = runs.find((r) => r.id === rid) ?? runs[0];
+  // A link can name a run that is older than the listed ones. It opens that run, and never another one in its place.
+  const missing = ready && rid && !runs.some((r) => r.id === rid) ? rid : '';
+  const [older, setOlder] = useState<TestRun>();
+  useEffect(() => {
+    const scope = missing ? captureSession() : null;
+    if (!scope) return undefined;
+    let gone = false;
+    void tests.getTestRun(scope, missing).then(({ run }) => { if (!gone) setOlder(run); }, () => {});
+    return () => { gone = true; };
+  }, [missing]);
+  const sel = missing ? older?.id === missing ? older : undefined : runs.find((r) => r.id === rid) ?? runs[0];
   const show = (id: string) => { const q = new URLSearchParams(route.query); q.set('run', id); swap(`${base}?${q}`); };
-  if (!runs.length) return <p class="muted ts-none" data-empty aria-busy={!ready}>{ready ? empty : ''}</p>;
+  if (!runs.length && !sel) return <p class="muted ts-none" data-empty aria-busy={!ready}>{ready ? empty : ''}</p>;
   return <div class="wf-actions ts-runs">
     <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')}>
       {runs.map((run) => { const tone = tests.tone(run.state); const at = timeOf(run);
