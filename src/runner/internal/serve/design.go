@@ -24,14 +24,26 @@ type DesignEditor interface {
 	Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, canSave bool) (json.RawMessage, []byte, error)
 }
 
-const designResultLimit = 48 << 10
+const (
+	designResultLimit  = 48 << 10
+	designProposalWait = 3 * time.Second
+)
 
-// Bound the combined number of edits in progress and proposals awaiting
-// permission. A nil value reserves a slot until the worker returns.
+// A running slot bounds simultaneous reads and tool calls. An edit slot
+// follows a mutation through preparation and the server's permission check.
 type designProposals struct {
 	running chan struct{}
+	edits   chan struct{}
 	mu      sync.Mutex
 	pending map[string]*designProposal
+}
+
+func newDesignProposals() designProposals {
+	return designProposals{
+		running: make(chan struct{}, 2),
+		edits:   make(chan struct{}, 2),
+		pending: make(map[string]*designProposal),
+	}
 }
 
 type designProposal struct {
@@ -42,30 +54,62 @@ type designProposal struct {
 	timer                 *time.Timer
 }
 
-// Reserve space before executing a tool. Reads, failures and unsupported
-// operations release their reservation without waiting for the expiry timer.
-func (d *designProposals) reserve() (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if len(d.pending) >= 2 {
-		return "", &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, Detail: detailBusy}
+func (d *designProposals) start(ctx context.Context) error {
+	select {
+	case d.running <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	if d.pending == nil {
-		d.pending = make(map[string]*designProposal)
+}
+
+// Queue behind ongoing tool calls before counting the short wait for a
+// proposal. While waiting for a commit, leave workers available for reads.
+func (d *designProposals) acquire(ctx context.Context, edit bool) error {
+	if err := d.start(ctx); err != nil || !edit {
+		return err
 	}
+	select {
+	case d.edits <- struct{}{}:
+		return nil
+	default:
+		<-d.running
+	}
+
+	timer := time.NewTimer(designProposalWait)
+	defer timer.Stop()
+	select {
+	case d.edits <- struct{}{}:
+		if err := d.start(ctx); err != nil {
+			<-d.edits
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, Detail: detailBusy}
+	}
+}
+
+// Transfer the edit slot to the pending proposal until commit, discard
+// or expiry. A timer racing a successful take must not release it twice.
+func (d *designProposals) stage(p *designProposal) string {
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	token := hex.EncodeToString(nonce[:])
-	d.pending[token] = nil
-	return token, nil
-}
-
-func (d *designProposals) releaseReservation(token string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.pending[token] == nil {
-		delete(d.pending, token)
-	}
+	d.pending[token] = p
+	p.timer = time.AfterFunc(changeLimit, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.pending[token] == p {
+			delete(d.pending, token)
+			<-d.edits
+		}
+	})
+	return token
 }
 
 func designChanged() error {
@@ -92,10 +136,18 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	// Acquire before reading the file so a queue cannot hold dozens of 64 MiB copies.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	select {
-	case s.designs.running <- struct{}{}:
-		defer func() { <-s.designs.running }()
-	case <-ctx.Done():
+	d := &s.designs
+	if err := d.acquire(ctx, canSave); err != nil {
+		return nil, err
+	}
+	reserved := canSave
+	defer func() {
+		if reserved {
+			<-d.edits
+		}
+		<-d.running
+	}()
+	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	file, err := opened.ReadDesign(req.Path)
@@ -104,15 +156,6 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	}
 	if canSave && !bytes.Equal(req.BaseSha256, file.Info.Sha256) {
 		return nil, designChanged()
-	}
-	d := &s.designs
-	var token string
-	if canSave {
-		token, err = d.reserve()
-		if err != nil {
-			return nil, err
-		}
-		defer d.releaseReservation(token)
 	}
 	result, updated, err := s.opts.Designs.Call(ctx, opened.Path+"\x00"+req.Path, file.Data, req.Actor, req.Tool, args, canSave)
 	if ctx.Err() != nil {
@@ -158,15 +201,8 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 
 	digest := sha256.Sum256(updated)
 	p := &designProposal{checkout: opened.Path, path: req.Path, actor: req.Actor, base: file.Info.Sha256, updated: digest[:], document: updated, expires: s.opts.Now().Add(changeLimit)}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.pending[token] = p
-	p.timer = time.AfterFunc(changeLimit, func() {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		delete(d.pending, token)
-	})
-	reply.Token = token
+	reply.Token = d.stage(p)
+	reserved = false
 	reply.UpdatedSha256 = digest[:]
 	return reply, nil
 }
@@ -186,6 +222,7 @@ func (d *designProposals) take(checkout string, req *linkv1.CommitDesign) (*desi
 	}
 	delete(d.pending, req.Token)
 	p.timer.Stop()
+	<-d.edits
 	return p, nil
 }
 

@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 )
 
@@ -141,10 +143,6 @@ func TestDesignProposalDiscard(t *testing.T) {
 	if r := s.discard(4, "A", mismatch); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
 		t.Fatal("A mismatched digest could discard the proposal", r)
 	}
-	// A full queue must refuse before running even an unsupported edit.
-	if r := s.prepare(5, "C", "unsupported", "{}", base); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY {
-		t.Fatal(r)
-	}
 	if r := s.prepare(6, "C", "read", "{}", nil); r.GetPrepareDesign() == nil {
 		t.Fatal("Outstanding edits blocked inspection", r)
 	}
@@ -161,6 +159,126 @@ func TestDesignProposalDiscard(t *testing.T) {
 	}
 	if r := s.commit(11, "B", b); r.GetCommitDesign() == nil || string(s.bytes()) != "ownerB" {
 		t.Fatal("Discard interfered with another edit", r)
+	}
+}
+
+// Delay both workers longer than the grace period for a pending save.
+type delayedDesignEditor struct{ testEditor }
+
+func (e delayedDesignEditor) Call(ctx context.Context, key string, data []byte, actor, tool string, args json.RawMessage, save bool) (json.RawMessage, []byte, error) {
+	if actor == "A" || actor == "B" {
+		time.Sleep(2 * designProposalWait)
+	}
+	return e.testEditor.Call(ctx, key, data, actor, tool, args, save)
+}
+
+func TestDesignProposalQueue(t *testing.T) {
+	t.Parallel()
+	_, root := start(t)
+	locator := checkout.Locator{Workspace: filepath.Dir(filepath.Dir(root))}
+	opened, err := locator.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	for _, action := range []string{"commit", "discard", "expiry", "error", "cancel", "busy", "changed"} {
+		t.Run(action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { checkDesignQueue(t, opened, action) })
+		})
+	}
+}
+
+func checkDesignQueue(t *testing.T, opened *checkout.Checkout, action string) {
+	s := New(Options{Designs: delayedDesignEditor{}})
+	seed := []byte("original")
+	type result struct {
+		reply *linkv1.PreparedDesign
+		err   error
+	}
+	prepare := func(ctx context.Context, actor, tool string) <-chan result {
+		t.Helper()
+		name := actor + ".fig"
+		if err := os.WriteFile(filepath.Join(opened.Path, name), seed, 0600); err != nil {
+			t.Fatal(err)
+		}
+		ch := make(chan result, 1)
+		go func() {
+			reply, err := s.prepareDesign(ctx, opened, &linkv1.PrepareDesign{
+				Path: name, Actor: actor, Tool: tool, ArgumentsJson: "{}", BaseSha256: sha(seed),
+			})
+			ch <- result{reply, err}
+		}()
+		synctest.Wait()
+		return ch
+	}
+	firstTool := "write"
+	if action == "error" {
+		firstTool = "internal"
+	}
+	a := prepare(t.Context(), "A", firstTool)
+	b := prepare(t.Context(), "B", "write")
+	if action == "expiry" {
+		// Start C just before the two unanswered proposals time out.
+		time.Sleep(2*designProposalWait + changeLimit - designProposalWait/2)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := prepare(ctx, "C", "write")
+	first, second := <-a, <-b
+	synctest.Wait()
+	if second.err != nil || (first.err != nil) != (action == "error") {
+		t.Fatal(first, second)
+	}
+	if action != "error" {
+		if len(c) != 0 || len(s.designs.running) != 0 {
+			t.Fatal("Queued edit finished early or blocked a reader")
+		}
+		if _, err := s.prepareDesign(ctx, opened, &linkv1.PrepareDesign{Path: "C.fig", Actor: "reader", Tool: "read", ArgumentsJson: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	guard := &linkv1.CommitDesign{
+		Path: "A.fig", Actor: "A", Token: first.reply.GetToken(),
+		BaseSha256: first.reply.GetBaseSha256(), UpdatedSha256: first.reply.GetUpdatedSha256(),
+	}
+	switch action {
+	case "commit":
+		if _, err := s.commitDesign(opened, guard); err != nil {
+			t.Fatal(err)
+		}
+	case "changed":
+		// A queued request must take its first snapshot only after admission.
+		if err := os.WriteFile(filepath.Join(opened.Path, "C.fig"), []byte("owner"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		fallthrough
+	case "discard":
+		if _, err := s.designs.take(opened.Path, guard); err != nil {
+			t.Fatal(err)
+		}
+	case "cancel":
+		cancel()
+	}
+	got := <-c
+	elapsed := time.Since(start)
+	switch action {
+	case "cancel":
+		if !errors.Is(got.err, context.Canceled) || elapsed != 0 {
+			t.Fatal(got, elapsed)
+		}
+	case "busy":
+		if got.err == nil || checkout.AsCallError(got.err).GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY || elapsed != designProposalWait {
+			t.Fatal(got, elapsed)
+		}
+	case "changed":
+		if got.err == nil || checkout.AsCallError(got.err).GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+			t.Fatal(got)
+		}
+	default:
+		if got.err != nil || got.reply.GetToken() == "" || elapsed >= designProposalWait {
+			t.Fatal(got, elapsed)
+		}
 	}
 }
 

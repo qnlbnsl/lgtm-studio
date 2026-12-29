@@ -24,7 +24,8 @@ The server rechecks permission, checkout and revision before it asks the runner 
 The runner checks the file again at save time.
 A repeated commit with the same call identifier receives its original receipt.
 The runner reserves one of two slots before preparing a write.
-If both are taken, Studio asks the agent to retry later.
+If both are taken, the next writer waits up to three seconds for a slot without holding a worker or a copy of the file.
+If both slots remain occupied, Studio asks the agent to retry later.
 The server releases an unused proposal if the permission check fails or the request is cancelled.
 A lost commit response cannot trigger a second save through the other editor.
 Unclaimed proposals expire after two minutes.

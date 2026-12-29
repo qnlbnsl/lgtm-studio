@@ -116,7 +116,7 @@ func New(opts Options) *Server {
 	if opts.Idle <= 0 {
 		opts.Idle = bytesIdle
 	}
-	return &Server{designs: designProposals{running: make(chan struct{}, 2)}, opts: opts, receipts: newReceipts(opts.Now), gitReceipts: newReceipts(opts.Now)}
+	return &Server{designs: newDesignProposals(), opts: opts, receipts: newReceipts(opts.Now), gitReceipts: newReceipts(opts.Now)}
 }
 
 // Serve runs one service stream until it ends or ctx ends. It opens the stream with ServeOpen and
