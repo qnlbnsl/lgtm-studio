@@ -108,6 +108,7 @@ ALTER TABLE agents ADD COLUMN worktree_path text;
 ALTER TABLE thread_items ADD COLUMN post_id text;
 ALTER TABLE agents ADD COLUMN branch text;
 ALTER TABLE agents ADD COLUMN start_id text;
+ALTER TABLE agents ADD COLUMN finished_start text;
 ALTER TABLE agents ADD COLUMN sign_in_id text;
 ALTER TABLE agents ADD COLUMN sign_in_revision bigint DEFAULT 1;
 ALTER TABLE agents ADD COLUMN start_mode integer DEFAULT 1;

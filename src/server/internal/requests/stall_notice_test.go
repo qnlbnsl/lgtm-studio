@@ -528,13 +528,14 @@ func TestStallNotice(t *testing.T) {
 			// No other recovery looks at a sprint in its inventory.
 			f.exec(t, "DELETE FROM tasks WHERE id=$1", f.task)
 			f.exec(t, "UPDATE sprints SET phase_id='inventory' WHERE id=$1", f.sprint)
+			f.exec(t, "INSERT INTO end_result_statements(project_id,number,text,exclusion,revision) VALUES($1,1,'Repository records: the guides and the settings',false,1)", f.project)
 			for i := range 5 {
 				at := time.Duration(i) * 20 * time.Minute
 				f.quiet(t, at, at+18*time.Minute)
 				f.move(t, f.lead.id, at+19*time.Minute)
 			}
 			wakes := f.wakes(f.lead.id)
-			if len(wakes) != 3 || !strings.Contains(wakes[0], f.sprint) || !strings.Contains(wakes[0], "inventory") {
+			if len(wakes) != 3 || !strings.Contains(wakes[0], "- Deliverable 1. Repository records is in inventory (sprint_id "+f.sprint+").") {
 				t.Fatalf("The lead was not told what is left within the budget: %q", wakes)
 			}
 			f.quiet(t, 2*time.Hour, 3*time.Hour)

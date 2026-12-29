@@ -32,7 +32,7 @@ func TestRecovery(t *testing.T) {
 			"permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash",
 			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
 			"queued", "blocked", "waitingLead", "decompose", "cap", "idleCap", "leadCap", "automatic",
-			"quotaReset", "accountBlocked", "importLead",
+			"quotaReset", "accountBlocked", "importLead", "checkDied",
 			"told", "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval",
 			"reviewApproval", "reviewStuck", "pendingRun", "blockedFinish", "handoffFinish", "startProgress",
 		} {
@@ -244,14 +244,18 @@ func TestRecovery(t *testing.T) {
 							return s.ApplyTurnEnded(ctx, tx, f.machine, &linkv1.TurnEnded{AgentId: team.id, StartId: team.start, RunId: team.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED})
 						})
 					}
-				case "queued", "decompose", "importLead", "planned", "startQuestion":
+				case "queued", "decompose", "importLead", "checkDied", "planned", "startQuestion":
 					exec("UPDATE agents SET failure_reason='process_ended' WHERE id=$1", w.id)
 					exec("DELETE FROM task_events WHERE task_id=$1", task)
 					exec("DELETE FROM tasks WHERE id=$1", task)
 					if scenario == "planned" {
 						exec("UPDATE teams SET deleted=true WHERE id=$1", team.id)
 						exec("UPDATE sprints SET phase_id='queued' WHERE id=$1", sprint)
-					} else if scenario == "importLead" || scenario == "startQuestion" {
+					} else if scenario == "importLead" || scenario == "checkDied" || scenario == "startQuestion" {
+						reason := "account_unreadable"
+						if scenario == "checkDied" {
+							reason = "account_check_died"
+						}
 						if scenario == "startQuestion" {
 							if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
 								t.Fatal(err)
@@ -259,7 +263,7 @@ func TestRecovery(t *testing.T) {
 						}
 						exec("UPDATE projects SET import_request_id=$2 WHERE id=$1", f.project, newID(t))
 						exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
-						exec("UPDATE agents SET state='failed',failure_reason='account_unreadable',failure_before_start=true,run_id=NULL,session_id=NULL,started_at=NULL WHERE id=$1", lead.id)
+						exec("UPDATE agents SET state='failed',failure_reason=$2,failure_before_start=true,run_id=NULL,session_id=NULL,started_at=NULL WHERE id=$1", lead.id, reason)
 					} else {
 						exec("UPDATE sprints SET phase_id=$2 WHERE id=$1", sprint, scenario)
 					}
@@ -439,7 +443,7 @@ func TestRecovery(t *testing.T) {
 						t.Fatal("The lead did not hear who stopped the worker")
 					}
 					return
-				case "importLead":
+				case "importLead", "checkDied":
 					if len(starts()) == 1 {
 						fail(lead.id, starts()[0].Id)
 					}

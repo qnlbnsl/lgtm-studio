@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -910,11 +911,19 @@ func importLeft(ctx context.Context, tx *store.Tx, lead string) (string, error) 
 	if len(open) == 0 {
 		return " All deliverables are verified. Call move_project to delivery and resolve what it refuses.", nil
 	}
+	deliverables, err := board.ImportDeliverables(ctx, tx, project)
+	if err != nil {
+		return "", err
+	}
 	const shown = 20
 	var b strings.Builder
 	b.WriteString(" These deliverables are open:")
 	for _, s := range open[:min(len(open), shown)] {
-		fmt.Fprintf(&b, "\n- Deliverable %d is in %s (sprint_id %s).", s.Number, s.Phase, s.ID)
+		name := strconv.Itoa(s.Number)
+		if title := deliverables[uint32(s.Number)].GetTitle(); title != "" {
+			name += ". " + title
+		}
+		fmt.Fprintf(&b, "\n- Deliverable %s is in %s (sprint_id %s).", name, s.Phase, s.ID)
 	}
 	if len(open) > shown {
 		fmt.Fprintf(&b, "\nThere are %d more.", len(open)-shown)
