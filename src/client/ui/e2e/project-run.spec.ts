@@ -492,6 +492,90 @@ test('C a finished import reads 100% and keeps every row', async ({ page, studio
   await shoot(page, 'C3-complete');
 });
 
+test('C a delivery is told the same way in the plan, the header and the tree', async ({ page, studio }) => {
+  say(studio, ['agent', 'All five deliverables are accepted.']);
+  importing(studio, { reviewers: [], state: AgentState.IDLE });
+  sprints(studio, Array(5).fill('done'));
+  const phase = (phaseId: string) => studio.server.change(WorkService.method.watchProjectStages, IMPORT, { phaseId });
+  const deliver = async (delivery: string) => {
+    answer(studio, { parts: [...pages(52, 52), suite(543)], buildWork, delivery, reviews: [1, 2, 3, 4, 5].map((n) => review(n, 'done')), drawing: [] });
+    await page.reload();
+    await expect(page.locator('.pl-table tbody tr')).toHaveCount(5);
+    await expand(page);
+  };
+  const delivered = page.locator('.pl-table tbody td:last-child');
+  const block = (name: string) => page.getByRole('region', { name, exact: true }).getByRole('listitem');
+  const needs = page.locator('[data-item="delivery"]');
+  const waits = page.locator('.ic-status');
+  phase('delivery');
+  answer(studio, {});
+  await openImport(page, studio);
+  // The first choice of the owner is open.
+  await deliver('queued');
+  await expect(block('Next')).toHaveText(['Deliver 5 deliverablesImport lead']);
+  await expect(delivered).toHaveText(Array(5).fill('Queued'));
+  await expect(waits).toHaveText('Waiting for your decision');
+  await expect(needs).toHaveCount(0);
+  // The delivery was refused.
+  change(studio, IMPORT, { importGithubRepository: 'example/lgtm-studio', merge: { deliveryError: 'GitHub refused the push: the base branch changed.' } });
+  await deliver('blocked');
+  await expect(waits).toHaveText('Waiting for your decision');
+  await expect(tree(page, 'Import lgtm-studio').getByRole('img', { name: 'Waiting for your decision' })).toBeVisible();
+  await expect(delivered).toHaveText(Array(5).fill('Blocked'));
+  await expect(page.locator('.ip-group[data-group="needs"] li')).toHaveCount(1);
+  await expect(needs).toHaveText(/^Deliver 5 deliverables\s*Blocked\s*GitHub refused the push: the base branch changed\.\s*Deliverables$/);
+  for (const name of ['Running now', 'Next']) await expect(block(name)).toHaveCount(0);
+  await expect(page.locator('.ic-progress .ip-spin')).toHaveCount(0);
+  await shoot(page, 'C8-blocked-delivery');
+  await needs.getByRole('link', { name: 'Deliverables' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${IMPORT}/deliverables$`));
+  await expect(page.getByRole('button', { name: 'Retry GitHub delivery' })).toBeVisible();
+  await page.goBack();
+  // The owner tried again, and the server publishes.
+  phase('publishing');
+  await deliver('running');
+  await expect(block('Running now')).toHaveText(['Deliver 5 deliverablesImport lead']);
+  await expect(delivered).toHaveText(Array(5).fill('Running'));
+  await expect(needs).toHaveCount(0);
+});
+
+test('C an errored lead shows in every phase of the delivery', async ({ page, studio }) => {
+  importing(studio, { reviewers: [] });
+  const lead = (fields: object) => studio.server.change(AgentService.method.watchAgents, IMPORT + '-lead', fields);
+  await openImport(page, studio);
+  for (const phaseId of ['delivery', 'publishing', 'handover']) {
+    studio.server.change(WorkService.method.watchProjectStages, IMPORT, { phaseId });
+    // A lead that finished its work has not stopped the import.
+    lead({ state: AgentState.STOPPED, finished: true });
+    await expect(page.locator('.ic-stopped')).toHaveCount(0);
+    lead({ state: AgentState.FAILED, finished: false });
+    await expect(page.locator('.ic-stopped.errored')).toContainText('Import stopped');
+    await expect(tree(page, 'Import lgtm-studio').locator('.state')).toHaveText('Stopped');
+  }
+});
+
+test('A work of an import that waits for the owner says the reason and leads to the deliverables', async ({ page, studio }) => {
+  importing(studio, { reviewers: [] });
+  sprints(studio, ['done', 'paused', 'done']);
+  const waits = (id: string, title: string, text: string, fields: object) => stalled(id, title, Cause.OTHER, Action.NONE, 40, { text, ...fields });
+  const delivery = waits('w1', 'Import lgtm-studio', 'Import lgtm-studio is not delivered. GitHub refused the push, because the base branch changed.', { kind: Kind.PROJECT });
+  const paused = waits('w2', titles[1]!, 'The review paused after three rejections.', { kind: Kind.REVIEW, sprintId: 'd2' });
+  change(studio, IMPORT, stall([delivery]));
+  await openImport(page, studio);
+  const one = page.locator('.pn.one');
+  await expect(one.locator('.pn-cause')).toHaveText(delivery.text);
+  await expect(one.getByRole('button')).toHaveCount(0);
+  await expect(one.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
+  change(studio, IMPORT, stall([delivery, paused]));
+  const rows = page.locator('.pn-list li');
+  await expect(rows.locator('.pn-cause')).toHaveText([delivery.text, paused.text]);
+  await expect(rows.getByRole('button')).toHaveCount(0);
+  for (const row of await rows.all()) await expect(row.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
+  // No reason is cut off.
+  expect(await rows.locator('.pn-cause').evaluateAll((all) => all.every((x) => x.scrollWidth <= x.clientWidth))).toBe(true);
+  await shoot(page, 'A9-waits-for-owner');
+});
+
 test('C an import without Extras counts the screens and the tasks of its sprints', async ({ page, studio }) => {
   say(studio, ['agent', 'No extra was chosen. The guide and the screens of the end result are under way.']);
   importing(studio, { reviewers: [], grid: false });

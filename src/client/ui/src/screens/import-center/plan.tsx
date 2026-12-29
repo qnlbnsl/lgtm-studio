@@ -59,6 +59,9 @@ function drawingRow(s: State, x: DrawingWork, i: number): WorkRow {
   };
 }
 
+/** The delivery is next when every review is accepted. Until then the reviews name what comes. */
+const deliveryDue = (rows: PlanRow[]) => rows.length > 0 && rows.every(r => r.review === 'done');
+
 /** The work of the import now, from its board, its reviews, its scouts and the queue of the drawing. */
 function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[]): Work {
   const order = new Map(s.sprints.map(sp => [sp.id, sp.number ?? 0]));
@@ -92,7 +95,7 @@ function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[
       ...reviewing(false).map(r => review(r, reviewer(r.sprintId)?.startedAt)), ...(still ? [] : suites), ...parts('working', false),
       ...(input.delivery === 'running' && !still ? [delivery] : [])],
     next: [...claimed(true).map(x => task(x)), ...reviewing(true).map(r => review(r)), ...(still ? suites : []), ...parts('working', true),
-      ...(input.delivery === 'running' && still ? [delivery] : []), ...rows.filter(r => r.submitted && r.review === 'queued').map(r => review(r)), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts('pending')],
+      ...(input.delivery === 'queued' && deliveryDue(rows) || input.delivery === 'running' && still ? [delivery] : []), ...rows.filter(r => r.submitted && r.review === 'queued').map(r => review(r)), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts('pending')],
     last: finished && task(finished.x, { finished: finished.at }),
     drawing: { now: drawing('running', false), waiting: [...drawing('running', true), ...drawing('queued')], last: drawing('finished')[0] },
   };
@@ -115,6 +118,16 @@ function Review({ row, paused }: { row: PlanRow; paused: boolean }) {
   return <span class={cx('pl-verdict', state)}><Icon name={REVIEW_ICON[state]} size={12} class={state === 'running' ? 'ip-spin' : undefined} />{t(`reviews.state.${state}`)}</span>;
 }
 
+/** The delivery of the whole import, the same in each row. A delivery that is not due yet has no word. */
+function Delivered({ state, due, paused }: { state: string | undefined; due: boolean; paused: boolean }) {
+  if (state === 'done') return <span role="img" aria-label={t('import_plan.step.delivered')}><Icon name="check" size={13} class="success-text" /></span>;
+  if (state === 'running' && paused) return <span class="pl-verdict queued"><Icon name="pause" size={12} />{t('pause.word')}</span>;
+  const shown = state === 'running' ? 'run' : state === 'blocked' || state === 'queued' && due ? state : undefined;
+  if (!shown) return <span class="faint">—</span>;
+  const mark = shown === 'run' ? 'running' : shown;
+  return <span class={cx('pl-verdict', mark)}><Icon name={REVIEW_ICON[mark]} size={12} class={shown === 'run' ? 'ip-spin' : undefined} />{t(`import_center.progress.state.${shown}`)}</span>;
+}
+
 function Block({ title, list, icon, numbered = false }: { title: string; list: WorkRow[]; icon: string; numbered?: boolean }) {
   const now = useNow();
   const [all, setAll] = useState(false);
@@ -135,7 +148,6 @@ function Block({ title, list, icon, numbered = false }: { title: string; list: W
 export function Plan({ s, project, input, overall, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
   const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
-  const delivered = input.delivery === 'done';
   const left = running.length || next.length || last, right = drawing.now.length || drawing.waiting.length || drawing.last;
   return <>
     {(overall || rows.length > 0 || button) && <div class="ip-card pl-card" role="group" aria-label={t('import_center.progress.overall.label')}>
@@ -149,7 +161,7 @@ export function Plan({ s, project, input, overall, button }: { s: State; project
         <tbody>{rows.map(r => <tr key={r.sprintId}>
           <th scope="row"><DeliverableTag d={r} to={resultRoute(project.id)} /></th>
           <td><Cell counts={r.built} /></td><td><Cell counts={r.checked} /></td><td><Review row={r} paused={halted.has(r.sprintId)} /></td>
-          <td>{delivered ? <span role="img" aria-label={t('import_plan.step.delivered')}><Icon name="check" size={13} class="success-text" /></span> : <span class="faint">—</span>}</td>
+          <td><Delivered state={input.delivery} due={deliveryDue(rows)} paused={fullyPaused(project)} /></td>
         </tr>)}</tbody>
       </table></div>}
     </div>}
