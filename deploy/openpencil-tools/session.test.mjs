@@ -21,7 +21,7 @@ if (!process.env.SESSION_WORKER) {
   }
 }
 
-async function blank() {
+async function fixture(populate) {
   // A packaged worker has no node_modules. Build its test fixture with
   // the source workspace that contains this test, when available.
   let installed = createRequire(import.meta.url);
@@ -34,7 +34,9 @@ async function blank() {
   const { SceneGraph } = await load('@open-pencil/scene-graph');
   const { BUILTIN_IO_FORMATS, IORegistry } = await load('@open-pencil/core/io');
   const io = new IORegistry(BUILTIN_IO_FORMATS);
-  const { data } = await io.writeDocument('fig', new SceneGraph(), { renderThumbnail: false });
+  const graph = new SceneGraph();
+  populate?.(graph);
+  const { data } = await io.writeDocument('fig', graph, { renderThumbnail: false });
   return Buffer.from(data).toString('base64');
 }
 
@@ -60,7 +62,7 @@ const shape = { type: 'FRAME', x: 1, y: 2, width: 120, height: 40, name: 'Hero' 
 
 test('Two actors edit one graph and every accepted snapshot reopens with stable IDs', { skip }, async t => {
   const send = start(t);
-  assert.deepEqual(await send({ op: 'open', document: await blank() }), { result: { opened: true } });
+  assert.deepEqual(await send({ op: 'open', document: await fixture() }), { result: { opened: true } });
   const initial = await send(call('list_pages'));
   assert.equal(initial.document, undefined);
   const [first, second] = await Promise.all([
@@ -99,11 +101,44 @@ test('Two actors edit one graph and every accepted snapshot reopens with stable 
   assert.deepEqual((await send(call('get_page_tree'))).result.children, []);
 });
 
+test('Narrowing an auto-layout frame rewraps its label and moves the footer after reopening', { skip }, async t => {
+  const document = await fixture(graph => {
+    const card = graph.createNode('FRAME', graph.getPages()[0].id, {
+      name: 'Card', layoutMode: 'VERTICAL', primaryAxisSizing: 'HUG', width: 460, height: 133,
+      paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 12, itemSpacing: 12,
+    });
+    graph.createNode('TEXT', card.id, {
+      text: 'The courier needs a signed delivery note. Please check your details before submitting the order to our dispatch team.',
+      fontFamily: 'Inter', fontSize: 16, x: 16, y: 12, width: 428, height: 57,
+      layoutAlignSelf: 'STRETCH', textAutoResize: 'HEIGHT',
+    });
+    graph.createNode('RECTANGLE', card.id, {
+      name: 'Footer', x: 16, y: 81, width: 428, height: 40, layoutAlignSelf: 'STRETCH',
+    });
+  });
+  const send = start(t);
+  await send({ op: 'open', document });
+  const card = async request => (await request(call('get_page_tree'))).result.children[0];
+  const before = await card(send);
+  const edit = await send(call('update_node', { id: before.id, width: 150 }, true));
+  assert.ok(edit.document, edit.error);
+  const after = await card(send);
+  const [label, footer] = after.children;
+  assert.equal(label.w, 118);
+  assert.ok(label.h > before.children[0].h);
+  assert.equal(after.h, label.h + footer.h + 36);
+  const reopen = start(t);
+  await reopen({ op: 'open', document: edit.document });
+  assert.deepEqual(await card(reopen), after);
+  const box = await reopen(call('get_bounds', { id: footer.id }));
+  assert.equal(box.result.bounds.y, label.h + 24);
+});
+
 test('Session rejects non-document tools, ambient access and writes without authorization', { skip }, async t => {
   const send = start(t);
   assert.ok((await send(call('list_pages'))).error);
   assert.ok((await send({ op: 'open', document: 'invalid' })).error);
-  assert.ok((await send({ op: 'open', document: await blank() })).result.opened);
+  assert.ok((await send({ op: 'open', document: await fixture() })).result.opened);
   const original = await send(call('list_pages'));
   for (const name of ['unknown', 'constructor', 'eval', 'render', 'import_web_page',
     'set_image_fill', 'export_image', 'switch_page', 'set_selection', 'search_web']) {

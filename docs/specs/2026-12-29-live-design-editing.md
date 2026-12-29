@@ -23,7 +23,11 @@ The runner prepares a new snapshot locally.
 The server rechecks permission, checkout and revision before it asks the runner to commit.
 The runner checks the file again at save time.
 A repeated commit with the same call identifier receives its original receipt.
-The runner retains up to two uncommitted snapshots for up to two minutes.
+The runner reserves one of two slots before preparing a write.
+If both are taken, Studio asks the agent to retry later.
+The server releases an unused proposal if the permission check fails or the request is cancelled.
+A lost commit response cannot trigger a second save through the other editor.
+Unclaimed proposals expire after two minutes.
 A restart drops these proposals. An accepted save is already on disk.
 
 The [runner test](../../src/runner/internal/serve/design_test.go) puts two edits against the same version through an in-memory service stream.
@@ -34,6 +38,9 @@ The test performs that retry explicitly. Studio does not automatically replay an
 
 Supported calls exchange results and digests instead of transferring the drawing to the server.
 The runner still reads a whole file for each call and exports a whole file for each mutation.
+Before an edit that can reflow text, the helper initializes its offline font and layout support.
+The runner returns bounded, screened messages for tool refusals.
+A refusal before any mutation keeps the editor warm.
 The desktop still uses its existing file editor.
 The [server's fallback](../../src/server/internal/mockups/design_session.go) covers tools the helper explicitly declines.
 Calling an unavailable runner or getting an uncertain result never triggers a second edit through the fallback.

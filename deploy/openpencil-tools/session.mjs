@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { measureDocumentText } from '@open-pencil/core/io/formats/raster';
 import { ALL_TOOLS, parseToolArgs } from '@open-pencil/core/tools';
 
 // Saving a drawing containing text can initialize the renderer even for
@@ -24,7 +25,7 @@ const maxRequest = maxResult + 1024;
 const io = new IORegistry(BUILTIN_IO_FORMATS);
 
 // A document capability alone is insufficient. Only these operations have been
-// reviewed for running without scripts, external assets, font loading or a host.
+// reviewed for running without scripts, external assets or a host.
 const allowed = {
   none: ['list_pages', 'get_current_page', 'get_page_tree', 'get_node', 'get_bounds', 'get_selection'],
   document: ['create_page', 'create_shape', 'delete_nodes'],
@@ -44,6 +45,7 @@ for (const [mutation, names] of Object.entries(allowed)) {
 
 let graph;
 let pending;
+let fontsReady = false;
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const invalid = { error: 'Invalid OpenPencil request.' };
 
@@ -57,7 +59,7 @@ async function open(document) {
   return { result: { opened: true } };
 }
 
-function needsFonts(name, args) {
+function editsText(name, args) {
   return (name === 'create_shape' && args.type === 'TEXT') ||
     (name === 'update_node' && ['text', 'text_direction', 'font_size', 'font_weight'].some(k => k in args));
 }
@@ -67,20 +69,23 @@ async function call({ actor, tool: name, arguments: args, canSave }) {
   if (!entry) return { error: 'unsupported' };
   if ((!graph && !pending) || typeof actor !== 'string' || !actor.trim() || !isObject(args) || typeof canSave !== 'boolean') return invalid;
   const { tool, write } = entry;
-  if (write && !canSave) return { error: 'OpenPencil edit permission required.' };
-  if (needsFonts(name, args)) return { error: 'unsupported' };
+  if (write && !canSave) return { error: 'OpenPencil edit permission required.', unchanged: true };
+  if (editsText(name, args)) return { error: 'unsupported' };
   // Validate even before looking up a layer. Upstream also validates on execute.
-  const parsed = parseToolArgs(name, tool.input, args);
+  let parsed;
+  try { parsed = parseToolArgs(name, tool.input, args); }
+  catch { return { error: 'Invalid arguments for ' + name + '.', unchanged: true }; }
   if (pending) {
     const bytes = pending;
     pending = undefined;
     graph = await readFigFile(new Blob([bytes]), { populate: 'all' });
+    fontsReady = false;
   }
   if (name === 'create_shape' && parsed.parent_id && !graph.getNode(parsed.parent_id)) {
-    return { error: 'Parent layer not found.' };
+    return { error: 'Parent layer not found.', unchanged: true };
   }
   if (name === 'delete_nodes' && parsed.ids.some(id => id === graph.rootId || graph.getNode(id)?.type === 'CANVAS')) {
-    return { error: 'A session cannot delete a page.' };
+    return { error: 'A session cannot delete a page.', unchanged: true };
   }
   // The server excludes view mutations. A fresh facade keeps each call's
   // selection and proxy cache private without accumulating inactive actors.
@@ -89,10 +94,21 @@ async function call({ actor, tool: name, arguments: args, canSave }) {
   // A tool can throw after a partial edit. Only a complete export makes this
   // graph available for another call, even if the runner has queued one.
   if (write) graph = undefined;
-  const result = await tool.execute(figma, args);
-  if (typeof result?.error === 'string') return { error: result.error.slice(0, 512) };
+  // Even a frame resize can rewrap text and move its siblings. Install the
+  // CLI's measurer once per graph, before the first edit that can affect layout.
+  if (write && name !== 'create_page' && !fontsReady) {
+    await measureDocumentText(active);
+    fontsReady = true;
+  }
+  let result;
+  try { result = await tool.execute(figma, args); }
+  catch { return { error: 'OpenPencil could not run ' + name + '.', unchanged: !write }; }
+  if (typeof result?.error === 'string') {
+    // Limit Unicode text to at most 1024 UTF-8 bytes before sending it.
+    return { error: [...result.error].slice(0, 256).join('') || 'OpenPencil refused the operation.', unchanged: !write };
+  }
   if (result === undefined || Buffer.byteLength(JSON.stringify(result)) > maxResult) {
-    return { error: 'OpenPencil tool result too large.' };
+    return { error: 'OpenPencil tool result too large.', unchanged: !write };
   }
   if (!write) return { result };
 

@@ -76,6 +76,9 @@ func TestDesignWorker(t *testing.T) {
 			continue
 		case "crash":
 			os.Exit(2)
+		case "read-error":
+			_ = writer.Encode(map[string]any{"error": "Layer missing.", "unchanged": true})
+			continue
 		case "tool-error", "unsupported":
 			_ = writer.Encode(map[string]string{"error": req.Tool})
 			continue
@@ -264,4 +267,17 @@ func TestCloseReapsWorkersAndWakesWaiters(t *testing.T) {
 	}
 	waitForPath(t, a.Home, false)
 	waitForPath(t, b.Home, false)
+}
+
+func TestReadRefusalRetainsEditor(t *testing.T) {
+	m := testManager(t)
+	before := read(t, m, "a", "same")
+	_, _, err := m.Call(t.Context(), "a", []byte("same"), "reader", "read-error", nil, false)
+	var refusal ToolError
+	if !errors.As(err, &refusal) || refusal.Error() != "Layer missing." {
+		t.Fatalf("got %v", err)
+	}
+	if read(t, m, "a", "same").Home != before.Home {
+		t.Fatal("read refusal evicted the editor")
+	}
 }

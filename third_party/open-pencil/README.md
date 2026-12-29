@@ -60,7 +60,8 @@ Omit the variable to keep the existing editor service.
 The website and operations outside the helper's supported set still need that service.
 
 The [worker](../../deploy/openpencil-tools/session.mjs) supports listing pages, inspecting layers and bounds, creating pages and shapes, editing properties, setting fill, stroke or corner radius, and deleting layers.
-Text creation, text edits, imports and rendering stay on the existing path.
+Text creation, direct text edits, imports and rendering stay on the existing path.
+The helper uses its bundled fonts and HarfBuzz when resizing frames can rewrap text.
 Each change is guarded by the version of the file that the agent read.
 A stale edit requires reading the current drawing and issuing a new operation.
 

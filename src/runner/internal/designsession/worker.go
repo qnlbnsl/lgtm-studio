@@ -17,6 +17,12 @@ import (
 const maxResult = 48 << 10 // Same as OpenPencil's tool adapter.
 var errProtocol = errors.New("invalid design worker response")
 
+// ToolError is a bounded editor refusal. The runner screens its text before
+// returning it to the agent. Process and protocol errors remain private.
+type ToolError string
+
+func (e ToolError) Error() string { return string(e) }
+
 type worker struct {
 	key       string
 	cmd       *exec.Cmd
@@ -26,9 +32,10 @@ type worker struct {
 }
 
 type response struct {
-	Result   json.RawMessage `json:"result"`
-	Document []byte          `json:"document"`
-	Error    string          `json:"error"`
+	Result    json.RawMessage `json:"result"`
+	Document  []byte          `json:"document"`
+	Error     string          `json:"error"`
+	Unchanged bool            `json:"unchanged"`
 }
 
 func startWorker(command []string, key string) (*worker, error) {
@@ -132,9 +139,12 @@ func (w *worker) receive(toolCall, canSave bool) (response, error) {
 		if toolCall && reply.Error == "unsupported" {
 			return response{}, ErrUnsupported
 		}
-		return response{}, errors.New(reply.Error)
+		if toolCall {
+			return reply, ToolError(reply.Error)
+		}
+		return response{}, errProtocol
 	}
-	if reply.Result == nil {
+	if reply.Result == nil || reply.Unchanged {
 		return response{}, errProtocol
 	}
 	return reply, nil

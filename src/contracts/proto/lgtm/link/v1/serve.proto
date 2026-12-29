@@ -157,7 +157,10 @@ message MachineCall {
     TerminalView terminal_view = 50;
     PrepareDesign prepare_design = 51;
     CommitDesign commit_design = 52;
-    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 53
+    // Release this exact proposal without touching the file. A separate call keeps
+    // a runner that lacks this operation from treating a discard as a save.
+    CommitDesign discard_design = 53;
+    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
     // to 59 stay free for other work.
     ArchitectureCall architecture = 60;
   }
@@ -250,6 +253,8 @@ message CallReply {
     lgtm.v1.ReportTerminalViewResponse terminal_view = 50;
     PreparedDesign prepare_design = 51;
     WriteFileReply commit_design = 52;
+    // The proposal was discarded or already gone.
+    EntryDone discard_design = 53;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -1403,6 +1408,8 @@ message PreparedDesign {
   // A short-lived, single-use reference to the proposed snapshot.
   string token = 3;
   bytes updated_sha256 = 4;
+  // A screened tool refusal of at most 1024 bytes. It accompanies only the base digest.
+  string tool_error = 5;
 }
 
 // CommitDesign is a changing call. The server rechecks authority before sending it.

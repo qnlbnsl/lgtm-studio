@@ -33,6 +33,7 @@ const pencilResultLimit = 48 << 10
 var (
 	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	errEditorWait        = errors.New("The call timed out waiting for a free OpenPencil slot. The editor did not run it.")
+	errDesignBusy        = errors.New("The runner is busy. No changes were saved. Read the drawing again and retry shortly.")
 	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
 	errPencilChanged     = store.NewDomainError("The design file changed since you read it.")
 )
@@ -77,8 +78,12 @@ func pencilInput(req *linkv1.OpenPencilRequest) (openPencilInput, error) {
 }
 
 func pencilRefusal(err error) (*linkv1.CallToolResponse, error) {
+	kind := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST
+	if errors.Is(err, errDesignBusy) {
+		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER
+	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-		Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error(),
+		Kind: kind, Sentence: err.Error(),
 	}}}, nil
 }
 
@@ -127,7 +132,7 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 			lockFile = design.name
 		}
 	}
-	out, err := outsideDesign(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
+	out, err := outsideDesignWithCleanup(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
 		var output pencilOutput
 		if extension == ".fig" {
 			prepared, err := s.prepareDesign(ctx, c.place, design.name, in, req.GetBaseSha256())
@@ -162,7 +167,11 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		answer.ResultJson = string(result)
 		output.answer, output.updated = answer, updated
 		return output, nil
-	}, lockFile)
+	}, lockFile, func(out *pencilOutput) {
+		if out.commit != nil {
+			s.discardDesign(ctx, c.place, out.commit)
+		}
+	})
 	if err != nil {
 		var rpc *connect.Error
 		if errors.As(err, &rpc) {
@@ -186,7 +195,7 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		var digest []byte
 		var status int
 		if out.commit != nil {
-			digest, status = s.commitDesign(ctx, c.place, id, out.commit)
+			digest, status = s.commitDesign(ctx, c.place, id, out)
 		} else {
 			digest, status = s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
 		}
@@ -197,6 +206,8 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 				return reply, publishDesignSave(tx, target{repositoryID: c.repositoryID})
 			case http.StatusPreconditionFailed:
 				return pencilRefusal(errPencilChanged)
+			case http.StatusTooManyRequests:
+				return pencilRefusal(errDesignBusy)
 			case http.StatusForbidden:
 				return pencilRefusal(errors.New("The design file is read-only."))
 			default:

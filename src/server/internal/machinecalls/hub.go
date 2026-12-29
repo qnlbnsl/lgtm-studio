@@ -342,7 +342,7 @@ func (h *Hub) Call(ctx context.Context, machineID string, req Request) (Result, 
 	if call.GetGitRemote() != nil && !c.gitRemote {
 		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support Git remote operations."))
 	}
-	if (call.GetPrepareDesign() != nil || call.GetCommitDesign() != nil) && !c.designSession {
+	if (call.GetPrepareDesign() != nil || call.GetCommitDesign() != nil || call.GetDiscardDesign() != nil) && !c.designSession {
 		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support design sessions."))
 	}
 	if call.GetCallId() == "" {

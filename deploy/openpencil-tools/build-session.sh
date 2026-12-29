@@ -22,6 +22,10 @@ else
     build_helper session openpencil-worker
 fi
 cp -R packages/core/assets "$out/"
+# HarfBuzz locates the shaping binary beside its bundled import.
+hb=$(node -p 'require("node:path").dirname(require.resolve("harfbuzzjs",{paths:["./packages/core"]}))')
+cp "$hb/harfbuzz.wasm" "$out/"
+cp "$hb/../LICENSE" "$out/HarfBuzzJS-LICENSE"
 cp packages/canvaskit/LICENSE "$out/CanvasKit-LICENSE"
 cp packages/canvaskit/dist/THIRD-PARTY-NOTICES.md "$out/CanvasKit-NOTICES.md"
 cp packages/canvaskit/dist/canvaskit.wasm packages/taffy/dist/taffy.wasm dist/THIRD-PARTY-NOTICES.md "$out/"

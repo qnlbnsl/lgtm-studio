@@ -9,6 +9,9 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 
@@ -40,7 +43,10 @@ func (s *Service) prepareDesign(ctx context.Context, p place, name string, in op
 	}})
 	if err != nil {
 		// A replacement stream can drop the capability before dispatch.
-		if connect.CodeOf(err) == connect.CodeUnimplemented {
+		switch connect.CodeOf(err) {
+		case connect.CodeResourceExhausted:
+			return nil, errDesignBusy
+		case connect.CodeUnimplemented:
 			return nil, nil
 		}
 		return nil, publicError(err)
@@ -52,6 +58,8 @@ func (s *Service) prepareDesign(ctx context.Context, p place, name string, in op
 		switch failure.Kind {
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
 			return nil, nil
+		case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
+			return nil, errDesignBusy
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED:
 			return nil, errPencilChanged
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
@@ -61,11 +69,21 @@ func (s *Service) prepareDesign(ctx context.Context, p place, name string, in op
 		}
 	}
 	prepared := result.Reply.GetPrepareDesign()
-	if len(prepared.GetBaseSha256()) != sha256.Size || len(prepared.ResultJson) > pencilResultLimit || !json.Valid([]byte(prepared.ResultJson)) {
+	if len(prepared.GetBaseSha256()) != sha256.Size {
 		return nil, errMachineReply
 	}
 	if in.CanSave && !bytes.Equal(prepared.BaseSha256, request.BaseSha256) {
 		return nil, errPencilChanged
+	}
+	if detail := prepared.ToolError; detail != "" {
+		if prepared.Token != "" || len(prepared.UpdatedSha256) != 0 || prepared.ResultJson != "" ||
+			len(detail) > 1024 || !utf8.ValidString(detail) || strings.TrimSpace(detail) == "" || strings.ContainsRune(detail, 0) {
+			return nil, errMachineReply
+		}
+		return nil, errors.New(detail)
+	}
+	if len(prepared.ResultJson) > pencilResultLimit || !json.Valid([]byte(prepared.ResultJson)) {
+		return nil, errMachineReply
 	}
 	out := &pencilOutput{answer: &linkv1.OpenPencilResult{
 		ResultJson: prepared.ResultJson, Sha256: hex.EncodeToString(prepared.BaseSha256),
@@ -83,12 +101,31 @@ func (s *Service) prepareDesign(ctx context.Context, p place, name string, in op
 }
 
 // Only the final, reauthorized step may spend the runner's proposal token.
-func (s *Service) commitDesign(ctx context.Context, p place, id string, proposal *linkv1.CommitDesign) ([]byte, int) {
+func (s *Service) commitDesign(ctx context.Context, p place, id string, out *pencilOutput) ([]byte, int) {
 	if ctx.Err() != nil {
 		return nil, http.StatusBadGateway
 	}
+	// A transport failure can leave the commit in flight. Disarm cleanup
+	// before dispatch so a discard can never race that write.
+	proposal := out.commit
+	out.commit = nil
 	result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{
 		CallId: id, Changes: true, Kind: &linkv1.MachineCall_CommitDesign{CommitDesign: proposal},
 	}})
+	// Both limits are checked before execution, so the proposal is unused.
+	if connect.CodeOf(err) == connect.CodeResourceExhausted || (err == nil && result.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY) {
+		out.commit = proposal
+		return nil, http.StatusTooManyRequests
+	}
 	return designSaveResult(result, err, result.Reply.GetCommitDesign().GetSha256(), proposal.UpdatedSha256)
+}
+
+// A cancelled request still releases its proposal. If the runner is offline,
+// its expiry timer frees the slot. This separate call cannot write the file.
+func (s *Service) discardDesign(ctx context.Context, p place, proposal *linkv1.CommitDesign) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_, _ = s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{
+		Kind: &linkv1.MachineCall_DiscardDesign{DiscardDesign: proposal},
+	}})
 }

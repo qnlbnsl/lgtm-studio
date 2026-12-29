@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,10 @@ type testEditor struct{}
 
 func (testEditor) Call(_ context.Context, key string, data []byte, actor, tool string, args json.RawMessage, save bool) (json.RawMessage, []byte, error) {
 	switch tool {
+	case "invalid":
+		return nil, nil, designsession.ToolError("Unknown layer: private" + strings.Repeat("界", 340))
+	case "internal":
+		return nil, nil, errors.New("path to worker binary")
 	case "unsupported":
 		return nil, nil, designsession.ErrUnsupported
 	case "read":
@@ -52,6 +57,12 @@ func (s designStream) prepare(n int, actor, tool, args string, base []byte) *lin
 func (s designStream) commit(n int, actor string, p *linkv1.PreparedDesign) *linkv1.CallReply {
 	s.t.Helper()
 	return s.call(n, &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitDesign{CommitDesign: &linkv1.CommitDesign{
+		Path: "team.fig", Actor: actor, Token: p.Token, BaseSha256: p.BaseSha256, UpdatedSha256: p.UpdatedSha256,
+	}}})
+}
+func (s designStream) discard(n int, actor string, p *linkv1.PreparedDesign) *linkv1.CallReply {
+	s.t.Helper()
+	return s.call(n, &linkv1.MachineCall{Kind: &linkv1.MachineCall_DiscardDesign{DiscardDesign: &linkv1.CommitDesign{
 		Path: "team.fig", Actor: actor, Token: p.Token, BaseSha256: p.BaseSha256, UpdatedSha256: p.UpdatedSha256,
 	}}})
 }
@@ -109,6 +120,79 @@ func TestDesignProposalGuard(t *testing.T) {
 	}
 	if r := s.commit(10, "B", p); r.GetError() == nil {
 		t.Fatal("token could be reused under a new call ID")
+	}
+}
+
+func TestDesignProposalDiscard(t *testing.T) {
+	t.Parallel()
+	f, root := startWithOptions(t, Options{Designs: testEditor{}})
+	s := designStream{f, root, t}
+	s.replace([]byte("owner"))
+	base := sha(s.bytes())
+	a := s.prepare(1, "A", "write", "{}", base).GetPrepareDesign()
+	b := s.prepare(2, "B", "write", "{}", base).GetPrepareDesign()
+	if a.GetToken() == "" || b.GetToken() == "" {
+		t.Fatal("Could not stage two edits")
+	}
+	if r := s.discard(3, "B", a); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+		t.Fatal("Another actor could discard the proposal", r)
+	}
+	mismatch := &linkv1.PreparedDesign{Token: a.Token, BaseSha256: base, UpdatedSha256: b.UpdatedSha256}
+	if r := s.discard(4, "A", mismatch); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+		t.Fatal("A mismatched digest could discard the proposal", r)
+	}
+	// A full queue must refuse before running even an unsupported edit.
+	if r := s.prepare(5, "C", "unsupported", "{}", base); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY {
+		t.Fatal(r)
+	}
+	if r := s.prepare(6, "C", "read", "{}", nil); r.GetPrepareDesign() == nil {
+		t.Fatal("Outstanding edits blocked inspection", r)
+	}
+	for n := 7; n <= 8; n++ {
+		if r := s.discard(n, "A", a); r.GetDiscardDesign() == nil {
+			t.Fatal("Discard was not idempotent", r)
+		}
+	}
+	if r := s.commit(9, "A", a); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED || string(s.bytes()) != "owner" {
+		t.Fatal("Discarded edit reached disk", r)
+	}
+	if r := s.prepare(10, "C", "write", "{}", base); r.GetPrepareDesign().GetToken() == "" {
+		t.Fatal("Discard did not free a slot", r)
+	}
+	if r := s.commit(11, "B", b); r.GetCommitDesign() == nil || string(s.bytes()) != "ownerB" {
+		t.Fatal("Discard interfered with another edit", r)
+	}
+}
+
+func TestDesignProposalToolErrors(t *testing.T) {
+	t.Parallel()
+	f, root := startWithOptions(t, Options{Designs: testEditor{}, Screen: func(data []byte) ([]byte, error) {
+		return bytes.ReplaceAll(data, []byte("private"), []byte("masked")), nil
+	}})
+	s := designStream{f, root, t}
+	s.replace([]byte("owner"))
+	base := sha(s.bytes())
+	want := "Unknown layer: masked"
+	want += strings.Repeat("界", (1024-len(want))/3)
+	for n := 1; n <= 3; n++ {
+		p := s.prepare(n, "A", "invalid", "{}", base).GetPrepareDesign()
+		if p.GetToolError() != want || p.ResultJson != "" || p.Token != "" || p.UpdatedSha256 != nil || !bytes.Equal(p.BaseSha256, base) {
+			t.Fatal("Tool refusal was not screened and bounded", p)
+		}
+	}
+	if r := s.prepare(4, "A", "internal", "{}", base); r.GetError() == nil || strings.Contains(r.GetError().Detail, "worker binary") {
+		t.Fatal("Worker failure leaked diagnostics", r)
+	}
+	if r := s.prepare(5, "A", "unsupported", "{}", base); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal(r)
+	}
+	if r := s.prepare(6, "A", "read", "{}", base); r.GetPrepareDesign() == nil {
+		t.Fatal(r)
+	}
+	for n := 7; n <= 8; n++ {
+		if r := s.prepare(n, "A", "write", "{}", base); r.GetPrepareDesign().GetToken() == "" {
+			t.Fatal("Non-mutating operations leaked slots", r)
+		}
 	}
 }
 

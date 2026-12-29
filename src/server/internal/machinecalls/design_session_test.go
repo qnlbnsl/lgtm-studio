@@ -39,7 +39,8 @@ func TestDesignSessionFollowsReadyStream(t *testing.T) {
 		t.Fatal("A new stream inherited an old capability.")
 	}
 	commit := &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitDesign{CommitDesign: &linkv1.CommitDesign{}}}
-	for _, call := range []*linkv1.MachineCall{prepare, commit} {
+	discard := &linkv1.MachineCall{Kind: &linkv1.MachineCall_DiscardDesign{DiscardDesign: &linkv1.CommitDesign{}}}
+	for _, call := range []*linkv1.MachineCall{prepare, commit, discard} {
 		if _, err := hub.Call(ctx, "m1", Request{Call: call}); connect.CodeOf(err) != connect.CodeUnimplemented {
 			t.Fatalf("An unconfigured runner received %T: %v", call.Kind, err)
 		}

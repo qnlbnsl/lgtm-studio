@@ -375,6 +375,7 @@ message lgtm.link.v1.MachineCall
   50 terminal_view lgtm.link.v1.TerminalView oneof=kind
   51 prepare_design lgtm.link.v1.PrepareDesign oneof=kind
   52 commit_design lgtm.link.v1.CommitDesign oneof=kind
+  53 discard_design lgtm.link.v1.CommitDesign oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   reserved 34-34
   reserved stat_map
@@ -422,6 +423,7 @@ message lgtm.link.v1.CallReply
   50 terminal_view lgtm.v1.ReportTerminalViewResponse oneof=result
   51 prepare_design lgtm.link.v1.PreparedDesign oneof=result
   52 commit_design lgtm.link.v1.WriteFileReply oneof=result
+  53 discard_design lgtm.link.v1.EntryDone oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   reserved 34-34
   reserved stat_map
@@ -1225,6 +1227,7 @@ message lgtm.link.v1.PreparedDesign
   2 base_sha256 bytes
   3 token string
   4 updated_sha256 bytes
+  5 tool_error string
 message lgtm.link.v1.CommitDesign
   1 path string
   2 actor string

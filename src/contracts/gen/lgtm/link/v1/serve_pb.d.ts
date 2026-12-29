@@ -550,7 +550,16 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "commitDesign";
   } | {
     /**
-     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 53
+     * Release this exact proposal without touching the file. A separate call keeps
+     * a runner that lacks this operation from treating a discard as a save.
+     *
+     * @generated from field: lgtm.link.v1.CommitDesign discard_design = 53;
+     */
+    value: CommitDesign;
+    case: "discardDesign";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
      * to 59 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
@@ -908,6 +917,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: WriteFileReply;
     case: "commitDesign";
+  } | {
+    /**
+     * The proposal was discarded or already gone.
+     *
+     * @generated from field: lgtm.link.v1.EntryDone discard_design = 53;
+     */
+    value: EntryDone;
+    case: "discardDesign";
   } | {
     /**
      * The result of the Architecture call.
@@ -4200,6 +4217,13 @@ export declare type PreparedDesign = Message<"lgtm.link.v1.PreparedDesign"> & {
    * @generated from field: bytes updated_sha256 = 4;
    */
   updatedSha256: Uint8Array;
+
+  /**
+   * A screened tool refusal of at most 1024 bytes. It accompanies only the base digest.
+   *
+   * @generated from field: string tool_error = 5;
+   */
+  toolError: string;
 };
 
 /**

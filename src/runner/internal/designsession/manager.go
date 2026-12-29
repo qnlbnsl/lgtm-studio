@@ -127,8 +127,10 @@ func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, 
 	case m.ctx.Err() != nil:
 		err = errClosed
 	}
-	// Unsupported tools are declined before dispatch, with no state change.
-	if errors.Is(err, ErrUnsupported) {
+	// Retain the editor only after a definite refusal with no mutation.
+	// Cancellation and malformed replies always discard it.
+	var refusal ToolError
+	if errors.Is(err, ErrUnsupported) || (reply.Unchanged && errors.As(err, &refusal)) {
 		s.digest = digest
 		return nil, nil, err
 	}
