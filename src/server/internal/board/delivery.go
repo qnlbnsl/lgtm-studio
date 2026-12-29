@@ -192,10 +192,13 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 	// submission. Identify the actual launch, never the agent alone.
 	if p.Import && target.Role == "reviewer" && task == "" {
 		var number, submission int
-		var title string
-		err := tx.QueryRow(ctx, `SELECT s.number,r.submission,s.name FROM import_reviews r
-            JOIN sprints s ON s.id=r.sprint_id WHERE r.worker_id=$1 AND s.project_id=$2`, recipient, p.ID).Scan(&number, &submission, &title)
+		err := tx.QueryRow(ctx, `SELECT s.number,r.submission FROM import_reviews r
+            JOIN sprints s ON s.id=r.sprint_id WHERE r.worker_id=$1 AND s.project_id=$2`, recipient, p.ID).Scan(&number, &submission)
 		if err == nil {
+			title, err := importTitle(ctx, tx, p.ID, number)
+			if err != nil {
+				return err
+			}
 			brief = fmt.Sprintf("Verify deliverable %d. %s, submission %d. Review start %s.", number, title, submission, start)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err

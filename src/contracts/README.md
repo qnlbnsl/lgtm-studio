@@ -541,8 +541,10 @@ The rules are the same in every deployment mode.
 
 On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number and short title of each deliverable.
 Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
+Editing the requirement or renaming the sprint leaves the deliverable title unchanged.
 An amendment names the original deliverable and keeps its own statement number for the decision.
 A request to use the same vendor for an import review names the submitted sprint and its statement.
+If one team submits several deliverables, the request and the reviewer select the lowest number in Verify.
 
 Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
 A review has one row per sprint, even when another reviewer must take over.

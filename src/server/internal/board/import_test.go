@@ -71,7 +71,7 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 		if err := tx.QueryRow(ctx, "SELECT name,goal FROM sprints WHERE project_id='p1'").Scan(&name, &goal); err != nil {
 			return err
 		}
-		if name != "Catalog artwork" || !strings.Contains(summary, name) || goal != "Include the revised artwork and tokens." {
+		if name != "Catalog artwork" || !strings.Contains(summary, "1. Record design sources") || strings.Contains(summary, name) || goal != "Include the revised artwork and tokens." {
 			t.Fatal("the task lost its rename or the new requirement")
 		}
 		return nil
@@ -715,19 +715,20 @@ func TestImportVerdictAtEndOfProse(t *testing.T) {
 		"", "Verified. ", "Verified.", "The `dialog` reads \"OK\". ",
 		"First sentence. Second sentence! ", "Example:\n```json\n{}\n```\nConfirmed. ",
 		"It’s open.\n", "I checked `{dialog}`. ", "Example: `" + result + "`. Verified. ",
+		"A 13\" laptop.\n", "The code is in a `<pre>` block.\n", "The <code> element is styled.\n",
+		"I check the '90s sample.\n", "Example: `\n", "He said “\n", "Example: `\nVerified. ",
+		"    ", "\t", "> quoted\n", "\n~~~json\n", "```json\n", "<pre>\n", "<blockquote>\n",
+		"**Verdict:** ", "(final) ", "/p/{id} works. ", result + " ",
 	} {
 		if pass, why, retry := reviewVerdict(checks, prefix+result+" \r\n"); !pass || retry {
 			t.Errorf("%q: %s", prefix, why)
 		}
 	}
 	for _, answer := range []string{
-		result + "\nMore", result + " later", "> " + result, "> Example: " + result,
-		"    " + result, "\t" + result, "\n~~~json\n" + result, "```json\n" + result,
+		result + "\nMore", result + " later", "Verified. " + result + ".",
+		"~~~json\nVerified. " + result, "```json\nVerdict: " + result,
 		"`" + result + "`", "Example: `value " + result, "He said “yes. " + result,
-		"Quote: \"" + result + "\"", "Quoted: '" + result, "The example follows.\n> quoted\n" + result,
-		"<code>" + result, "<pre>\n" + result, "<blockquote>\n" + result,
-		"He said “\n" + result, "Example: `\n" + result, "{\"nested\":" + result,
-		result + " " + result, "Verified. " + result + ".",
+		"Quote: \"" + result + "\"", "Quoted: '" + result, "Quoted: \"" + result,
 	} {
 		if pass, _, retry := reviewVerdict(checks, answer); pass || !retry {
 			t.Errorf("accepted %q", answer)

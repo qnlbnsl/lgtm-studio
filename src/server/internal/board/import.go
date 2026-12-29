@@ -216,17 +216,17 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 		return "", importProblem("An import needs between 1 and 128 deliverables.")
 	}
 	sort.Ints(numbers)
-	proposal, err := importProposal(ctx, tx, p.ID)
+	deliverables, err := ImportDeliverables(ctx, tx, p.ID)
 	if err != nil {
 		return "", err
 	}
-	rows, err := tx.Query(ctx, "SELECT number,id,name,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
+	rows, err := tx.Query(ctx, "SELECT number,id,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
 	if err != nil {
 		return "", err
 	}
 	type slot struct {
-		Number                int
-		ID, Name, Goal, Phase string
+		Number          int
+		ID, Goal, Phase string
 	}
 	existing, err := pgx.CollectRows(rows, pgx.RowToStructByPos[slot])
 	if err != nil {
@@ -248,13 +248,12 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 	for _, n := range numbers {
 		item := items[n]
 		current, found := slots[n]
-		name := current.Name
+		name := deliverables[uint32(n)].Title
 		refs := links[n]
 		if len(refs) == 0 {
 			refs = []int32{int32(n)}
 		}
 		if !found {
-			name = importTaskTitle(proposal, n, item.Text)
 			id, err := store.NewID()
 			if err != nil {
 				return "", err
@@ -629,8 +628,9 @@ func ImportDeliverables(ctx context.Context, q querier, project string) (map[uin
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT e.number,e.text,coalesce(s.name,'') FROM end_result_statements e
- LEFT JOIN sprints s ON s.project_id=e.project_id AND s.number=e.number
+	rows, err := q.Query(ctx, `SELECT e.number,coalesce((SELECT w.text FROM end_result_wordings w
+ WHERE w.project_id=e.project_id AND w.number=e.number ORDER BY w.revision LIMIT 1),e.text)
+ FROM end_result_statements e
  WHERE e.project_id=$1 AND (NOT e.exclusion OR e.dropped_by_owner) ORDER BY e.number`, project)
 	if err != nil {
 		return nil, err
@@ -640,16 +640,25 @@ func ImportDeliverables(ctx context.Context, q querier, project string) (map[uin
 	for rows.Next() {
 		var n int
 		var text, name string
-		if err := rows.Scan(&n, &text, &name); err != nil {
+		if err := rows.Scan(&n, &text); err != nil {
 			return nil, err
 		}
 		target := n
 		if original := items[uint32(amendmentTarget(text))]; original != nil {
 			target, name = int(original.Number), original.Title
-		} else if name == "" {
+		} else {
 			name = importTaskTitle(proposal, n, text)
 		}
 		items[uint32(n)] = &linkv1.ImportDeliverable{Statement: uint32(n), Number: uint32(target), Title: name}
 	}
 	return items, rows.Err()
+}
+
+// The sprint can be renamed independently of its deliverable.
+func importTitle(ctx context.Context, q querier, project string, number int) (string, error) {
+	items, err := ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	return items[uint32(number)].GetTitle(), nil
 }

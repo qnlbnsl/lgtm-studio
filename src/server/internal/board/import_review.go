@@ -21,24 +21,24 @@ import (
 // ImportReview matches only a project lead reviewing its own submitted team.
 // The starter cannot supply the acceptance criteria or the review instructions.
 type ImportReview struct {
-	Sprint, Brief, Previous, Label string
-	Submission                     int
-	Scope                          [32]byte
+	Sprint, Brief, Previous, Label, Work string
+	Number                               int32
+	Submission                           int
+	Scope                                [32]byte
 }
 
 func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string) (ImportReview, error) {
 	var r ImportReview
-	var project, goal, evidence, name string
-	var number int
+	var project, importID, goal, evidence string
 	var busy bool
 	err := tx.QueryRow(ctx, `
- SELECT s.id,s.project_id,s.goal,s.number,s.name,o.number,o.text,coalesce(s.repair_reviewer_id,''),EXISTS(SELECT 1 FROM import_reviews r JOIN agents a ON a.id=r.worker_id
+ SELECT s.id,s.project_id,p.import_request_id,s.goal,s.number,o.number,o.text,coalesce(s.repair_reviewer_id,''),EXISTS(SELECT 1 FROM import_reviews r JOIN agents a ON a.id=r.worker_id
  WHERE r.sprint_id=s.id AND a.state NOT IN ('stopped','failed'))
  FROM projects p JOIN teams t ON t.project_id=p.id
  JOIN sprints s ON s.project_id=p.id AND s.id=ANY(t.sprint_ids)
  JOIN sprint_outputs o ON o.sprint_id=s.id AND o.number=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')
  WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
- AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived`, lead, subject).Scan(&r.Sprint, &project, &goal, &number, &name, &r.Submission, &evidence, &r.Previous, &busy)
+ AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived ORDER BY s.number LIMIT 1`, lead, subject).Scan(&r.Sprint, &project, &importID, &goal, &r.Number, &r.Submission, &evidence, &r.Previous, &busy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A generic reviewer cannot apply an import verdict. Do not spend a
 		// review turn on a team whose assigned deliverable already passed.
@@ -70,7 +70,11 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	if err != nil {
 		return ImportReview{}, err
 	}
-	r.Label = fmt.Sprintf("%d. %s", number, name)
+	title, err := importTitle(ctx, tx, project, int(r.Number))
+	if err != nil {
+		return r, err
+	}
+	r.Label = fmt.Sprintf("%d. %s", r.Number, title)
 	var waiting int
 	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT waiting FROM import_browser_waits WHERE sprint_id=$1 AND submission=$2),0)", r.Sprint, r.Submission).Scan(&waiting); err != nil {
 		return r, err
@@ -91,6 +95,10 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	}
 	var records strings.Builder
 	r.Scope, err = snapshotWithEvidence(ctx, tx, project, r.Sprint, checks, exclusions, &records)
+	if err != nil {
+		return r, err
+	}
+	r.Work, err = workVersion(importID, r.Sprint, r.Submission, goal, evidence, r.Scope)
 	if err != nil {
 		return r, err
 	}
@@ -487,6 +495,10 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			return true, nil
 		}
 		team, err := sprintTeam(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		sprint.Name, err = importTitle(ctx, tx, p.ID, sprint.Number)
 		if err != nil {
 			return false, err
 		}

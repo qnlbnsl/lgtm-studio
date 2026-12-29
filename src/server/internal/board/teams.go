@@ -233,6 +233,10 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 	}
 	var head strings.Builder
 	if importing {
+		sprint.Name, err = importTitle(ctx, q, sprint.ProjectID, sprint.Number)
+		if err != nil {
+			return "", err
+		}
 		open, err := importOpenTasks(ctx, q, sprint.ID, "", 4096)
 		if err != nil {
 			return "", err
