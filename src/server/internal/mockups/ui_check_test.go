@@ -78,6 +78,21 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if v := check(); !v.VisualOk || v.InteractionOk || v.PlacementOk || len(v.Problems) != 2 {
 		t.Fatal("independent checks", v)
 	}
+	// Three measures leave the region to a lead, and a lead may correct an explained defect.
+	r.Scores = &pb.UiScores{Ssim: 1, Pixelmatch: 1, Local: 1}
+	if check().Entries[0].Verdict != pb.UiVerdict_UI_VERDICT_REVIEW {
+		t.Fatal("three flags need review")
+	}
+	decide(pb.UiVerdict_UI_VERDICT_DEFECT, "The text is one pixel lower.", true)
+	if check().VisualOk {
+		t.Fatal("a defect passed")
+	}
+	decide(pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, " ", false)
+	decide(pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, "One pixel lower is a known limit.", true)
+	if !check().VisualOk {
+		t.Fatal("the corrected verdict is lost")
+	}
+	decide(pb.UiVerdict_UI_VERDICT_DEFECT, "Again.", false)
 	r.Scores = &pb.UiScores{Ssim: 1, Tolerant: 1, Pixelmatch: 1, Local: 1}
 	for i := 0; i <= 3; i++ {
 		r.X = i
@@ -88,6 +103,7 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 		decide(pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, "Clock", false)
 		decide(pb.UiVerdict_UI_VERDICT_OVERRIDE, "Clock", false)
 		decide(pb.UiVerdict_UI_VERDICT_DEFECT, "The clock differs.", true)
+		decide(pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, "All four measures found it.", false)
 		if int(check().Entries[0].Rounds) != i {
 			t.Fatal("rerun counted as a fix")
 		}

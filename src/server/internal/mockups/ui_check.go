@@ -187,6 +187,12 @@ func shrink(src image.Image, w, h int) image.Image {
 	return dst
 }
 
+// flaggedByAll tells whether all four measures mark a region. Only then the
+// comparison itself calls it a defect. A lead decides every other region.
+func flaggedByAll(s *pb.UiScores) bool {
+	return s.GetTolerant() > 0 && s.GetPixelmatch() > 0 && s.GetSsim() > 0 && s.GetLocal() > 0
+}
+
 func (r uiRegion) evidence() (string, string, string, error) {
 	if len(r.Element) == 0 || len(r.Element) > 512 || strings.ContainsRune(r.Element, 0) || r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X > 4096 || r.Y > 16384 || r.W > 4096 || r.H > 16384 || r.Scores == nil {
 		return "", "", "", errMachineReply
@@ -204,7 +210,7 @@ func (r uiRegion) evidence() (string, string, string, error) {
 		return "", "", "", errMachineReply
 	}
 	verdict := "review"
-	if count == 4 {
+	if flaggedByAll(r.Scores) {
 		verdict = "defect"
 	}
 	scores, err := json.Marshal(r.Scores)
@@ -441,7 +447,7 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	if len(req.EvidenceHash) != 64 || reason == "" || len(reason) > 1024 || strings.ContainsRune(reason, 0) {
 		return toolRefusal(errInvalid)
 	}
-	rows, err := tx.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,r.rounds,e.verdict,e.reason
+	rows, err := tx.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,r.rounds,e.verdict,e.reason,e.scores
  FROM ui_regions r JOIN ui_evidence e ON r.repository_id=e.repository_id AND r.evidence_hash=e.evidence_hash
  JOIN ui_items i ON i.repository_id=r.repository_id AND i.item_key=r.item_key
  WHERE r.repository_id=$1 AND r.evidence_hash=$2 AND i.checked AND i.inventory_project=$3`, repo, req.EvidenceHash, project)
@@ -450,12 +456,12 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	}
 	keys := map[string]bool{}
 	var count uint32
-	var verdict, oldReason string
+	var verdict, oldReason, scores string
 	rounds := 3
 	for rows.Next() {
 		var key, cell, source string
 		var n int
-		if err = rows.Scan(&key, &cell, &source, &n, &verdict, &oldReason); err != nil {
+		if err = rows.Scan(&key, &cell, &source, &n, &verdict, &oldReason, &scores); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -476,7 +482,13 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	next := ""
 	switch req.Verdict {
 	case pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE:
-		if verdict == "review" {
+		// Any lead of the import may correct an explained defect, because the team that
+		// wrote it may be gone. A defect that all measures found stays.
+		var measured pb.UiScores
+		if err = json.Unmarshal([]byte(scores), &measured); err != nil {
+			return nil, err
+		}
+		if verdict == "review" || verdict == "defect" && !flaggedByAll(&measured) {
 			next = "false_positive"
 		}
 	case pb.UiVerdict_UI_VERDICT_DEFECT:
