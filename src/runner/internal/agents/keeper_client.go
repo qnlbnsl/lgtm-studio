@@ -87,6 +87,9 @@ type keeperLink struct {
 	handover chan struct{}
 	resuming bool
 	handed   *string
+	// stopHanded says that a stop arrived before the keeper's held end or session was read. A session
+	// that follows is not resumed.
+	stopHanded bool
 	// heldEnd says that the keeper had let go of the lease when this client attached it in its
 	// recovery: its agent's group was gone, and the keeper held the end for a client.
 	heldEnd bool
@@ -1363,11 +1366,13 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
-		accepted := stop && sure && link.handed != nil && allowed(canStart)
-		if accepted {
-			// The old keeper is gone and no new one started. The agent ends here, so that it never
-			// launches again, for example with a sign-in that the owner just removed.
-			l.stopHandover(reasonStopped)
+		if stop && sure {
+			return r.stopDuringHandoverLocked(l, link, command, canStart), true
+		}
+		if stop && link.handed == nil && !link.resuming && !link.heldEnd {
+			// The older keeper still runs the agent, and an unsent draft can hold the handover without
+			// an end. The keeper does not know that it may refuse, so the server asks again.
+			return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionFailed, nil }), true
 		}
 		// The command waits until a keeper of the current build holds the session, and then takes
 		// the path of any command.
@@ -1376,15 +1381,6 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 			case <-wait:
 			case <-ctx.Done():
 				return actionFailed, ctx.Err()
-			}
-			if accepted {
-				// The stop took effect here. It answers with the end that it caused, whatever the time is now.
-				r.mu.Lock()
-				released := l.release != nil
-				r.mu.Unlock()
-				if released {
-					return actionDone, r.waitLeadRelease(ctx, l)
-				}
 			}
 			run, err := r.Admit(cmd, canStart)
 			if err != nil {
@@ -1455,6 +1451,56 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		}
 		return outcome, nil
 	}), true
+}
+
+// stopDuringHandoverLocked ends an agent whose handover runs. It never waits for the handover, whose
+// idle moment may never come while the terminal holds an unsent draft (issue 2533). A keeper that
+// runs the agent gets the stop at once. Between two keepers, the preparation of the next one ends, and
+// with it the installation of a development tool. The command is answered after the release that the
+// stop caused. Runner.mu is held.
+func (r *Runner) stopDuringHandoverLocked(l *lead, link *keeperLink, command *keeperv1.AgentCommand, canStart func() bool) action {
+	if !link.took(command.GetCommandId()) && !allowed(canStart) {
+		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionExpired, nil })
+	}
+	var answer <-chan linkv1.CommandOutcome
+	switch {
+	case link.handed == nil && link.heldEnd:
+		// The agent's group is gone, and the keeper's next frame is its end or its session. An end
+		// keeps its own reason, and handedOver ends the agent instead of resuming the session.
+		link.stopHanded = true
+	case link.handed == nil && link.alive():
+		l.stopHandover(reasonStopped)
+		answer = link.send(command)
+	default:
+		// The old keeper is gone and no new one started. The agent ends here, so that it never
+		// launches again, for example with a sign-in that the owner just removed.
+		l.stopHandover(reasonStopped)
+	}
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		for {
+			r.mu.Lock()
+			released, current := l.release != nil, l.keeper
+			wait := current.waitHandover()
+			r.mu.Unlock()
+			if released {
+				return actionDone, r.waitLeadRelease(ctx, l)
+			}
+			if wait == nil {
+				// A keeper of the current build took over before the stop reached it. It got EndNow.
+				wait = current.gone
+			}
+			select {
+			case outcome := <-answer:
+				answer = nil
+				if outcome != actionDone && link.alive() {
+					return outcome, nil
+				}
+			case <-wait:
+			case <-ctx.Done():
+				return actionFailed, ctx.Err()
+			}
+		}
+	})
 }
 
 // agentOf returns the agent that a command of an agent names.
@@ -1742,6 +1788,9 @@ func (r *Runner) handedOver(l *lead, link *keeperLink, handed *keeperv1.HandedOv
 	}
 	r.mu.Lock()
 	link.handed = &session
+	if link.stopHanded {
+		l.stopHandover(reasonStopped)
+	}
 	if link.handover == nil {
 		// A keeper that an earlier client asked hands over to this one.
 		link.handover = make(chan struct{})
@@ -1819,11 +1868,18 @@ func (r *Runner) handoverStopped(l *lead) bool {
 // respawnKeeper waits until the keeper that handed over has ended, makes the start's record ready
 // for a new keeper, and starts one of the client's current build that resumes the handed session.
 func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
-	ctx, cancel := context.WithTimeout(r.ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
+	// A stop ends the whole preparation, from the wait for the older keeper to the launch.
+	whole, abort := context.WithCancel(r.ctx)
+	defer abort()
+	ctx, cancel := context.WithTimeout(whole, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
 	defer func() { cancel() }()
 	r.mu.Lock()
+	l.abortHandover = abort
 	record, session, checkout := l.record, *old.handed, l.checkout
 	r.mu.Unlock()
+	if r.handoverStopped(l) {
+		return nil, errRunnerStopping
+	}
 	path := r.journalPath(l.id)
 	for {
 		held, err := keeperLeaseHeld(path)
@@ -1879,7 +1935,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	}
 	var development devenv.Selection
 	if r.opts.Isolation.needsDevelopment(request) {
-		ctx, cancel, err = prepareOutsideStartupBudget(r.ctx, ctx, cancel, func(ctx context.Context) error {
+		ctx, cancel, err = prepareOutsideStartupBudget(whole, ctx, cancel, func(ctx context.Context) error {
 			development, err = r.prepareStartDevelopment(ctx, l)
 			return err
 		})
@@ -1889,11 +1945,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	}
 	// A client that restarted holds neither the sign-in nor the agent files of the start, and the
 	// launch is refused without the receipt of the files.
-	ctx, abort := context.WithCancel(awaitAdoption(ctx))
-	defer abort()
-	r.mu.Lock()
-	l.abortHandover = abort
-	r.mu.Unlock()
+	ctx = awaitAdoption(ctx)
 	if r.handoverStopped(l) {
 		return nil, errRunnerStopping
 	}
