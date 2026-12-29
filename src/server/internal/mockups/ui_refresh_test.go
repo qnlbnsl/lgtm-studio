@@ -280,7 +280,7 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
  INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash) SELECT 'repo',item_key,'button',0,0,1,2,'hash' FROM ui_items WHERE route='/'`); err != nil {
 			return err
 		}
-		if got := read("check", "").GetFragment(); !strings.Contains(got, `"/" "Ready" not passed: link problem "The link is dead."; open picture differences: 1 confirmed as a defect "The border is missing."`) || !strings.Contains(got, `"/new" "Ready" not drawn`) {
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `"/" "Ready" not passed: open picture differences: 1 confirmed as a defect "The border is missing."; link problem "The link is dead."`) || !strings.Contains(got, `"/new" "Ready" not drawn`) {
 			t.Fatal("the reviewer cannot read the results of the checks", got)
 		}
 		var left int

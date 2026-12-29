@@ -363,9 +363,9 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3,
 		// The declared states follow the sprint, with their checks, captures and links. They name a team
 		// and no sprint, so a team that still holds another sprint keeps all of its states.
 		if _, err := tx.Exec(ctx, `
-UPDATE ui_items SET inventory_team = $1 WHERE inventory_team = ANY($2)
+UPDATE ui_items SET inventory_team = $1 WHERE inventory_team = ANY($2) AND inventory_project = $3
     AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = ui_items.inventory_team AND cardinality(t.sprint_ids) > 0)`,
-			teamLead.ID, previous); err != nil {
+			teamLead.ID, previous, p.ID); err != nil {
 			return err
 		}
 	}

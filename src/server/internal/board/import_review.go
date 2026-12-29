@@ -151,6 +151,10 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	fits := func(text string) bool {
 		return len(r.Brief)+len(text)+len(direction)+len(history)+2 <= reviewBriefBytes
 	}
+	// The history may be cut, but the inventory and a whole submission must keep their room.
+	spare := func(text string) bool {
+		return history == "" || reviewBriefBytes-len(r.Brief)-len(text)-len(direction)-1 >= min(len(history), len(inventory)+maxOutputBytes+80)
+	}
 	var reviewed reviewedInterface
 	if records.Len() > 0 {
 		reviewed, err = readReviewedInterface(ctx, tx, project, r.Sprint)
@@ -165,10 +169,13 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	}
 	if reviewed.declaration != "" || reviewed.summary != "" {
 		r.Brief += reviewed.summary
-		if text := reviewed.declaration + strings.Join(reviewed.results, ""); fits(text) {
-			r.Brief += "\n" + text
+		if text := reviewed.declaration + strings.Join(reviewed.results, ""); fits(reviewed.evidence + text) {
+			r.Brief += reviewed.evidence + "\n" + text
 		} else {
-			r.Brief += " The declaration and these results are longer than this brief. Read all of them with read_design_record kind interface and follow every next_cursor before the verdict."
+			r.Brief += " It is longer than this brief. Read it with Studio's check results in read_design_record kind interface and follow every next_cursor before the verdict."
+			if spare(reviewed.evidence) {
+				r.Brief += reviewed.evidence
+			}
 			if reviewed.problems != "" && fits(reviewed.problems) {
 				r.Brief += reviewed.problems
 			}

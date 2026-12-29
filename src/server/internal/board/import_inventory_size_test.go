@@ -328,6 +328,25 @@ func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, invent
 	if !strings.Contains(whole, `"part-4" "Default" not passed: open picture differences: 1 confirmed as a defect "The border is missing. `) || !strings.Contains(whole, "open picture differences: 1 undecided\n") {
 		t.Error("the results lack the picture differences")
 	}
+	// Hostile reasons still give a line that fits a page, and a confirmed defect stands before a long
+	// list of links. A link that was compared by its address alone is not a plain pass.
+	link := `{"problem":"` + strings.Repeat(`\\u0001`, 400) + `"}`
+	exec("UPDATE ui_items SET interaction_ok=false,visual_ok=false,link_checks=$1 WHERE item_key='part-4'", []byte("["+strings.Repeat(link+",", 6)+link+"]"))
+	exec("UPDATE ui_items SET link_checks=$1 WHERE item_key='part-6'", []byte(`[{"address_only":"button #2"}]`))
+	if _, results, err = ReviewedInterface(ctx, tx, "p1", "interface-reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range results {
+		if len(line) > 4096 {
+			t.Error("a result does not fit a page", len(line))
+		}
+		if strings.Contains(line, `"part-4"`) && !strings.Contains(line, `not passed: open picture differences: 1 confirmed as a defect "The border is missing. `) {
+			t.Error("links hide a confirmed defect", line)
+		}
+		if strings.Contains(line, `"part-6"`) && !strings.Contains(line, "passed (links compared by address only: 1)") {
+			t.Error("an address-only link looks like a pass", line)
+		}
+	}
 	exec("DELETE FROM ui_items WHERE component_name<>''")
 }
 
