@@ -32746,6 +32746,314 @@ What must hold: the Files and Git pages of a repository show the same lists as t
 Every deployment mode behaves in the same way.
 Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
 
+## 2286. The server ends a start after eight minutes while the client still installs tools
+
+Priority: P1. Area: runner.
+Found on 2026-12-13 by the builder of the tool installer, by reading. State: closed, repaired on 2026-12-29. The runner reports each tool that it installs, and the server gives the installation ten more minutes. It was not run on macOS.
+The client gives each tool ten minutes to install before a start.
+A sweep of the server marks a start as timed out once it is eight minutes old and queues a stop, which the client obeys.
+A fresh machine that needs several large tools can therefore lose its first start.
+Installing when a repository is added could reduce the number of affected starts.
+The server also needs to know when a start is waiting for an installation.
+
+## 2528. Pending approvals are hard to match to the lead's messages
+
+State: closed, repaired on 2026-12-29. Every approval, chat reference and notification names the number and the title of the deliverable. Priority: P1. Area: import.
+On 2026-12-20, the lead referred to deliverables by number in chat.
+With several approvals pending, the owner could not identify which item each action would approve.
+
+In every mode, show the same deliverable number and short title in chat and beside the approval action.
+Keep that number stable when another item disappears or the list changes order.
+
+## 2533. A stop can wait without an end while an agent's keeper hands over after a client update
+
+Priority: P1. Area: agents.
+Found on 2026-12-22 by the review of issue 2530. State: closed, repaired on 2026-12-29. A stop reaches the old keeper while its handover waits. It was not run on macOS.
+After a client update, the older keeper of an interactive agent hands its agent over when a turn ends.
+It first waits until the editor of the terminal is empty, and that wait has no limit.
+A stop that arrives in that time waits for the handover, and the older keeper does not learn of it.
+An agent whose terminal holds an unsent draft can therefore keep running after the owner stopped it.
+A stop during the installation of a development tool in the handover also waits for the installer.
+What must hold: a stop reaches the keeper that runs the agent, whatever the state of the handover.
+Where: `admitKept`, `handOverLocked` and `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
+
+## 2556. The desktop blames the server when its own folder has the wrong permissions
+
+Priority: P1. Area: desktop.
+Found on 2026-12-23 when Studio was used to change Studio. State: closed, repaired on 2026-12-29. The desktop names the folder and what is wrong with its permissions.
+Personal did not start while its home and data folders were writable by the group.
+The page said "Studio could not enroll this runner. Check the server and invitation, then retry."
+Personal started after the group lost that permission. Which of the two folders the runner refused was not examined.
+What must hold: the message names the folder and its permissions.
+
+## 2566. A task cannot finish while a test fails that failed before the change
+
+Priority: P1. Area: teams and board.
+Found on 2026-12-23 when Studio was used to change Studio. State: closed, repaired on 2026-12-29. Studio runs the same tests on the commit before the change. A task may finish when every test that fails now also failed there.
+A build task needs one run in which every required suite passes.
+A repository with a test that already fails can therefore not finish any build task that selects its suite.
+This also affects a repository that is imported with failing tests.
+A decision is needed on whether a failure that the base commit also has may be accepted, and who accepts it.
+Where: `matchingTaskRun` in `src/server/internal/board/task_runs.go`.
+It does not block the move.
+
+## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
+
+Priority: P1. Area: agents.
+Found on 2026-12-23 when Studio was used to change Studio. State: closed, repaired on 2026-12-29. On Linux, Git refuses to report the state of the hidden checkout, and each agent reads that the folder is only hidden. On macOS only the text was added.
+The sandbox hides the files of the main checkout from a project's lead, but the shared Git metadata stays visible.
+`git status` in that folder therefore reports every tracked file as deleted.
+The lead took this for the state of the owner's folder, stopped before the merge and asked about it.
+The same command outside the sandbox reported a clean folder.
+The lead should learn that the folder is hidden, and that the repository agent merges a finished project.
+This is related to issue 2496.
+
+## 2593. A container whose restart failed stays down
+
+Priority: P1. Area: installation.
+Found on 2026-12-25 when the server stayed down after the computer ran out of memory. State: closed, repaired on 2026-12-29. A recovery service starts the containers of the stack that stopped without a person stopping them.
+Docker restarts a container that stopped, but it does not try again when that restart failed itself.
+The service `lgtm-stack.service` ends its work after the start, so it does not notice the missing container.
+A person brings the server back with `systemctl --user restart lgtm-stack.service`, which creates the containers again and keeps the data.
+A script that removes and creates containers by itself was tried and taken out on the same day, because it could remove a container that worked.
+The cause of the missing data network of that evening could not be read again, because the update had removed the container and the log of Docker needs an administrator.
+What must hold: the server comes back without a person after the memory is free again, and nothing removes a container that works.
+Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
+
+## 2730. A harness that dies during the account check is shown as an account problem
+
+Priority: P1. Area: sign in.
+Found on 2026-12-26 with issue 2729. State: closed, repaired on 2026-12-29. The screens say that the harness died, and an expired sign-in is still reported as an expired sign-in.
+The account check drops the reason when the harness program ends before it answers.
+The person then reads that the account changed or could not be read, and looks for the fault in the sign-in.
+What must hold: a program that did not start or that died is named as that, and only a real answer about the account is shown as an account problem.
+Every deployment mode behaves in the same way.
+Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
+
+## 2741. A stall is shown to the owner as a question, again and again
+
+Priority: P1. Area: teams and board.
+Found on 2026-12-27 while Studio imported its own repository. State: closed, repaired on 2026-12-29. A stall is one notice of the project with an action for each piece of work, and it is no longer a question. The owner corrects this inside Studio after the import.
+The owner decided on 2026-12-28 that a stall is not a question, and that several stalls never appear as several questions in a chat.
+Since 2026-12-29 a project has at most one stall notice, and Studio sends it only after 30 minutes in which nothing in the project moved.
+The same stall is announced once, and a lead that repeats a step gets at most three reminders.
+The notice is still a request with the look of a question, so points 1 to 3, 5 and 8 of the list below and the standard actions are open.
+
+### What happened
+
+The import had 36 questions up to 2026-12-28, and 31 of them were stall notices.
+Each one appeared in the chat of the Import lead as a question with a field for an answer, although it asked nothing.
+Up to five were open at the same time.
+Nobody had to answer any of them. Twenty-five closed by themselves.
+
+| Cause in the notice | Notices | Pieces of work |
+|---|---|---|
+| The agent did not file a result. | 12 | 2 |
+| The lead is idle and the sprint is unfinished. | 11 | 1 |
+| The review has no reviewer. | 7 | 7 |
+| The agent stopped before filing a result. | 1 | 1 |
+
+### Causes
+
+1. **A stall is sent as a question.** `recoverWork` in `src/server/internal/agents/recovery.go` calls `AskOwner` in its last step, in the name of the project lead. The website cannot tell this request from a real question.
+2. **The same stall comes back as a new question.** `superviseWork` ends a recovery as soon as its work is not stalled for one sweep, for example while the lead reads a message. This closes the question. The budget in `work_recovery_budgets` remembers that the stall was reported, so the next recovery goes directly to the step `askOwner`, and a new question appears about a minute later. A restart of Studio has the same effect.
+3. **Studio does not know about waits on purpose.** A lead that waits for another team, or holds a review back, says so only in messages. `recoveryWait` knows requests, usage limits, running tests and handed-over lists, and it does not know such a wait.
+4. **Studio does not know about a pause.** Issue 2756 describes the pause as a state of Studio.
+5. **Each piece of work reports for itself.** One cause, such as a pause, stalls several tasks and sprints, and each one asks separately.
+6. **It is early.** The steps follow each other after one minute and then two minutes, so the owner is asked about five minutes after the first sweep.
+
+### What must hold
+
+1. A stall never creates a request of the kind question, and it has no field for an answer.
+2. A project shows at most one stall notice. The notice lists every stalled piece of work and changes in place when one is added or moves again.
+3. The notice stands outside the conversation. It does not push the messages away and it does not cover the message field.
+4. The same stall of the same piece of work is announced once. A short movement or a restart of Studio does not announce it again. A new announcement needs real progress in between, as `progress` in `recovery.go` measures it.
+5. A lead can record that a sprint, a task or a review waits, with the reason and the task or sprint that it waits for. Studio wakes nobody and announces nothing while that work moves.
+6. When the awaited work stalls too, only the awaited work is announced.
+7. A pause announces nothing, and neither does finished work (issue 2756).
+8. The notice appears only when a person can do something, and it says what that is. Otherwise Studio keeps trying and writes the stall to its records.
+9. A real question of a lead stays visible while stalls are open.
+
+### Standard actions of the notice
+
+A stall has known causes, so the notice offers fixed actions and no free text.
+This list is a proposal, and the owner decides about it with the picture.
+
+| Cause | Action |
+|---|---|
+| A review has no reviewer | Start a reviewer |
+| An agent stopped or did not file a result | Start a new agent for the task |
+| A lead is idle and its sprint is unfinished | Wake the lead |
+| Any cause | Let it wait, until the work moves or until the person ends the wait |
+
+### Steps
+
+1. Draw the notice for one stall and for five stalls, in both themes, and show it to the owner. The wording and the buttons need approval before they are built.
+2. Give a stall a record of its own in place of the request. `work_recoveries` in `src/server/internal/agents/migrations/0058_work_recovery.sql` holds a `request_id` today. The contract change starts in `src/contracts/proto/lgtm/v1/`.
+3. Replace the step `askOwner` in `recoverWork` with that record, and keep it while the work moves only for a short time.
+4. Add the recorded wait to `recoveryWait`, and a tool with which a lead records and ends a wait. State the tool in the instructions of the leads.
+5. Show one notice for each project on the website, and one entry on the bell. The questions are drawn by `src/client/ui/src/screens/questions.tsx` and `src/client/ui/src/thread.tsx`.
+6. Remove `CloseRecovery` in `src/server/internal/requests/close.go` when nothing uses it. Nothing has shipped, so no old notice has to be converted.
+
+### Tests
+
+`src/server/internal/requests/recovery_test.go` and `src/server/internal/agents/stall_watch_test.go` cover the detector today.
+Each new test runs on PostgreSQL and on SQLite.
+
+1. Five stalled pieces of work give one notice with five entries and no request.
+2. A lead that works for one sweep and becomes idle again gives no second announcement.
+3. A restart of the server gives no second announcement.
+4. A sprint with a recorded wait gives no notice while the awaited sprint moves, and one notice at the awaited sprint when that one stalls.
+5. A paused import gives no notice.
+6. A stall that no agent can solve reaches the owner once, with its action, and the action works.
+7. A real question stays visible above the message field while the notice is open.
+
+Every deployment mode behaves in the same way.
+Related issues: 2756 for the pause, 2749 for a finished team, and the feature for work that heals by itself in [the feature list](features.md).
+
+## 2747. The Import step of the Import center needs a redesign of its progress bar and its button
+
+Priority: P2. Area: import.
+Found by the owner on 2026-12-27 during an import. State: closed, repaired on 2026-12-29. The step shows one row for each deliverable with what is built, checked, reviewed and delivered. It needs a redesign.
+The step begins with a card that holds one long bar over the whole width.
+The button Review deliverables stands alone in a row under this card, without a relation to anything beside it.
+The bar joins interface work, tests that ran and other tasks into one percentage, so a person cannot tell what it measures.
+Its text, "of interface work, tests run and other tasks done", stands beside a second count, such as "0 of 9 extras done", and the two do not agree.
+On 2026-12-28 the owner reported that nothing shows why an import takes long.
+Captures, checks and saved links wait in one queue for the drawing, and no page of Studio shows this queue, what runs in it or how much is left.
+What must hold: a person sees at one look what is done, what runs now and what comes next, and each number says what it counts.
+The step also shows what waits for the drawing, for which team, and what finished last.
+The button has a fixed place that belongs to the design of the page.
+The new design needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `ProgressStep` and `OverallCard` in `src/client/ui/src/screens/import-center/progress.tsx`, `summary` in `progress-model.ts` beside it, and `src/client/ui/src/css/import-progress.css`.
+
+## 2749. A team lead that finished its deliverable is shown as "stopped"
+
+Priority: P3. Area: teams and board. It belongs together with 2756.
+Found on 2026-12-27 during an import. State: closed, repaired on 2026-12-29. A team whose work is done reads "Finished".
+Studio closes a team that was idle for 60 minutes and has no open task.
+Its lead is then shown as stopped, which reads as a fault although the deliverable is done.
+What must hold: a person sees that the team finished its work.
+The new wording needs the approval of the owner before it is built.
+Every deployment mode behaves in the same way.
+Where: `watchIdleTeams` in `src/server/internal/agents/stall_watch.go`, and the state of an agent on the website.
+
+## 2756. A paused import and finished work are reported as stalled or stopped
+
+Priority: P1. Area: import.
+Found by the owner on 2026-12-27 during an import. State: closed, repaired on 2026-12-29. Paused work, finished work and work that waits on purpose are no longer reported as stalled.
+The owner asked the Import lead to pause the import for an update of Studio.
+The lead told its teams to save their work and to wait.
+Studio does not know this pause, because it exists only in the messages of the agents.
+It therefore reports the waiting reviews of the paused teams as stalled, and it asks the owner about them.
+A team whose deliverable is finished is shown as stopped (issue 2749).
+Since 2026-12-29 a team with finished tasks is no longer woken, and a quiet project gets one notice at most.
+A pause as a state of Studio is still missing.
+What must hold: work counts as stalled only when it should move and does not.
+Paused work is shown as paused, and it causes no notice.
+Finished work is shown as finished, and it causes no notice.
+Work that waits for a place, for another team or for a decision is shown as waiting, and it names what it waits for (issue 2741).
+On 2026-12-28 a second pause of about 15 minutes gave the owner five such notices, and issue 2741 describes how a notice is to look.
+The pause of an import is a state of Studio, which a person sets and ends, and it stops new starts.
+A team that waits because of a pause stays open.
+Today Studio closes each team that was quiet for 60 minutes, so a longer pause ends the teams one after another.
+A list of drawings that an agent has handed over waits during a pause too, and today only a stop of the agent holds it.
+The new wording and the control need the approval of the owner before they are built.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
+
+## 2797. Nothing stops all agents of a project at once and starts them again
+
+Priority: P2. Area: teams and board.
+Found by the owner on 2026-12-28 before an update of Studio. State: closed, repaired on 2026-12-29. A person can pause a project and resume it, and a lead can pause its team.
+The owner wanted to pause a project with three working teams.
+A message to the project lead does not stop the teams, because an agent reads a message only after its running tool calls have ended.
+Three teams waited for about fifty tool calls, so the pause would have taken about an hour.
+The lead has one tool to stop a team, and that tool ends the team without a way to resume it.
+The owner can stop each agent alone, in the menu with three dots of its chat, and few people look for it there.
+What must hold: one action stops every agent of a project at once, also in the middle of a tool call.
+A second action resumes exactly the agents that the first one stopped, with their conversations.
+A lead can use both actions for its own teams.
+A project that is stopped in this way does not report a stall.
+The owner sees a picture of new buttons before they are built.
+Every deployment mode behaves in the same way.
+Where: `StopAgent` and `ResumeAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, and the chat menu in `src/client/ui/src/screens/chat.tsx`.
+
+## 2806. Three interruptions can stop an import without a notice
+
+Priority: P2. Area: teams and board.
+Found on 2026-12-29 by a review. State: closed, repaired on 2026-12-29. The three interruptions end in the stall notice.
+The review browser can stay away for good.
+An agent that errored can keep its folder for good.
+The sweep skips a machine whose runner stays offline.
+In each case the project waits, and nobody is told.
+What must hold: the owner is told once when such a wait lasts longer than 30 minutes, and Studio takes no folder away.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go` and `recovery.go`.
+
+## 2809. An import shows 100% while its deliverables are still under review
+
+Priority: P2. Area: import.
+Found by the owner on 2026-12-29 during an import. State: closed, repaired on 2026-12-29. The percentage counts the reviews and the delivery. It needs a picture first.
+The percentage counts three steps of each component state and screen: Built, Captured and Checked.
+Checked means that the drawing passed the automatic comparison with the running page.
+The independent review of each deliverable and the delivery of the import are not counted.
+The import therefore showed 100% while four of five deliverables were under review, and a review can still ask for repairs.
+The count of verified deliverables is hidden when the import has a selection in Extras, so nothing on the card shows the rest.
+What must hold: 100% means that nothing is left to do, and a person sees that a review runs and how many deliverables it accepted.
+The words on the screen keep the automatic check and the independent review apart.
+The new state and its wording need a picture that the owner approves, together with 2747.
+Every deployment mode behaves in the same way.
+Where: `interfaceSteps` and `summary` in `src/client/ui/src/screens/import-center/progress-model.ts`, and `OverallCard` in `progress.tsx` beside it.
+
+## 2810. Several reviewers of an import have the same name and stand outside every team
+
+Priority: P2. Area: import.
+Found by the owner on 2026-12-29 during an import. State: closed, repaired on 2026-12-29. The reviewers stand in one group with a row for each deliverable. It needs a picture first.
+The sidebar listed sixteen reviewers under one import, and among them were five with the name "Reviewer 1".
+A number is free again as soon as its agent stops, so the next reviewer takes the same name.
+Each new attempt of a review can start another agent, and the stopped ones stay in the list.
+The Import lead starts these reviewers, so they stand directly under the project and not in a team.
+The list does not show which deliverable a reviewer checks.
+What must hold: no two reviewers in one import have the same name, and a repeated review does not add a second row for the same work.
+The reviewers stand in a team of their own for reviews, and each row names the deliverable that it checks.
+The new grouping needs a picture that the owner approves.
+Every deployment mode behaves in the same way.
+Where: `workerLabel` and `reopenReviewer` in `src/server/internal/agents/worker_history.go`, and the project tree in `src/client/ui/src/app.tsx`.
+
+## 2813. A review verdict that follows a sentence on the same line is not counted
+
+Priority: P2. Area: import.
+Found on 2026-12-29 during an import. State: closed, repaired on 2026-12-29. A verdict at the end of a line counts, whatever stands before it.
+A reviewer passed every check and wrote its verdict directly after a sentence, without a new line.
+Studio reads only the last line of the answer, and that line must hold nothing but the verdict.
+The verdict was refused as malformed, and another reviewer had to start.
+What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
+Every deployment mode behaves in the same way.
+Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
+
+## 2827. An import that stays on its branch does not show its screens in the repository
+
+Priority: P2. Area: import.
+Found on 2026-12-29 after the first complete import. State: closed, repaired on 2026-12-29. The repository shows the verified result, also when it stays on its branch or its delivery is still open.
+The owner kept the finished import on its branch, because the pull request had failed.
+The repository then showed no screens, and Studio did not say why.
+The screens appear only after the setup is in the opened folder and the owner chooses "Use saved setup".
+A second case is related: when the base branch changed a source of the drawing after the import started, a restore leaves out the drawing.
+What must hold: the owner can see the result of a finished import from the repository, whatever the delivery was.
+Every deployment mode behaves in the same way.
+Fixed on 2026-12-29: Studio applies a committed setup by itself, so no choice of "Use saved setup" is needed.
+It does so when a folder is added or cloned, when a delivery reaches the folder, and when a page of the repository opens.
+It waits for an unfinished import and for a working repository agent, and it applies an unchanged setup only once.
+It leaves the setup to the owner when the repository has a newer guide, drawing or mockup record, or when the checkout is not newer than the applied setup.
+The repository setup page then offers "Use saved setup".
+The applied screens are approved, and a complete import no longer counts as a project that changes them.
+The approval of an Action trigger still belongs to the owner.
+Still open: a finished import whose branch never reaches the opened folder does not show its screens there.
+Still open: the drawing is left out when one of its sources changed after the import started.
+Where: `src/server/internal/checkouts/setups.go` and `src/runner/internal/checkout/import_memory.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".
