@@ -132,7 +132,8 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	if err != nil {
 		return nil, err
 	}
-	if reply.GetResult() == nil && (req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+	// Deferred work has no final answer to record yet.
+	if reply.GetResult() == nil {
 		return reply, nil
 	}
 	return reply, link.SaveToolReceipt(ctx, tx, req, hash, reply)
@@ -193,7 +194,23 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	if modelpolicy.Refusal(err) {
 		sentence := err.Error()
 		if req.GetAssignTask() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
-			sentence = "The worker's assignment could not be verified. Use read_worker to check its state and current assignment. Do not stop or replace a live worker because of this refusal."
+			sentence = "The worker's assignment could not be verified. Check read_task and read_worker."
+			worker, err := board.ReadAgent(ctx, tx, req.GetAssignTask().GetWorkerId())
+			if err != nil {
+				return nil, err
+			}
+			if worker.Role == "builder" {
+				commit, _, err := lastCommit(ctx, tx, req.GetAssignTask().GetTaskId())
+				if err != nil {
+					return nil, err
+				}
+				// Only a commit that start_worker uses is promised.
+				from := " A new builder may take over without asking the owner. Its new branch starts from the source checkout on the selected machine."
+				if commit != "" {
+					from = " A new builder may take over from the last commit " + commit + " without asking the owner."
+				}
+				sentence += from + " Uncommitted changes of the old builder do not reach it. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch and in_lead_checkout to get a new branch."
+			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil
 	}
@@ -442,7 +459,10 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 			if verification.Sprint != "" {
-				task = verification.Brief
+				task, err = verification.FirstMessage(request.GetTask())
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		permission := webv1.PermissionLevel(request.GetPermissionLevel())
@@ -518,6 +538,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Branch:            request.Branch,
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
+		}
+		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
+			var err error
+			if start.StartPoint, start.StartPointAgent, err = lastCommit(ctx, tx, start.TaskID); err != nil {
+				return nil, err
+			}
 		}
 		if start.UserModelGrantID != "" {
 			if verification.Sprint != "" {
@@ -674,6 +700,22 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		// Link admits only the tools of the contract, so this is a request that Link would have refused.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The call names no tool."))
 	}
+}
+
+// lastCommit returns the newest commit that a builder of an import task delivered and the runner
+// verified, and the agent whose machine has it. A replacement of the task's builder starts there. A
+// commit counts only with its author, so a head that a blocked builder did not name is none. Both are
+// empty without such a commit, and outside an import.
+func lastCommit(ctx context.Context, tx *store.Tx, task string) (commit, agent string, err error) {
+	err = tx.QueryRow(ctx, `SELECT coalesce(e.commit,t.head_commit),e.agent_id FROM tasks t
+JOIN projects p ON p.id=t.project_id JOIN task_events e ON e.task_id=t.id
+WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND e.kind=$2 AND (e.commit IS NOT NULL OR
+    e.outcome=1 AND t.head_commit IS NOT NULL AND e.number=(SELECT max(number) FROM task_events WHERE task_id=t.id AND kind=$2))
+ORDER BY e.number DESC LIMIT 1`, task, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED)).Scan(&commit, &agent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return commit, agent, err
 }
 
 // agentRole maps a role of the tools to the role of an agent. Any other value is unspecified,

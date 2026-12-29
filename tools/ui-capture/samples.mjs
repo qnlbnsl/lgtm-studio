@@ -7,6 +7,7 @@ const files = new Map([
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
+  ['/details', ['samples/details.html', 'text/html; charset=utf-8']],
   ['/native', ['samples/native.html', 'text/html; charset=utf-8']],
   ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
   ['/lines', ['samples/lines.html', 'text/html; charset=utf-8']],
@@ -14,13 +15,29 @@ const files = new Map([
   ['/dialogs', ['samples/dialogs.html', 'text/html; charset=utf-8']],
   ['/layers', ['samples/layers.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
+  ['/edges', ['samples/edges.html', 'text/html; charset=utf-8']],
+  ['/stacked', ['samples/stacked.html', 'text/html; charset=utf-8']],
+  ['/kept', ['samples/kept.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
 ]);
 
 const label = (id, value) => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text', defaults: [{ property: 'Label', value }] } });
+const stories = { short: 'Small village', long: 'A quiet harbour town with two markets, a museum and a long sandy beach' };
 export const samples = [
+  ...['glow', 'clamped', 'shortened', 'bordered-lines', 'unclamped', 'empty-line', 'mixed'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/details' } })),
+  { component: 'clamped-property', state: 'default', script: { selector: '#long-copy article', route: '/details', defaults: [{ property: 'Text', value: stories.long }] } },
+  ...[['long', 'short'], ['short', 'long']].map(([master, copy]) => ({ component: copy + '-copy', state: 'default',
+    masters: { story: { selector: '#' + master + '-copy article', route: '/details', defaults: [{ property: 'Text', value: stories[master] }] } },
+    script: { selector: '#' + copy + '-copy', route: '/details', instances: [{ key: 'story', selector: '#' + copy + '-copy article', overrides: [{ property: 'Text', value: stories[copy] }] }] } })),
+  ...['diagonal', 'circular', 'scaled-save', 'wash'].map(id => ({ component: id + '-copy', state: 'default',
+    masters: { save: { selector: '#' + id, route: '/details' } },
+    script: { selector: '#' + id + '-copy', route: '/details', instances: [{ key: 'save', selector: '#' + id + '-copy .save' }] } })),
+  { component: 'nested-copy', state: 'default', masters: { panel: { selector: '#nested', route: '/details' } },
+    script: { selector: '#nested-copy', route: '/details', instances: [{ key: 'panel', selector: '#nested-copy > div' }] } },
+  { component: 'bordered-placed', state: 'default', masters: { list: { selector: '#bordered-lines', route: '/details' } },
+    script: { selector: '#bordered-placed', route: '/details', instances: [{ key: 'list', selector: '#bordered-lines' }] } },
   ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'gauge', 'route', 'switch', 'card', 'toast', 'menu', 'dialog',
     'code', 'prose', 'form', 'composer', 'table', 'steps', 'quote', 'bar', 'fields', 'note', 'price', 'glass', 'notice', 'at', 'greeting'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id } })),
   { component: 'button', state: 'focused', script: { selector: '#button', focus: '#button' } },
@@ -87,9 +104,24 @@ export const samples = [
   { component: 'veiled', state: 'default', masters: { button: { selector: '#one .btn', route: '/layers', defaults: [{ property: 'Label', value: 'Save' }] }, dialog: { selector: '#dialog-one .box', route: '/layers' } },
     script: { route: '/layers#page', instances: [{ key: 'button', selector: '.btn.first', overrides: [{ property: 'Label', value: 'Open' }] }, { key: 'dialog', selector: '.veil .box' },
       { key: 'inner', selector: '.box .btn', overrides: [{ property: 'Label', value: 'Delete' }] }, { key: 'button', selector: '.far .btn', overrides: [{ property: 'Label', value: 'Load more' }] }] } },
+  // Words with a ground on several lines, and cards whose parts touch the round corners.
+  ...['words-two', 'words-three', 'words-padded', 'words-cut', 'words-cloned', 'card-shut', 'card-thick', 'card-faint', 'card-faint-thick', 'card-open', 'card-open-thick', 'card-fit', 'card-accent', 'card-low-accent', 'card-low-raised', 'card-low-nested']
+    .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/edges' } })),
+  ...['tips-placed', 'tips-single'].map(id => ({ component: id, state: 'default', masters: { tip: { selector: '#tip-one section', route: '/edges' } },
+    script: { selector: '#' + id, route: '/edges', instances: [{ key: 'tip', selector: `#${id} section` }] } })),
+  ...[['cards-placed', 'card-shut'], ['cards-faint', 'card-faint-thick']].map(([id, one]) => ({ component: id, state: 'default', masters: { card: { selector: `#${one} section`, route: '/edges', defaults: [{ property: 'Title', value: 'Beds' }] } },
+    script: { selector: '#' + id, route: '/edges', instances: [{ key: 'card', selector: `#${id} section`, overrides: [{ property: 'Title', value: 'Tools' }] }] } })),
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'floating-page', state: 'default', script: { route: '/floating' } },
+  // Parts that hang out of their box or lie above a later one, icons with room inside, and a label cut in a scaled part.
+  ...['padded-icon', 'small-label'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/stacked' } })),
+  { component: 'stacked-page', state: 'default', script: { route: '/stacked' } },
+  // Parts that must not leave the box that cuts them or the one that sets their order.
+  ...['faces', 'sheets', 'orders', 'side', 'panes'].map(id => ({ component: 'kept-' + id, state: 'default', script: { route: '/kept#' + id } })),
+  // A mark hangs out of the component or out of the placed one, and one of these has no shadow.
+  ...[['shade-in', 'out'], ['shade-out', 'in'], ['shade-none', 'out']].map(([id, one]) => ({ component: id, state: 'default', masters: { card: { selector: `#shade-${one} section`, route: '/stacked' } },
+    script: { selector: '#' + id, route: '/stacked', instances: [{ key: 'card', selector: `#${id} section` }] } })),
   { component: 'dialogs-page', state: 'default', script: { route: '/dialogs' } },
   { component: 'page', state: 'default', script: {} },
 ];

@@ -238,8 +238,19 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	var grant, goal string
 	i.read("SELECT max(id) FROM model_policy_grants", nil, &grant)
 	i.read("SELECT goal FROM sprints WHERE id=$1", []any{sprint}, &goal)
-	start := i.worker(&linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, ReviewedSubjectId: team, UserModelGrantId: &grant,
-		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "It has one drawing.", Task: "Review the interface."}, nil)
+	request := &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, ReviewedSubjectId: team, UserModelGrantId: &grant,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "It has one drawing.", Task: strings.Repeat("x", 32768)}
+	// A refusal must leave the same grant available for the shorter advice.
+	refusal := i.tool(i.lead, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: request}}).GetRefusal()
+	if refusal.GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST || !strings.Contains(refusal.GetSentence(), "bytes") {
+		i.t.Fatalf("Expected an advice limit in bytes, got %v.", refusal)
+	}
+	request.Task = "Open the preview without clicks first."
+	start := i.worker(request, nil)
+	message := start.GetStartAgent().GetGoal()
+	if !strings.Contains(message, "Required checks, assigned by Studio:") || strings.Count(message, request.Task) != 1 {
+		i.t.Fatal("The reviewer must receive Studio's checks and the lead's advice once.")
+	}
 	for _, screen := range screens {
 		request := &linkv1.ReadDesignRecordRequest{Kind: "preview"}
 		id, state, named := strings.Cut(screen, "/")

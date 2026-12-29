@@ -49,10 +49,10 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Defaults returns the settings of a new server: pushes as the bot, no removal of credits, and the
-// mock's values of the stall watch.
+// Defaults returns the settings of a new server: pushes as the bot, no removal of credits, one
+// commit for an import, and the mock's values of the stall watch.
 func Defaults() *lgtmv1.ServiceSettings {
-	return &lgtmv1.ServiceSettings{Revision: 1, GithubAs: lgtmv1.GithubAs_GITHUB_AS_BOT, Stall: defaultStall()}
+	return &lgtmv1.ServiceSettings{Revision: 1, GithubAs: lgtmv1.GithubAs_GITHUB_AS_BOT, Stall: defaultStall(), SquashImports: proto.Bool(true)}
 }
 
 // defaultStall holds the mock's values of Settings → Stall watch: assigned work 5 minutes, a
@@ -93,6 +93,9 @@ func Read(ctx context.Context, q Querier) (*lgtmv1.ServiceSettings, error) {
 		return nil, err
 	}
 	s.Revision = uint64(revision)
+	if s.SquashImports == nil {
+		s.SquashImports = proto.Bool(true)
+	}
 	return normalize(&s), nil
 }
 
@@ -130,6 +133,9 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	next.ModelDefaults, next.GitMessages = proto.CloneOf(current.ModelDefaults), proto.CloneOf(current.GitMessages)
 	if next.SiteEnabled == nil {
 		next.SiteEnabled = current.SiteEnabled
+	}
+	if next.SquashImports == nil {
+		next.SquashImports = current.SquashImports
 	}
 	if next.SitePort == nil {
 		next.SitePort = current.SitePort

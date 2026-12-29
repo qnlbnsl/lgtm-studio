@@ -84,8 +84,13 @@ func startLocal(t *testing.T, cfg config.Config, keys *testUserKeys) *Server {
 
 func startLocalWith(t *testing.T, cfg config.Config, keys *testUserKeys, limits Limits) *Server {
 	t.Helper()
+	return startLocalOn(t, cfg, keys, limits, "")
+}
+
+func startLocalOn(t *testing.T, cfg config.Config, keys *testUserKeys, limits Limits, gitHub string) *Server {
+	t.Helper()
 	output := &fixtureLog{}
-	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys, Limits: limits})
+	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys, Limits: limits, GitHubAPI: gitHub, GitHubWeb: gitHub})
 	if err != nil {
 		t.Fatal(err)
 	}

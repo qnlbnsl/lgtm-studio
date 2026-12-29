@@ -46,7 +46,10 @@ It also compares links and the full contents of the masters used by the group.
 The runner compares the pictures in up to two processes.
 The server matches each pair of pictures against the last saved comparison for that state.
 The pictures, the specification, the kind and the comparison code must all match for reuse.
-The Import lead still checks the finished file.
+Starting another check clears the earlier pass of that state.
+The pages that use an unchanged component keep their checks even if the component fails its new check.
+The component must pass before a new page check or delivery.
+The Import lead registers the finished file and checks only the states that still lack a valid pass on that revision.
 Studio always renders the saved layers and checks their placement and interactions.
 The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
 A capture uses the Import lead's preview or an authorized team preview that is still running.
@@ -105,8 +108,18 @@ The owner decided on 2026-12-20 that a program makes the copy of the rendered pr
    Components are drawn first, and screens are then built from instances.
    Each item is marked done in the database as it lands.
 5. **An agent adds the flows.**
-   It knows each component instance and the screen that a click on it opens.
+   In Personal and Connect modes, the lead sends all pages together in the `pages` list of one `add_ui_flow` call, up to 32 distinct screens.
+   Each page has a `screen_key` and up to 384 entries in `links`.
+   For one page the lead can also give these two fields directly.
+   Each entry names a placed component by `instance_id` or a layer drawn directly on the page by its unique `layer_name`.
+   The capture names an element by its `data-name`, its identifier or its tag with the first two classes, in that order.
+   The drawing keeps those names, but it does not keep the page's full element tree.
+   Each link gives the destination screen's `destination_key`, or sets `remove` to true to remove a click.
+   Studio refuses only the affected page if a source is missing, ambiguous or repeated.
    Each flow becomes a real prototype link in the design file, and Studio's database keeps the same links.
+   The check clicks each source in the browser and compares the route and state with the recorded destination.
+   If a redraw would lose a linked layer, Studio names the layer and keeps the previous drawing.
+   If the whole screen was deleted, Studio recreates it and reports the clicks to restore.
 6. **A check script compares the results.**
    It compares each component's OpenPencil render with the browser's render of the same element, then each screen.
    A result within the tolerance passes without an agent.

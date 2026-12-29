@@ -30,11 +30,27 @@ function withGradient(paint,paints,{x,y,width,height}) {
   const { r,g,b } = paint.color, found = paints[(Math.round(r*255)<<16 | Math.round(g*255)<<8 | Math.round(b*255)) - 1];
   if (!found) return paint;
   if (found.color) { const c = parseColor(found.color); return { ...paint,color:{...c,a:1},opacity:c.a }; }
+  return gradientPaint(paint,found,{x,y,width,height});
+}
+
+function gradientPaint(paint,found,{x=0,y=0,width,height}) {
   const [start,end,side] = found.points.map(([u,v]) => ({ x:(u-x)/width,y:(v-y)/height }));
   const gradientStops = found.stops.map(({at,color,opacity}) => { const c = parseColor(color); return { position:at,color:{...c,a:c.a*opacity} }; });
   return { ...paint,opacity:found.opacity,color:gradientStops[0].color,gradientStops,
     type:found.linear ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL',
     gradientTransform:found.linear ? linearGradientTransformFromAxes(start,end,{ x:side.x-start.x,y:side.y-start.y }) : ellipticalGradientTransform(start,end,side) };
+}
+
+// A diagonal or a circle has different axes when a copy changes aspect ratio.
+// A translucent gradient also shows the copy's own background colour.
+function backgroundFills(box) {
+  const paint = {visible:true,blendMode:'NORMAL'};
+  const fills = box.gradients.map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
+  if (box.bg) {
+    const c = parseColor(box.bg);
+    fills.unshift({...paint,type:'SOLID',color:{...c,a:1},opacity:c.a});
+  }
+  return fills;
 }
 
 async function prepareCheck(graph,job) {
@@ -79,7 +95,7 @@ function ownPicture(graph, figma, node, own) {
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
 function placeBoxes(graph, figma, instance, boxes, measure) {
-  const { matched, problem } = instanceBoxes(graph,instance,boxes);
+  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
   for (const [node,box] of matched) {
@@ -90,8 +106,15 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
       continue;
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
+    if (box.gradients) fields.fills = backgroundFills(box);
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
+    if (box.ground) {
+      // The first and the last line have other corners and borders than those between them.
+      const { radius:[tl,tr,br,bl],w } = box.ground;
+      Object.assign(fields,{ independentCorners:true,topLeftRadius:tl,topRightRadius:tr,bottomRightRadius:br,bottomLeftRadius:bl });
+      if (w) Object.assign(fields,{ independentStrokeWeights:true,borderTopWeight:w.t,borderRightWeight:w.r,borderBottomWeight:w.b,borderLeftWeight:w.l });
+    }
     if (node.type==='TEXT') {
       const right = box.align==='end' || box.align==='right';
       fields.textAutoResize = 'NONE';
@@ -109,6 +132,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
       if (line>0 && Math.abs(high-line)>0.1) fields.lineHeight = typeof node.lineHeight==='number' ? high : { ...node.lineHeight,value:high };
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
+      if (box.trunc) fields.width = Math.ceil(box.w);
       if (!box.trunc && text) {
         const { width } = measure({ ...node, ...fields });
         const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width),instance.componentScale);
@@ -122,6 +146,64 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     }
   }
   graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
+}
+
+// Only the page's own layers can be named. An instance and all its
+// expanded children belong to the placement, even when a name is unique.
+function pageLayers(graph,root) {
+  const names = new Map();
+  function visit(parent) {
+    for (const child of graph.getChildren(parent.id)) {
+      if (child.type==='INSTANCE') continue;
+      if (!names.has(child.name)) names.set(child.name,[]);
+      names.get(child.name).push(child.id);
+      visit(child);
+    }
+  }
+  visit(root);
+  return names;
+}
+
+// A numbered control can keep its node and position while its row changes.
+// Read this before replaceTree mutates the original graph.
+function layerContext(graph,root,id) {
+  function labels(node) {
+    if (node.type==='TEXT') return [node.text];
+    return graph.getChildren(node.id).flatMap(labels);
+  }
+  const layer = graph.getNode(id);
+  const own = labels(layer);
+  for (let parent=graph.getNode(layer.parentId); parent && parent.id!==root.id; parent=graph.getNode(parent.parentId)) {
+    const text = labels(parent);
+    if (parent.name || text.length>own.length) return JSON.stringify([own,parent.name,text]);
+  }
+  return JSON.stringify([own]);
+}
+
+function flowEdits(graph,root,job) {
+  const layers = pageLayers(graph,root);
+  const seen = new Set();
+  return job.Flow.links.map(flow => {
+    let source = flow.instance_id;
+    if (flow.layer_name) {
+      const ids = layers.get(flow.layer_name) || [];
+      const number = flow.layer_number || (ids.length===1 ? 1 : 0);
+      source = ids[number-1];
+      if (!source || ids.length!==job.LayerCounts?.[flow.layer_name]) {
+        throw new TreeProblem('Use an exact layer_name and its layer_number in drawing order. The drawing and capture must agree.');
+      }
+    } else if (!flowSource(graph,root,{Masters:job.Masters,Flow:flow})) {
+      throw new TreeProblem('Name a placed instance_id on this screen.');
+    }
+    if (seen.has(source)) throw new TreeProblem('Name each click source only once.');
+    seen.add(source);
+    // NAVIGATE requires a top-level frame. Refuse it before changing any links.
+    const destination = job.Targets?.[flow.destination_key], target = graph.getNode(destination);
+    if (!flow.remove && (target?.type!=='FRAME' || graph.getNode(target.parentId)?.type!=='CANVAS')) {
+      throw new TreeProblem('Name a destination_key for a captured screen in this drawing.');
+    }
+    return {source,destination,remove:flow.remove};
+  });
 }
 
 async function edit(graph,job,begin) {
@@ -140,11 +222,8 @@ async function edit(graph,job,begin) {
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
-    const source = job.Flow.instance_id;
-    if (!flowSource(graph,root,job)) return {error:'The instance is outside this screen.'};
-    begin();
-    if (job.Flow.remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
-    else setPrototypeLink(graph,source,{ destinationId:job.Links[source],trigger:'ON_CLICK',navigation:'NAVIGATE' });
+    // All calls on this screen must validate against the same original snapshot.
+    return { id,clicks:flowEdits(graph,root,job) };
   } else {
     // Check the original document before rendering can reuse a deleted ID.
     const retained = {...job.Deferred,...job.Links};
@@ -183,6 +262,7 @@ async function edit(graph,job,begin) {
         labels.push(n.id);
         if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
       }
+      if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(s)});
       if (images.length || gradients.length) markers.set(n.name,n.id);
       for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }
@@ -235,38 +315,100 @@ async function edit(graph,job,begin) {
     const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);
     graph.updateNode(fresh.id,{x:old?.x ?? right,y:old?.y ?? 0});
     if (old) {
-      const placements = instances(graph,old,job.Masters);
+      const onPage = new Set(instances(graph,old,job.Masters).map(p=>p.node_id));
+      const linked = [];
+      if (Object.keys(retained).length || job.Retired || missingDestinations.length) {
+        for (const [name,ids] of pageLayers(graph,old)) {
+          ids.forEach((node,index) => {
+            onPage.add(node);
+            if (Object.hasOwn(retained,node)) {
+              const context = ids.length>1 ? layerContext(graph,old,node) : null;
+              linked.push({name,node,index,count:ids.length,context});
+              delete retained[node];
+            }
+          });
+        }
+      }
       for (const id of [...Object.keys(job.Retired ?? {}),...missingDestinations]) {
-        if (placements.some(p => p.node_id===id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
+        if (onPage.has(id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
       }
       replaceTree(graph,old,fresh,retained);
+      // replaceTree may reuse an ID for a renamed sibling. Never silently
+      // transfer its click. Refuse the save while the old link can be removed.
+      if (linked.length) {
+        const current = pageLayers(graph,old);
+        const lost = linked.filter(({name,node,index,count,context}) => {
+          const ids = current.get(name);
+          return ids?.length!==count || ids[index]!==node ||
+            (context!==null && layerContext(graph,old,node)!==context);
+        }).map(({name,index,count}) => count===1 ? name : name+' #'+(index+1));
+        if (lost.length) {
+          let message = 'Remove the links with add_ui_flow before redrawing. These layers changed or disappeared: ';
+          for (const [i,name] of lost.entries()) {
+            const next = message+(i ? ', ' : '')+name;
+            if (Buffer.byteLength(next)>380) {
+              message += (i ? ' and ' : '')+(lost.length-i)+' more';
+              break;
+            }
+            message = next;
+          }
+          throw new TreeProblem(message+'.');
+        }
+      }
     }
     else id = fresh.id;
   }
   return { id,recreated,missingDestinations };
 }
 
-function describe(graph,job,{id,...changes}) {
+// A later call may replace or remove an earlier click. Apply every accepted
+// call in order, then verify the last change to each source after reopening.
+function applyFlows(graph,edits) {
+  const last = new Map();
+  for (const edit of edits) {
+    for (const click of edit.clicks ?? []) {
+      const {source,destination,remove} = click;
+      if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
+      else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
+      last.set(source,click);
+    }
+  }
+  return last;
+}
+
+function describe(graph,job,{id,clicks,...changes},last) {
+  if (changes.error) return changes;
   const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
   const saved = graph.getNode(id);
   if (!saved) throw Error('The saved layer changed identity.');
-  if (job.Flow) {
-    const clicks = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK' && l.nodeId===job.Flow.instance_id);
-    if (job.Flow.remove ? clicks.length : !clicks.some(l=>l.destinationId===job.Links[l.nodeId])) {
-      throw Error('The prototype change was not saved.');
+  if (clicks) {
+    const links = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK');
+    for (const [i,{source,destination,remove}] of flowEdits(graph,saved,job).entries()) {
+      if (source!==clicks[i].source) throw Error('The saved layer changed identity.');
+      if (last.get(source)!==clicks[i]) continue;
+      const matches = links.filter(l=>l.nodeId===source);
+      if (remove ? matches.length : matches.length!==1 || matches[0].destinationId!==destination) {
+        throw Error('The prototype change was not saved.');
+      }
     }
+  }
+  if (job.Kind==='screen') {
+    changes.layers = Object.fromEntries(pageLayers(graph,saved));
   }
   return { ...info(saved),...changes };
 }
 
 async function main() {
   const start = performance.now();
-  let jobs = input.Jobs ?? [input];
+  const flow = input.Action==='flow';
+  let jobs = flow ? input.Jobs : input.Jobs ?? [input];
   if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
-  const fonts = jobs[0].Capture.fonts;
-  for (const job of jobs.slice(1)) {
-    if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
-    job.Capture.fonts = fonts;
+  if (!flow) {
+    const fonts = jobs[0].Capture.fonts;
+    for (const job of jobs.slice(1)) {
+      if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
+      job.Capture.fonts = fonts;
+    }
   }
   let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
   const result = {};
@@ -277,24 +419,27 @@ async function main() {
     // Reserve the writer and reopen time before the five-minute limit.
     const editUntil = performance.now()+60_000;
     for (const job of jobs) {
-      if (edits.length && performance.now()>editUntil) break;
+      if (!flow && edits.length && performance.now()>editUntil) break;
       let writing = false;
       try {
-        markForeignText(job);
+        if (!flow) markForeignText(job);
         const change = await edit(graph,job,()=>{ writing=true; });
-        if (change.error) { result.nextError=change.error; break; }
+        if (!flow && change.error) { result.nextError=change.error; break; }
         edits.push(change);
       } catch (error) {
         // Never save a partial mutation. The server can retry the exact
         // clean prefix in one turn instead of searching by bisection.
         if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
-        result.nextError=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+        const problem=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+        if (flow) { edits.push({error:problem}); continue; }
+        result.nextError=problem;
         break;
       }
     }
     if (!input.Jobs && result.nextError) return {error:result.nextError};
     jobs = jobs.slice(0,edits.length);
-    if (edits.every(e=>e.preserved)) result.preserved=true;
+    const last = flow && applyFlows(graph,edits);
+    if (edits.every(e=>e.preserved || e.error)) result.preserved=true;
     else {
       await save(graph);
       graph = null; // Release the working graph before materializing the proof.
@@ -308,7 +453,8 @@ async function main() {
       });
       if (moved.length) result.moved = Object.fromEntries(moved);
     }
-    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit));
+    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit,last));
+    if (flow) return result;
     for (const [i,d] of result.drawings.entries()) {
       if (d.error) return d;
       jobs[i].Node=d.node;

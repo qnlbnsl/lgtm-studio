@@ -301,7 +301,12 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 			if e != nil || current != basicTip {
 				return "", worktreeFailure(ctx)
 			}
-			_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
+			if _, e := worktreeGitOutput(ctx, git, target, "--no-replace-objects", "merge-base", "--is-ancestor", basicTip, *startPoint); e == nil {
+				_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
+			} else if _, err = worktreeGitOutput(ctx, git, target, "update-ref", "refs/lgtm/delivered/"+basicTip, basicTip); err == nil {
+				// The base has this import as one commit. The reference keeps the import's own commits.
+				_, err = worktreeGitOutput(ctx, git, target, "reset", "--quiet", "--keep", *startPoint)
+			}
 		}
 		if err == nil {
 			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)

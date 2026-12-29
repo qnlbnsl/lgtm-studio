@@ -391,7 +391,7 @@ func TestDeviceSignIn(t *testing.T) {
 		}
 	}
 
-	// The identity of a covered repository is the person's name and primary verified address.
+	// The identity of a covered repository is the person's name and GitHub's no-reply address.
 	var choice settings.GitChoice
 	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
@@ -400,7 +400,7 @@ func TestDeviceSignIn(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if id := choice.Identity; id.GetName() != "Octo Cat" || id.GetEmail() != "octo@example.test" || !id.GetSign() {
+	if id := choice.Identity; id.GetName() != "Octo Cat" || id.GetEmail() != "42+Octo@users.noreply.github.com" || !id.GetSign() {
 		t.Fatalf("The identity is %v.", id)
 	}
 

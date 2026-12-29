@@ -31,9 +31,11 @@ function inspect(g, label, hint) {
   assert.ok(layers(g, receipt).some(n => n.type === 'VECTOR'))
   assert.ok(layers(g, receipt).some(n => n.fills?.some(f => f.type === 'IMAGE')))
   const links = listPrototypeLinks(g, home).filter(l => l.trigger === 'ON_CLICK')
-  assert.equal(links.length, 1)
-  assert.equal(links[0].nodeId, instance)
-  assert.equal(links[0].destinationId, receipt)
+  const orders = layers(g, home).find(n => n.name === 'orders')
+  assert.equal(links.length, 2)
+  for (const id of [instance, orders.id]) {
+    assert.ok(links.some(l => l.nodeId === id && l.destinationId === receipt))
+  }
 }
 if (mode === 'initial') {
   inspect(graph, '1', '+')

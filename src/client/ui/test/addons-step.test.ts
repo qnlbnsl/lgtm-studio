@@ -33,11 +33,11 @@ function addon(spec: Spec): Addon {
 const list = [
   addon({ id: 'mcp', name: 'Studio MCP server', kind: 'control', line: 'Lets other agents read and drive Studio.', shipped: true, installed: true, effective: 'off', desired: 'off' }),
   addon({ id: 'voice', name: 'ChatGPT Live voice', kind: 'voice', line: 'Talk to a lead.', shipped: true, installed: true, effective: 'off', desired: 'off' }),
-  addon({ id: 'release', name: 'Release watch', kind: 'dashboard', line: 'A command center for release week.', by: 'tomas-lind' }),
+  addon({ id: 'release', name: 'Release watch', kind: 'dashboard', line: 'A command center for release week.', by: 'Author one' }),
   addon({ id: 'spend', name: 'Spend by repository', kind: 'widget', line: 'What each repository costs.', shipped: true }),
   addon({ id: 'queue', name: 'My queue', kind: 'widget', by: 'You', installed: true, madeByMe: true, effective: 'on' }),
-  addon({ id: 'grok', name: 'Grok bot', kind: 'control', by: 'anneli-voss', needs: ['mcp'] }),
-  addon({ id: 'ci', name: 'CI runs', kind: 'widget', by: 'mira-okafor' }),
+  addon({ id: 'grok', name: 'Grok bot', kind: 'control', by: 'Author two', needs: ['mcp'] }),
+  addon({ id: 'ci', name: 'CI runs', kind: 'widget', by: 'Author three' }),
   addon({ id: 'unlisted', name: 'Unlisted', listed: false }),
 ];
 const recommended = ['mcp', 'voice', 'release', 'spend'];
@@ -58,14 +58,14 @@ describe('search', () => {
   test('an empty or blank search matches everything', () => {
     expect(matching(offered, '', 'all', recommended)).toHaveLength(4);
     expect(matching(offered, '   ', 'all', recommended)).toHaveLength(4);
-    expect(searchWords('  Tomas ')).toBe('tomas');
+    expect(searchWords('  Author One ')).toBe('author one');
   });
 
   test('a search covers the name, the line, the author and the kind, in any case', () => {
     const ids = (q: string) => matching(offered, q, 'all', recommended).map((a) => a.id);
     expect(ids('RELEASE')).toEqual(['release']);
     expect(ids('costs')).toEqual(['spend']);
-    expect(ids('mira')).toEqual(['ci']);
+    expect(ids('author three')).toEqual(['ci']);
     expect(ids('Built IN')).toEqual(['spend']);
     expect(ids('control')).toEqual(['grok']);
     expect(ids('nothing like it')).toEqual([]);
@@ -95,11 +95,11 @@ describe('filters and counts', () => {
 
   test('every count is taken over the offered add-ons after the search', () => {
     expect(filterCounts(offered, '', recommended)).toEqual({ recommended: 2, all: 4, control: 1, voice: 0, widget: 2, dashboard: 1 });
-    expect(filterCounts(offered, 'tomas', recommended)).toEqual({ recommended: 1, all: 1, control: 0, voice: 0, widget: 0, dashboard: 1 });
+    expect(filterCounts(offered, 'author one', recommended)).toEqual({ recommended: 1, all: 1, control: 0, voice: 0, widget: 0, dashboard: 1 });
   });
 
   test('the count of a filter equals the number of its cards', () => {
-    for (const q of ['', 'c', 'mira', 'zzz']) {
+    for (const q of ['', 'c', 'author three', 'zzz']) {
       const counts = filterCounts(offered, q, recommended);
       for (const filter of ['recommended', 'all', 'control', 'voice', 'widget', 'dashboard'] as const) {
         expect(counts[filter], `${filter} for "${q}"`).toBe(matching(offered, q, filter, recommended).length);

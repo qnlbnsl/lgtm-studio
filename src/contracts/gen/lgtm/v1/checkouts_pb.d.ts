@@ -2615,7 +2615,8 @@ export declare type ImportLeadChoice = Message<"lgtm.v1.ImportLeadChoice"> & {
 export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
 
 /**
- * Empty action scans. All changes including start_import require an owner request key.
+ * Empty action scans, and applies a committed setup that Studio did not apply yet. All other changes
+ * including start_import require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */
@@ -2809,6 +2810,22 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string import_lead_harnesses = 132;
    */
   importLeadHarnesses: string[];
+
+  /**
+   * Why Studio could not apply the committed setup of this checkout by itself. The next read tries
+   * again. Empty when nothing failed.
+   *
+   * @generated from field: string setup_problem = 133;
+   */
+  setupProblem: string;
+
+  /**
+   * The committed setup is not the applied one, and Studio left it to the owner, because the repository
+   * has newer records or because the checkout is not newer than the applied setup.
+   *
+   * @generated from field: bool saved_setup_differs = 134;
+   */
+  savedSetupDiffers: boolean;
 };
 
 /**

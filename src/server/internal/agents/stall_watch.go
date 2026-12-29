@@ -31,6 +31,29 @@ const (
 		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
 )
 
+// StallNotice is the notice of a worker that is working and has stored no output for the stall's
+// time. The Agents part's stall watch notices the stall, once in each turn.
+func StallNotice(who string, stall time.Duration) string {
+	return who + " has written nothing for " + StallSpan(stall) + "."
+}
+
+// StallSpan writes the stall's time in whole minutes, or in seconds when it is shorter than a
+// minute or not a whole number of minutes.
+func StallSpan(stall time.Duration) string {
+	if stall >= time.Minute && stall%time.Minute == 0 {
+		minutes := int64(stall / time.Minute)
+		if minutes == 1 {
+			return "1 minute"
+		}
+		return strconv.FormatInt(minutes, 10) + " minutes"
+	}
+	seconds := max(int64(stall/time.Second), 1)
+	if seconds == 1 {
+		return "1 second"
+	}
+	return strconv.FormatInt(seconds, 10) + " seconds"
+}
+
 // StallEventKind is the kind of an event of the stall watch that the Teams part tells a lead.
 type StallEventKind int
 
@@ -64,8 +87,8 @@ type StallEvent struct {
 	Stalls int
 }
 
-// RunPending reports whether a worker is waiting for a run or its result message.
-type RunPending func(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+// RunPending reports whether one of the agents is waiting for a run or its result message.
+type RunPending func(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error)
 
 // StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
 // so that this package imports neither the Settings part nor the Board part.

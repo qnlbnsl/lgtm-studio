@@ -41,6 +41,7 @@ export function useInventory(folder: string, setupOnly = false, epoch = '') {
     const finish = (answer: { data?: RepositorySetupResponse; error?: string }) => {
       if (controller.signal.aborted || !scope.isCurrent()) return;
       reading.current = null;
+      if (answer.data?.definitionProblems?.length || answer.data?.proposedDefinitions) reportDefinitions(answer.data);
       setResult({ request, ...answer });
     };
     scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
@@ -79,7 +80,7 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
       </select>
     </label>}
     {scan.loading && <p role="status">{t('repository_import.repository_setup_settings.reading_saved_setup')}</p>}
-    {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>{t('repository_import.repository_setup_settings.retry_scan')}</button></p>}
+    {(scan.error || data?.setupProblem) && <p role="alert">{scan.error || data?.setupProblem} <button class="btn" type="button" onClick={scan.refresh}>{t('repository_import.repository_setup_settings.retry_scan')}</button></p>}
     {folder && data && <ImportPanel s={s} client={folder.runnerId} repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
       scan={scan} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
   </section>;
@@ -105,7 +106,7 @@ function ImportPanel({ s, client, scan: { scope, folder, data, error, loading, r
     <p role="alert">{entry.reason}</p>
     <button type="button" class="btn" disabled={disabled} onClick={refresh}>{t('repository_import.import_panel.retry_scan')}</button>
   </div>;
-  const ready = data.state === 'ready' && !!data.commit;
+  const ready = data.state === 'ready' && !!data.commit && !data.savedSetupDiffers;
   const committed = data.state === 'committed';
   const running = !!busyAgent;
   const apply = async (action: string) => {

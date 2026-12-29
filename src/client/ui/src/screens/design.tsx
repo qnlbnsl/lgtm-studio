@@ -121,6 +121,7 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let closed = false;
     let release: (() => Promise<void>) | undefined;
@@ -135,23 +136,37 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
     })();
     return () => { closed = true; void release?.(); };
   }, [attempt]);
+  // A recorded page says when it has drawn something, because it can finish loading long before that. A page that
+  // draws nothing shows itself after a while.
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [arrived, setArrived] = useState(false);
+  useEffect(() => {
+    if (!url || loaded) return;
+    const painted = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && e.data === 'lgtm-frame-painted') setLoaded(true);
+    };
+    addEventListener('message', painted);
+    const timer = arrived && setTimeout(() => setLoaded(true), 10_000);
+    return () => { removeEventListener('message', painted); if (timer) clearTimeout(timer); };
+  }, [url, loaded, arrived]);
+  // The design editor shows its own progress.
+  const covered = !url || (page || flow) && !loaded;
   if (error && flow) return <span class="dz-ph" role="alert">{error}</span>;
   if (error) return <div class="row" style={{ flexWrap: 'wrap' }} role="alert">
     <span>{error}</span>
-    <button type="button" class="btn sm" onClick={() => { setError(''); retry((n) => n + 1); }}>{tx('mocks.server.retry')}</button>
+    <button type="button" class="btn sm" onClick={() => { setError(''); setUrl(''); setLoaded(false); setArrived(false); retry((n) => n + 1); }}>{tx('mocks.server.retry')}</button>
   </div>;
-  if (!url) return flow ? <span class="dz-ph" role="status">{tx('app.app.loading')}</span>
-    : <p class="muted" role="status">{tx('app.app.loading')}</p>;
-  return <iframe
-    title={title} src={url} referrerPolicy="no-referrer"
+  // The text covers the frame until then, because an unfinished page is a white area.
+  const box = {
+    width: typeof width === 'number' ? `${width}px` : width,
+    height: typeof height === 'number' ? `${height}px` : height,
+  };
+  return <div class="dz-live" style={box}>{url && <iframe
+    title={title} src={url} referrerPolicy="no-referrer" ref={frame} onLoad={() => setArrived(true)}
     sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
     tabindex={interactive ? 0 : -1}
-    style={{
-      width: typeof width === 'number' ? `${width}px` : width,
-      height: typeof height === 'number' ? `${height}px` : height,
-      display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none',
-    }}
-  />;
+    style={{ width: '100%', height: '100%', display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none' }}
+  />}{covered && <span class="dz-ph" role="status">{tx('app.app.loading')}</span>}</div>;
 }
 
 export const showDesignEditor = (place: MockupPlace, title: string) => act.openDialog({ type: 'server-design-editor', place, title });

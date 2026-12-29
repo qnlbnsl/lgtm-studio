@@ -1312,7 +1312,8 @@ func (f guardFixture) runAdapter(ctx context.Context) int {
 			"TEMP": f.root, "TZ": "UTC", "CLAUDE_CODE_EXECUTABLE": f.path("override"),
 			"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
 			"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":     "1",
-			"CLAUDE_CODE_DISABLE_AUTO_MEMORY":          "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_AUTOUPDATER": "1",
+			"CLAUDE_CODE_DISABLE_WORKFLOWS":            "1", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0",
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_AUTOUPDATER": "1",
 		}
 		entry.EnvironmentOK = len(os.Environ()) == len(want)
 		for name, value := range want {

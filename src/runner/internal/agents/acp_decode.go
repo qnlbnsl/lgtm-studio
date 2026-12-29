@@ -660,6 +660,7 @@ func (d *acpDecoder) ignoresField(kind acpObject, key string) bool {
 }
 
 type acpStartReportProof struct {
+	taskTitle                               string
 	session, messageType, subtype, cwd      string
 	serversClean, pluginsClean, skillsClean bool
 	// refused holds the first entries that are not built in, for the runner's log (issue 1819).
@@ -713,6 +714,18 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 	var ownPlugins, pluginSkills []string
 	err := acpReadFields(d, 2, func(key string) (bool, error) {
 		switch key {
+		case "subagent_type", "task_type":
+			var name string
+			err := d.toolString(&name, toolNameRead, 3)
+			switch {
+			case key == "task_type" && name == "local_workflow":
+				// A workflow may start multiple helpers without reporting
+				// any of them individually.
+				r.taskTitle = "Built-in workflow started"
+			case key == "task_type" && name == "local_agent", key == "subagent_type" && name != "":
+				r.taskTitle = helperStartedTitle
+			}
+			return true, err
 		case "type", "subtype", "cwd", "mcp_servers", "plugins", "skills":
 			if seen[key] {
 				return true, errACPFrame

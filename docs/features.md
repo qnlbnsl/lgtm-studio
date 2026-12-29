@@ -3952,3 +3952,27 @@ When an interface is selected again after a delivery, the next delivery starts f
 After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
 The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.
 A runner that is too old for this fetch does not get it, and the delivery waits and names the reason until the runner is updated.
+
+## The design editor as a part of the desktop app
+
+This is a direction of the owner from 2026-12-29, and it is not approved for building.
+The OpenPencil editor becomes a small bundled part of the desktop app, and the server has no part in it.
+The runner holds the agent that changes the design file, and the agent can use OpenPencil's tools.
+The file is synchronized to the app, which shows each change.
+The app also handles the changes of a person.
+When both changed the same part, the app tells the agent what the person changed, and the agent tries again.
+The screens for a wrong or breaking change of a person, such as a deleted screen, are still to be designed.
+The deployment modes differ only in where the runner is: in personal mode it is on the same computer.
+
+What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the version in Studio.
+
+- `@open-pencil/embed` opens a file in a framed editor and hands each save to the page around it, so a bundled editor needs no server.
+- Pages, named sections and the `arrange` tool can keep a file tidy, and an agent can use them without additions by Studio.
+- A script of the Plugin API can change a whole file in one run, from the command line and without an open editor.
+- One file can publish its components as a library, and other files can use it.
+- The 599 components of the first import were refused as a library, because they pass its size limit.
+- The command line cannot place a library component in a file; the open editor can.
+- The size of a file decides how fast it opens: version 0.19.0 needs as long as the present one for the file of the first import.
+- OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
+- OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
+- A draft proposal (number 3061) would compare and merge two versions of a design file by layer.

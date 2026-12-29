@@ -575,7 +575,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "decideUiRegion";
   } | {
     /**
-     * Link a placed instance to a destination frame.
+     * Edit the prototype links of a captured screen.
      *
      * @generated from field: lgtm.link.v1.AddUiFlowRequest add_ui_flow = 71;
      */
@@ -1150,7 +1150,7 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "decideUiRegion";
   } | {
     /**
-     * Link a placed instance to a destination frame.
+     * Edit the prototype links of a captured screen.
      *
      * @generated from field: lgtm.link.v1.AddUiFlowResult add_ui_flow = 71;
      */
@@ -7535,6 +7535,13 @@ export declare type CheckUiItemResult = Message<"lgtm.link.v1.CheckUiItemResult"
    * @generated from field: repeated string problems = 6;
    */
   problems: string[];
+
+  /**
+   * Link sources checked by address without matching the destination sample's state.
+   *
+   * @generated from field: repeated string address_only = 7;
+   */
+  addressOnly: string[];
 };
 
 /**
@@ -7743,7 +7750,7 @@ export declare type DecideUiRegionResult = Message<"lgtm.link.v1.DecideUiRegionR
 export declare const DecideUiRegionResultSchema: GenMessage<DecideUiRegionResult>;
 
 /**
- * Link an instance in a screen to another screen.
+ * Give either one screen and its links or a list of pages.
  *
  * @generated from message lgtm.link.v1.AddUiFlowRequest
  */
@@ -7756,25 +7763,18 @@ export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> 
   screenKey: string;
 
   /**
-   * The source instance node in the screen.
+   * Name each source once.
    *
-   * @generated from field: string instance_id = 2;
+   * @generated from field: repeated lgtm.link.v1.UiFlow links = 2;
    */
-  instanceId: string;
+  links: UiFlow[];
 
   /**
-   * The destination screen inventory key. Omit when removing the link.
+   * Send all screens together, up to 32 distinct screens.
    *
-   * @generated from field: string destination_key = 3;
+   * @generated from field: repeated lgtm.link.v1.UiFlowPage pages = 3;
    */
-  destinationKey: string;
-
-  /**
-   * Remove the recorded click from this placement.
-   *
-   * @generated from field: bool remove = 4;
-   */
-  remove: boolean;
+  pages: UiFlowPage[];
 };
 
 /**
@@ -7784,24 +7784,99 @@ export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> 
 export declare const AddUiFlowRequestSchema: GenMessage<AddUiFlowRequest>;
 
 /**
- * The saved prototype link in the design.
+ * Edit up to 384 clicks on one captured screen.
  *
- * @generated from message lgtm.link.v1.AddUiFlowResult
+ * @generated from message lgtm.link.v1.UiFlowPage
  */
-export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & {
+export declare type UiFlowPage = Message<"lgtm.link.v1.UiFlowPage"> & {
   /**
-   * The source instance node in the screen.
+   * The source screen inventory key.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * Name each source once.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlow links = 2;
+   */
+  links: UiFlow[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlowPage.
+ * Use `create(UiFlowPageSchema)` to create a new message.
+ */
+export declare const UiFlowPageSchema: GenMessage<UiFlowPage>;
+
+/**
+ * Name exactly one placement or one layer of the screen itself.
+ *
+ * @generated from message lgtm.link.v1.UiFlow
+ */
+export declare type UiFlow = Message<"lgtm.link.v1.UiFlow"> & {
+  /**
+   * A placed component on this screen.
    *
    * @generated from field: string instance_id = 1;
    */
   instanceId: string;
 
   /**
-   * The linked frame node identifier.
+   * The exact layer name on the captured page.
    *
-   * @generated from field: string destination_node_id = 2;
+   * @generated from field: string layer_name = 2;
    */
-  destinationNodeId: string;
+  layerName: string;
+
+  /**
+   * The destination screen inventory key. Omit when removing the link.
+   *
+   * @generated from field: string destination_key = 3;
+   */
+  destinationKey: string;
+
+  /**
+   * Remove the recorded click from this source.
+   *
+   * @generated from field: bool remove = 4;
+   */
+  remove: boolean;
+
+  /**
+   * One-based position in drawing order among layers of this name. Required for repeated names.
+   *
+   * @generated from field: uint32 layer_number = 5;
+   */
+  layerNumber: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlow.
+ * Use `create(UiFlowSchema)` to create a new message.
+ */
+export declare const UiFlowSchema: GenMessage<UiFlow>;
+
+/**
+ * The saved prototype links in request order.
+ *
+ * @generated from message lgtm.link.v1.AddUiFlowResult
+ */
+export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & {
+  /**
+   * One result for each requested edit.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowNode links = 1;
+   */
+  links: UiFlowNode[];
+
+  /**
+   * One result per page in request order when pages were supplied.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowPageResult pages = 2;
+   */
+  pages: UiFlowPageResult[];
 };
 
 /**
@@ -7809,6 +7884,67 @@ export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & 
  * Use `create(AddUiFlowResultSchema)` to create a new message.
  */
 export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
+
+/**
+ * Each screen succeeds or fails independently.
+ *
+ * @generated from message lgtm.link.v1.UiFlowPageResult
+ */
+export declare type UiFlowPageResult = Message<"lgtm.link.v1.UiFlowPageResult"> & {
+  /**
+   * The requested source screen.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * The saved links in request order.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowNode links = 2;
+   */
+  links: UiFlowNode[];
+
+  /**
+   * The single-screen refusal sentence when no links were saved.
+   *
+   * @generated from field: string refusal = 3;
+   */
+  refusal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlowPageResult.
+ * Use `create(UiFlowPageResultSchema)` to create a new message.
+ */
+export declare const UiFlowPageResultSchema: GenMessage<UiFlowPageResult>;
+
+/**
+ * The layer and its destination in the saved drawing.
+ *
+ * @generated from message lgtm.link.v1.UiFlowNode
+ */
+export declare type UiFlowNode = Message<"lgtm.link.v1.UiFlowNode"> & {
+  /**
+   * The source node on the screen.
+   *
+   * @generated from field: string source_node_id = 1;
+   */
+  sourceNodeId: string;
+
+  /**
+   * The linked frame node identifier, empty after removal.
+   *
+   * @generated from field: string destination_node_id = 2;
+   */
+  destinationNodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlowNode.
+ * Use `create(UiFlowNodeSchema)` to create a new message.
+ */
+export declare const UiFlowNodeSchema: GenMessage<UiFlowNode>;
 
 /**
  * The Import lead supplies no project, status or selection.

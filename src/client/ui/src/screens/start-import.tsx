@@ -132,8 +132,9 @@ export function StartImportGate({ s, repo, state, children }: { s: State; repo: 
     if (!retrying) failedFolder.current = view.kind === 'failed' ? folder : undefined;
   }, [view.kind, folder, retrying]);
   const machine = state.client ? machineName(s, state.client) : '';
-  const retry = state.scan.error && state.scan.data && <FailedScan name={repo.name} machine={machine}
-    error={state.scan.error} retry={state.scan.refresh} known />;
+  const problem = state.scan.error || state.scan.data?.setupProblem;
+  const retry = problem && state.scan.data && <FailedScan name={repo.name} machine={machine}
+    error={problem} retry={state.scan.refresh} known />;
   switch (view.kind) {
     case 'none': case 'imported': return <>{retry}{children}</>;
     case 'loading': return <><p class="si-reading" role="status">{t('start_import.reading')}</p>{retrying && children}</>;

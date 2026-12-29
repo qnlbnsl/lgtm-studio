@@ -32546,7 +32546,205 @@ It now draws both.
 Every deployment mode behaves in the same way.
 The change is in `tools/ui-capture/lib/capture.js`.
 
+## 2769. A single line can lose the last character before its ellipsis
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in the capture and the editor import.
+The drawing rounded the available width down to a whole pixel.
+This could remove a space and move the ellipsis three pixels to the left.
+Always rounding up could show an extra letter.
+The capture now measures the end of the visible text before choosing the width.
+Every deployment mode uses the same calculation.
+The sample named `shortened` in `tools/ui-capture/samples/details.html` checks both cases.
+
+## 2770. Later lines of text can cover a border in a rendered component or copy
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in `deploy/openpencil-tools/ui-render.mjs`.
+The renderer creates a layer for each line so it can place the letters on a whole pixel row.
+It appended each extra line above all the other children, including the border.
+It now puts the lines together at the position of the original text in the drawing order.
+Every deployment mode uses the same renderer.
+The samples named `bordered-lines` and `bordered-placed` check the component, a placed copy and a fresh copy.
+
+## 2771. A screen that was recorded with a wrong address can never leave the list of an import
+
+Priority: P1. Area: import.
+Found by an import on 2026-12-28. State: open.
+A team recorded a screen with the address that it expected, and the page always ends at another address.
+The team recorded the right address, and the old entry stayed in the list.
+Studio refuses to remove the old entry, because the source still holds the page.
+A capture of the old entry is impossible, because the page never stays at that address.
+The check at the end of an import names every screen without a drawing, so the import can only end as partial.
+What must hold: a lead can remove an entry that was never drawn when another entry shows the same screen.
+Every deployment mode behaves in the same way.
+Where: `recordUIInventory` and `saveUIItems` in `src/server/internal/mockups/ui_inventory.go`, and `finalDrawingGap` in `src/server/internal/board/ui_progress.go`.
+
+Triage (2026-12-28): closed. A lead can remove an undrawn entry when another route of the same file shows the same agreed screen.
+
+## 2772. The instructions of the Import lead name a button that has another name
+
+Priority: P2. Area: import.
+Found on 2026-12-26 during an import. State: open.
+The instructions tell the Import lead that the owner confirms the choices through "Finish" in Extras.
+The button is called "Save and start import".
+The lead therefore told the owner to select a button that does not exist.
+What must hold: an instruction names a control by the text that the screen shows.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+Triage (2026-12-28): closed. The instructions, the tool texts and the refusals name the button or the saved Extras.
+
+## 2775. A lead cannot give a task back to a builder whose assignment Studio cannot verify
+
+Priority: P2. Area: teams and board.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-29.
+A builder was idle and its changes were preserved, and its lead sent the task back for a small correction.
+Studio refused the task because it could not verify the assignment, and it refused a message with `stale_binding`.
+The refusal also told the lead not to replace the builder, so the lead asked the owner.
+The owner allowed a new builder for this task.
+What must hold: an idle builder can take a correction, or the refusal says that a new builder may take the task.
+Every deployment mode behaves in the same way.
+Where: the refusals in `src/server/internal/teams/tools.go`.
+An idle builder now takes the correction of a task that it holds.
+When Studio cannot prove the assignment, the lead can start a new builder from the last delivered commit without a question to the owner.
+A replacement first takes a model of the vendor that delivered the earlier work, so that the other vendor can review it.
+
+## 2781. A change in text length can move the footer of a placed component
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+An ellipsis has its own layer only when the text overflows.
+The editor stopped placing the whole copy when that layer appeared or disappeared.
+A shorter copy now hides the unused layer.
+A longer copy draws the ellipsis at the end of its text property when the component has no layer for it.
+The capture keeps the full text, but OpenPencil draws the property value, so the property holds the visible lines.
+The samples named `short-copy` and `long-copy` check both directions in the importer shared by all deployment modes.
+
+## 2782. A wider copy can stretch a diagonal or circular gradient
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+The editor stretched the gradient of the original component to fit the copy.
+It now uses the gradient measured on the copy, including on frames inside it.
+Opaque stops expressed as `color(...)` still need a picture because the editor blends their colours differently.
+The samples named `diagonal-copy`, `circular-copy`, `nested-copy` and `mixed` check the same behaviour in all deployment modes.
+
+## 2783. A paragraph can lose lines after the page switches off clamping
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+Chromium keeps the line limit in the computed style even when `display: block` disables it.
+The capture now checks the computed display before cutting the text.
+An empty last visible line also starts its ellipsis at the beginning of the line.
+The samples named `unclamped` and `empty-line` check the capture shared by all deployment modes.
+
 # Sections of the old file that carried no number
+
+## 2786. A call of the drawing tool held the lock of its machine while the drawing opened
+
+Priority: P1. Area: design.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+A drawing of five megabytes needs more than 30 seconds to open, and the call waited for it inside its transaction.
+Until then every other operation of the machine waited, and the call itself failed after one minute with a false sentence.
+The work now runs outside the transaction, one queue leads to the editor, and the lists of captures always keep a place in it.
+The Design page shows the file first and the missing fonts afterwards.
+
+## 2787. A link could start only at a shared component, and a page with a link could not pass its check
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+One team could save 7 of its 377 links, and each link rewrote the whole drawing.
+The check of a link demanded the full address of the destination, which a preview with prepared pages never shows.
+A link can now start at any part of a page, one call saves all links of a page, and the check compares the address that the click can change.
+A failed check names the link and the place where the click landed.
+
+## 2788. A page was drawn with a dark shadow, parts in the wrong order and large icons
+
+Priority: P2. Area: design.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+A list that hangs out of its field got the shadow of the field too, a positioned part stayed below a later box, and an icon ignored its inner space.
+Pages are repaired, and issues 2780 and 2785 hold what remains.
+
+## 2791. Saving links held up the capture lists of all teams
+
+Priority: P2. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Each call that saved links opened the whole drawing, and each save made a running capture list compare its pages again.
+No list finished for more than fifteen minutes while several teams saved links.
+Waiting saves for the same drawing now go into it together, and each call keeps its own answer.
+Ten saves on a drawing of five megabytes took 73 seconds instead of 617.
+A list keeps its results when a save does not touch its pages, and lists and saves take turns.
+
+## 2792. The Import step showed no checked page until the final drawing was registered
+
+Priority: P2. Area: import.
+Found by the owner on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+The column Checked showed 0 while most components and screens had passed their check.
+During the work, the column now counts each check that is valid for the current drawing.
+Finishing the import and the final delivery still need the check of the registered drawing.
+
+## 2798. One agent's link saves went into the drawing one page at a time
+
+Priority: P2. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Claude Code runs the calls of a tool that changes something one after another, so each save round held one page of each agent.
+One call can now hold the links of up to 32 pages, and all of them go into the drawing with one opening.
+Each page gets its own answer, and one wrong page does not refuse the others.
+A real Claude Code sent several pages in one call during the review.
+
+## 2800. A new check of an unchanged component withdrew the checks of all its pages
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+A check of a shared component withdrew the valid checks of every page that uses it, although nothing in the drawing had changed.
+Each small change of the final drawing also asked for a new check of all states.
+A check now stays valid while the editor proves that the page, its components and the targets of its links are unchanged.
+
+## 2801. The states of an interface stayed with the team that a new team had replaced
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+The sprint moved to the new team, and its declared states did not.
+Reviewers of the new team therefore saw no component, no page and no state.
+The states now move together with the sprint.
+
+## 2802. A reviewer of an interface could not read the check results of Studio
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Only a lead could read whether a state had passed its check, so the reviews ended without a verdict.
+The tool `read_design_record` now gives a reviewer every declared state of the deliverable with its result.
+
+## 2803. The review browser did not wait for the page that a click opened
+
+Priority: P1. Area: import.
+Found on 2026-12-28 by a review of a real import. State: closed, repaired on 2026-12-28.
+The review browser stopped 0.2 seconds after a click, while the next saved page was still loading, so the reviewer saw an empty page.
+It now follows the navigation of the frame and waits up to 10 seconds until the page is visible.
+
+## 2804. A builder with a second task became errored after a restart
+
+Priority: P1. Area: agents.
+Found on 2026-12-29 after an update during a real import. State: closed, repaired on 2026-12-29.
+A restart asked for the first task of the builder, which was finished, and not for the task that it held.
+Studio then reported that the saved model assignment was no longer available, and the finished work of the second task had to be done again.
+A restart now uses the last assignment, also when the task is blocked.
+A builder without remaining work stops normally.
+
+## 2825. The file explorer is missing on the Files tab
+
+Priority: P2. Area: website.
+Reported on 2026-12-29. State: closed, repaired on 2026-12-29.
+On wide screens, the Files and Git tabs of a repository hid their file lists.
+`RepositoryPage` omitted the `list` setting, so `RealProjectShell` applied the `no-list` class that hides both lists.
+`RepositoryPage` in `src/client/ui/src/screens/repo.tsx` now enables the list for Files and Git, as a project does.
+
+## 2815. The Files and Git pages of a repository hide their file list on a wide screen
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: closed, repaired on 2026-12-29 with issue 2825, which describes the same fault.
+The shell around a page hides the list of the page unless its caller sets `list`.
+A project sets it for its Files and Git pages, and a repository never sets it.
+The styles for a wide window then hide the file list and the list of changes, so a person cannot choose a file there.
+What must hold: the Files and Git pages of a repository show the same lists as those of a project.
+Every deployment mode behaves in the same way.
+Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
 
 ## How to read the state lines
 

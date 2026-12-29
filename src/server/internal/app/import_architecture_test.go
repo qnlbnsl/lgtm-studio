@@ -43,6 +43,9 @@ type importRunner struct {
 	// checkouts answers for the folders of a whole import. Without it the folder has no setup and
 	// takes none.
 	checkouts *importCheckouts
+	// gitHub, when set, makes the import end on GitHub. A repository in it chooses the automatic
+	// delivery, and without one the owner delivers by the button.
+	gitHub *linkv1.VerifiedImportPush
 	// objects answers a question about the files of a commit. The checkout has no such file without it.
 	objects func(*linkv1.ResolveObjects) *linkv1.CallReply
 
@@ -182,6 +185,10 @@ func (r *importRunner) serve(ctx context.Context) {
 			var part []byte
 			var offset uint64
 			switch {
+			case r.gitHub != nil && call.GetGitStatus() != nil:
+				r.checkouts.mu.Lock()
+				reply.Result = &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Branch: proto.String(r.branch()), Head: r.checkouts.work.Head}}
+				r.checkouts.mu.Unlock()
 			case r.checkouts != nil && (call.GetRepositoryScan() != nil || call.GetCommitSetup() != nil):
 				r.checkouts.answer(call, reply)
 			case r.checkouts != nil && r.checkouts.site.answers(call) && call.GetHttpExchange().GetCapture() != nil:
@@ -272,6 +279,11 @@ func (r *importRunner) describe(change func(*webv1.HarnessDescription)) {
 // startImportRunner joins a runner with a Claude account to a whole server and adds a repository.
 func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repository) {
 	t.Helper()
+	return startImportRunnerOf(t, w, "https://git.example.test/team/fixture")
+}
+
+func startImportRunnerOf(t *testing.T, w wholeServer, remote string) (*importRunner, *webv1.Repository) {
+	t.Helper()
 	f, db := w.projectApp, w.db
 	r := &importRunner{t: t, f: f, db: db, machine: w.enroll(t), head: strings.Repeat("a", 40), acks: make(chan uint64, 1), commands: make(chan *linkv1.Command, 64)}
 	r.scan = importScan(t, r.head, 5595)
@@ -324,7 +336,7 @@ func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repos
 	}()
 	look := r.next(func(c *linkv1.Command) bool { return c.GetLookAtFolder() != nil })
 	r.event(&linkv1.Event{Report: &linkv1.Event_FolderSeen{FolderSeen: &linkv1.FolderSeen{OperationId: look.GetLookAtFolder().GetOperationId(), CommandId: look.GetId(),
-		Result: &linkv1.FolderSeen_Facts{Facts: projectFacts(folder, "fixture", "https://git.example.test/team/fixture")}}}})
+		Result: &linkv1.FolderSeen_Facts{Facts: projectFacts(folder, "fixture", remote)}}}})
 	r.done(look)
 	return r, requireProjectAdd(t, <-added, r.machine.ID, folder).GetRepository()
 }
@@ -337,7 +349,7 @@ func (r *importRunner) startImport(repo *webv1.Repository) (string, *linkv1.Comm
 	reply, err := files.RepositorySetup(r.t.Context(), projectRequest(&webv1.RepositorySetupRequest{
 		Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: r.head, ExpectedBranch: proto.String("main"), Action: "start_import",
 		ImportLead:       &webv1.ImportLeadChoice{Harness: "claude", ModelId: proto.String("opus"), EffortId: proto.String("high"), SignInId: &account},
-		MergeLocalImport: r.checkouts != nil,
+		MergeLocalImport: r.checkouts != nil && r.gitHub == nil, ExpectedImportRepository: r.gitHub.GetRepository(),
 	}, "start-import"))
 	sqliteCheck(r.t, err)
 	lead := r.start()
@@ -377,9 +389,13 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 }
 
 func wholeServersWith(t *testing.T, limits Limits, test func(*testing.T, wholeServer)) {
+	wholeServersOn(t, limits, "", test)
+}
+
+func wholeServersOn(t *testing.T, limits Limits, gitHub string, test func(*testing.T, wholeServer)) {
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
-		f := startProjectAppWith(t, nil, limits)
+		f := startProjectAppOn(t, nil, limits, gitHub)
 		db, err := store.Open(t.Context(), f.cfg.Postgres.Copy(), store.ConnectionPolicy{})
 		sqliteCheck(t, err)
 		t.Cleanup(db.Close)
@@ -389,7 +405,8 @@ func wholeServersWith(t *testing.T, limits Limits, test func(*testing.T, wholeSe
 		t.Parallel()
 		cfg, keys := localConfig(t), new(testUserKeys)
 		path := filepath.Join(cfg.DataFolder, "studio.sqlite")
-		startLocalWith(t, cfg, keys, limits)
+		cfg.GitHubAppClientID = gitHubClient(gitHub)
+		startLocalOn(t, cfg, keys, limits, gitHub)
 		owner := appClient(t)
 		signIn(t, owner, cfg)
 		db, err := store.OpenSQLite(t.Context(), path)

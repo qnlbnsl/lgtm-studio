@@ -1,4 +1,9 @@
-if (location.pathname === '/') document.body.append(Button(''))
+if (location.pathname === '/') {
+  document.body.append(Button(''))
+  document.body.insertAdjacentHTML('beforeend',
+    '<a id="orders" href="/receipt" style="display:block;width:96px;height:48px;background:#184080"></a>' +
+    '<div data-name="duplicate" style="width:16px;height:16px;background:#184080"></div>'.repeat(2))
+}
 else if (location.pathname === '/button') document.body.append(Button())
 else if (location.pathname === '/receipt') document.body.insertAdjacentHTML('beforeend',
   '<div id="status"></div>' +

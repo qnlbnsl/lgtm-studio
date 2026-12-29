@@ -37,7 +37,8 @@ import (
 // Version 45 records the import parts that the owner goes on without.
 // Version 46 binds the owner decision to the current import session.
 // Version 47 adds the reports that the explorers of a discovery hand in.
-const expectedProjectsVersion = 47
+// Version 48 adds the committed setup that Studio applied to a repository.
+const expectedProjectsVersion = 48
 
 func TestProjectMigration(t *testing.T) {
 	t.Parallel()

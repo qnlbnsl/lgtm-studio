@@ -74,20 +74,28 @@ type Options struct {
 }
 
 type Service struct {
-	previewLoads    previewFailures
-	options         Options
-	importGit       settings.GitReader
-	designSaveLocks [32]sync.Mutex
-	uiMu            sync.Mutex
-	uiQueues        map[uiFile]*uiQueue
-	browserSlots    chan struct{}
+	previewLoads previewFailures
+	options      Options
+	importGit    settings.GitReader
+	uiMu         sync.Mutex
+	uiQueues     map[uiFile]*uiQueue
+	browserSlots chan struct{}
+	editorSlots  chan struct{}
+	editorOther  chan struct{}
+	lastFonts    fontReport
+	saved        savedFiles
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.
 func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service {
-	return &Service{options: options, browserSlots: make(chan struct{}, 12)}
+	return &Service{
+		options: options, browserSlots: make(chan struct{}, 12),
+		// The pinned adapter accepts two requests. Only drawing jobs may
+		// use both, even when reads and font checks arrive together.
+		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),
+	}
 }
 
 func validID(id string) bool {
@@ -272,13 +280,7 @@ func (s *Service) ApproveDesign(ctx context.Context, req *connect.Request[webv1.
 		if err != nil || m.approved != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_revisions SET approved_at = transaction_timestamp() WHERE scope = $1 AND revision = $2`, t.key(), m.number); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_screens SET status = $3 WHERE scope = $1 AND revision = $2`,
-			t.key(), m.number, webv1.MockStatus_MOCK_STATUS_APPROVED); err != nil {
+		if err := approveMocks(ctx, tx, t, m.number); err != nil {
 			return err
 		}
 		message, err := moveToPlan(ctx, tx, project)

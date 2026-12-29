@@ -117,21 +117,27 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if entry == "" {
 		return nil, publicError(errNotFound)
 	}
-	handler, suffix := s.previewPage(entry, m)
+	handler, suffix := s.previewPage(entry, m, false)
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
-	frame, err := s.openFrame(ctx, t, handler, true)
+	frame, err := s.openPage(ctx, t, handler, m.place, m.record.Commit, entry, suffix)
 	if err != nil {
 		return nil, err
 	}
-	frame.Url += suffix
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
 }
 
-func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, string) {
+// The files of the page are read once and kept. An inspection always reads the
+// page itself from the machine, which checks the access again before any kept
+// file is used.
+func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (http.Handler, string) {
 	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+		read := s.readSaved
+		if inspection && name == entry {
+			read = s.readCommitted
+		}
 		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
-		data, err := s.readCommitted(ctx, m.place, m.record.Commit, name)
+		data, err := read(ctx, m.place, m.record.Commit, name)
 		if connect.CodeOf(err) != connect.CodeUnavailable {
 			return data, err
 		}
@@ -139,16 +145,38 @@ func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, strin
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
-			return s.readCommitted(ctx, m.place, m.record.Commit, name)
+			return read(ctx, m.place, m.record.Commit, name)
 		}
 	})
 }
 
-func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MockupFrame, error) {
+// openPage opens a frame of a recorded page. The pages of one folder at one
+// commit share an address, so the browser fetches the files that they share
+// once. The address names the page's file. The suffix is part of what they share,
+// because a flow and a preview of one page serve its folder at different paths.
+func (s *Service) openPage(ctx context.Context, t target, handler http.Handler, p place, commit, entry, suffix string) (*webv1.MockupFrame, error) {
+	spec := display.Spec{Handler: handler, KeyInPath: true}
+	if fullCommit(commit) {
+		spec.Share = strings.Join([]string{t.key(), p.machine, p.checkout, commit, path.Dir(entry), suffix}, "\x00")
+	}
+	frame, err := s.openFrame(ctx, t, spec)
+	if err != nil {
+		return nil, err
+	}
+	if fullCommit(commit) {
+		// The browser asks for the page as soon as it has the address, so its read starts now.
+		go func(ctx context.Context) { _, _ = s.readSaved(ctx, p, commit, entry) }(context.WithoutCancel(ctx))
+	}
+	frame.Url += suffix + url.PathEscape(path.Base(entry))
+	return frame, nil
+}
+
+func (s *Service) openFrame(ctx context.Context, t target, spec display.Spec) (*webv1.MockupFrame, error) {
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	f, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: keyInPath})
+	spec.Kind, spec.Owner = display.KindPage, frameOwner+t.key()
+	f, err := s.options.Display.Open(ctx, spec)
 	if err != nil {
 		return nil, publicError(err)
 	}
@@ -274,7 +302,7 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
 	}
 	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
-	frame, err := s.openFrame(ctx, t, handler, false)
+	frame, err := s.openFrame(ctx, t, display.Spec{Handler: handler})
 	if err != nil {
 		return nil, err
 	}
@@ -419,12 +447,22 @@ func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t targ
 	return digest, http.StatusNoContent
 }
 
-// writeDesignBytes is the guarded write used by the editor frame and by agents' OpenPencil tools.
+// The frame and drawing jobs acquire the upload slot at the write.
+// OpenPencil acquires it before its final permission check.
 func (s *Service) writeDesignBytes(ctx context.Context, p place, id, name string, base, content []byte) ([]byte, int) {
-	key := sha256.Sum256([]byte(p.machine + "\x00" + p.checkout + "\x00" + name))
-	lock := &s.designSaveLocks[int(key[0])%len(s.designSaveLocks)]
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := s.lockUpload(ctx, p, name)
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	defer unlock()
+	return s.uploadDesign(ctx, p, id, name, base, content)
+}
+
+// The caller owns the upload slot and has checked the current permission.
+func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, base, content []byte) ([]byte, int) {
+	if ctx.Err() != nil {
+		return nil, http.StatusBadGateway
+	}
 	result, err := s.call(ctx, p, machinecalls.Request{
 		Call: &linkv1.MachineCall{CallId: id, Changes: true, Kind: &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{
 			Path: name, BaseSha256: base, Size: uint64(len(content)), DesignFile: true,

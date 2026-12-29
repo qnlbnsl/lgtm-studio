@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2824.
+The highest number in use on 2026-12-29 was 2830.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -58,43 +58,43 @@ There is no such entry.
 - 2730, sign in: A harness that dies during the account check is shown as an account problem.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
-- 2771, import: A screen that was recorded with a wrong address can never leave the list of an import.
+- 2829, import: The design file of an import is hard to read and heavy to open.
 
-### P2: 111 entries
+### P2: 120 entries
 
-- Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699.
+- Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
 - Chat: 2016, 2074, 2284.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541, 2814.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2772, 2774.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827, 2828.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
-- Previews: 2497, 2665, 2705, 2726.
+- Previews: 2497, 2665, 2705, 2726, 2805.
 - Repositories: 1623, 2046, 2582, 2727.
 - Review: 2499, 2571.
 - Runner: 1671, 2111, 2131, 2373, 2743.
 - Server: 2044.
 - Sign in: 1670, 1811, 2068, 2081, 2082, 2154, 2156, 2162, 2173, 2549, 2598, 2614, 2707.
-- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2775.
+- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2797, 2806.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592, 2815, 2819, 2820, 2821, 2822.
+- Website: 1902, 1923, 2526, 2592, 2796, 2819, 2820, 2821, 2822.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 218 entries
+### P3: 236 entries
 
-- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
+- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2673, 2674, 2675, 2676, 2677, 2678, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
 - Chat: 1916, 1962, 2015, 2035, 2036, 2588.
 - Contract: 2003, 2073, 2079, 2080.
-- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778.
+- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778, 2780, 2785, 2789.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2823, 2824.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799, 2807, 2823, 2824.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -107,10 +107,10 @@ There is no such entry.
 - Tests and actions: 1840, 1843, 1895, 1933, 1950, 1963, 1964, 1974, 1975, 1984, 2000, 2001, 2002, 2010, 2019, 2020, 2041, 2054, 2065, 2066, 2077, 2094, 2285, 2446, 2489, 2519, 2579, 2580, 2583, 2601, 2693, 2694.
 - Usage: 1960, 2703.
 - Voice: 2472.
-- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2816, 2817, 2818.
+- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2816, 2817, 2818, 2826, 2830.
 - Workflows: 1958, 1959, 2537, 2546, 2586, 2603.
 
-### Waits for the owner: 36 entries
+### Waits for the owner: 38 entries
 
 - 1173, P3: A finished task is not tied to a tested branch head.
 - 1632, P3: Three points of the Go design are open.
@@ -148,6 +148,8 @@ There is no such entry.
 - 2756, P1: A paused import and finished work are reported as stalled or stopped.
 - 2762, P3: The screens call the first setup of a repository importing, and it should be initializing.
 - 2779, P3: The description of a setup download leaves out OpenCode.
+- 2809, P2: An import shows 100% while its deliverables are still under review.
+- 2810, P2: Several reviewers of an import have the same name and stand outside every team.
 
 ## Entries
 
@@ -3490,6 +3492,75 @@ Only the owner can then leave one of the names out.
 A name that changes only its case is not affected.
 Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
 
+## 2673. The tool guide overstates which harnesses disable helpers
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The guide tells every agent with Studio tools that built-in helpers are disabled.
+The runner applies this restriction to Claude Code, Codex and OpenCode.
+Cursor, Antigravity and harnesses from the registry have no equivalent restriction.
+The runner also discards the Cursor event `cursor/task` without a thread record.
+The guide should describe only the restrictions that apply to the current harness.
+See `src/runner/internal/agents/tools_guide.go` and `src/runner/internal/agents/acp_wire.go`.
+
+## 2674. The runner checks example files inside managed skills for fork requests
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner checks every file named `SKILL.md` below a managed skill.
+It can therefore change a file such as `skills/a/examples/SKILL.md` during installation.
+The review did not establish whether Claude Code loads such files as skills.
+The runner should preserve files that Claude Code uses only as examples.
+See `writeAgentFiles` in `src/runner/internal/agents/agent_files.go`.
+
+## 2675. A built-in Claude Code skill could start a helper
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner checks the skill headers that Studio supplies.
+A built-in skill enabled by an account could request a separate conversation without passing through that check.
+The review did not establish whether the pinned release offers such a skill.
+The runner can record a reported start only after it happens.
+A check should establish whether any built-in skill can start a helper with Studio's launch settings.
+See `src/runner/internal/agents/agent_files.go` and `src/runner/internal/agents/acp_wire.go`.
+
+## 2676. The helper request title hides the assignment
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open.
+The runner replaces the tool description with “Built-in helper request”.
+A person reading the thread loses the description of the work the agent requested.
+The thread should identify the request and retain the description when it is safe to display.
+See `toolRevision` in `src/runner/internal/agents/output.go`.
+
+## 2677. Disabling Claude Code workflows also disables its built-in code review
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the review of built-in helpers. State: open, a known limit.
+Claude Code documents that its `code-review` skill needs workflows.
+Studio disables workflows because they can start helpers outside the limits of a run.
+The documentation should explain why this review is unavailable in a Studio session.
+See `claudeEnvironment` in `src/runner/internal/agents/harness_profile.go` and `docs/workflows.md`.
+
+## 2678. An unusual skill header can still start a helper
+
+Priority: P3. Area: agents.
+Found on 2026-12-25 during the re-check of built-in helpers. State: open.
+The runner removes `context: fork` from the installed copy of a managed skill.
+A fork request in one of these three spellings passes the block:
+
+- The word `fork` stands on the line after `context:`, and the header also has an unquoted colon in a value or a list indented with a tab.
+- A merge entry `<<` supplies `context: fork`, directly or through an anchor.
+- The key `context` is written as an alias, such as `*k : fork`.
+
+Claude Code 2.1.355 reads a key in each of these spellings, according to its offline command `plugin validate`.
+None of the 1,078 different skill files at hand uses one of them.
+The helper would start outside the limits of the run, and the agent's thread would still record the start that Claude Code reports.
+The suggested repair has not been tried.
+When a header is not strict YAML, the runner should read the indented lines after an empty `context:` and remove them with the key.
+In a strict header, it should resolve an alias key and remove a merge entry that supplies `context: fork`.
+See `inlineClaudeSkill` in `src/runner/internal/agents/agent_files.go`.
+
 ## 2680. A new terminal can write its number to memory that Go uses for something else
 
 State: open. Priority: P3. Area: terminal. It waits for another project.
@@ -3898,6 +3969,9 @@ Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.
 Priority: P1. Area: teams and board. It waits for the owner.
 Found on 2026-12-27 while Studio imported its own repository. State: open. The owner corrects this inside Studio after the import.
 The owner decided on 2026-12-28 that a stall is not a question, and that several stalls never appear as several questions in a chat.
+Since 2026-12-29 a project has at most one stall notice, and Studio sends it only after 30 minutes in which nothing in the project moved.
+The same stall is announced once, and a lead that repeats a step gets at most three reminders.
+The notice is still a request with the look of a question, so points 1 to 3, 5 and 8 of the list below and the standard actions are open.
 
 ### What happened
 
@@ -4040,7 +4114,10 @@ The step begins with a card that holds one long bar over the whole width.
 The button Review deliverables stands alone in a row under this card, without a relation to anything beside it.
 The bar joins interface work, tests that ran and other tasks into one percentage, so a person cannot tell what it measures.
 Its text, "of interface work, tests run and other tasks done", stands beside a second count, such as "0 of 9 extras done", and the two do not agree.
+On 2026-12-28 the owner reported that nothing shows why an import takes long.
+Captures, checks and saved links wait in one queue for the drawing, and no page of Studio shows this queue, what runs in it or how much is left.
 What must hold: a person sees at one look what is done, what runs now and what comes next, and each number says what it counts.
+The step also shows what waits for the drawing, for which team, and what finished last.
 The button has a fixed place that belongs to the design of the page.
 The new design needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
@@ -4105,6 +4182,8 @@ The lead told its teams to save their work and to wait.
 Studio does not know this pause, because it exists only in the messages of the agents.
 It therefore reports the waiting reviews of the paused teams as stalled, and it asks the owner about them.
 A team whose deliverable is finished is shown as stopped (issue 2749).
+Since 2026-12-29 a team with finished tasks is no longer woken, and a quiet project gets one notice at most.
+A pause as a state of Studio is still missing.
 What must hold: work counts as stalled only when it should move and does not.
 Paused work is shown as paused, and it causes no notice.
 Finished work is shown as finished, and it causes no notice.
@@ -4188,12 +4267,16 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open.
 - A dashed border around a group of fields with a heading is drawn as a solid line.
 - An icon that refers to a shape elsewhere on the page is drawn empty.
 - A picture of more than about eight million pixels that leaves the page is stretched.
-- A text that is cut after a number of lines loses its three dots.
+- Since 2026-12-28, the capture keeps the visible lines of a single clamped text run and draws its ellipsis.
+  A clamped element that contains a `<span>`, `<b>` or `<br>` can still lose the ellipsis.
+  The ellipsis can also appear on the wrong side of right-to-left text.
+- If redrawing a component adds or removes its ellipsis, pages that already contain a copy fail the placement check until they are captured again.
 - A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
 - A placed search field that has the focus only on the page lacks the mark that empties it.
 - A dotted border of two pixels that is enlarged twice gets round dots, and the browser keeps them square.
 - A dashed box that the page both scales and moves can lose its scale.
 - A component that the page shows at less than one percent of its size is not measured rightly.
+- A placed button whose page replaces the gradient of the component with one plain colour keeps the gradient, and the check reports it.
 
 What must hold: each of them ends in a right drawing or in a message that names the cause.
 Every deployment mode behaves in the same way.
@@ -4211,30 +4294,6 @@ Edits of layers that stay are kept, and the page stays protected.
 The previous drawing remains in the history of the repository.
 Studio could name such a page before it draws the component again.
 Every deployment mode behaves in the same way.
-
-## 2771. A screen that was recorded with a wrong address can never leave the list of an import
-
-Priority: P1. Area: import.
-Found by an import on 2026-12-28. State: open.
-A team recorded a screen with the address that it expected, and the page always ends at another address.
-The team recorded the right address, and the old entry stayed in the list.
-Studio refuses to remove the old entry, because the source still holds the page.
-A capture of the old entry is impossible, because the page never stays at that address.
-The check at the end of an import names every screen without a drawing, so the import can only end as partial.
-What must hold: a lead can remove an entry that was never drawn when another entry shows the same screen.
-Every deployment mode behaves in the same way.
-Where: `recordUIInventory` and `saveUIItems` in `src/server/internal/mockups/ui_inventory.go`, and `finalDrawingGap` in `src/server/internal/board/ui_progress.go`.
-
-## 2772. The instructions of the Import lead name a button that has another name
-
-Priority: P2. Area: import.
-Found on 2026-12-26 during an import. State: open.
-The instructions tell the Import lead that the owner confirms the choices through "Finish" in Extras.
-The button is called "Save and start import".
-The lead therefore told the owner to select a button that does not exist.
-What must hold: an instruction names a control by the text that the screen shows.
-Every deployment mode behaves in the same way.
-Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
 
 ## 2773. A finished task waits while another builder has uncommitted files in the same checkout
 
@@ -4257,18 +4316,6 @@ Each team must start its preview again and send its list again.
 What must hold: Studio brings the previews of a running import back after a restart, and it repeats a capture that the restart ended.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/`, and the previews in `src/runner/internal/previews/`.
-
-## 2775. A lead cannot give a task back to a builder whose assignment Studio cannot verify
-
-Priority: P2. Area: teams and board.
-Found on 2026-12-28 during an import. State: open.
-A builder was idle and its changes were preserved, and its lead sent the task back for a small correction.
-Studio refused the task because it could not verify the assignment, and it refused a message with `stale_binding`.
-The refusal also told the lead not to replace the builder, so the lead asked the owner.
-The owner allowed a new builder for this task.
-What must hold: an idle builder can take a correction, or the refusal says that a new builder may take the task.
-Every deployment mode behaves in the same way.
-Where: the refusals in `src/server/internal/teams/tools.go`.
 
 ## 2776. An agent cannot look at the drawing of a state that passed its check
 
@@ -4311,6 +4358,266 @@ What must hold: the text names every program that the download supports, and the
 Every deployment mode behaves in the same way.
 Where: `backup.scope` in `src/client/ui/src/texts/en.json`.
 
+## 2780. Five small differences remain at words with a ground, round borders and shadows
+
+Priority: P3. Area: design.
+Found on 2026-12-28 during a repair. State: open.
+The drawing now has one ground for each line of a code text, and a part of a card follows the round corner of its border.
+These differences remain:
+
+- A placed component can break a code text into more lines than the component has.
+  The additional lines then have no ground, because a placed component cannot get a layer that its component does not have.
+  The check does not see the missing ground when it has the colour of the panel around it.
+- The border of a card becomes a layer above the content when a part reaches over it.
+  This layer is cut together with the card, so its outer edge is a little too light at the round corners.
+- A part with a border, a shadow or a cut of its own at a round corner of a card still covers the border there.
+- Words on several lines keep one ground around all lines when their border has several colours.
+- A component gives its shadow also to a part that hangs out of it, such as a list under a field.
+  A page draws this shadow in a layer of its own, but the placed copies of a component need the same layers as the component.
+
+What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2784. Two tools hold the lock of a machine while they wait for its runner
+
+Priority: P2. Area: agents.
+Found on 2026-12-28 while the drawing tool was repaired. State: open.
+The tools `read_action_run` and `move_project` wait for an answer of the runner inside their transaction.
+Until the answer arrives, every other operation of this machine waits.
+What must hold: no tool waits for another program while it holds the lock of a machine.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/link/unary.go` and the two tools.
+
+## 2785. Small differences remain on pages with overlapping parts
+
+Priority: P3. Area: design.
+Found on 2026-12-28 during a repair. State: open.
+
+- A component keeps the wrong order of its overlapping parts, because only pages are repaired.
+- A box without an opaque ground still gives its shadow to the parts that hang out of it.
+- Some lines of text sit one pixel low.
+  This was seen on the architecture map with an open search, the Discover page of an import, the setup of agents, the loading end result and the cited paragraph.
+- On the architecture map with an open search, the round marks beside the titles differ slightly.
+- A small icon on the pages of questions still differs from the browser.
+
+What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`.
+
+## 2789. Several reads of a large drawing at once can time out in their queue
+
+Priority: P3. Area: design.
+Found on 2026-12-28 by the review of the repair of issue 2786. State: open.
+The wait for a free place and the work itself share one limit of 150 seconds.
+With a drawing that needs 40 seconds to open, the fourth read at once is cut off, and its answer says that the tools are unavailable.
+Each read opens the file again, because the editor starts a new process for each call.
+A stop during the save of a drawing is answered with "could not confirm", also when the file was saved.
+What must hold: a read waits for its turn, and an answer says what happened.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/openpencil.go` and `deploy/openpencil-tools/adapter.mjs`.
+
+## 2790. One page without a page name turns off the rule for prepared pages
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2787. State: open.
+The check of a link treats a parameter such as `?page=` as the choice of a prepared page only when every screen of the import has it.
+One screen without it, or a name without letters such as `?page=404`, turns the rule off, and every link that relies on it fails its check.
+An import with fewer than ten screens allows no name twice.
+An application that is routed only by such a parameter counts as prepared pages, so a control that only opens a menu passes and is listed as checked by its address only.
+What must hold: one unusual page does not change the check of the others.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_links.go`.
+
+## 2793. A link save that is sent again during its save can answer with an error
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2791. State: open.
+The connection of a waiting call can break, and the runner then sends the call again.
+When the server notices the broken connection only while the editor works, the second copy answers "The preview could not be inspected".
+Nothing is saved in this case, and the agent must send the links again.
+What must hold: the living copy of the call takes over, is saved once and gets its normal answer.
+Every deployment mode behaves in the same way.
+Where: `flowTurn` in `src/server/internal/mockups/ui_flow.go`.
+
+## 2794. A long list with pages that hang can hold the drawing for more than ten minutes
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2791, by reading. State: open.
+A capture list keeps the drawing from its first finished comparison until the end of its turn.
+Each call to the browser ends after 50 seconds, but a list of 64 pages with many hanging pages adds these waits together.
+Waiting saves of links can then pass the limit of ten minutes that the runner sets for a call.
+What must hold: a turn of a list gives the drawing back after a fixed time.
+Every deployment mode behaves in the same way.
+Where: `checkGroup` in `src/server/internal/mockups/ui_group.go`.
+
+## 2795. The row for screens and design can show Done before the final drawing is registered
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2792. State: open.
+The Import step now counts every valid check, so a row without its own sprint can reach its full count before the last registration.
+The website then shows "Done" for this row, although the import still needs the registered drawing.
+The import itself does not finish early.
+What must hold: the row shows "Done" only when nothing is left to do for it.
+Every deployment mode behaves in the same way.
+Where: `progress-model.ts` of the Import step in `src/client/ui/`.
+
+## 2796. A click on a team in the side bar does not open its lead
+
+Priority: P2. Area: website.
+Found by the owner on 2026-12-28. State: open.
+A person has to click twice on a team in the side bar before the chat of its lead opens.
+What must hold: one click on a team opens the chat of its lead.
+The arrow beside the team still folds and unfolds its agents.
+The cause is not found yet.
+The code already gives the row a link to the lead, so the first step is to repeat the fault in a browser, on an open and on a folded team.
+Every deployment mode behaves in the same way.
+Where: `TreeRow` and `ProjectTree` in `src/client/ui/src/app.tsx`.
+
+## 2797. Nothing stops all agents of a project at once and starts them again
+
+Priority: P2. Area: teams and board.
+Found by the owner on 2026-12-28 before an update of Studio. State: open.
+The owner wanted to pause a project with three working teams.
+A message to the project lead does not stop the teams, because an agent reads a message only after its running tool calls have ended.
+Three teams waited for about fifty tool calls, so the pause would have taken about an hour.
+The lead has one tool to stop a team, and that tool ends the team without a way to resume it.
+The owner can stop each agent alone, in the menu with three dots of its chat, and few people look for it there.
+What must hold: one action stops every agent of a project at once, also in the middle of a tool call.
+A second action resumes exactly the agents that the first one stopped, with their conversations.
+A lead can use both actions for its own teams.
+A project that is stopped in this way does not report a stall.
+The owner sees a picture of new buttons before they are built.
+Every deployment mode behaves in the same way.
+Where: `StopAgent` and `ResumeAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, and the chat menu in `src/client/ui/src/screens/chat.tsx`.
+
+## 2799. Four small gaps remain when one call saves the links of many pages
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2798. State: open.
+Pages of one call can fall into two save rounds.
+When the machine is offline or the editor is busy in the second round, the whole call answers with an error and does not name the pages that are already saved.
+Very long refusals of many pages can make the answer larger than 64 KiB, and saved pages then read as refused.
+A stop of one agent no longer cancels the editor while a round holds several pages, but nothing of that agent is saved.
+No test covers a stop or a lost scope with several pages in one call.
+In each case a repeated call is safe, and it answers for the saved pages from their receipts.
+What must hold: the answer always names each page that is saved.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_flow.go`.
+
+## 2805. A link that starts with a slash opens nothing in a saved page
+
+Priority: P2. Area: previews.
+Found on 2026-12-28 during a real import. State: open.
+Studio serves a saved page below an address with a key.
+A link such as `/details.html` leaves out this key, and the page does not open.
+The agents are told to use relative links, and a team tests one saved link before it captures all pages.
+What must hold: a link opens the saved page however the page writes it, or `record_mocks` names the links that cannot work.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/display/listener.go` and the frame of a saved page in `src/server/internal/mockups/`.
+
+## 2806. Three interruptions can stop an import without a notice
+
+Priority: P2. Area: teams and board.
+Found on 2026-12-29 by a review. State: open.
+The review browser can stay away for good.
+An agent that errored can keep its folder for good.
+The sweep skips a machine whose runner stays offline.
+In each case the project waits, and nobody is told.
+What must hold: the owner is told once when such a wait lasts longer than 30 minutes, and Studio takes no folder away.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go` and `recovery.go`.
+
+## 2807. Small gaps remain in the checks and reviews of an import
+
+Priority: P3. Area: import.
+Found on 2026-12-28 and 2026-12-29 by reviews. State: open.
+A page check is refused, and not tried again, when another list checks its component at the same moment.
+The text that names the missing states is sent only once for the same gap.
+Five confirmed picture defects can hide the reason of a failed link, while the state still counts as failed.
+A difference of one pixel that all four measures report counts as a defect, and only an override after three changed rounds ends it.
+A task that both vendors worked on needs a third vendor or the owner for its review.
+What must hold: each case ends without a person, or its text says what a lead can do.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/board/import_results.go` and `src/server/internal/modelpolicy/review.go`.
+
+## 2808. The search for stalled work is expensive when many tasks stall at once
+
+Priority: P3. Area: agents.
+Found on 2026-12-29 by a review. State: open.
+One sweep over 198 stalled tasks took between 3,594 and 4,782 queries in a test.
+A project that moves takes about 30.
+A builder that worked between two starts that errored can also miss a later reminder of its lead, because both reminders use the same key.
+What must hold: the cost of a sweep does not grow by many queries for each task.
+Every deployment mode behaves in the same way.
+Where: `superviseWork` in `src/server/internal/agents/recovery.go`.
+
+## 2809. An import shows 100% while its deliverables are still under review
+
+Priority: P2. Area: import. It waits for the owner.
+Found by the owner on 2026-12-29 during an import. State: open. It needs a picture first.
+The percentage counts three steps of each component state and screen: Built, Captured and Checked.
+Checked means that the drawing passed the automatic comparison with the running page.
+The independent review of each deliverable and the delivery of the import are not counted.
+The import therefore showed 100% while four of five deliverables were under review, and a review can still ask for repairs.
+The count of verified deliverables is hidden when the import has a selection in Extras, so nothing on the card shows the rest.
+What must hold: 100% means that nothing is left to do, and a person sees that a review runs and how many deliverables it accepted.
+The words on the screen keep the automatic check and the independent review apart.
+The new state and its wording need a picture that the owner approves, together with 2747.
+Every deployment mode behaves in the same way.
+Where: `interfaceSteps` and `summary` in `src/client/ui/src/screens/import-center/progress-model.ts`, and `OverallCard` in `progress.tsx` beside it.
+
+## 2810. Several reviewers of an import have the same name and stand outside every team
+
+Priority: P2. Area: import. It waits for the owner.
+Found by the owner on 2026-12-29 during an import. State: open. It needs a picture first.
+The sidebar listed sixteen reviewers under one import, and among them were five with the name "Reviewer 1".
+A number is free again as soon as its agent stops, so the next reviewer takes the same name.
+Each new attempt of a review can start another agent, and the stopped ones stay in the list.
+The Import lead starts these reviewers, so they stand directly under the project and not in a team.
+The list does not show which deliverable a reviewer checks.
+What must hold: no two reviewers in one import have the same name, and a repeated review does not add a second row for the same work.
+The reviewers stand in a team of their own for reviews, and each row names the deliverable that it checks.
+The new grouping needs a picture that the owner approves.
+Every deployment mode behaves in the same way.
+Where: `workerLabel` and `reopenReviewer` in `src/server/internal/agents/worker_history.go`, and the project tree in `src/client/ui/src/app.tsx`.
+
+## 2811. The review browser leaves out large pictures and the main part of a long page
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the reviewers of an import. State: open.
+The browser leaves out a picture of more than 32 KiB, and it cuts the text of a page after 1,250 characters.
+On a page with a full sidebar and a conversation, the text ends before the main area begins.
+The browser also reads a page before an embedded sample has finished loading, and the report then shows only "Loading…".
+Two reviews stopped for this reason, although the pages had no fault.
+The Import lead found a way around it: two clicks that fold the sidebar and hide the conversation before the page is read.
+A dense page, such as an architecture map, still has no picture after that.
+What must hold: a reviewer receives a usable picture and the text of the main area of every page, without a person and without a special click.
+Every deployment mode behaves in the same way.
+Where: `snapshot`, `observe` and the picture limit in `deploy/review-browser/browser.mjs`, and `inspectBrowser` in `src/server/internal/mockups/review_browser.go`.
+
+## 2812. The text that an Import lead gives to a reviewer at its start is dropped without a word
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the Import lead during an import. State: open.
+For the review of an import deliverable, Studio replaces the text of the lead with its own brief.
+The lead is not told, so it believed that its reviewers knew a way around a limit of the review browser.
+The reviewers stopped again at the same limit until the lead sent the same text as a message.
+What must hold: the reviewer receives the text of the lead after the brief, marked as advice that changes no required check, or the start is refused with a clear reason.
+Every deployment mode behaves in the same way.
+Where: `StartWorker` in `src/server/internal/teams/tools.go`, where the brief of `PrepareImportReview` replaces the task.
+
+## 2813. A review verdict that follows a sentence on the same line is not counted
+
+Priority: P2. Area: import.
+Found on 2026-12-29 during an import. State: open.
+A reviewer passed every check and wrote its verdict directly after a sentence, without a new line.
+Studio reads only the last line of the answer, and that line must hold nothing but the verdict.
+The verdict was refused as malformed, and another reviewer had to start.
+What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
+Every deployment mode behaves in the same way.
+Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
+
 ## 2814. The browser of the desktop application shrinks to 300 pixels while Inspect is on
 
 Priority: P2. Area: desktop.
@@ -4321,17 +4628,6 @@ The canvas therefore becomes a narrow column, and the page in it is hard to use.
 What must hold: the canvas keeps its full width while Inspect is on.
 Only the desktop application shows this browser, in every deployment mode.
 Where: `.inspect` in `src/client/ui/src/css/base.css`, `.bw-canvas.inspect` in `css/browser.css`, and `screens/address-browser.tsx`.
-
-## 2815. The Files and Git pages of a repository hide their file list on a wide screen
-
-Priority: P2. Area: website.
-Found on 2026-12-28 by the import of this repository. State: open.
-The shell around a page hides the list of the page unless its caller sets `list`.
-A project sets it for its Files and Git pages, and a repository never sets it.
-The styles for a wide window then hide the file list and the list of changes, so a person cannot choose a file there.
-What must hold: the Files and Git pages of a repository show the same lists as those of a project.
-Every deployment mode behaves in the same way.
-Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
 
 ## 2816. The merge review shows zero commits when it opens from the repository overview
 
@@ -4435,3 +4731,71 @@ When the product file moves, the build succeeds without the replacement, and the
 What must hold: the build fails when it did not make the replacement.
 Only the sample pages are affected, in every deployment mode.
 Where: the function `load` in `src/frontend/mockups/host/build.mjs`.
+
+## 2826. Whether Studio can be built on Visual Studio Code is not investigated
+
+Priority: P3. Area: website.
+Asked on 2026-12-29. State: open.
+The idea is to modify Visual Studio Code so that it becomes Studio, instead of building the editor, the file explorer and similar parts again.
+The investigation must say which parts of Studio this replaces, and which parts must be built as they are now.
+It must also cover the licence, the work of following new versions, and the website, because Studio runs in a browser and in the desktop app.
+Nothing is built before the owner decides.
+
+## 2827. An import that stays on its branch does not show its screens in the repository
+
+Priority: P2. Area: import.
+Found on 2026-12-29 after the first complete import. State: open.
+The owner kept the finished import on its branch, because the pull request had failed.
+The repository then showed no screens, and Studio did not say why.
+The screens appear only after the setup is in the opened folder and the owner chooses "Use saved setup".
+A second case is related: when the base branch changed a source of the drawing after the import started, a restore leaves out the drawing.
+What must hold: the owner can see the result of a finished import from the repository, whatever the delivery was.
+Every deployment mode behaves in the same way.
+Fixed on 2026-12-29: Studio applies a committed setup by itself, so no choice of "Use saved setup" is needed.
+It does so when a folder is added or cloned, when a delivery reaches the folder, and when a page of the repository opens.
+It waits for an unfinished import and for a working repository agent, and it applies an unchanged setup only once.
+It leaves the setup to the owner when the repository has a newer guide, drawing or mockup record, or when the checkout is not newer than the applied setup.
+The repository setup page then offers "Use saved setup".
+The applied screens are approved, and a complete import no longer counts as a project that changes them.
+The approval of an Action trigger still belongs to the owner.
+Still open: a finished import whose branch never reaches the opened folder does not show its screens there.
+Still open: the drawing is left out when one of its sources changed after the import started.
+Where: `src/server/internal/checkouts/setups.go` and `src/runner/internal/checkout/import_memory.go`.
+
+## 2828. A setup that Studio could not apply can still retire workflow proposals
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the review of the automatic setup. State: open.
+Studio reads the agent profiles and the workflows of the commit before it applies the setup of that commit.
+That read has its own write, which retires each proposed version that the commit does not hold.
+When the application of the setup then fails or is refused, the retired proposals stay retired.
+What must hold: a setup that is not applied leaves the workflow and profile proposals as they were.
+Where: `ProposeCommit` in `src/server/internal/workflow/definitions.go` and `repositorySetup` in `src/server/internal/checkouts/import.go`.
+
+## 2829. The design file of an import is hard to read and heavy to open
+
+Priority: P1. Area: import. It waits for the owner, who is deciding the new shape of the design editor.
+Found on 2026-12-29 with the first complete import. State: open.
+The import draws every screen, every state and every component on one page, which is named "Components".
+The page named "Screens" holds only a few component instances.
+All frames stand in one row, and their names are addresses with a fingerprint.
+OpenPencil draws the links only for selected layers, so the links of this row cover each other.
+The file of the first import has about 185,000 layers and 1,181 links.
+OpenPencil needed about 80 seconds to open it, and a browser tab was reset during a later attempt.
+A trial on a copy gave each area its own page, each screen its own row with its states side by side, and readable names.
+The trial took 33 seconds and kept all links.
+A file with one area opened in about 13 seconds.
+An agent cannot do this well with the OpenPencil tools, because each call loads and saves the whole file.
+What must hold: an imported design opens quickly, and a person can find a screen and follow its links.
+Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2830. A frame counts as reachable when its address answers with an error
+
+Priority: P3. Area: website.
+Found on 2026-12-29 by reading the code. State: open.
+The website asks the address of a display port once before it shows the frame.
+The request does not see the status, so an answer such as 404 or 502 counts as a success.
+The person then sees an empty frame and no "Retry".
+A second fault is related: an update of the preview list clears the error of a frame that is still unreachable.
+What must hold: a frame that cannot show its page says so.
+Where: `displayAnswers` in `src/client/ui/src/server/display.ts` and `src/client/ui/src/screens/browser.tsx`.

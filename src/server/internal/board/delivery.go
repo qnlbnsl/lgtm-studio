@@ -232,7 +232,7 @@ func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID s
 	var busy bool
 	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM import_discovery WHERE project_id=$1 AND part='architecture'),''),
  EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')) OR
- EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open) OR
+ EXISTS(SELECT 1 FROM requests r WHERE r.project_id=$1 AND r.open AND NOT EXISTS(SELECT 1 FROM work_recoveries n WHERE n.request_id=r.id)) OR
  EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)`, projectID, p.LeadID).Scan(&state, &busy); err != nil {
 		return err
 	}

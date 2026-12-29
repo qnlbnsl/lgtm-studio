@@ -548,3 +548,48 @@ it('shows the server remainder before ending the displayed import session', asyn
   draw();
   expect(button()).toBeUndefined();
 });
+
+it('applies a committed setup from any page and scans again when the server changes the repository', async () => {
+  const head = 'a'.repeat(40);
+  const inventory = { head, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let setupProblem = 'The drawing is not readable.';
+  const scan = vi.fn(async () => create(RepositorySetupResponseSchema, setupProblem ? { inventory, setupProblem } : { inventory, state: 'ready', commit: head }));
+  const page = repositoryPage(scan as never);
+  page.open('other');
+  page.s.agents.push(repositoryAgent('agent', 'shop'));
+  page.repo.agent = 'agent';
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('restore'));
+  page.open('center');
+  await vi.waitFor(() => expect(root.querySelector('[role=alert]')?.textContent).toContain(setupProblem));
+  page.open('setup');
+  await vi.waitFor(() => expect(root.querySelector('[role=alert]')?.textContent).toContain(setupProblem));
+
+  setupProblem = '';
+  const reads = scan.mock.calls.length;
+  page.repo.records = 2;
+  page.draw();
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('imported'));
+  expect(scan.mock.calls.length).toBe(reads + 1);
+  expect(root.querySelector('[role=alert]')).toBeNull();
+});
+
+it('offers the saved setup in Settings when Studio left it to the owner', async () => {
+  const commit = 'd'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'New guide' };
+  const page = repositoryPage(async () => create(RepositorySetupResponseSchema, { inventory, state: 'ready', commit, summary: 'Old guide', savedSetupDiffers: true }));
+  page.open('setup');
+  await vi.waitFor(() => expect([...root.querySelectorAll('button')].some(b => b.textContent === 'Use saved setup')).toBe(true));
+  page.open('center');
+  expect(page.state.view.kind).toBe('imported');
+});
+
+it('reads the setup when Design is the first page of a repository that has an agent', async () => {
+  const scan = vi.fn(async () => create(RepositorySetupResponseSchema, { inventory: { head: 'a'.repeat(40) } }));
+  vi.spyOn(records, 'repositoryAgentOf').mockReturnValue(repositoryAgent('agent', 'shop'));
+  vi.spyOn(records, 'placeOf').mockReturnValue({ runnerId: 'laptop' } as never);
+  const page = repositoryPage(scan as never);
+  render(null, root);
+  scan.mockClear();
+  page.open('other');
+  await vi.waitFor(() => expect(scan).toHaveBeenCalledTimes(1));
+});

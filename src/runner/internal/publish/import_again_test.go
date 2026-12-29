@@ -44,7 +44,7 @@ func TestSecondImportDeliveryAfterAMergeOnGitHub(t *testing.T) {
 			repo := repository{dir: dir, git: path, env: environment()}
 			destination := remote{repo: repo, destination: dst}
 			machine := &link.GetPushTokenResponse{MachineCredentials: true}
-			if _, err := repo.publishImport(t.Context(), destination, &link.VerifiedImportPush{Repository: "owner/repo", BaseBranch: "main", BaseCommit: start, VerifiedCommit: first}, machine, "machine"); err != nil {
+			if _, err := repo.publishImport(t.Context(), destination, &link.VerifiedImportPush{Repository: "owner/repo", BaseBranch: "main", BaseCommit: start, VerifiedCommit: first}, nil, machine, "machine", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -66,7 +66,7 @@ func TestSecondImportDeliveryAfterAMergeOnGitHub(t *testing.T) {
 
 			second := save("design/mockups/home.html", "Home")
 			publish := func(tip string) error {
-				_, err := repo.publishImport(t.Context(), destination, &link.VerifiedImportPush{Repository: "owner/repo", BaseBranch: "main", BaseCommit: merged, VerifiedCommit: tip, PreviousBasic: first}, machine, "machine")
+				_, err := repo.publishImport(t.Context(), destination, &link.VerifiedImportPush{Repository: "owner/repo", BaseBranch: "main", BaseCommit: merged, VerifiedCommit: tip, PreviousBasic: first}, nil, machine, "machine", "")
 				return err
 			}
 			if publish(second) == nil {

@@ -110,6 +110,45 @@ test('A later check accepts the ring that the page gives a placed component, and
   assert.match(problem(),/2 layers instead of 1/);
 });
 
+test('Only a pictured root on a gradient copy can omit the picture frame',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Button',{fills:[{type:'GRADIENT_LINEAR'}]});
+  const label=add('a','i','TEXT','Save',{text:'Save'});
+  const text={...frame,t:'text',text:'Save'};
+  const wrapper={...frame,children:[text],picturedRoot:true};
+  assert.equal(instanceBoxes(graph,copy,[wrapper]).matched.get(label),text);
+  assert.match(instanceBoxes(graph,copy,[{...wrapper,picturedRoot:false}]).problem,/no matching browser box/);
+  copy.fills=[{type:'SOLID'}];
+  assert.match(instanceBoxes(graph,copy,[wrapper]).problem,/no matching browser box/);
+});
+
+test('Only the generated ellipsis may disappear between a label and a footer',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Card');
+  const label=add('a','i','TEXT','Label',{text:'Title',componentPropertyReferences:[{field:'TEXT'}]});
+  const mark=add('b','i','TEXT','ellipsis',{text:'…'});
+  const footer=add('c','i','TEXT','Footer',{text:'More'});
+  const line=text=>({...frame,t:'text',text});
+  const title={...line('Title'),align:'left'}, more=line('More'), dots={...line('…'),ellipsis:true,x:100,w:10};
+  const shorter=instanceBoxes(graph,copy,[title,more]);
+  assert.equal(shorter.matched.get(mark).hidden,true);
+  assert.equal(shorter.matched.get(footer),more);
+  assert.equal(instanceBoxes(graph,copy,[title,dots,more]).matched.get(mark),dots);
+  copy.childIds=['a','c'];
+  const longer=instanceBoxes(graph,copy,[title,dots,more]);
+  assert.deepEqual(longer.matched.get(label),{...title,text:'Title…',w:110});
+  assert.equal(longer.matched.get(footer),more);
+  for (const align of ['center','right','end']) {
+    const aligned={...title,align};
+    const placed=instanceBoxes(graph,copy,[aligned,dots,more]);
+    assert.deepEqual(placed.matched.get(label),aligned);
+    assert.equal(placed.matched.get(footer),more);
+  }
+  assert.match(instanceBoxes(graph,copy,[title,line('…'),more]).problem,/Footer/);
+});
+
 test('Only a bound property joins the text pieces beside a link',async()=>{
   const {instanceBoxes}=await import('./ui-spec.mjs');
   const {graph,add}=drawing();
@@ -144,6 +183,29 @@ test('Only a bound property joins the text pieces beside a link',async()=>{
   first.componentPropertyReferences=[{field:'TEXT',propertyId:'1:2'}];
   assert.equal(pair().matched.get(first),whole);
   assert.equal(pair().matched.get(code),frame);
+});
+
+test('A placed code text takes the lines of the page, with a ground for each that the component has',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Path');
+  const grounds=['a','b'].map(id=>add(id,'i','FRAME','line ground'));
+  const words=[add('c','i','TEXT','First',{text:'beds/no',visible:true}),add('d','i','TEXT','Last',{text:'rth/list',visible:true})];
+  const boxes=(...lines)=>[...lines.map(()=>({...frame,ground:{radius:[0,0,0,0],w:null}})),
+    ...lines.map((text,i)=>({...frame,t:'text',text,align:'left',y:i*20,w:text.length*8,...(!i && {whole:{...frame,t:'text',text:lines.join('\n')},parts:lines.length})}))];
+  const place=(...lines)=>instanceBoxes(graph,copy,boxes(...lines),undefined,true), check=(...lines)=>instanceBoxes(graph,copy,boxes(...lines));
+  assert.deepEqual([...place('beds/north','/list').matched.values()].map(b=>b.text),[undefined,undefined,'beds/north','/list']);
+  // Fewer lines hide the layers that are left over, and more lines share the last text.
+  assert.deepEqual([...place('beds/north/list').matched].filter(([,b])=>b.hidden).map(([n])=>n),[grounds[1],words[1]]);
+  const { matched }=place('beds/','north/','list');
+  assert.deepEqual([matched.get(words[1]).text,matched.get(words[1]).h],['north/\nlist',40]);
+  assert.equal(matched.size,4);
+  // A saved drawing with other lines or other words is not one of the page.
+  assert.match(check('beds/north','/list').problem,/does not match/);
+  assert.match(place('beds/north','/lists').problem,/does not match/);
+  words[0].text='beds/north/list';
+  words[1].visible=false;
+  assert.equal(check('beds/north/list').problem,undefined);
 });
 
 test('Only the browser line breaks may change an assigned text',async()=>{
@@ -479,4 +541,21 @@ test('A tree that cannot be drawn names the layer and the reason, and a componen
   const listed = { instances:[{ key:'k',selector:'.far .btn' }] };
   assert.throws(()=>renderSpec(screen({},listed),button),{ message:'The component at ".far .btn" is in the list of the page, but the page does not show it.' });
   assert.ok(renderSpec(screen({},listed,{ apart:['.far .btn'] }),button).jsx);
+});
+
+test('A gradient on the component itself keeps its name and requires a complete paint',()=>{
+  const paint = { linear:false,opacity:1,points:[[50,0],[90,0],[50,12]],
+    stops:[{at:0,color:'#2255bb',opacity:1},{at:0.7,color:'#2255bb',opacity:0}] };
+  const draw = gradient => renderSpec({...job,Capture:{script:{},spec:{...frame,gradients:[gradient]}}},new Map());
+  const {root,jsx} = draw(paint);
+  assert.deepEqual(root.gradients,[paint]);
+  assert.equal(root.name,'button [1234]');
+  assert.match(jsx,/^<Component /);
+  assert.throws(()=>draw({color:'#2255bb'}),/background gradient/);
+  assert.throws(()=>draw({...paint,points:[[0,0],[1],[2,3]]}),/gradient that cannot be drawn/);
+  assert.throws(()=>draw({...paint,stops:paint.stops.toReversed()}),/background gradient/);
+  const placed = fields => renderSpec({...job,Capture:{script:{instances:[{key:'k'}]},
+    spec:{...frame,children:[{...frame,t:'instance',of:'k',...fields}]}}},button);
+  assert.throws(()=>placed({gradients:[{...paint,points:[]}]}),/gradient that cannot be drawn/);
+  assert.throws(()=>placed({boxes:[{...frame,gradients:[{...paint,stops:[]}]}]}),/gradient that cannot be drawn/);
 });

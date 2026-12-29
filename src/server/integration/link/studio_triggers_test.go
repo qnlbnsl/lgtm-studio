@@ -42,6 +42,10 @@ jobs:
 			t.Fatalf("%s on %s: %v", action, inv.Branch, err)
 		}
 	}
+	// The scan applies the committed setup by itself, and a restore after it changes nothing.
+	if first := scan(); first.State != "ready" || first.Commit == "" || first.SetupProblem != "" {
+		t.Fatal(first)
+	}
 	update("restore", true)
 	got := scan()
 	if !got.MainCheckout || len(got.ApprovedTriggers) != 0 || len(got.Inventory.ActionTriggers) != 1 {

@@ -47,6 +47,14 @@
 		reverse_proxy h2c://server:8080
 	}
 
+	# The pages of mockups and recorded flows. The key in the path is their only pass, and the
+	# server gives each answer its sandbox. The header here isolates also an answer of Caddy itself,
+	# so that no page below this path gains the origin of the website.
+	handle /frames/* {
+		header Content-Security-Policy "sandbox allow-scripts allow-popups allow-forms"
+		reverse_proxy h2c://server:8080
+	}
+
 	handle {
 		route {
 			forward_auth h2c://server:8080 {

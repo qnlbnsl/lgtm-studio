@@ -15,10 +15,10 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -454,7 +454,7 @@ func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id, reviewedHe
 		return nil, errNoMergeWaiting
 	}
 	if stored.phase == "" && stored.localReason == "" && s.mergeGitHub != nil && hasCheckout && checkout.remote != "" {
-		choice, err := settings.Git(ctx, tx, id, checkout.remote)
+		choice, err := connections.GitChoice(ctx, tx, id, checkout.remote)
 		if err != nil {
 			return nil, err
 		}

@@ -4,6 +4,8 @@ package importdestination
 import (
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -23,6 +25,27 @@ func LocalBranch(replacementID string) string {
 func IsLocalBranch(name string) bool {
 	id, ok := strings.CutPrefix(name, Branch+"-")
 	return name == Branch || ok && projectID.MatchString(id)
+}
+
+// ValidCommit accepts a push without an import commit, and binds one to the import that it publishes.
+func ValidCommit(p *link.PushBranch) bool {
+	c := p.GetImportCommit()
+	if c == nil {
+		return true
+	}
+	v := p.VerifiedImport
+	if v != nil && (v.BaseCommit != c.BaseCommit || v.VerifiedCommit != c.VerifiedCommit || v.BaseBranch != c.BaseBranch) ||
+		v == nil && (!IsLocalBranch(p.Branch) || p.RemoteBranch != p.Branch) {
+		return false
+	}
+	return line(c.Title) && line(c.BaseBranch) && !IsLocalBranch(c.BaseBranch) && line(c.GetAuthor().GetName()) && line(c.GetAuthor().GetEmail()) &&
+		!strings.ContainsAny(c.Author.Name+c.Author.Email, "<>") &&
+		commit.MatchString(c.BaseCommit) && commit.MatchString(c.VerifiedCommit) && c.BaseCommit != c.VerifiedCommit &&
+		(c.PublishedCommit == "" || commit.MatchString(c.PublishedCommit))
+}
+
+func line(text string) bool {
+	return strings.TrimSpace(text) != "" && len(text) <= 256 && utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
 var slug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9._-]{1,100}$`)

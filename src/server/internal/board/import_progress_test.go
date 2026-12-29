@@ -324,7 +324,9 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text DEFAULT '',source_path text,design_path text DEFAULT '',node_id text DEFAULT '',snapshot text DEFAULT '',capture bytea,checked boolean DEFAULT false,placement_ok boolean DEFAULT false,interaction_ok boolean DEFAULT false,visual_ok boolean DEFAULT false,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start',valid_digest bytea,placement_problem text DEFAULT '',blocked_frames text DEFAULT '',link_checks bytea);
+ CREATE TABLE ui_evidence(repository_id text,evidence_hash text,verdict text,reason text DEFAULT '');
+ CREATE TABLE ui_regions(repository_id text,item_key text,evidence_hash text);`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -572,7 +574,14 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 			{Component: "web/later", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
 		}}
 		var out webv1.GetImportProgressResponse
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
+			t.Fatal("a valid check waits for the registered drawing", &out)
+		}
+		out.Reset()
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, true); err != nil {
 			t.Fatal(err)
 		}
 		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Total != 1 || out.ComponentsVerified.Count != 0 {
@@ -605,18 +614,18 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','','','')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest,source_commit) VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,$2,$2,'')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
 		}
-		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',checked_digest=NULL"} {
+		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',valid_digest=NULL"} {
 			if _, err := tx.Exec(ctx, change); err != nil {
 				return err
 			}
 			gap(change, true)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", digest); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", digest); err != nil {
 			return err
 		}
 		gap("verified", false)
@@ -648,23 +657,38 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		var out webv1.GetImportProgressResponse
 		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
 			t.Fatal("replacement kept progress credit", &out)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
+		// The shown count follows the checks that are valid now, in the drawing as it is.
+		for _, valid := range []uint32{0, 1} {
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=$1", valid); err != nil {
+				return err
+			}
+			for _, final := range []bool{false, true} {
+				out.Reset()
+				if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, final); err != nil {
+					return err
+				}
+				if done := valid == 1 && !final; (out.ScreensVerified.Count == 1) != done || (len(remainingCells(extras, &out)) == 0) != done {
+					t.Fatal("the shown count and the final count", valid, final, &out)
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", latest); err != nil {
 			return err
 		}
 		out.Reset()
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensVerified.Count != 1 {
-			t.Fatal("recheck missing", &out)
+			t.Fatal("carried check missing", &out)
 		}
-		gap("rechecked", false)
+		gap("carried to the registered drawing", false)
 		return nil
 	})
 }
@@ -672,7 +696,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 func TestSQLiteUIReviewInventory(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text DEFAULT 'start',screen_ids text DEFAULT '',agreed_states text DEFAULT '');
+		if _, err := tx.Exec(ctx, progressItems+`
  UPDATE projects SET import_start_commit='start',import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
  {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
  {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';

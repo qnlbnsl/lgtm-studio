@@ -58,7 +58,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: /^Recommended \d+$/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(cards(page)).toHaveCount(6);
       await expect(cards(page).filter({ hasText: 'ChatGPT Live voice' })).toContainText('Voice · Built in');
-      await expect(cards(page).filter({ hasText: 'Release watch' })).toContainText('by tomas-lind');
+      await expect(cards(page).filter({ hasText: 'Release watch' })).toContainText('by Example author');
       for (const name of ['Control', 'Voice', 'Widget', 'Dashboard', 'All']) await expect(kind(page, name)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add-on from a folder or Git link', ...exact })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Continue', ...exact })).toBeEnabled();
@@ -113,11 +113,11 @@ guided('search reaches the whole list, filters and Show more change it, and an e
   await addonStep(page, studio);
   const search = page.getByRole('searchbox', { name: 'Search add-ons', ...exact });
   await search.fill('built in');
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(6);
   await expect(cards(page).filter({ hasText: 'ChatGPT Live voice' })).toBeVisible();
-  await search.fill('mira');
-  await expect(cards(page)).toHaveCount(2);
-  await expect(cards(page).filter({ hasText: 'Review heatmap' })).toBeVisible();
+  await search.fill('example author');
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page).filter({ hasText: 'Release watch' })).toBeVisible();
   await search.fill('zzz nothing');
   await expect(page.getByText('No add-on matches.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear', ...exact }).click();

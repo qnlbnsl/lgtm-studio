@@ -38,7 +38,7 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
           return refused('The interface drawing request is invalid.');
         }
         // The child deadline bounds this operation. Leave the normal idle
-        // timeout in place for request bodies and all other tools.
+        // timeout in place until the request has passed validation.
         server?.timeout(request,0);
         const { result, document } = await importUI(job, file, save, request.signal);
         if (result?.error) return refused(result.error.slice(0, 512));
@@ -47,6 +47,7 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
       if (Buffer.byteLength(raw) > maxRequest) return refused('The OpenPencil request is too large.');
       if (input.operation === 'inspect_fonts') {
         if (!validDocument) return refused('The OpenPencil document could not be read.');
+        server?.timeout(request, 0);
         return reply(await inspectFonts(file, request.signal));
       }
       const tool = tools.get(input.tool);
@@ -66,6 +67,7 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
       if (save && file.name !== 'document.fig') {
         return refused('This OpenPencil version can save edits to .fig files.');
       }
+      server?.timeout(request, 0);
       const { result, document } = await run(tool.name, input.arguments, file, save, request.signal);
       if (result && typeof result.error === 'string') return refused(result.error.slice(0, 512));
       return reply(result, save ? document : undefined);
@@ -118,7 +120,7 @@ export async function runUIImport(args, file, save, signal) {
   return runDocument(file, [script], signal, { args, save, limit: maxImport, timeout: 300_000 });
 }
 
-async function runDocument(file, command, signal, { args, save, limit = maxResult, timeout = 45_000 } = {}) {
+async function runDocument(file, command, signal, { args, save, limit = maxResult, timeout = 120_000 } = {}) {
   const dir = await mkdtemp('/tmp/openpencil-');
   let child;
   let timer;

@@ -490,6 +490,26 @@ message PushBranch {
   FolderTarget folder_target = 6;
   // A verified import is always published to lgtm-studio-import.
   VerifiedImportPush verified_import = 7;
+  // Publish the import as one commit. Absent to publish the commits of the branch.
+  ImportCommit import_commit = 8;
+}
+
+// ImportCommit is the one commit that publishes an import. The local branch keeps its commits.
+message ImportCommit {
+  // The title, one line of at most 256 bytes. The commit has no other message.
+  string title = 1;
+  // The connected account, with GitHub's no-reply address, as the author and the committer.
+  GitIdentity author = 2;
+  // The commit that the import starts from, and the parent of its first publication.
+  string base_commit = 3;
+  // The verified tip of the local branch. The published commit has its tree.
+  string verified_commit = 4;
+  // The commit that Studio published last for this import. A later publication goes on top of it.
+  // Empty for the first one.
+  string published_commit = 5;
+  // The branch that the pull request goes to. GitHub must hold the base commit in it, so that no
+  // commit before the import travels along.
+  string base_branch = 6;
 }
 
 // Bind an import push to the reviewed revision and the original GitHub base.

@@ -84,6 +84,18 @@ export function renderSpec(job, masters) {
   const placements = [], measurements = [];
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
+  function validateGradients(n) {
+    valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
+    for (const g of n.gradients) valid(typeof g.color === 'string' ||
+      Array.isArray(g.stops) && g.stops.length && Array.isArray(g.points) && g.points.length === 3 &&
+      g.points.every(p => Array.isArray(p) && p.length === 2) && g.stops.every(s => typeof s.color === 'string') &&
+      [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
+    if (n.t!=='svg') valid(['frame','instance'].includes(n.t) && !n.image && !n.own && n.w > 0 && n.h > 0 &&
+      (n.bg == null || typeof n.bg === 'string') &&
+      n.gradients.every(g => g.color == null && typeof g.linear === 'boolean' &&
+        g.stops.length >= 2 && g.stops.every((s,i) => s.at >= 0 && s.at <= 1 && (!i || s.at > g.stops[i-1].at))),
+      'has a background gradient that cannot be drawn');
+  }
   function validateBoxes(boxes,depth) {
     valid(Array.isArray(boxes) && depth < 96, 'has measures that are nested too deep');
     for (const [i,b] of boxes.entries()) {
@@ -97,7 +109,13 @@ export function renderSpec(job, masters) {
         validateBoxes([b.whole],depth+1);
       }
       if (b.own != null) png(b.own);
+      if (b.gradients) {
+        valid(b.t==='frame','has a background gradient outside a frame');
+        validateGradients(b);
+      }
+      if (b.ellipsis) valid(b.t==='text' && b.text==='…', 'has an invalid ellipsis');
       if (b.cut) valid(['x','y','w','h'].every(k => Number.isFinite(b.cut[k]) && Math.abs(b.cut[k])<=1e6), 'has a text that is cut at an impossible place');
+      if (b.ground) valid(b.t==='frame' && [...(b.ground.radius || [NaN]),...Object.values(b.ground.w || {})].every(v => Number.isFinite(v) && v>=0 && v<=1e6), 'has an impossible border around a line');
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -125,11 +143,12 @@ export function renderSpec(job, masters) {
         Array.isArray(n.border.dash) && n.border.dash.length === 2 && n.border.dash.every(v => v >= 0 && v <= 1000), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
-      for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&
-        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
-      const marker = 'import-gradient-' + job.Key + '-' + count;
-      gradients.push({ marker, name: n.name, paints: n.gradients });
-      n.name = marker;
+      validateGradients(n);
+      if (n.t==='svg') {
+        const marker = 'import-gradient-' + job.Key + '-' + count;
+        gradients.push({ marker, name: n.name, paints: n.gradients });
+        n.name = marker;
+      }
     }
     if (n.t === 'text') {
       for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean', 'has an unknown font feature');
@@ -406,6 +425,16 @@ function fillProblem(n,s) {
   if (!near(n.opacity,s.opacity ?? 1)) return ' has another opacity.';
   const image = s.image || s.t==='image' && s.src;
   if (image) return n.fills.some(f => f.visible && f.type==='IMAGE' && near(f.opacity,1)) ? '' : ' has no image.';
+  if (s.t==='frame' && s.gradients) {
+    const fills = n.fills.filter(f => f.visible);
+    if (s.bg && fills.shift()?.type !== 'SOLID') return ' has no colour under its gradients.';
+    if (fills.length !== s.gradients.length || s.gradients.some((g,i) => {
+      const f = fills[i];
+      return f.type !== (g.linear ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL') || !near(f.opacity,g.opacity) ||
+        f.gradientStops?.length !== g.stops.length || g.stops.some((stop,j) =>
+          !near(f.gradientStops[j].position,stop.at) || !near(f.gradientStops[j].color.a,alpha(stop.color)*stop.opacity));
+    })) return ' has a missing or changed background gradient.';
+  }
   const colour = s.t==='text' ? s.text && s.color : s.t==='frame' && s.bg;
   if (!colour || near(cover(n),alpha(colour))) return '';
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
@@ -465,25 +494,49 @@ function lineProblem(box, text, { lines, pageLines }) {
   return `The text "${text.slice(0,60)}" has ${actual} lines ${where} instead of ${expected} in the browser.`;
 }
 
+// The page can break a text at other places than its component, also inside a word, and so into another number of
+// lines. The layers then take these lines in order: some stay empty, or the last one takes all the lines that remain,
+// when these start at one edge. `n` layers hold the text of `run`.
+function otherLines(run, n) {
+  if (run.length<=n) return run;
+  const rest = run.slice(n-1), [first,next] = rest, pitch = next.y-first.y;
+  if (rest.some((b,i) => Math.abs(b.x-first.x)>0.1 || Math.abs(b.y-first.y-i*pitch)>0.5 || !/^(left|start|justify)$/.test(b.align))) return;
+  return [...run.slice(0,n-1),{ ...first,text:rest.map(b => b.text).join('\n'),y:first.y-(pitch-first.h)/2,w:Math.max(...rest.map(b => b.w)),h:pitch*rest.length }];
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes, measure) {
+export function instanceBoxes(graph, instance, boxes, measure, placing = false) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
+  const ellipsis = node => node?.type==='TEXT' && node.name==='ellipsis' && node.text==='…';
   function pair(parent, expected) {
     const children = graph.getChildren(parent.id);
-    let index = 0;
-    for (let i=0;i<children.length;i++) {
+    let index = 0, grounds = children.filter(n => n.name==='line ground').length;
+    expected = expected.filter(b => !b.ground || grounds-->0);
+    next: for (let i=0;i<children.length;i++) {
       const child = children[i];
       let box = expected[index];
+      // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
+      const ground = child.name==='line ground' && child.type==='FRAME', at = ground && expected.findIndex((b,j) => j>=index && b.ground);
+      if (ground && at>=0 && expected.slice(index,at).every(b => b.picture)) {
+        matched.set(child,expected[at]);
+        index = at+1;
+        continue;
+      }
+      if (ground || child.type==='TEXT' && child.visible===false && !bound(child)) {
+        matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
+        continue;
+      }
       const left = children.length-i;
       while (box?.picture && expected.length-index > left) box = expected[++index];
       if (child.type==='TEXT' && !child.text && (box?.t!=='text' || box.text || expected.length-index < left)) {
         matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
         continue;
       }
-      // The page hides the triangle or the inner ring that the component has.
-      if ((child.name==='marker' && !box?.mark || child.name==='inner shadow') && child.type==='FRAME' && (!box || box.t==='text' || expected.length-index < left)) {
+      // The page can hide a triangle, an inner ring or the ellipsis of a longer text.
+      const decoration = child.type==='FRAME' && (child.name==='marker' && !box?.mark || child.name==='inner shadow');
+      if (ellipsis(child) && !box?.ellipsis || decoration && (!box || box.t==='text' || expected.length-index < left)) {
         matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
         continue;
       }
@@ -507,6 +560,19 @@ export function instanceBoxes(graph, instance, boxes, measure) {
           index += parts;
           continue;
         }
+        // A new drawing takes the lines of the page. An older one can still hold those of the component.
+        const bare = t => t.replace(/\s/g,''), all = bare(run.map(b=>b.text).join('')), held = [];
+        for (let seen='',n=child; seen!==all && n?.type==='TEXT' && n.text && !bound(n) && all.startsWith(seen+bare(n.text)); n=children[i+held.length]) {
+          seen += bare(n.text);
+          held.push(n);
+          if (seen!==all) continue;
+          const lines = otherLines(run,held.length);
+          if (!lines || !placing && held.some((n,j)=>n.text!==lines[j]?.text)) break;
+          held.forEach((n,j)=>matched.set(n,lines[j] ?? { x:n.x,y:n.y,w:n.width,h:n.height,hidden:true }));
+          i += held.length-1;
+          index += parts;
+          continue next;
+        }
         // Different line breaks can leave a stored run with a different number of
         // layers. Keep their positions only if the words still match in order.
         const wanted = run.map(b=>b.text).join(' ');
@@ -529,6 +595,13 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         index += parts;
         continue;
       }
+      // Appending the mark would move centred or right-aligned lines.
+      // Leave the missing mark to the picture comparison in those cases.
+      const mark = expected[index+1];
+      if (box.t==='text' && mark?.ellipsis && !ellipsis(children[i+1])) {
+        if (bound(child) && box.align==='left') box = { ...box,text:box.text+'…',w:Math.max(box.w,mark.x+mark.w-box.x) };
+        index++;
+      }
       index++;
       matched.set(child,box);
       if (box.t==='frame') {
@@ -536,8 +609,13 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         if (problem) return problem;
       }
     }
-    const missing = expected.slice(index).find(box=>!box.picture);
+    const missing = expected.slice(index).find(box=>!box.picture && !box.ground);
     if (missing) return `The layer "${parent.name}" is missing a captured child "${missing.text ?? missing.t}".`;
+  }
+  // Scaling, zoom or a border can turn the copy's background into a picture.
+  // An editable gradient on the component has no frame around that picture.
+  if (boxes?.length===1 && boxes[0].t==='frame' && boxes[0].picturedRoot===true && instance.fills.some(f=>f.type.startsWith('GRADIENT_'))) {
+    boxes = boxes[0].children ?? [];
   }
   const problem = boxes && pair(instance,boxes);
   return { matched, problem };
@@ -691,9 +769,9 @@ export function placingRoots(graph, jobs) {
 }
 
 // This guards Studio's own round trip, not an arbitrary editor change.
-// The server requires the exact input digest, clears the edited items and
-// click dependencies, and still requires renders of the registered file
-// for delivery. Keep the expensive full proof for masters used in this edit.
+// The server requires the exact input digest and clears the edited items and
+// click dependencies. Delivery accepts the checks that this proof carries to
+// the registered file, so it must never call a changed root unchanged. Keep the expensive full proof for masters used in this edit.
 export function checkedRoots(graph, jobs = []) {
   const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
   const roots = new Map(), frames = [];

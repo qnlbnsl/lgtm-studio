@@ -208,7 +208,8 @@ func allScreens(old, new []string) []string {
 
 // recordMocks saves a record or a part of one. A record that was saved during the lookup of the
 // paths is taken into account again, under the lock that the first attempt took.
-func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordMocksRequest) (*linkv1.CallToolResponse, error) {
+func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, work designWork, req *linkv1.RecordMocksRequest) (*linkv1.CallToolResponse, error) {
+	c := work.c
 	if err := checkPart(req); err != nil {
 		return toolRefusal(err)
 	}
@@ -235,9 +236,15 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, c caller, req *
 		if err != nil {
 			return nil, err
 		}
-		objects, err := s.resolveObjects(ctx, preview, record.Commit, paths)
+		// A part may need a new lookup if another team added screens.
+		objects, err := outsideDesign(ctx, s, work, fmt.Sprintf("mocks-%d", base), preview, func(ctx context.Context) (map[string]string, error) {
+			return s.resolveObjects(ctx, preview, record.Commit, paths)
+		}, "")
 		if err != nil {
 			return toolRefusal(err)
+		}
+		if objects == nil {
+			return &linkv1.CallToolResponse{}, nil
 		}
 		if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
 			return nil, err
@@ -249,7 +256,7 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, c caller, req *
 		if last.number != base {
 			continue
 		}
-		result, err := saveMocks(ctx, tx, c, record, objects)
+		result, err := saveMocks(ctx, tx, c, record, *objects)
 		if err != nil {
 			return nil, err
 		}

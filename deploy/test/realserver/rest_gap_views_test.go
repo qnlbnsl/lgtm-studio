@@ -4,16 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net"
-	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -94,6 +90,9 @@ WHERE id = $1 AND worktree_path IS NOT NULL AND branch IS NOT NULL`, lead).Scan(
 	write(main, "design/main.pen", "{}\n")
 	write(main, "design/empty.html", "<!doctype html><h1>Recorded empty state</h1>\n")
 	write(main, "design/filled.html", "<!doctype html><h1>Recorded filled state</h1>\n")
+	write(main, "design/style.css", "h1 { color: rgb(1, 2, 3) }\n")
+	write(main, "design/screen.html", "<!doctype html><link rel=stylesheet href=style.css><h1>Recorded screen</h1><p>Shown at the address of the website.</p>\n")
+	write(main, "design/button.html", "<!doctype html><button>Recorded button</button>\n")
 	designHash := commit(main, "Record the screen states")
 	record, err := proto.Marshal(&linkv1.RecordDesignRequest{File: "design/main.pen", Commit: designHash, Flows: []*linkv1.DesignFlowRecord{
 		{Screen: "Inbox", State: "Empty", Path: "design/empty.html"}, {Screen: "Inbox", State: "Filled", Path: "design/filled.html"},
@@ -116,16 +115,16 @@ VALUES ($1,$2,$3,'View worker','claude',1,'idle',1,false,1,1,1,'builder',$4,'Sho
 VALUES ($1,$2,$3,1,'View work','Show the handoff',1,'build',$4,1,'{}','',$5,2)`,
 		sprint, project, repository, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), make([]byte, 32))
 	seed(`INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when,
-    points, complexity, state, outcome, commit, files_changed, handoff_note, added_by_owner, last_event_number)
-VALUES ($1,$2,$3,1,'Deliver the file','Read the checkout',1,'{}','{}','',1,1,'queued',$4,$5,
+    complexity, state, outcome, commit, files_changed, handoff_note, added_by_owner, last_event_number)
+VALUES ($1,$2,$3,1,'Deliver the file','Read the checkout',1,'{}','{}','',1,'queued',$4,$5,
     ARRAY['src/handoff.txt'],'Continue with the next file.',false,1)`,
 		handoff, project, sprint, int32(webv1.TaskOutcome_TASK_OUTCOME_HANDOFF), hash)
 	seed(`INSERT INTO task_events (task_id, number, kind, agent_id, by_owner, outcome, commit)
 VALUES ($1,1,$2,$3,false,$4,$5)`, handoff, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED), worker,
 		int32(webv1.TaskOutcome_TASK_OUTCOME_HANDOFF), hash)
 	seed(`INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when,
-    points, complexity, state, holder_agent_id, added_by_owner)
-VALUES ('views-current',$1,$2,2,'Current checkout task','Read the work in progress',1,'{}','{}','',1,1,'claimed',$3,false)`,
+    complexity, state, holder_agent_id, added_by_owner)
+VALUES ('views-current',$1,$2,2,'Current checkout task','Read the work in progress',1,'{}','{}','',1,'claimed',$3,false)`,
 		project, sprint, worker)
 	seed(`INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path,
     role, starter, state, ended_at)
@@ -137,6 +136,16 @@ VALUES ($1,'views-start',1,$2,'claude',$3,$4,'views-usage',clock_timestamp(),'fi
 		worker, s.machineID, project, repository)
 	seed(`INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record)
 VALUES ($1,1,$2,$3,$4,$5)`, repository, lead, s.machineID, main, record)
+	mocks, err := proto.Marshal(&linkv1.RecordMocksRequest{Commit: designHash,
+		Screens:    []*linkv1.MockScreenRecord{{Id: "inbox", Name: "Inbox", Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP, Path: "design/screen.html"}},
+		Components: []*linkv1.MockComponentRecord{{Id: "button", Name: "Button", DemoPath: "design/button.html", ScreenIds: []string{"inbox"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(`INSERT INTO mockup_revisions (scope, revision, agent_id, machine_id, checkout_path, record)
+VALUES ($1,1,$2,$3,$4,$5)`, "repository:"+repository, lead, s.machineID, main, mocks)
+	seed(`INSERT INTO mockup_screens (scope, revision, screen_id, screen_revision, status, fingerprint, agent_id, updated_at)
+VALUES ($1,1,'inbox',1,1,$2,$3,clock_timestamp())`, "repository:"+repository, make([]byte, 32), lead)
 
 	addresses, err := json.Marshal(map[string]string{"project": project, "repository": repository, "worker": worker, "lead": lead,
 		"sprint": sprint, "handoff": handoff, "hash": hash})
@@ -144,32 +153,4 @@ VALUES ($1,1,$2,$3,$4,$5)`, repository, lead, s.machineID, main, record)
 		t.Fatal(err)
 	}
 	t.Setenv("LGTM_REST_GAP_VIEWS", string(addresses))
-	t.Setenv("LGTM_REST_GAP_DISPLAY_SOCKET", restGapDisplaySocket(t))
-}
-
-// restGapDisplaySocket carries only the disposable server's loopback display ports across the
-// browser's network namespace. The browser still visits the different origin from the frame URL.
-func restGapDisplaySocket(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(privateFolder(t, "display"), "frame")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatalf("Could not listen on the disposable display socket: %v.", err)
-	}
-	proxy := &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
-		req.SetURL(&url.URL{Scheme: "http", Host: req.In.Host})
-	}}
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, port, err := net.SplitHostPort(r.Host)
-		number, parseErr := strconv.Atoi(port)
-		if err != nil || parseErr != nil || host != "127.0.0.1" || number < 8790 || number > 8809 || r.Method != http.MethodGet {
-			http.NotFound(w, r)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	})
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
-	return path
 }

@@ -137,7 +137,7 @@ func inspectImportEnd(ctx context.Context, tx *store.Tx, id string) (importEnd, 
 	}
 	progress := new(web.GetImportProgressResponse)
 	if slices.ContainsFunc(extras.GetCells(), func(cell *web.ImportExtraChoice) bool { return cell.Timing == web.ImportExtraChoice_TIMING_NOW }) {
-		if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
+		if err = importProgressFor(ctx, tx, id, extras, progress, true); err != nil {
 			return end, err
 		}
 	}
@@ -341,7 +341,7 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	}
 	changed := changedCells(left)
 	progress := new(web.GetImportProgressResponse)
-	if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
+	if err = importProgressFor(ctx, tx, id, extras, progress, true); err != nil {
 		return err
 	}
 	p, found, err := readProject(ctx, tx, id)

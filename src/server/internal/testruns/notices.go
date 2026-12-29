@@ -24,10 +24,10 @@ const listedFailures = 20
 const outputExcerpt = 2 << 10
 
 // RunPending reports whether a run started by this agent still owes it a result.
-func RunPending(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+func RunPending(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_runs
- WHERE agent_id=$1 AND (finished_at IS NULL OR notice_pending))`, agentID).Scan(&pending)
+ WHERE agent_id=ANY($1) AND (finished_at IS NULL OR notice_pending))`, agentIDs).Scan(&pending)
 	return pending, err
 }
 

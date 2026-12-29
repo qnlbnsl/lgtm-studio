@@ -238,6 +238,9 @@ test('the packaged interface answers itself, and a secure server receives only i
   const seen = [];
   const site = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
     seen.push([req.url, req.headers.host, req.headers.origin]);
+    if (req.url.endsWith('/app.js')) {
+      return res.writeHead(200, { 'content-encoding': 'gzip', 'x-accepted': req.headers['accept-encoding'], 'cache-control': 'private, max-age=3600, immutable' }).end('packed');
+    }
     res.writeHead(200, { 'set-cookie': '__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('server');
   });
   let connections = 0;
@@ -266,6 +269,20 @@ test('the packaged interface answers itself, and a secure server receives only i
     assert.equal((await call(origin + path)).text, 'server', path);
   }
   assert.deepEqual(seen[0], ['/lgtm.v1.SessionService/SignIn', target.host, target.origin]);
+  // A recorded page is served below the website's own address, and never gains its origin.
+  const frame = '/frames/' + 'k'.repeat(52) + '/';
+  const page = await call(origin + frame + 'style.css');
+  assert.equal(page.text, 'server');
+  assert.match(page.headers['content-security-policy'], /^sandbox (?!.*allow-same-origin)/);
+  // The browser and the server agree on the compression and on the cache. The forwarder only passes it on.
+  const script = await call(origin + frame + 'app.js', { headers: { 'accept-encoding': 'gzip, br' } });
+  assert.deepEqual([script.text, script.headers['content-encoding'], script.headers['x-accepted'], script.headers['cache-control']],
+    ['packed', 'gzip', 'gzip, br', 'private, max-age=3600, immutable']);
+  for (const path of ['/frames/', '/frames/short/', '/frames/index.html']) {
+    const refused = await call(origin + path);
+    assert.equal(refused.status, 404, path);
+    assert.match(refused.headers['content-security-policy'], /^sandbox /, path);
+  }
   // Preview frames of a secure server load at their own addresses.
   assert.equal(await bridge.local('https://localhost:1/frame'), undefined);
 

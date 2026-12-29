@@ -4,6 +4,7 @@ import { MockupService, type DesignFile, type DesignFlow, type MockupFrame, type
 import { t } from '../texts';
 import { actionOptions, actionReplayWindow, requestKey } from './agent-actions';
 import { offers } from './api';
+import { displayAnswers } from './display';
 import { captureSession, expireSession, reason, type SessionScope } from './sync';
 
 export const mockupsOffered = (): boolean => offers(MockupService.typeName);
@@ -171,7 +172,12 @@ export function useMockAction() {
 
 export type MockPage = { screenId: string; rev?: number; state?: string } | { componentId: string };
 
-async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MockupFrame }>) {
+/**
+ * Opens a frame and returns its address. A recorded page is at a path of the server and shows in a
+ * sandbox without an origin. The server's address is the one that the calls use, so the browser
+ * reaches it. The design editor keeps its own origin, which must differ from the website's.
+ */
+async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MockupFrame }>, recorded = true) {
   let frame: MockupFrame | undefined;
   const release = async () => {
     if (!frame?.id || scope.signal.aborted) return;
@@ -182,10 +188,15 @@ async function openFrame(scope: SessionScope, call: (options: CallOptions) => Pr
     ({ frame } = await call({ signal: scope.signal, timeoutMs: 30_000 }));
     scope.signal.throwIfAborted();
     let url: URL | undefined;
-    try { if (frame?.url) url = new URL(frame.url, scope.url); } catch { /* The reply has an invalid URL. */ }
+    const ownPath = recorded && !!frame?.url.startsWith('/frames/');
+    try { if (frame?.url) url = new URL(ownPath ? scope.url.replace(/\/+$/, '') + frame.url : frame.url, scope.url); } catch { /* The reply has an invalid URL. */ }
     if (!frame?.id || !url || (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-        url.origin === location.origin || url.origin === new URL(scope.url).origin || url.username || url.password) {
+        !ownPath && (url.origin === location.origin || url.origin === new URL(scope.url).origin) || url.username || url.password) {
       throw new ConnectError(t('mocks.server.frame_unavailable'), Code.FailedPrecondition);
+    }
+    if (!recorded && !await displayAnswers(url.href, scope.signal)) {
+      scope.signal.throwIfAborted();
+      throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
     }
     return { url: url.href, release };
   } catch (e) {
@@ -202,7 +213,7 @@ export function openMockFrame(place: MockupPlace, page: MockPage) {
 
 export function openDesignEditor(place: MockupPlace) {
   const scope = session();
-  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options));
+  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options), false);
 }
 
 export function openDesignFlowFrame(repositoryId: string, commit: string, flow: Pick<DesignFlow, 'screen' | 'state' | 'path'>) {

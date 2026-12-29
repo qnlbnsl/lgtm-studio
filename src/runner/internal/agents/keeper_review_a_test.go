@@ -172,8 +172,7 @@ func answerOnce(t *testing.T, r *Runner, l *lead, link *keeperLink, keeperSide n
 }
 
 // Finding 6: a final refusal of the link reaches the agent as a refusal with the sentence of the
-// path without a keeper. Only a server that stayed away is answered as unavailable, and its
-// sentence names the call's real budget of 10 minutes.
+// path without a keeper. An unavailable reply does not establish how long the call waited.
 func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 	t.Parallel()
 	var result func() (*linkv1.CallToolResponse, error)
@@ -197,7 +196,7 @@ func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 		t.Fatalf("a server that stayed away reached the keeper as %v", answer)
 	}
 
-	// The keeper turns unavailable into the sentence of the real budget.
+	// The keeper must not claim that the entire retry budget elapsed.
 	k := &keeper{tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1)}
 	id := newToolCallID()
 	errs := make(chan error, 1)
@@ -215,7 +214,7 @@ func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 		t.Fatal("the keeper did not hold the call")
 	}
 	k.answerTool(&keeperv1.ToolAnswer{CallId: id, Answer: &keeperv1.ToolAnswer_Unavailable{Unavailable: &keeperv1.ToolUnavailable{}}})
-	if err := <-errs; !errors.Is(err, errToolsNoAnswer) || !strings.Contains(err.Error(), "within 10 minutes") {
+	if err := <-errs; !errors.Is(err, errToolsNoAnswer) || !strings.Contains(err.Error(), "did not answer") || strings.Contains(err.Error(), "minutes") {
 		t.Fatalf("the agent read %v", err)
 	}
 	if link.quiet() != true {

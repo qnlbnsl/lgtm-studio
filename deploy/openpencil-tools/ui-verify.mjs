@@ -38,7 +38,23 @@ export async function verifyImport(request) {
     size:12,weight:400,lh:16,color:'#111111',font:'Capture Test',trunc:true };
   const master = { Action:'capture',Kind:'component',Key:'button',Name:'Button',Masters:{},Links:{},
     Capture:{ fonts,script:{defaults:[{property:'Label',value:'Save'}]}, spec:{...frame,children:[text],picture:{x:0,y:0,w:200,h:80,backdrop:pixel}} } };
+  async function flows(Jobs) {
+    const response = await request({operation:'ui_import',arguments:{Action:'flow',Jobs},canSave:true},file);
+    const result = JSON.parse(response.get('result'));
+    assert.equal(result.drawings.length,Jobs.length);
+    if (result.preserved) assert.equal(response.get('document'),null);
+    else {
+      file = response.get('document');
+      assert.ok(file instanceof File && file.size>0);
+    }
+    return result;
+  }
   async function run(job) {
+    if (job.Action==='flow') {
+      const {drawings:[drawing]} = await flows([job]);
+      if (drawing.error) throw Error(drawing.error);
+      return drawing;
+    }
     const response = await request({operation:'ui_import',arguments:job,canSave:job.Action!=='check'},file);
     const result = JSON.parse(response.get('result'));
     if (job.Action==='check' || result.preserved) assert.equal(response.get('document'),null);
@@ -197,10 +213,86 @@ export async function verifyImport(request) {
     Capture:{script:{},spec:{...frame,children:[
       {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,'+pixel},
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
+      {...frame,name:'Nested',x:60,w:16,h:16},
     ]}} };
   const target = await run(next);
   assert.ok(target.unchanged.includes(button.node));
   assert.ok(target.unchanged.includes(source.node));
+  // An image is a page layer too. A replacement of the same type must
+  // never inherit the click just because it occupies the same position.
+  const prior = file;
+  const pictureId = target.layers.Picture[0];
+  assert.ok(pictureId);
+  const illustrated = {...next, Links:{[pictureId]:source.node}};
+  const click = {links:[{layer_name:'Picture',destination_key:'home'}]};
+  const pictureLink = {...illustrated,Action:'flow',Capture:undefined,Targets:{home:source.node},LayerCounts:{Picture:1,Icon:1},Flow:click};
+  const badLink = {...pictureLink,Flow:{links:[{layer_name:'Icon',destination_key:'home'},{layer_name:'Missing',destination_key:'home'}]}};
+  const back = {...home,Action:'flow',Capture:undefined,Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}};
+  const undo = {...pictureLink,Flow:{links:[{layer_name:'Picture',remove:true}]}};
+  const refused = await flows([badLink,{...pictureLink,Snapshot:'stale'}]);
+  assert.ok(refused.preserved);
+  assert.match(refused.drawings[0].error,/layer_number/);
+  assert.match(refused.drawings[1].error,/changed/);
+  // A frame moved inside another frame can no longer be a navigation target.
+  const nested = {...back,Targets:{next:target.layers.Nested[0]}};
+  const linkedPages = await flows([pictureLink,badLink,back,nested,undo]);
+  assert.match(linkedPages.drawings[1].error,/layer_number/);
+  assert.equal(linkedPages.drawings[0].node,target.node);
+  assert.equal(linkedPages.drawings[2].node,source.node);
+  assert.ok(linkedPages.drawings[3].error);
+  assert.equal(linkedPages.drawings[4].snapshot,linkedPages.drawings[0].snapshot);
+  assert.ok(linkedPages.unchanged.includes(button.node));
+  assert.ok(!linkedPages.unchanged.includes(source.node));
+  assert.ok((await run({...next,Action:'check'})).interaction);
+  assert.ok((await run({...home,Action:'check',Links:{[instance]:target.node}})).interaction);
+  file = prior;
+  illustrated.Snapshot = (await run(pictureLink)).snapshot;
+  const redrawnPage = await run(illustrated);
+  assert.equal(redrawnPage.layers.Picture[0],pictureId);
+  assert.ok((await run({...illustrated,Action:'check'})).interaction);
+  for (const duplicate of [false,true]) {
+    const changed = structuredClone(illustrated);
+    const parts = changed.Capture.spec.children;
+    if (duplicate) parts.push({...parts[0],x:90});
+    else parts[0].name = 'Unrelated';
+    await assert.rejects(run(changed), /add_ui_flow.*Picture/);
+  }
+  const retired = await run({...illustrated,Links:{},Retired:illustrated.Links});
+  assert.ok((await run({...illustrated,Snapshot:retired.snapshot,Action:'check',Links:{}})).interaction);
+  file = prior;
+  const pair = structuredClone(next);
+  pair.Capture.spec.children.push({...pair.Capture.spec.children[0],x:90});
+  const two = await run(pair);
+  const linkSecond = {...pair,Action:'flow',LayerCounts:{Picture:2},Snapshot:two.snapshot,Targets:{home:source.node},
+    Flow:{links:[{layer_name:'Picture',layer_number:2,destination_key:'home'}]}};
+  await assert.rejects(run({...linkSecond,Flow:click}), /layer_number/);
+  pair.Snapshot = (await run(linkSecond)).snapshot;
+  pair.Links = {[two.layers.Picture[1]]:source.node};
+  assert.ok((await run({...pair,Action:'check'})).interaction);
+  pair.Capture.spec.children.pop();
+  await assert.rejects(run(pair), /add_ui_flow.*Picture.*2/);
+  file = prior;
+  // A numbered button can stay at the same position while the row
+  // it belongs to changes. Both the button and row labels matter.
+  const rows = structuredClone(next);
+  rows.Capture.fonts=fonts;
+  rows.Capture.spec.children=['Alpha','Beta'].map((label,i)=>({...frame,name:'row',y:36*i,h:36,children:[
+    {...text,prop:undefined,text:label},
+    {...frame,name:'open',x:50,h:20,w:60,children:[{...text,prop:undefined,text:'Open'}]},
+  ]}));
+  const table = await run(rows);
+  rows.Snapshot=(await run({...rows,Action:'flow',LayerCounts:{open:2},Targets:{home:source.node},
+    Flow:{links:[{layer_name:'open',layer_number:2,destination_key:'home'}]}})).snapshot;
+  rows.Links = {[table.layers.open[1]]:source.node};
+  await run(rows);
+  for (const parent of [true,false]) {
+    const changed=structuredClone(rows);
+    const [a,b]=changed.Capture.spec.children;
+    if (parent) [a.children[0].text,b.children[0].text]=['Beta','Alpha'];
+    else b.children[1].children[0].text='Close';
+    await assert.rejects(run(changed), /add_ui_flow.*open #2/);
+  }
+  file=prior;
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
@@ -219,7 +311,7 @@ export async function verifyImport(request) {
   assert.ok(!recaptured.preserved && recaptured.node===source.node);
   assert.equal(recaptured.instances[0].node_id,instance);
   home.Links[instance]=target.node;
-  const linked=await run({...home,Action:'flow',Flow:{instance_id:instance}});
+  const linked=await run({...home,Action:'flow',Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}});
   home.Snapshot=linked.snapshot;
   const deferred = await run({...home,Links:{},Deferred:home.Links});
   home.Snapshot=deferred.snapshot;
@@ -230,10 +322,10 @@ export async function verifyImport(request) {
   assert.deepEqual(pruned.missingDestinations,[instance]);
   assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
   file=linkedFile;
-  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{instance_id:instance,remove:true}});
+  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{links:[{instance_id:instance,remove:true}]}});
   home.Snapshot=removed.snapshot;
   assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
-  home.Snapshot=(await run({...home,Action:'flow',Flow:{instance_id:instance}})).snapshot;
+  home.Snapshot=(await run({...home,Action:'flow',Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}})).snapshot;
   const repeated=await run(home);
   assert.ok(!repeated.preserved && repeated.node===source.node && repeated.instances[0].node_id===instance);
   const graph = await readFigFile(file,{populate:'all'});

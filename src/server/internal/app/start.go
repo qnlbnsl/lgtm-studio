@@ -736,7 +736,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetTests(testService)
 	projectService.SetMergeTests(testService)
 	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines.
-	// Each shows in a frame on a display port of its own.
+	// Each shows in a frame on a display port of its own. The recorded pages of mockups take none.
 	displays := display.New(display.Options{
 		Sessions: sessions, Follower: follower,
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
@@ -988,7 +988,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
-	checkoutService.SetImportAssets(mockupService.ImportAssets)
+	checkoutService.SetImportAssets(mockupService.ImportAssets, mockupService.AdoptAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
 	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.OriginalGuard{Machines: machineCalls}.BeforeEdit)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
@@ -1000,11 +1000,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The person's GitHub sign-in, when it covers the repository, gives the author and turns
 	// signing on, as the owner decided on 2026-12-07.
 	gitChoice := func(ctx context.Context, q settings.Querier, projectID string) (settings.GitChoice, error) {
-		choice, err := settings.Git(ctx, q, projectID)
-		if err != nil {
-			return choice, err
-		}
-		return connections.SignInIdentity(ctx, q, choice)
+		return connections.GitChoice(ctx, q, projectID)
 	}
 	projectService.SetGitChoice(gitChoice)
 	projectService.SetPromotionClient(machineCalls)
@@ -1119,6 +1115,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// .lgtm folder of its main checkout through its machine's service stream.
 	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s), sessions, follower, st.life)
 	checkoutService.SetImportDefinitions(workflowService.ReadImport)
+	st.workers.Go(func() { checkoutService.RunSetups(st.life, follower, report, checkouts.SetupRetry) })
 	// The owner's terminals run on the machines through their service streams. Stage 2, part 9,
 	// sprint C.
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
@@ -1241,6 +1238,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if installer != nil {
 		handler = installer.Wrap(handler)
 	}
+	// The recorded pages stand in front of every gate, so that each answer below their path carries
+	// their sandbox. A frame's key is its pass, and the frame ends with the session that opened it.
+	handler = displays.Pages(handler)
 
 	// The last probe comes immediately before the listener opens.
 	if err := st.probe(); err != nil {

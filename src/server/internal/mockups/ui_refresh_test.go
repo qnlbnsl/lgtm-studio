@@ -47,35 +47,13 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		return machinecalls.Result{Data: []byte(data), Reply: &link.CallReply{Result: &link.CallReply_ReadFile{ReadFile: &link.FileInfo{Size: uint64(len(data))}}}}
 	})})
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		// The settings of this import are already promoted. That must not block a capture.
-		if _, err := tx.Exec(ctx, `
-INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
-INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit,import_extras)
-VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main','request','`+started+`','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}');
-INSERT INTO import_options(project_id,setup_policy,promoted) VALUES ('import','manual',true);
-INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
-VALUES ('lead','import','machine','Lead','codex',2,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
- ('first','import','machine','First','codex',2,'working',false,'first-start','run',1,1,1,1,1,'team_lead','lead','Draw','first','/first'),
- ('second','import','machine','Second','codex',2,'working',false,'second-start','run',1,1,1,1,1,'team_lead','lead','Draw','second','/second');
-INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELECT id,1,1,transaction_timestamp(),1,'user','Import.' FROM agents;`); err != nil {
+		if err := setupUIImport(ctx, tx, started); err != nil {
 			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256) VALUES ('import','repo','import',true,$1)", make([]byte, 32)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
- VALUES ('sprint','import','repo',1,'Screens','- Draw the interface.',1,'execute',1,1,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
-			return err
-		}
-		for i, team := range []string{"first", "second"} {
-			if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES ($1,'import',$2,$1,$3)", team, i+1, []string{"sprint"}); err != nil {
-				return err
-			}
 		}
 		declare := func(agent string, req *link.RecordUiInventoryRequest) (*link.RecordUiInventoryResult, string) {
 			t.Helper()
 			req.Cell = "web"
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: req}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: req}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +130,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			return err
 		}
 		plan := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", Tool: &link.CallToolRequest_CheckUiItem{CheckUiItem: &link.CheckUiItemRequest{Key: button}}}
-		if reply, err := s.CallTool(ctx, tx, "machine", plan); err != nil || reply.GetRefusal().GetSentence() != errUIReleased.Error() {
+		if reply, err := fixtureTool(ctx, tx, s, plan); err != nil || reply.GetRefusal().GetSentence() != errUIReleased.Error() {
 			t.Fatal("old evidence stayed usable", reply, err)
 		}
 		if _, why := declare("second", all); !strings.Contains(why, "not found in its source") {
@@ -282,7 +260,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			if cursor != "" {
 				req.Cursor = &cursor
 			}
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -294,10 +272,25 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if got := read("first", ""); got.GetFragment() != "" {
 			t.Fatal("another agent read the inventory of a review", got)
 		}
+		// The same record holds what Studio's own check found, with the stored reasons.
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:3',snapshot='saved',capture=$1,checked=true,valid_digest=$1,placement_ok=true,link_checks=$2 WHERE route='/'", []byte("{}"), []byte(`[{"problem":"The link is dead."}]`)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,reason,scores,browser_crop,design_crop) SELECT 'repo','hash','defect','The border is missing.','{}',capture,capture FROM ui_items WHERE route='/';
+ INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash) SELECT 'repo',item_key,'button',0,0,1,2,'hash' FROM ui_items WHERE route='/'`); err != nil {
+			return err
+		}
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `"/" "Ready" not passed: open picture differences: 1 confirmed as a defect "The border is missing."; link problem "The link is dead."`) || !strings.Contains(got, `"/new" "Ready" not drawn`) {
+			t.Fatal("the reviewer cannot read the results of the checks", got)
+		}
 		var left int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE inventory_project='import'").Scan(&left); err != nil || left != 3 {
 			t.Fatal("a removed component or route still counts", left, err)
 		}
+
+		sources[refreshed+":web/pages.ts"] = "routes = ['/wrong', '/right', '/past', '/other']"
+		sources[refreshed+":web/other.ts"] = "routes = ['/other', '/alias']"
+		checkUndrawnRoute(t, ctx, tx, declare)
 
 		// A replacement takes the sprint of its predecessor, and with it the items.
 		if _, err := tx.Exec(ctx, "UPDATE teams SET sprint_ids=$1 WHERE id='second'", []string{}); err != nil {
@@ -335,10 +328,18 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		}
 		whole, page := "", read("check", "")
 		for page.NextCursor != nil {
+			if len(page.Fragment) > recordPageBytes {
+				t.Fatal("a page is too long", len(page.Fragment))
+			}
 			whole, page = whole+page.Fragment, read("check", *page.NextCursor)
+			// A check that ends between two pages does not send the reviewer back to the start.
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=NOT checked"); err != nil {
+				return err
+			}
 		}
-		if whole += page.Fragment; strings.Count(whole, "State ") != 150 {
-			t.Fatal("the reviewer read an incomplete inventory", strings.Count(whole, "State "))
+		declared, results, found := strings.Cut(whole+page.Fragment, "Studio's own result")
+		if !found || strings.Count(declared, "State ") != 150 || strings.Count(results, "State ") != 150 {
+			t.Fatal("the reviewer read an incomplete inventory", strings.Count(declared, "State "), strings.Count(results, "State "))
 		}
 		cursor := read("check", "").GetNextCursor()
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || '.' WHERE inventory_project='import' AND route='/'"); err != nil {
@@ -367,4 +368,118 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 	if err != nil {
 		t.Fatalf("%#v", err)
 	}
+}
+
+func checkUndrawnRoute(t *testing.T, ctx context.Context, tx *store.Tx, declare func(string, *link.RecordUiInventoryRequest) (*link.RecordUiInventoryResult, string)) {
+	t.Helper()
+	route := func(address string, states ...string) *link.UiScreen {
+		return &link.UiScreen{SourcePath: "web/pages.ts", Route: address, States: states, ScreenIds: []string{"orders", "list"}}
+	}
+	record := func(screens ...*link.UiScreen) {
+		t.Helper()
+		if got, why := declare("first", &link.RecordUiInventoryRequest{Screens: screens}); got == nil {
+			t.Fatal("could not record", screens, why)
+		}
+	}
+	refuse := func(agent, reason string, screens ...*link.UiScreen) {
+		t.Helper()
+		got, why := declare(agent, &link.RecordUiInventoryRequest{Screens: screens})
+		if got != nil || !strings.Contains(why, reason) {
+			t.Errorf("expected refusal mentioning %q for %v, got %v %q", reason, screens, got, why)
+		}
+	}
+	wrong := route("/wrong", "Ready", "Empty")
+	wrong.AgreedStates = []*link.UiAgreedState{{ScreenId: "orders", State: "Ready", AgreedState: "Loaded"}}
+	gone := route("/wrong")
+	gone.ScreenIds = nil // A removal cannot choose which recorded screens to protect.
+	other := route("/other", "Ready", "Empty")
+	other.AgreedStates = wrong.AgreedStates
+	other.SourcePath = "web/other.ts"
+	record(wrong, other)
+	refuse("first", "web/pages.ts", gone)
+
+	// Even a matching source path and state list cannot cross import or cell boundaries.
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET source_path='web/pages.ts',inventory_project='elsewhere' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "web/pages.ts", gone)
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET inventory_project='import',cell='other' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "web/pages.ts", gone)
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET source_path='web/other.ts',cell='web' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+
+	right := route("/right", "Ready", "Empty")
+	right.ScreenIds = []string{"orders", "listing"}
+	right.AgreedStates = wrong.AgreedStates
+	record(right)
+	refuse("first", "screen list", gone)
+	right.ScreenIds = []string{"list", "orders"}
+	right.States = []string{"Ready"}
+	record(right)
+	refuse("first", "Empty", gone)
+	right.States = []string{"Ready", "Empty"}
+	right.AgreedStates = nil
+	record(right)
+	refuse("first", "Loaded", gone)
+	right.AgreedStates = wrong.AgreedStates
+	record(right)
+	refuse("second", "team first", gone)
+	refuse("first", "web/pages.ts", gone, route("/right"))
+	right.States = []string{"Ready"}
+	refuse("first", "Empty", gone, right)
+	record(gone)
+	record(gone)
+	var retired int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE route='/wrong' AND inventory_project='' AND retired_project='import'").Scan(&retired); err != nil || retired != 2 {
+		t.Fatal("did not retire both states", retired, err)
+	}
+	refuse("first", "/right", route("/right"))
+
+	record(route("/past", "Ready", "Empty"), route("/right", "Ready", "Empty"))
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE route='/past' AND state='Empty'"); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "drawn", route("/past"))
+	record(route("/past", "Ready"))
+	refuse("first", "drawn", route("/past"))
+
+	// A shared state name alone does not prove that two routes show the same page.
+	alias := &link.UiScreen{Route: "/alias", SourcePath: "web/other.ts", States: []string{"Default"}}
+	other = &link.UiScreen{Route: "/other", SourcePath: "web/other.ts", States: []string{"Default"}}
+	record(alias, other)
+	alias.States = nil
+	refuse("first", "agreed screen", alias)
+	refuse("first", "agreed screen", alias, other)
+}
+
+func setupUIImport(ctx context.Context, tx *store.Tx, started string) error {
+	// The settings of this import are already promoted. That must not block a capture.
+	if _, err := tx.Exec(ctx, `
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit,import_extras)
+VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main','request','`+started+`','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}');
+INSERT INTO import_options(project_id,setup_policy,promoted) VALUES ('import','manual',true);
+INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
+VALUES ('lead','import','machine','Lead','codex',2,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
+ ('first','import','machine','First','codex',2,'working',false,'first-start','run',1,1,1,1,1,'team_lead','lead','Draw','first','/first'),
+ ('second','import','machine','Second','codex',2,'working',false,'second-start','run',1,1,1,1,1,'team_lead','lead','Draw','second','/second');
+INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELECT id,1,1,transaction_timestamp(),1,'user','Import.' FROM agents;`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256) VALUES ('import','repo','import',true,$1)", make([]byte, 32)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('sprint','import','repo',1,'Screens','- Draw the interface.',1,'execute',1,1,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
+		return err
+	}
+	for i, team := range []string{"first", "second"} {
+		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES ($1,'import',$2,$1,$3)", team, i+1, []string{"sprint"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

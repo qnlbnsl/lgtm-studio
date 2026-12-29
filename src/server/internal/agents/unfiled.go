@@ -132,7 +132,7 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 			return err
 		}
 		if supervised {
-			if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=attempts+1,tried=$2,reminder_revision=$3,reported=false WHERE work_id=$1", work.id(), budget.Tried|reminded, t.Event); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=attempts+1,tried=$2,reminder_revision=$3 WHERE work_id=$1", work.id(), budget.Tried|reminded, t.Event); err != nil {
 				return err
 			}
 		}

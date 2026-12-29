@@ -1521,6 +1521,15 @@ function ServerCredits() {
     </Row>
   </div>;
 }
+function ServerImportCommits() {
+  const { record, saving, save } = useServiceSettings();
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.defaults.squash_import_commits')} hint={tx('service.defaults.an_import_s_pull_request_has')}>
+      <Switch on={record?.settings.squashImports} label={tx('service.defaults.squash_import_commits')} disabled={!record || saving}
+        onChange={(v) => save((next) => { next.squashImports = v; })} />
+    </Row>
+  </div>;
+}
 // The workspace folder of new repositories, and the need-to-know of new teams, in the settings of the service. Stage 2,
 // part 9, sprint I. The folder is empty, absolute, or relative to the home folder of a runner.
 const WORKSPACE_BYTES = 4096;
@@ -1568,6 +1577,7 @@ function ServerDefaults(props: ScreenProps) {
     {requestsOffered() && <ServerPermissionDefaults {...props} />}
     {offered && <ServerNeedToKnowDefault />}
     {offered && <ServerCredits />}
+    {offered && <ServerImportCommits />}
   </>;
 }
 function websiteListener(address: string, port: number) {

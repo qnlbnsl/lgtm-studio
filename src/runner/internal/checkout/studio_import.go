@@ -604,21 +604,24 @@ func (c *Checkout) sampleSource(name string, limit int64) []byte {
 
 // MergedImportTip recognizes a previously delivered setup. An arbitrary
 // ancestor, an unrelated branch, or a changed setup must never be taken over.
+// An import published as one commit leaves two such tips: the local branch, and the
+// published commit, which has a second parent after GitHub squashed the last one.
 func MergedImportTip(tip, base string, read func(...string) (string, error)) bool {
 	if !validObjectName(tip) || !validObjectName(base) {
 		return false
 	}
-	if _, err := read("merge-base", "--is-ancestor", tip, base); err != nil {
+	_, err := read("merge-base", "--is-ancestor", tip, base)
+	if err != nil && !deliveredContent(tip, base, read) {
 		return false
 	}
 	line, err := read("rev-list", "--parents", "-1", tip)
 	fields := strings.Fields(line)
-	if err != nil || len(fields) != 2 || fields[0] != tip || !validObjectName(fields[1]) {
+	if err != nil || len(fields) != 2 && len(fields) != 3 || fields[0] != tip || !validObjectName(fields[1]) {
 		return false
 	}
 	data, err := read("cat-file", "blob", tip+":"+setupPath)
 	var d setupDocument
-	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) || d.Source != fields[1] {
+	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) {
 		return false
 	}
 	if !validObjectName(d.Objects[guideFile]) {
@@ -628,12 +631,56 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	if err != nil || current != data {
 		return false
 	}
+	if len(fields) == 3 || d.Source != fields[1] {
+		_, ok := ImportHistory(fields[len(fields)-1], tip, read)
+		return ok
+	}
 	delta, err := read("diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", fields[1], tip)
 	if err != nil || strings.Count(delta, "\x00") != 2 {
 		return false
 	}
 	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
 		strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
+}
+
+// deliveredContent finds a commit in the history of the base that has the setup of the tip and every
+// path of the import as the tip has it. Other paths may differ, because the base can move on before
+// GitHub squashes or rebases an import.
+func deliveredContent(tip, base string, read func(...string) (string, error)) bool {
+	setup, err := read("rev-parse", "--verify", tip+":"+setupPath)
+	if err != nil || !validObjectName(setup) {
+		return false
+	}
+	history, err := read("rev-list", base, "--", setupPath)
+	if err != nil {
+		return false
+	}
+	for commit := range strings.FieldsSeq(history) {
+		if same, err := read("rev-parse", "--verify", commit+":"+setupPath); err != nil || same != setup {
+			continue
+		}
+		start, err := read("merge-base", tip, commit)
+		if err != nil {
+			continue
+		}
+		if _, ok := ImportHistory(start, tip, read); !ok {
+			continue
+		}
+		changed, err := changedPaths(start, tip, read)
+		if err != nil {
+			continue
+		}
+		differs, err := changedPaths(commit, tip, read)
+		if err == nil && !slices.ContainsFunc(changed, func(name string) bool { return slices.Contains(differs, name) }) {
+			return true
+		}
+	}
+	return false
+}
+
+func changedPaths(from, to string, read func(...string) (string, error)) ([]string, error) {
+	out, err := read("diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "-z", from, to, "--")
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), err
 }
 
 // studioDefinition reports whether a file is an agent profile or a workflow of the repository.

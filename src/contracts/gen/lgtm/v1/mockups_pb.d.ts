@@ -94,13 +94,15 @@ export declare type MockupFrame = Message<"lgtm.v1.MockupFrame"> & {
   id: string;
 
   /**
-   * The address of the page. The server gives each open frame a display port of its own, from the
-   * range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default. The address is
-   * <scheme>://<display host>:<port>/lgtm-frame/<key>/ for a mockup or a flow, because its sandbox
-   * sends no cookie with the page's assets, and <scheme>://<display host>:<port>/?lgtm_frame=<key>
-   * for the design editor. The display host is the host of the public address, or 127.0.0.1
-   * without one. A page of an agent must be shown in a frame with
-   * `sandbox="allow-scripts allow-popups"`.
+   * The address of the page. For a mockup or a flow it is the path /frames/<key>/<file>, and the
+   * website puts the address of its own calls in front of it. The pages of one folder at one commit
+   * have the same key within a session, so the browser fetches the files they share once. A page
+   * posts the message "lgtm-frame-painted" to its parent when it has drawn something. Every answer below that path carries a
+   * sandbox without an origin, and the page must be shown in a frame with
+   * `sandbox="allow-scripts allow-popups"`. The design editor needs an origin of its own, so its
+   * address is <scheme>://<display host>:<port>/?lgtm_frame=<key> on a display port from the range
+   * that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default. The display host is the host of the
+   * public address, or 127.0.0.1 without one.
    *
    * @generated from field: string url = 2;
    */

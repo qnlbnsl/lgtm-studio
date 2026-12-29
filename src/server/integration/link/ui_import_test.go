@@ -297,7 +297,8 @@ func TestUIImportEndToEnd(t *testing.T) {
 		t.Fatal("different team and lead blockers", failure, blocked)
 	}
 	d.capture(lead, d.master, main, "1", false)
-	d.progress(lead, false)
+	// A passed check counts at once, before the drawing is registered.
+	d.progress(lead, false, d.master)
 	old := f.previews.state(t, 10*time.Second, failed, web.PreviewState_PREVIEW_STATE_FAILED)
 	restAWrite(t, team.dir, "ready", []byte("ready"))
 	restAWrite(t, team.dir, "red", []byte("red"))
@@ -309,13 +310,41 @@ func TestUIImportEndToEnd(t *testing.T) {
 	if lead.call("read_import_extras", nil).GetReadImportExtras().PreviewFailure != nil {
 		t.Fatal("failure survived recovery")
 	}
-	d.progress(lead, false)
+	d.progress(lead, false, d.master)
 	d.capture(team, d.home, main, "", false)
 	d.capture(team, d.receipt, main, "", false)
-	flow := lead.call("add_ui_flow", uiArgs{"screen_key": d.home.Key, "instance_id": d.instance, "destination_key": d.receipt.Key}).GetAddUiFlow()
-	if flow.GetDestinationNodeId() != d.receipt.NodeId || flow.InstanceId != d.instance {
+	placed := uiArgs{"instance_id": d.instance, "destination_key": d.receipt.Key}
+	orders := uiArgs{"layer_name": "orders", "destination_key": d.receipt.Key}
+	links := func(entries ...uiArgs) uiArgs { return uiArgs{"screen_key": d.home.Key, "links": entries} }
+	originalDrawing := uiRead(t, lead.dir, drawing)
+	for _, name := range []string{"missing", "duplicate", "status", "+"} {
+		lead.refused("add_ui_flow", links(placed, uiArgs{"layer_name": name, "destination_key": d.receipt.Key}), "layer_name")
+	}
+	if !bytes.Equal(originalDrawing, uiRead(t, lead.dir, drawing)) {
+		t.Fatal("a refused batch changed the drawing")
+	}
+	second := uiArgs{"layer_name": "duplicate", "layer_number": 2, "destination_key": d.receipt.Key}
+	pages := lead.call("add_ui_flow", uiArgs{"pages": []uiArgs{
+		links(second),
+		{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "destination_key": d.home.Key}}},
+	}}).GetAddUiFlow().GetPages()
+	if len(pages) != 2 || pages[0].ScreenKey != d.home.Key || len(pages[0].Links) != 1 || pages[0].Links[0].DestinationNodeId != d.receipt.NodeId ||
+		pages[1].ScreenKey != d.receipt.Key || len(pages[1].Links) != 1 || pages[1].Links[0].DestinationNodeId != d.home.NodeId {
+		t.Fatal("two-page save", pages)
+	}
+	lead.call("add_ui_flow", uiArgs{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "remove": true}}})
+	removeSecond := links(uiArgs{"layer_name": "duplicate", "layer_number": 2, "remove": true})
+	lead.call("add_ui_flow", removeSecond)
+	lead.call("add_ui_flow", removeSecond)
+	flow := lead.call("add_ui_flow", links(placed, orders)).GetAddUiFlow()
+	if len(flow.GetLinks()) != 2 || flow.Links[0].SourceNodeId != d.instance || flow.Links[1].SourceNodeId == "" ||
+		flow.Links[0].DestinationNodeId != d.receipt.NodeId || flow.Links[1].DestinationNodeId != d.receipt.NodeId {
 		t.Fatal("prototype", flow)
 	}
+	d.capture(team, d.home, main, "", false)
+	d.editor(f, lead.dir, "initial")
+	lead.call("add_ui_flow", links(uiArgs{"layer_name": "orders", "remove": true}))
+	lead.call("add_ui_flow", links(orders))
 	lead.register("Draw order and receipt")
 	d.editor(f, lead.dir, "initial")
 	lead.refused("check_ui_item", uiArgs{"detail_key": d.home.Key}, "")
@@ -363,7 +392,8 @@ func TestUIImportEndToEnd(t *testing.T) {
 	lead.refused("move_project", move, "Include the recorded design")
 	restAWrite(t, lead.dir, drawing, []byte("replaced"))
 	lead.register("Replace the checked drawing")
-	d.progress(lead, true)
+	// The shown count keeps the checks, and the delivery refuses the drawing that they do not describe.
+	d.progress(lead, true, d.master, d.home, d.receipt)
 	lead.refused("move_project", move, "different drawing")
 	restAWrite(t, lead.dir, drawing, original)
 	lead.register("Restore the approved drawing")

@@ -36,6 +36,8 @@
 .dz-fname .mono { color: var(--color-faint); font-size: .9em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dz-fname b { flex: none; }
 .dz-ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-faint); font-size: calc(var(--text-md) / var(--z, 1)); }
+.dz-live { position: relative; }
+.dz-live > .dz-ph { background: var(--color-bg); }
 .dz-frame:focus-visible { outline: calc(3px / var(--z, 1)) solid var(--color-focus); outline-offset: calc(4px / var(--z, 1)); }
 
 /* ---- a component sheet ------------------------------------------------------------------- */

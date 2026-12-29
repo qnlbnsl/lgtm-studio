@@ -92,8 +92,9 @@ function textEl(n, inLayout) {
     // The tool gives text without letters a size of its own.
     p.push(`w={1} h={${num(n.h)}} textAutoResize="none"`);
   } else if (n.trunc) {
-    // Cut with an ellipsis where the browser cut it.
-    p.push(`w={${Math.floor(n.w)}} h={${n.h}} textAutoResize="none" maxLines={1} textTruncation="ending"`);
+    // The capture leaves a fractional width when the last visible character
+    // needs that fraction. The editor fits the text in whole pixels.
+    p.push(`w={${Math.ceil(n.w)}} h={${n.h}} textAutoResize="none" maxLines={1} textTruncation="ending"`);
   } else if (box.w !== n.w) {
     p.push(`w={${num(box.w)}} textAutoResize="height" textAlign=${q(n.align === 'end' ? 'right' : n.align)}`);
   } else {

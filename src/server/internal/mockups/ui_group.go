@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -221,6 +223,8 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 	return parts, nil
 }
 
+var errUIRecheck = errors.New("The drawing changed during a list check.")
+
 func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	if l.staged > 0 {
 		return s.recoverGroup(ctx, l)
@@ -247,7 +251,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 		return err
 	}
 	if !capture {
-		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
+		if err := s.beginGroupCheck(ctx, l, parts, base); err != nil {
 			return err
 		}
 	}
@@ -272,7 +276,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	// next turn so even a slow failing editor cannot monopolize the file.
 	result, updated, err := s.renderGroup(ctx, parts, doc, capture, l.role != "builder")
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) {
+		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
 			return err
 		}
 		if len(parts) > 1 {
@@ -304,11 +308,22 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 			base = sum[:]
 		}
 	}
-	replays.Wait()
 	if l.role != "builder" {
 		parts = parts[:len(result.Checks)]
+		if capture && len(parts) > 0 {
+			if err := s.prepareCapturedChecks(ctx, l, parts, base); err != nil {
+				return err
+			}
+		}
 	}
-	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, capture); err != nil {
+	// After two interrupted rounds serialize the remaining checks with
+	// saves, even if the list yields or the worker restarts.
+	locked := l.progress.DrawingChanges >= 2
+	if !locked {
+		unlock()
+	}
+	replays.Wait()
+	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, locked); err != nil {
 		return err
 	}
 	if result.NextError != "" && len(parts) == len(result.Drawings) {
@@ -317,7 +332,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	return nil
 }
 
-func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart) error {
+func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart, base []byte) error {
 	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		keys := make([]string, 0, len(parts))
 		for _, p := range parts {
@@ -329,40 +344,57 @@ func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart
 			}
 			keys = append(keys, p.job.Key)
 		}
-		return clearUIChecks(ctx, tx, parts[0].c.repositoryID, keys, parts[0].job.Kind == "component")
+		return clearUIChecks(ctx, tx, parts[0].c.repositoryID, keys, base)
 	})
 }
 
-func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, capture bool) error {
+func (s *Service) prepareCapturedChecks(ctx context.Context, l *uiList, parts []uiPart, base []byte) error {
+	for i := range parts {
+		p := &parts[i]
+		if p.reply != nil {
+			continue
+		}
+		var fresh uiPart
+		reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
+		if e != nil {
+			return e
+		}
+		if reply != nil {
+			p.reply = reply
+			continue
+		}
+		if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
+			!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
+			return errUIScope
+		}
+		*p = fresh
+	}
+	return s.beginGroupCheck(ctx, l, parts, base)
+}
+
+func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, locked bool) error {
 	start := l.done()
 	if l.role == "builder" {
 		for _, p := range parts {
-			l.record(p.job.Key, nil)
+			l.record(p.job.Key, p.reply)
 		}
 		return nil
 	}
-	if capture {
-		for i := range parts {
-			p := &parts[i]
-			var fresh uiPart
-			reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
-			if e != nil {
-				return e
-			}
-			if reply != nil {
-				p.reply = reply
-				continue
-			}
-			if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
-				!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
-				return errUIScope
-			}
-			*p = fresh
+	// Yield while the browser starts. The first completed comparison
+	// takes the file back for the rest of this turn, across all waves.
+	var unlock func()
+	defer func() {
+		if unlock != nil {
+			unlock()
 		}
-		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
-			return err
-		}
+	}()
+	var once sync.Once
+	var lockErr error
+	publish := func() error {
+		once.Do(func() { unlock, lockErr = s.lockUI(ctx, parts[0].plan) })
+		return lockErr
 	}
+	limits := make(chan struct{}, 4)
 	for at := 0; at < len(parts); at += 4 {
 		wave := parts[at:min(at+4, len(parts))]
 		parallelUI(wave, func(p *uiPart) {
@@ -371,7 +403,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked, publish: publish})
 			}
 		})
 		for _, p := range wave {
@@ -403,6 +435,9 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 		job := part.job
 		job.Capture.Fonts = part.fonts
 		job.Capture.Browser = nil
+		if job.Flow != nil {
+			job.Capture = uiCapture{}
+		}
 		batch.Jobs = append(batch.Jobs, job)
 	}
 	var result uiBatchResult
@@ -422,6 +457,25 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 		return result, nil, errMachineReply
 	}
 	n := len(parts)
+	if batch.Action == "flow" {
+		if len(result.Drawings) != n {
+			return result, nil, errMachineReply
+		}
+		saved := false
+		for i, d := range result.Drawings {
+			if d.Error != "" {
+				continue
+			}
+			if !d.validIdentity(parts[i].plan) || d.Snapshot == "" || d.Preserved || len(d.Instances) > 384 {
+				return result, nil, errMachineReply
+			}
+			saved = true
+		}
+		if saved != (len(updated) > 0) {
+			return result, nil, errMachineReply
+		}
+		return result, updated, nil
+	}
 	if result.RetryPrefix != 0 {
 		if !capture || updated != nil || result.RetryPrefix < 1 || result.RetryPrefix >= n || len(result.Drawings)+len(result.Checks) != 0 {
 			return result, nil, errMachineReply
@@ -447,6 +501,48 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 		}
 	}
 	return result, updated, nil
+}
+
+func recreatedScreenNotice(ctx context.Context, tx *store.Tx, repo string, j *uiJob) (*pb.CallToolResponse, error) {
+	// Recreating a deleted frame drops all its outgoing clicks. Keep
+	// the repair notice in the receipt, even if the sweep restarts.
+	var data []byte
+	if e := tx.QueryRow(ctx, "SELECT capture FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&data); e != nil {
+		return nil, e
+	}
+	var previous uiCapture
+	if json.Unmarshal(data, &previous) != nil {
+		return nil, errUIScope
+	}
+	names := previous.clickTargets(nil)
+	var lost []string
+	for _, links := range []map[string]string{j.Links, j.Deferred} {
+		for id := range links {
+			if name := names[id].name; name != "" {
+				lost = append(lost, name)
+			} else {
+				lost = append(lost, id)
+			}
+		}
+	}
+	slices.Sort(lost)
+	return previewUnavailable(lostLinkNotice(lost)), nil
+}
+
+func lostLinkNotice(lost []string) string {
+	const prefix = "Studio recreated the missing screen. Use add_ui_flow to restore clicks from "
+	n := len(prefix)
+	for i, name := range lost {
+		n += len(name) + 2
+		if n > 1000 {
+			suffix := fmt.Sprintf("%d more.", len(lost)-i)
+			if i == 0 {
+				return prefix + suffix
+			}
+			return prefix + strings.Join(lost[:i], ", ") + " and " + suffix
+		}
+	}
+	return prefix + strings.Join(lost, ", ") + "."
 }
 
 // Each item has an intent and receipt. All receipts, item records and the
@@ -498,9 +594,18 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		}
 		for i := range parts {
 			p := &parts[i]
+			if p.drawing.Recreated && len(p.job.Links)+len(p.job.Deferred) > 0 {
+				p.reply, e = recreatedScreenNotice(ctx, tx, repo, &p.job)
+				if e != nil {
+					return e
+				}
+			}
 			reply, e := saveUIDrawing(ctx, tx, repo, &p.job, p.drawing)
 			if e != nil {
 				return e
+			}
+			if p.reply != nil {
+				reply = p.reply
 			}
 			if proto.Size(reply) > 60<<10 {
 				return errInvalid
@@ -513,9 +618,6 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 				return e
 			}
 			if e = swapUIIntent(ctx, tx, repo, p.job.Key, p.job.pending, nil); e != nil {
-				return e
-			}
-			if _, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND checked AND item_key IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$2)`, repo, p.job.Key); e != nil {
 				return e
 			}
 		}
@@ -531,25 +633,32 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		if len(updated) == 0 {
 			return nil
 		}
-		if e := carryUIChecks(ctx, tx, repo, first.plan, base, digest[:], unchanged); e != nil {
-			return e
-		}
-		if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
-			return e
-		}
-		switch _, status := s.writeDesignBytes(ctx, first.job.owner, first.req.CallId, first.job.Path, base, updated); status {
-		case http.StatusNoContent:
-			return nil
-		case http.StatusBadGateway:
-			// A fast reconnect may let us confirm the whole group immediately.
-			if actual, e := s.uiFileDigest(ctx, first.plan); e == nil && bytes.Equal(actual, digest[:]) {
-				return nil
-			}
-			return errUIUnconfirmed
-		default:
-			return errPencilChanged
-		}
+		return s.writeUIGroup(ctx, tx, first, base, updated, digest[:], unchanged)
 	})
+}
+
+// Capture lists and link calls share the same conditional replacement.
+// Publish only once for the file, including after a lost acknowledgement.
+func (s *Service) writeUIGroup(ctx context.Context, tx *store.Tx, first *uiPart, base, updated, digest []byte, unchanged []string, otherKeys ...string) error {
+	repo := first.c.repositoryID
+	if e := carryUIChecks(ctx, tx, repo, first.plan, base, digest, unchanged, otherKeys...); e != nil {
+		return e
+	}
+	if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
+		return e
+	}
+	switch _, status := s.writeDesignBytes(ctx, first.job.owner, first.req.CallId, first.job.Path, base, updated); status {
+	case http.StatusNoContent:
+		return nil
+	case http.StatusBadGateway:
+		// A fast reconnect may let us confirm the whole group immediately.
+		if actual, e := s.uiFileDigest(ctx, first.plan); e == nil && bytes.Equal(actual, digest) {
+			return nil
+		}
+		return errUIUnconfirmed
+	default:
+		return errPencilChanged
+	}
 }
 
 // Recover the entire uncertain write before another team changes the file.

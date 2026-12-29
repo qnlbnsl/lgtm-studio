@@ -80,7 +80,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		}
 	}
 	var assets []string
-	design, err := selectDesign(ctx, tx, repo)
+	design, err := selectStoredDesign(ctx, tx, repo)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}

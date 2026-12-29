@@ -2104,8 +2104,10 @@ type PushBranch struct {
 	FolderTarget *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	// A verified import is always published to lgtm-studio-import.
 	VerifiedImport *VerifiedImportPush `protobuf:"bytes,7,opt,name=verified_import,json=verifiedImport,proto3" json:"verified_import,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Publish the import as one commit. Absent to publish the commits of the branch.
+	ImportCommit  *ImportCommit `protobuf:"bytes,8,opt,name=import_commit,json=importCommit,proto3" json:"import_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PushBranch) Reset() {
@@ -2187,6 +2189,106 @@ func (x *PushBranch) GetVerifiedImport() *VerifiedImportPush {
 	return nil
 }
 
+func (x *PushBranch) GetImportCommit() *ImportCommit {
+	if x != nil {
+		return x.ImportCommit
+	}
+	return nil
+}
+
+// ImportCommit is the one commit that publishes an import. The local branch keeps its commits.
+type ImportCommit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The title, one line of at most 256 bytes. The commit has no other message.
+	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	// The connected account, with GitHub's no-reply address, as the author and the committer.
+	Author *GitIdentity `protobuf:"bytes,2,opt,name=author,proto3" json:"author,omitempty"`
+	// The commit that the import starts from, and the parent of its first publication.
+	BaseCommit string `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// The verified tip of the local branch. The published commit has its tree.
+	VerifiedCommit string `protobuf:"bytes,4,opt,name=verified_commit,json=verifiedCommit,proto3" json:"verified_commit,omitempty"`
+	// The commit that Studio published last for this import. A later publication goes on top of it.
+	// Empty for the first one.
+	PublishedCommit string `protobuf:"bytes,5,opt,name=published_commit,json=publishedCommit,proto3" json:"published_commit,omitempty"`
+	// The branch that the pull request goes to. GitHub must hold the base commit in it, so that no
+	// commit before the import travels along.
+	BaseBranch    string `protobuf:"bytes,6,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportCommit) Reset() {
+	*x = ImportCommit{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportCommit) ProtoMessage() {}
+
+func (x *ImportCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportCommit.ProtoReflect.Descriptor instead.
+func (*ImportCommit) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ImportCommit) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ImportCommit) GetAuthor() *GitIdentity {
+	if x != nil {
+		return x.Author
+	}
+	return nil
+}
+
+func (x *ImportCommit) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *ImportCommit) GetVerifiedCommit() string {
+	if x != nil {
+		return x.VerifiedCommit
+	}
+	return ""
+}
+
+func (x *ImportCommit) GetPublishedCommit() string {
+	if x != nil {
+		return x.PublishedCommit
+	}
+	return ""
+}
+
+func (x *ImportCommit) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
 // Bind an import push to the reviewed revision and the original GitHub base.
 type VerifiedImportPush struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2208,7 +2310,7 @@ type VerifiedImportPush struct {
 
 func (x *VerifiedImportPush) Reset() {
 	*x = VerifiedImportPush{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2220,7 +2322,7 @@ func (x *VerifiedImportPush) String() string {
 func (*VerifiedImportPush) ProtoMessage() {}
 
 func (x *VerifiedImportPush) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[17]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2233,7 +2335,7 @@ func (x *VerifiedImportPush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifiedImportPush.ProtoReflect.Descriptor instead.
 func (*VerifiedImportPush) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *VerifiedImportPush) GetRepository() string {
@@ -2296,7 +2398,7 @@ type PushCheckout struct {
 
 func (x *PushCheckout) Reset() {
 	*x = PushCheckout{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2308,7 +2410,7 @@ func (x *PushCheckout) String() string {
 func (*PushCheckout) ProtoMessage() {}
 
 func (x *PushCheckout) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2321,7 +2423,7 @@ func (x *PushCheckout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushCheckout.ProtoReflect.Descriptor instead.
 func (*PushCheckout) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PushCheckout) GetFolderId() string {
@@ -2373,7 +2475,7 @@ type PushBranchResult struct {
 
 func (x *PushBranchResult) Reset() {
 	*x = PushBranchResult{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2385,7 +2487,7 @@ func (x *PushBranchResult) String() string {
 func (*PushBranchResult) ProtoMessage() {}
 
 func (x *PushBranchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2398,7 +2500,7 @@ func (x *PushBranchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushBranchResult.ProtoReflect.Descriptor instead.
 func (*PushBranchResult) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PushBranchResult) GetRemoteCommit() string {
@@ -2465,7 +2567,7 @@ type ScanFolder struct {
 
 func (x *ScanFolder) Reset() {
 	*x = ScanFolder{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2477,7 +2579,7 @@ func (x *ScanFolder) String() string {
 func (*ScanFolder) ProtoMessage() {}
 
 func (x *ScanFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2490,7 +2592,7 @@ func (x *ScanFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanFolder.ProtoReflect.Descriptor instead.
 func (*ScanFolder) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ScanFolder) GetOperationId() string {
@@ -2541,7 +2643,7 @@ type FolderScanned struct {
 
 func (x *FolderScanned) Reset() {
 	*x = FolderScanned{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2553,7 +2655,7 @@ func (x *FolderScanned) String() string {
 func (*FolderScanned) ProtoMessage() {}
 
 func (x *FolderScanned) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2566,7 +2668,7 @@ func (x *FolderScanned) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FolderScanned.ProtoReflect.Descriptor instead.
 func (*FolderScanned) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *FolderScanned) GetOperationId() string {
@@ -2656,7 +2758,7 @@ type ScannedRepository struct {
 
 func (x *ScannedRepository) Reset() {
 	*x = ScannedRepository{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2668,7 +2770,7 @@ func (x *ScannedRepository) String() string {
 func (*ScannedRepository) ProtoMessage() {}
 
 func (x *ScannedRepository) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2681,7 +2783,7 @@ func (x *ScannedRepository) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScannedRepository.ProtoReflect.Descriptor instead.
 func (*ScannedRepository) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ScannedRepository) GetPath() string {
@@ -2741,7 +2843,7 @@ type ListChildren struct {
 
 func (x *ListChildren) Reset() {
 	*x = ListChildren{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2753,7 +2855,7 @@ func (x *ListChildren) String() string {
 func (*ListChildren) ProtoMessage() {}
 
 func (x *ListChildren) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2766,7 +2868,7 @@ func (x *ListChildren) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChildren.ProtoReflect.Descriptor instead.
 func (*ListChildren) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListChildren) GetOperationId() string {
@@ -2815,7 +2917,7 @@ type ChildrenListed struct {
 
 func (x *ChildrenListed) Reset() {
 	*x = ChildrenListed{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2827,7 +2929,7 @@ func (x *ChildrenListed) String() string {
 func (*ChildrenListed) ProtoMessage() {}
 
 func (x *ChildrenListed) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2840,7 +2942,7 @@ func (x *ChildrenListed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChildrenListed.ProtoReflect.Descriptor instead.
 func (*ChildrenListed) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ChildrenListed) GetOperationId() string {
@@ -2912,7 +3014,7 @@ type ChildFolder struct {
 
 func (x *ChildFolder) Reset() {
 	*x = ChildFolder{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2924,7 +3026,7 @@ func (x *ChildFolder) String() string {
 func (*ChildFolder) ProtoMessage() {}
 
 func (x *ChildFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2937,7 +3039,7 @@ func (x *ChildFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChildFolder.ProtoReflect.Descriptor instead.
 func (*ChildFolder) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ChildFolder) GetName() string {
@@ -2967,7 +3069,7 @@ type MakeSigningKey struct {
 
 func (x *MakeSigningKey) Reset() {
 	*x = MakeSigningKey{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2979,7 +3081,7 @@ func (x *MakeSigningKey) String() string {
 func (*MakeSigningKey) ProtoMessage() {}
 
 func (x *MakeSigningKey) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2992,7 +3094,7 @@ func (x *MakeSigningKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MakeSigningKey.ProtoReflect.Descriptor instead.
 func (*MakeSigningKey) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{27}
 }
 
 // SigningKeyMade reports the machine's SSH signing key, or a fixed refusal. The server checks that
@@ -3014,7 +3116,7 @@ type SigningKeyMade struct {
 
 func (x *SigningKeyMade) Reset() {
 	*x = SigningKeyMade{}
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3026,7 +3128,7 @@ func (x *SigningKeyMade) String() string {
 func (*SigningKeyMade) ProtoMessage() {}
 
 func (x *SigningKeyMade) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_folders_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3039,7 +3141,7 @@ func (x *SigningKeyMade) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SigningKeyMade.ProtoReflect.Descriptor instead.
 func (*SigningKeyMade) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SigningKeyMade) GetCommandId() string {
@@ -3233,7 +3335,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12%\n" +
-	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\xd0\x02\n" +
+	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\x91\x03\n" +
 	"\n" +
 	"PushBranch\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
@@ -3242,8 +3344,18 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
 	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12I\n" +
-	"\x0fverified_import\x18\a \x01(\v2 .lgtm.link.v1.VerifiedImportPushR\x0everifiedImportB\x0f\n" +
-	"\r_first_commit\"\x8e\x02\n" +
+	"\x0fverified_import\x18\a \x01(\v2 .lgtm.link.v1.VerifiedImportPushR\x0everifiedImport\x12?\n" +
+	"\rimport_commit\x18\b \x01(\v2\x1a.lgtm.link.v1.ImportCommitR\fimportCommitB\x0f\n" +
+	"\r_first_commit\"\xed\x01\n" +
+	"\fImportCommit\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x121\n" +
+	"\x06author\x18\x02 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\x06author\x12\x1f\n" +
+	"\vbase_commit\x18\x03 \x01(\tR\n" +
+	"baseCommit\x12'\n" +
+	"\x0fverified_commit\x18\x04 \x01(\tR\x0everifiedCommit\x12)\n" +
+	"\x10published_commit\x18\x05 \x01(\tR\x0fpublishedCommit\x12\x1f\n" +
+	"\vbase_branch\x18\x06 \x01(\tR\n" +
+	"baseBranch\"\x8e\x02\n" +
 	"\x12VerifiedImportPush\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -3378,7 +3490,7 @@ func file_lgtm_link_v1_folders_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(FolderRefusal)(0),         // 0: lgtm.link.v1.FolderRefusal
 	(RepositoryRefusal)(0),     // 1: lgtm.link.v1.RepositoryRefusal
@@ -3403,56 +3515,59 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*BranchLog)(nil),          // 20: lgtm.link.v1.BranchLog
 	(*BranchCommit)(nil),       // 21: lgtm.link.v1.BranchCommit
 	(*PushBranch)(nil),         // 22: lgtm.link.v1.PushBranch
-	(*VerifiedImportPush)(nil), // 23: lgtm.link.v1.VerifiedImportPush
-	(*PushCheckout)(nil),       // 24: lgtm.link.v1.PushCheckout
-	(*PushBranchResult)(nil),   // 25: lgtm.link.v1.PushBranchResult
-	(*ScanFolder)(nil),         // 26: lgtm.link.v1.ScanFolder
-	(*FolderScanned)(nil),      // 27: lgtm.link.v1.FolderScanned
-	(*ScannedRepository)(nil),  // 28: lgtm.link.v1.ScannedRepository
-	(*ListChildren)(nil),       // 29: lgtm.link.v1.ListChildren
-	(*ChildrenListed)(nil),     // 30: lgtm.link.v1.ChildrenListed
-	(*ChildFolder)(nil),        // 31: lgtm.link.v1.ChildFolder
-	(*MakeSigningKey)(nil),     // 32: lgtm.link.v1.MakeSigningKey
-	(*SigningKeyMade)(nil),     // 33: lgtm.link.v1.SigningKeyMade
-	nil,                        // 34: lgtm.link.v1.RepositorySeed.FilesEntry
-	(*GitIdentity)(nil),        // 35: lgtm.link.v1.GitIdentity
-	(*FolderTarget)(nil),       // 36: lgtm.link.v1.FolderTarget
-	(*GitRemoteSpec)(nil),      // 37: lgtm.link.v1.GitRemoteSpec
-	(*GitRemoteResult)(nil),    // 38: lgtm.link.v1.GitRemoteResult
+	(*ImportCommit)(nil),       // 23: lgtm.link.v1.ImportCommit
+	(*VerifiedImportPush)(nil), // 24: lgtm.link.v1.VerifiedImportPush
+	(*PushCheckout)(nil),       // 25: lgtm.link.v1.PushCheckout
+	(*PushBranchResult)(nil),   // 26: lgtm.link.v1.PushBranchResult
+	(*ScanFolder)(nil),         // 27: lgtm.link.v1.ScanFolder
+	(*FolderScanned)(nil),      // 28: lgtm.link.v1.FolderScanned
+	(*ScannedRepository)(nil),  // 29: lgtm.link.v1.ScannedRepository
+	(*ListChildren)(nil),       // 30: lgtm.link.v1.ListChildren
+	(*ChildrenListed)(nil),     // 31: lgtm.link.v1.ChildrenListed
+	(*ChildFolder)(nil),        // 32: lgtm.link.v1.ChildFolder
+	(*MakeSigningKey)(nil),     // 33: lgtm.link.v1.MakeSigningKey
+	(*SigningKeyMade)(nil),     // 34: lgtm.link.v1.SigningKeyMade
+	nil,                        // 35: lgtm.link.v1.RepositorySeed.FilesEntry
+	(*GitIdentity)(nil),        // 36: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),       // 37: lgtm.link.v1.FolderTarget
+	(*GitRemoteSpec)(nil),      // 38: lgtm.link.v1.GitRemoteSpec
+	(*GitRemoteResult)(nil),    // 39: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
 	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
 	10, // 2: lgtm.link.v1.MakeRepository.seed:type_name -> lgtm.link.v1.RepositorySeed
-	34, // 3: lgtm.link.v1.RepositorySeed.files:type_name -> lgtm.link.v1.RepositorySeed.FilesEntry
+	35, // 3: lgtm.link.v1.RepositorySeed.files:type_name -> lgtm.link.v1.RepositorySeed.FilesEntry
 	8,  // 4: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
 	1,  // 5: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
 	8,  // 6: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
 	2,  // 7: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	35, // 8: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	36, // 8: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
 	15, // 9: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
-	36, // 10: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	37, // 10: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	17, // 11: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
 	3,  // 12: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	36, // 13: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	37, // 13: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	20, // 14: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
 	0,  // 15: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
 	21, // 16: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	36, // 17: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	23, // 18: lgtm.link.v1.PushBranch.verified_import:type_name -> lgtm.link.v1.VerifiedImportPush
-	37, // 19: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	4,  // 20: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	38, // 21: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	0,  // 22: lgtm.link.v1.FolderScanned.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	28, // 23: lgtm.link.v1.FolderScanned.repositories:type_name -> lgtm.link.v1.ScannedRepository
-	0,  // 24: lgtm.link.v1.ChildrenListed.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	31, // 25: lgtm.link.v1.ChildrenListed.folders:type_name -> lgtm.link.v1.ChildFolder
-	5,  // 26: lgtm.link.v1.SigningKeyMade.refusal:type_name -> lgtm.link.v1.SigningKeyRefusal
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	37, // 17: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	24, // 18: lgtm.link.v1.PushBranch.verified_import:type_name -> lgtm.link.v1.VerifiedImportPush
+	23, // 19: lgtm.link.v1.PushBranch.import_commit:type_name -> lgtm.link.v1.ImportCommit
+	36, // 20: lgtm.link.v1.ImportCommit.author:type_name -> lgtm.link.v1.GitIdentity
+	38, // 21: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	4,  // 22: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	39, // 23: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	0,  // 24: lgtm.link.v1.FolderScanned.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	29, // 25: lgtm.link.v1.FolderScanned.repositories:type_name -> lgtm.link.v1.ScannedRepository
+	0,  // 26: lgtm.link.v1.ChildrenListed.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	32, // 27: lgtm.link.v1.ChildrenListed.folders:type_name -> lgtm.link.v1.ChildFolder
+	5,  // 28: lgtm.link.v1.SigningKeyMade.refusal:type_name -> lgtm.link.v1.SigningKeyRefusal
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -3485,8 +3600,8 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*BranchLogSeen_Refusal)(nil),
 	}
 	file_lgtm_link_v1_folders_proto_msgTypes[16].OneofWrappers = []any{}
-	file_lgtm_link_v1_folders_proto_msgTypes[22].OneofWrappers = []any{}
-	file_lgtm_link_v1_folders_proto_msgTypes[27].OneofWrappers = []any{
+	file_lgtm_link_v1_folders_proto_msgTypes[23].OneofWrappers = []any{}
+	file_lgtm_link_v1_folders_proto_msgTypes[28].OneofWrappers = []any{
 		(*SigningKeyMade_PublicKey)(nil),
 		(*SigningKeyMade_Refusal)(nil),
 	}
@@ -3496,7 +3611,7 @@ func file_lgtm_link_v1_folders_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_folders_proto_rawDesc), len(file_lgtm_link_v1_folders_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
