@@ -11,6 +11,7 @@ const (
 	// The pages of one large import share about 17 MiB of scripts and styles.
 	savedFilesBytes = 64 << 20
 	savedFileLimit  = 8 << 20
+	savedFileEntry  = 1 << 10 // The cost of the key and the list, also for an empty file.
 	savedFilesIdle  = 10 * time.Minute
 )
 
@@ -31,6 +32,8 @@ type savedFiles struct {
 	bytes int
 	clear *time.Timer
 }
+
+func (f savedFile) cost() int { return len(f.data) + savedFileEntry }
 
 func (c *savedFiles) get(key savedFileKey) ([]byte, bool) {
 	c.mu.Lock()
@@ -56,13 +59,14 @@ func (c *savedFiles) put(key savedFileKey, data []byte) {
 	if c.files == nil {
 		c.files = make(map[savedFileKey]*list.Element)
 	}
-	c.files[key] = c.order.PushFront(savedFile{key, data})
-	c.bytes += len(data)
+	file := savedFile{key, data}
+	c.files[key] = c.order.PushFront(file)
+	c.bytes += file.cost()
 	for c.bytes > savedFilesBytes {
 		last := c.order.Back()
 		old := c.order.Remove(last).(savedFile)
 		delete(c.files, old.key)
-		c.bytes -= len(old.data)
+		c.bytes -= old.cost()
 	}
 	if c.clear == nil {
 		c.clear = time.AfterFunc(savedFilesIdle, c.drop)
@@ -79,8 +83,8 @@ func (c *savedFiles) drop() {
 	c.order.Init()
 }
 
-// readSaved reads one file of a recorded page. A short name of a commit can
-// change its meaning, so only a full one is kept.
+// readSaved reads one file that a recorded page uses. A short name of a commit
+// can change its meaning, so only a full one is kept.
 func (s *Service) readSaved(ctx context.Context, p place, commit, name string) ([]byte, error) {
 	key := savedFileKey{p.machine, p.checkout, commit, name}
 	if data, ok := s.saved.get(key); ok {

@@ -118,7 +118,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	if s.previewLoads.paused(key) {
 		return previewUnavailable(pausedMessage), nil
 	}
-	handler, suffix := s.previewPage(entry, saved)
+	handler, suffix := s.previewPage(entry, saved, true)
 	report, err := s.inspectBrowser(ctx, t, handler, suffix, req, map[string]any{
 		"agent": fmt.Sprintf("%x", sha256.Sum256([]byte(key.agent))),
 	})

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -78,7 +79,7 @@ func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
 	}{{machinecalls.NotConnected(), 2, 200}, {connect.NewError(connect.CodeNotFound, errNotFound), 1, 404}} {
 		m := &interruptedPreview{failure: test.failure}
 		s := New(Options{Machines: m})
-		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}})
+		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, true)
 		w := httptest.NewRecorder()
 		frame.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 		if m.calls != test.calls || w.Code != test.status {
@@ -87,27 +88,56 @@ func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
 	}
 }
 
+// fileMachine holds the same files in every commit, until it goes away.
+type fileMachine struct {
+	reads map[string]int
+	gone  bool
+}
+
+func (m *fileMachine) Call(_ context.Context, _ string, r machinecalls.Request) (machinecalls.Result, error) {
+	file := r.Call.GetReadFile()
+	m.reads[file.GetCommit()[:1]+file.GetPath()]++
+	if m.gone {
+		return machinecalls.Result{}, connect.NewError(connect.CodeNotFound, errNotFound)
+	}
+	body := []byte(file.GetCommit())
+	return machinecalls.Result{Data: body, Reply: &linkv1.CallReply{Result: &linkv1.CallReply_ReadFile{ReadFile: &linkv1.FileInfo{Size: uint64(len(body))}}}}, nil
+}
+
 func TestSavedPageFilesAreReadOnce(t *testing.T) {
 	t.Parallel()
-	m := &interruptedPreview{calls: 1}
+	m := &fileMachine{reads: map[string]int{}}
 	s := New(Options{Machines: m})
-	open := func(commit string) int {
-		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: commit}})
+	get := func(commit, name string, inspection bool) (int, string) {
+		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: commit}}, inspection)
 		w := httptest.NewRecorder()
-		frame.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-		return w.Code
+		frame.ServeHTTP(w, httptest.NewRequest("GET", "/"+name, nil))
+		return w.Code, w.Body.String()
 	}
-	full := strings.Repeat("a", 40)
-	if open(full) != 200 || open(full) != 200 || m.calls != 2 {
-		t.Fatal("a saved file was read again", m.calls)
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for range 2 {
+		for _, commit := range []string{a, b} {
+			for _, name := range []string{"", "app.js"} {
+				if code, body := get(commit, name, true); code != 200 || body != commit {
+					t.Fatal(name, code, body)
+				}
+			}
+		}
 	}
-	// Another commit never gets these bytes, and a refusal is not kept.
-	if open(strings.Repeat("b", 40)) == 200 || open(strings.Repeat("b", 40)) == 200 || m.calls != 4 {
-		t.Fatal("the commit does not separate saved files", m.calls)
+	// The page itself is read each time, so the machine still decides.
+	if m.reads["asite/page.html"] != 2 || m.reads["asite/app.js"] != 1 || m.reads["bsite/app.js"] != 1 {
+		t.Fatal(m.reads)
+	}
+	if get(a, "app.js", false); m.reads["asite/app.js"] != 2 {
+		t.Fatal("the owner's frame used a kept file", m.reads)
+	}
+	m.gone = true
+	if code, _ := get(a, "", true); code != 404 {
+		t.Fatal("a page opened without its machine", code)
 	}
 	s.saved.drop()
-	if open(full) != 200 || m.calls != 5 {
-		t.Fatal("dropped files are still served", m.calls)
+	if code, _ := get(a, "app.js", true); code != 404 {
+		t.Fatal("a dropped file is still served", code)
 	}
 }
 
@@ -120,7 +150,7 @@ func TestSavedFilesStayWithinTheirBudget(t *testing.T) {
 		files.put(key(n), block)
 		files.get(key(0))
 	}
-	if _, ok := files.get(key(0)); !ok || files.bytes != savedFilesBytes {
+	if _, ok := files.get(key(0)); !ok || files.bytes > savedFilesBytes {
 		t.Fatal("the file in use was dropped", files.bytes)
 	}
 	if _, ok := files.get(key(1)); ok {
@@ -129,6 +159,20 @@ func TestSavedFilesStayWithinTheirBudget(t *testing.T) {
 	files.put(key(10), make([]byte, savedFileLimit+1))
 	if _, ok := files.get(key(10)); ok {
 		t.Fatal("a file over the limit was kept")
+	}
+	// Empty files count too, also when several reviews store them at once.
+	var group sync.WaitGroup
+	for worker := range 4 {
+		group.Go(func() {
+			for n := range savedFilesBytes / savedFileEntry / 2 {
+				files.put(key(100+worker<<20+n), nil)
+				files.get(key(100 + n))
+			}
+		})
+	}
+	group.Wait()
+	if len(files.files) > savedFilesBytes/savedFileEntry || len(files.files) != files.order.Len() || files.bytes > savedFilesBytes {
+		t.Fatal(len(files.files), files.order.Len(), files.bytes)
 	}
 }
 

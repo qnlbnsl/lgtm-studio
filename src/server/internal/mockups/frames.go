@@ -117,7 +117,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if entry == "" {
 		return nil, publicError(errNotFound)
 	}
-	handler, suffix := s.previewPage(entry, m)
+	handler, suffix := s.previewPage(entry, m, false)
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
 	frame, err := s.openFrame(ctx, t, handler, true)
 	if err != nil {
@@ -127,11 +127,17 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
 }
 
-func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, string) {
+// Only an inspection keeps the files. It always reads the page itself from the
+// machine, which checks the access again before any kept file is used.
+func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (http.Handler, string) {
 	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+		read := s.readCommitted
+		if inspection && name != entry {
+			read = s.readSaved
+		}
 		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
-		data, err := s.readSaved(ctx, m.place, m.record.Commit, name)
+		data, err := read(ctx, m.place, m.record.Commit, name)
 		if connect.CodeOf(err) != connect.CodeUnavailable {
 			return data, err
 		}
@@ -139,7 +145,7 @@ func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, strin
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
-			return s.readSaved(ctx, m.place, m.record.Commit, name)
+			return read(ctx, m.place, m.record.Commit, name)
 		}
 	})
 }
