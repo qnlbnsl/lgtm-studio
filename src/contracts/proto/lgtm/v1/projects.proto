@@ -331,6 +331,13 @@ service ProjectService {
   // project or team returns `not_found`.
   rpc ResumeProject(ResumeProjectRequest) returns (ResumeProjectResponse);
 
+  // ActOnStalledWork requires Lgtm-Request-Key. It carries out the action of one piece of work of a
+  // stall notice, for the lead of that work and with the lead's limits, permissions, choice of a model and
+  // independence of a review. The work leaves the notice. It returns `failed_precondition` with the
+  // reason when the action cannot be carried out, also when the work moved in the meantime, and then
+  // nothing changed. An unknown project returns `not_found`.
+  rpc ActOnStalledWork(ActOnStalledWorkRequest) returns (ActOnStalledWorkResponse);
+
   // Lists recoverable conversations for this repository and saved account.
   rpc ListSessionBackups(ListSessionBackupsRequest) returns (ListSessionBackupsResponse);
 }
@@ -676,12 +683,60 @@ message StalledWork {
   optional string task_id = 5;
   // The sprint. Absent when the work belongs to none.
   optional string sprint_id = 6;
-  // The agent that the work waits for. Absent when no agent has the work.
+  // The agent that the cause concerns. Absent when no agent has the work.
   optional string agent_id = 7;
-  // The machine that the project waits for. Present only for STALLED_WORK_KIND_MACHINE.
+  // The machine that the cause concerns. Present only for STALLED_WORK_CAUSE_MACHINE_OFFLINE.
   optional string runner_id = 8;
   // When this piece of work joined the notice.
   google.protobuf.Timestamp since = 9;
+  // Why the work stands still now.
+  StalledWorkCause cause = 10;
+  // The one thing that a person can do now. The server offers only an action that can work.
+  StalledWorkAction action = 11;
+  // The lead that the action wakes, or the agent that it resumes. Absent for every other action.
+  optional string action_agent_id = 12;
+}
+
+// StalledWorkCause says why a piece of work stands still.
+enum StalledWorkCause {
+  STALLED_WORK_CAUSE_UNSPECIFIED = 0;
+  // Another cause, which only StalledWork.text explains.
+  STALLED_WORK_CAUSE_OTHER = 1;
+  // The review has no reviewer.
+  STALLED_WORK_CAUSE_NO_REVIEWER = 2;
+  // The agent stopped without a result.
+  STALLED_WORK_CAUSE_AGENT_STOPPED = 3;
+  // The agent is idle and filed no result.
+  STALLED_WORK_CAUSE_AGENT_NO_RESULT = 4;
+  // The lead is idle and its work is unfinished.
+  STALLED_WORK_CAUSE_LEAD_IDLE = 5;
+  // The agent errored, or could not start.
+  STALLED_WORK_CAUSE_AGENT_ERRORED = 6;
+  // The agent errored and still holds its folder.
+  STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER = 7;
+  // The review browser of the server does not answer. It belongs to no machine.
+  STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE = 8;
+  // The machine is offline.
+  STALLED_WORK_CAUSE_MACHINE_OFFLINE = 9;
+  // The agent works on a turn and has written nothing for a long time.
+  STALLED_WORK_CAUSE_AGENT_SILENT = 10;
+}
+
+// StalledWorkAction is what a person can do about a piece of stalled work.
+enum StalledWorkAction {
+  STALLED_WORK_ACTION_UNSPECIFIED = 0;
+  // Nothing that helps now.
+  STALLED_WORK_ACTION_NONE = 1;
+  // Start a reviewer for the review.
+  STALLED_WORK_ACTION_START_REVIEWER = 2;
+  // Start a new agent on the task of the agent that ended.
+  STALLED_WORK_ACTION_START_AGENT = 3;
+  // Wake the lead action_agent_id with the work that stands still.
+  STALLED_WORK_ACTION_WAKE_LEAD = 4;
+  // Resume the agent action_agent_id with its conversation.
+  STALLED_WORK_ACTION_RESUME_AGENT = 5;
+  // Open the machine runner_id. The website does this alone, and ActOnStalledWork refuses it.
+  STALLED_WORK_ACTION_OPEN_MACHINES = 6;
 }
 
 // StalledWorkKind says what is stalled.
@@ -748,6 +803,24 @@ message ResumeProjectRequest {
 
 // ResumeProjectResponse is the empty receipt of a resume.
 message ResumeProjectResponse {}
+
+// ActOnStalledWorkRequest names the piece of work and the action that the person saw.
+message ActOnStalledWorkRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // ProjectStall.id.
+  string stall_id = 2;
+  // StalledWork.id.
+  string work_id = 3;
+  // StalledWork.action. Another action than the work has now is refused.
+  StalledWorkAction action = 4;
+}
+
+// ActOnStalledWorkResponse confirms the action.
+message ActOnStalledWorkResponse {
+  // Why the start of the agent waits. The server starts it as soon as it can. Absent when it did not wait.
+  optional string waits_because = 1;
+}
 
 // ProjectRun says where a project is whose workflow has steps and no phases.
 message ProjectRun {

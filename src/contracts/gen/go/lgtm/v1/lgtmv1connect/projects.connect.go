@@ -101,6 +101,9 @@ const (
 	// ProjectServiceResumeProjectProcedure is the fully-qualified name of the ProjectService's
 	// ResumeProject RPC.
 	ProjectServiceResumeProjectProcedure = "/lgtm.v1.ProjectService/ResumeProject"
+	// ProjectServiceActOnStalledWorkProcedure is the fully-qualified name of the ProjectService's
+	// ActOnStalledWork RPC.
+	ProjectServiceActOnStalledWorkProcedure = "/lgtm.v1.ProjectService/ActOnStalledWork"
 	// ProjectServiceListSessionBackupsProcedure is the fully-qualified name of the ProjectService's
 	// ListSessionBackups RPC.
 	ProjectServiceListSessionBackupsProcedure = "/lgtm.v1.ProjectService/ListSessionBackups"
@@ -322,6 +325,12 @@ type ProjectServiceClient interface {
 	// that is not connected starts when the machine is back. A second call changes nothing. An unknown
 	// project or team returns `not_found`.
 	ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error)
+	// ActOnStalledWork requires Lgtm-Request-Key. It carries out the action of one piece of work of a
+	// stall notice, for the lead of that work and with the lead's limits, permissions, choice of a model and
+	// independence of a review. The work leaves the notice. It returns `failed_precondition` with the
+	// reason when the action cannot be carried out, also when the work moved in the meantime, and then
+	// nothing changed. An unknown project returns `not_found`.
+	ActOnStalledWork(context.Context, *connect.Request[v1.ActOnStalledWorkRequest]) (*connect.Response[v1.ActOnStalledWorkResponse], error)
 	// Lists recoverable conversations for this repository and saved account.
 	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
@@ -469,6 +478,12 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("ResumeProject")),
 			connect.WithClientOptions(opts...),
 		),
+		actOnStalledWork: connect.NewClient[v1.ActOnStalledWorkRequest, v1.ActOnStalledWorkResponse](
+			httpClient,
+			baseURL+ProjectServiceActOnStalledWorkProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ActOnStalledWork")),
+			connect.WithClientOptions(opts...),
+		),
 		listSessionBackups: connect.NewClient[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse](
 			httpClient,
 			baseURL+ProjectServiceListSessionBackupsProcedure,
@@ -502,6 +517,7 @@ type projectServiceClient struct {
 	setProjectSettings *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
 	pauseProject       *connect.Client[v1.PauseProjectRequest, v1.PauseProjectResponse]
 	resumeProject      *connect.Client[v1.ResumeProjectRequest, v1.ResumeProjectResponse]
+	actOnStalledWork   *connect.Client[v1.ActOnStalledWorkRequest, v1.ActOnStalledWorkResponse]
 	listSessionBackups *connect.Client[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse]
 }
 
@@ -613,6 +629,11 @@ func (c *projectServiceClient) PauseProject(ctx context.Context, req *connect.Re
 // ResumeProject calls lgtm.v1.ProjectService.ResumeProject.
 func (c *projectServiceClient) ResumeProject(ctx context.Context, req *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error) {
 	return c.resumeProject.CallUnary(ctx, req)
+}
+
+// ActOnStalledWork calls lgtm.v1.ProjectService.ActOnStalledWork.
+func (c *projectServiceClient) ActOnStalledWork(ctx context.Context, req *connect.Request[v1.ActOnStalledWorkRequest]) (*connect.Response[v1.ActOnStalledWorkResponse], error) {
+	return c.actOnStalledWork.CallUnary(ctx, req)
 }
 
 // ListSessionBackups calls lgtm.v1.ProjectService.ListSessionBackups.
@@ -836,6 +857,12 @@ type ProjectServiceHandler interface {
 	// that is not connected starts when the machine is back. A second call changes nothing. An unknown
 	// project or team returns `not_found`.
 	ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error)
+	// ActOnStalledWork requires Lgtm-Request-Key. It carries out the action of one piece of work of a
+	// stall notice, for the lead of that work and with the lead's limits, permissions, choice of a model and
+	// independence of a review. The work leaves the notice. It returns `failed_precondition` with the
+	// reason when the action cannot be carried out, also when the work moved in the meantime, and then
+	// nothing changed. An unknown project returns `not_found`.
+	ActOnStalledWork(context.Context, *connect.Request[v1.ActOnStalledWorkRequest]) (*connect.Response[v1.ActOnStalledWorkResponse], error)
 	// Lists recoverable conversations for this repository and saved account.
 	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
@@ -979,6 +1006,12 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("ResumeProject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceActOnStalledWorkHandler := connect.NewUnaryHandler(
+		ProjectServiceActOnStalledWorkProcedure,
+		svc.ActOnStalledWork,
+		connect.WithSchema(projectServiceMethods.ByName("ActOnStalledWork")),
+		connect.WithHandlerOptions(opts...),
+	)
 	projectServiceListSessionBackupsHandler := connect.NewUnaryHandler(
 		ProjectServiceListSessionBackupsProcedure,
 		svc.ListSessionBackups,
@@ -1031,6 +1064,8 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServicePauseProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceResumeProjectProcedure:
 			projectServiceResumeProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceActOnStalledWorkProcedure:
+			projectServiceActOnStalledWorkHandler.ServeHTTP(w, r)
 		case ProjectServiceListSessionBackupsProcedure:
 			projectServiceListSessionBackupsHandler.ServeHTTP(w, r)
 		default:
@@ -1128,6 +1163,10 @@ func (UnimplementedProjectServiceHandler) PauseProject(context.Context, *connect
 
 func (UnimplementedProjectServiceHandler) ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ResumeProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ActOnStalledWork(context.Context, *connect.Request[v1.ActOnStalledWorkRequest]) (*connect.Response[v1.ActOnStalledWorkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ActOnStalledWork is not implemented"))
 }
 
 func (UnimplementedProjectServiceHandler) ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error) {
