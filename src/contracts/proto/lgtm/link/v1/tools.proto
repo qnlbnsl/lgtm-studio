@@ -204,6 +204,10 @@ message CallToolRequest {
     // Hands in the report of the caller's part of an import discovery. Only the explorer that holds
     // the part.
     SubmitDiscoveryReportRequest submit_discovery_report = 102;
+    // Record that a task or a sprint waits on purpose, or end that wait. A lead.
+    WaitForWorkRequest wait_for_work = 110;
+    // Pause or resume a team of the caller. A project lead.
+    PauseTeamRequest pause_team = 111;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -359,6 +363,10 @@ message CallToolResponse {
     DecideStepResult decide_step = 101;
     // The report of the caller's part of an import discovery is saved.
     SubmitDiscoveryReportResult submit_discovery_report = 102;
+    // The wait is recorded or ended.
+    WaitForWorkResult wait_for_work = 110;
+    // The teams that the call paused or resumed.
+    PauseTeamResult pause_team = 111;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -622,6 +630,10 @@ message ReadWorkerResult {
   // The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
   // later turn. Empty otherwise.
   string discovery_report = 22;
+  // True when a pause stopped the worker. It continues when the pause ends.
+  bool paused = 110;
+  // True when the worker stopped because its work was done.
+  bool finished = 111;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -692,6 +704,10 @@ message WorkerSummary {
   repeated WorkerWait requests = 6;
   // The open requests of the worker that the list leaves out. read_worker lists them. Issue 1904.
   uint32 requests_left_out = 7;
+  // True when a pause stopped the worker. It continues when the pause ends.
+  bool paused = 110;
+  // True when the worker stopped because its work was done.
+  bool finished = 111;
 }
 
 // WorkerWait is an open request of a worker that waits for an answer. Issue 1904.
@@ -2950,6 +2966,42 @@ message SubmitDiscoveryReportRequest {
 
 // SubmitDiscoveryReportResult confirms that the report is saved and the part reported.
 message SubmitDiscoveryReportResult {}
+
+// WaitForWorkRequest records that a task or a sprint of the caller waits on purpose for another task
+// or sprint of the same project. The server wakes nobody for it while the awaited work moves, and ends
+// the wait when the awaited work is done. A second call for the same work replaces the wait.
+message WaitForWorkRequest {
+  // The task that waits. Exactly one of task_id and sprint_id is present.
+  optional string task_id = 1;
+  // The sprint that waits, also when only its review waits.
+  optional string sprint_id = 2;
+  // Why it waits, 1 to 1,024 bytes. Empty when end is true.
+  string reason = 3;
+  // The awaited task. Exactly one of for_task_id and for_sprint_id is present, unless end is true.
+  optional string for_task_id = 4;
+  // The awaited sprint.
+  optional string for_sprint_id = 5;
+  // True to end the wait of the work instead.
+  bool end = 6;
+}
+
+// WaitForWorkResult confirms the change.
+message WaitForWorkResult {}
+
+// PauseTeamRequest stops every agent of a team at once, also in the middle of a tool call, or starts
+// the agents again that the pause stopped, with their conversations.
+message PauseTeamRequest {
+  // The team lead's worker_id. Absent for every team of the caller.
+  optional string worker_id = 1;
+  // True to end the pause.
+  bool resume = 2;
+}
+
+// PauseTeamResult names the teams.
+message PauseTeamResult {
+  // The names of the teams, at most 256.
+  repeated string teams = 1;
+}
 
 // DecideStepRequest decides about the results of the steps before the caller's step.
 message DecideStepRequest {

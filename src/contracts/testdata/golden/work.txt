@@ -418,6 +418,8 @@ message lgtm.v1.Team
   7 deleted bool
   8 created_at google.protobuf.Timestamp
   9 need_to_know bool
+  280 pause lgtm.v1.AgentPause
+  281 finished bool
 message lgtm.v1.SetTeamNeedToKnowRequest
   1 team_id string
   2 on bool

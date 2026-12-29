@@ -95,6 +95,12 @@ const (
 	// ProjectServiceSetProjectSettingsProcedure is the fully-qualified name of the ProjectService's
 	// SetProjectSettings RPC.
 	ProjectServiceSetProjectSettingsProcedure = "/lgtm.v1.ProjectService/SetProjectSettings"
+	// ProjectServicePauseProjectProcedure is the fully-qualified name of the ProjectService's
+	// PauseProject RPC.
+	ProjectServicePauseProjectProcedure = "/lgtm.v1.ProjectService/PauseProject"
+	// ProjectServiceResumeProjectProcedure is the fully-qualified name of the ProjectService's
+	// ResumeProject RPC.
+	ProjectServiceResumeProjectProcedure = "/lgtm.v1.ProjectService/ResumeProject"
 	// ProjectServiceListSessionBackupsProcedure is the fully-qualified name of the ProjectService's
 	// ListSessionBackups RPC.
 	ProjectServiceListSessionBackupsProcedure = "/lgtm.v1.ProjectService/ListSessionBackups"
@@ -305,6 +311,17 @@ type ProjectServiceClient interface {
 	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
 	// Stage 2, part 9.
 	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
+	// PauseProject requires Lgtm-Request-Key. It stops every agent of a project, or of one team of it,
+	// at once, also in the middle of a tool call, and no agent of them starts until ResumeProject. A
+	// stop waits for a machine that is not connected. Every task, checkout and conversation stays. A
+	// second call changes nothing. An unknown project or team returns `not_found`, and an archived
+	// project returns `failed_precondition`.
+	PauseProject(context.Context, *connect.Request[v1.PauseProjectRequest]) (*connect.Response[v1.PauseProjectResponse], error)
+	// ResumeProject requires Lgtm-Request-Key. It ends the pause of a project or of one team of it, and
+	// starts exactly the agents that the pause stopped, with their conversations. An agent on a machine
+	// that is not connected starts when the machine is back. A second call changes nothing. An unknown
+	// project or team returns `not_found`.
+	ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error)
 	// Lists recoverable conversations for this repository and saved account.
 	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
@@ -440,6 +457,18 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		pauseProject: connect.NewClient[v1.PauseProjectRequest, v1.PauseProjectResponse](
+			httpClient,
+			baseURL+ProjectServicePauseProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("PauseProject")),
+			connect.WithClientOptions(opts...),
+		),
+		resumeProject: connect.NewClient[v1.ResumeProjectRequest, v1.ResumeProjectResponse](
+			httpClient,
+			baseURL+ProjectServiceResumeProjectProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ResumeProject")),
+			connect.WithClientOptions(opts...),
+		),
 		listSessionBackups: connect.NewClient[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse](
 			httpClient,
 			baseURL+ProjectServiceListSessionBackupsProcedure,
@@ -471,6 +500,8 @@ type projectServiceClient struct {
 	restoreProject     *connect.Client[v1.RestoreProjectRequest, v1.RestoreProjectResponse]
 	deleteProject      *connect.Client[v1.DeleteProjectRequest, v1.DeleteProjectResponse]
 	setProjectSettings *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
+	pauseProject       *connect.Client[v1.PauseProjectRequest, v1.PauseProjectResponse]
+	resumeProject      *connect.Client[v1.ResumeProjectRequest, v1.ResumeProjectResponse]
 	listSessionBackups *connect.Client[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse]
 }
 
@@ -572,6 +603,16 @@ func (c *projectServiceClient) DeleteProject(ctx context.Context, req *connect.R
 // SetProjectSettings calls lgtm.v1.ProjectService.SetProjectSettings.
 func (c *projectServiceClient) SetProjectSettings(ctx context.Context, req *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
 	return c.setProjectSettings.CallUnary(ctx, req)
+}
+
+// PauseProject calls lgtm.v1.ProjectService.PauseProject.
+func (c *projectServiceClient) PauseProject(ctx context.Context, req *connect.Request[v1.PauseProjectRequest]) (*connect.Response[v1.PauseProjectResponse], error) {
+	return c.pauseProject.CallUnary(ctx, req)
+}
+
+// ResumeProject calls lgtm.v1.ProjectService.ResumeProject.
+func (c *projectServiceClient) ResumeProject(ctx context.Context, req *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error) {
+	return c.resumeProject.CallUnary(ctx, req)
 }
 
 // ListSessionBackups calls lgtm.v1.ProjectService.ListSessionBackups.
@@ -784,6 +825,17 @@ type ProjectServiceHandler interface {
 	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
 	// Stage 2, part 9.
 	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
+	// PauseProject requires Lgtm-Request-Key. It stops every agent of a project, or of one team of it,
+	// at once, also in the middle of a tool call, and no agent of them starts until ResumeProject. A
+	// stop waits for a machine that is not connected. Every task, checkout and conversation stays. A
+	// second call changes nothing. An unknown project or team returns `not_found`, and an archived
+	// project returns `failed_precondition`.
+	PauseProject(context.Context, *connect.Request[v1.PauseProjectRequest]) (*connect.Response[v1.PauseProjectResponse], error)
+	// ResumeProject requires Lgtm-Request-Key. It ends the pause of a project or of one team of it, and
+	// starts exactly the agents that the pause stopped, with their conversations. An agent on a machine
+	// that is not connected starts when the machine is back. A second call changes nothing. An unknown
+	// project or team returns `not_found`.
+	ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error)
 	// Lists recoverable conversations for this repository and saved account.
 	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
@@ -915,6 +967,18 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServicePauseProjectHandler := connect.NewUnaryHandler(
+		ProjectServicePauseProjectProcedure,
+		svc.PauseProject,
+		connect.WithSchema(projectServiceMethods.ByName("PauseProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceResumeProjectHandler := connect.NewUnaryHandler(
+		ProjectServiceResumeProjectProcedure,
+		svc.ResumeProject,
+		connect.WithSchema(projectServiceMethods.ByName("ResumeProject")),
+		connect.WithHandlerOptions(opts...),
+	)
 	projectServiceListSessionBackupsHandler := connect.NewUnaryHandler(
 		ProjectServiceListSessionBackupsProcedure,
 		svc.ListSessionBackups,
@@ -963,6 +1027,10 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceDeleteProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceSetProjectSettingsProcedure:
 			projectServiceSetProjectSettingsHandler.ServeHTTP(w, r)
+		case ProjectServicePauseProjectProcedure:
+			projectServicePauseProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceResumeProjectProcedure:
+			projectServiceResumeProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceListSessionBackupsProcedure:
 			projectServiceListSessionBackupsHandler.ServeHTTP(w, r)
 		default:
@@ -1052,6 +1120,14 @@ func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *connec
 
 func (UnimplementedProjectServiceHandler) SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.SetProjectSettings is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) PauseProject(context.Context, *connect.Request[v1.PauseProjectRequest]) (*connect.Response[v1.PauseProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.PauseProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ResumeProject(context.Context, *connect.Request[v1.ResumeProjectRequest]) (*connect.Response[v1.ResumeProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ResumeProject is not implemented"))
 }
 
 func (UnimplementedProjectServiceHandler) ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error) {

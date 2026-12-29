@@ -24,16 +24,16 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	}
 	// ImportScopeChoice, ImportExtras and ImportExtraChoice describe the wizard decisions.
 	// ProjectRun says where a project of a workflow with steps is.
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 65 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, sixty-five messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 72 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, seventy-two messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
 	// Issue 1885 added UpdateRepository, the owner's correction of a repository's main branch.
 	// Stage 2 added RestoreProject, DeleteProject and SetProjectSettings, and nine messages, of
 	// which sprint I of part 9 added LeadGrant. The guided first run of 2026-12-07 added ScanFolders
-	// and ListFolders, and seven messages.
-	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 21 {
-		t.Error("ProjectService must declare exactly twenty-one methods, of which stage 1 added nine, stage 2 three and the guided first run two")
+	// and ListFolders, and seven messages. The pause of a project added PauseProject and ResumeProject.
+	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 23 {
+		t.Error("ProjectService must declare exactly twenty-three methods, of which stage 1 added nine, stage 2 three, the guided first run two and the pause two")
 	}
 }
 

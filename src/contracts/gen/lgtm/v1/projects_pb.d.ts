@@ -8,8 +8,8 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { AgentPause, PermissionLevel } from "./agents_pb.js";
 import type { WorkflowRunState, WorkflowStepState } from "./workflows_pb.js";
-import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
 import type { ImportPart } from "./checkouts_pb.js";
@@ -865,6 +865,28 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: bool import_end_requested = 276;
    */
   importEndRequested: boolean;
+
+  /**
+   * The pause of the whole project. Absent while the project is not paused.
+   *
+   * @generated from field: lgtm.v1.AgentPause pause = 280;
+   */
+  pause?: AgentPause | undefined;
+
+  /**
+   * The one stall notice of the project, whose list of work changes in place. Absent while nothing
+   * is stalled and while the project is paused. A notice is not a request and takes no answer.
+   *
+   * @generated from field: lgtm.v1.ProjectStall stall = 281;
+   */
+  stall?: ProjectStall | undefined;
+
+  /**
+   * The work that waits on purpose, as a lead recorded it, oldest first.
+   *
+   * @generated from field: repeated lgtm.v1.WorkWait waits = 282;
+   */
+  waits: WorkWait[];
 };
 
 /**
@@ -872,6 +894,268 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ProjectStall is the stall notice of a project. Studio announces it once, after 30 minutes in which
+ * nothing in the project moved.
+ *
+ * @generated from message lgtm.v1.ProjectStall
+ */
+export declare type ProjectStall = Message<"lgtm.v1.ProjectStall"> & {
+  /**
+   * The identifier of the notice. A new stall after real progress has a new one.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * When the notice was announced.
+   *
+   * @generated from field: google.protobuf.Timestamp announced_at = 2;
+   */
+  announcedAt?: Timestamp | undefined;
+
+  /**
+   * The stalled pieces of work, oldest first. At least one.
+   *
+   * @generated from field: repeated lgtm.v1.StalledWork work = 3;
+   */
+  work: StalledWork[];
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectStall.
+ * Use `create(ProjectStallSchema)` to create a new message.
+ */
+export declare const ProjectStallSchema: GenMessage<ProjectStall>;
+
+/**
+ * StalledWork is one piece of work that should move and does not.
+ *
+ * @generated from message lgtm.v1.StalledWork
+ */
+export declare type StalledWork = Message<"lgtm.v1.StalledWork"> & {
+  /**
+   * The identifier of the piece of work, unique in the notice and the same while it is stalled.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * What is stalled.
+   *
+   * @generated from field: lgtm.v1.StalledWorkKind kind = 2;
+   */
+  kind: StalledWorkKind;
+
+  /**
+   * The title of the task or of the sprint, or the name of the project, the agent or the machine.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * Why the work is stalled and what Studio tried, in full sentences.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+
+  /**
+   * The task. Absent when the work is no task.
+   *
+   * @generated from field: optional string task_id = 5;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The sprint. Absent when the work belongs to none.
+   *
+   * @generated from field: optional string sprint_id = 6;
+   */
+  sprintId?: string | undefined;
+
+  /**
+   * The agent that the work waits for. Absent when no agent has the work.
+   *
+   * @generated from field: optional string agent_id = 7;
+   */
+  agentId?: string | undefined;
+
+  /**
+   * The machine that the project waits for. Present only for STALLED_WORK_KIND_MACHINE.
+   *
+   * @generated from field: optional string runner_id = 8;
+   */
+  runnerId?: string | undefined;
+
+  /**
+   * When this piece of work joined the notice.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 9;
+   */
+  since?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.StalledWork.
+ * Use `create(StalledWorkSchema)` to create a new message.
+ */
+export declare const StalledWorkSchema: GenMessage<StalledWork>;
+
+/**
+ * WorkWait says that a task or a sprint waits on purpose. Nobody is woken for it while the awaited
+ * work moves, and it ends by itself when the awaited work is done.
+ *
+ * @generated from message lgtm.v1.WorkWait
+ */
+export declare type WorkWait = Message<"lgtm.v1.WorkWait"> & {
+  /**
+   * The sprint that waits, or the sprint of the task that waits.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The task that waits. Absent when the whole sprint or its review waits.
+   *
+   * @generated from field: optional string task_id = 2;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * Why it waits, at most 1,024 bytes.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+
+  /**
+   * The awaited sprint, or the sprint of the awaited task.
+   *
+   * @generated from field: string for_sprint_id = 4;
+   */
+  forSprintId: string;
+
+  /**
+   * The awaited task. Absent when it waits for the whole sprint.
+   *
+   * @generated from field: optional string for_task_id = 5;
+   */
+  forTaskId?: string | undefined;
+
+  /**
+   * The lead that recorded the wait.
+   *
+   * @generated from field: string by_agent_id = 6;
+   */
+  byAgentId: string;
+
+  /**
+   * When the wait began.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 7;
+   */
+  since?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.WorkWait.
+ * Use `create(WorkWaitSchema)` to create a new message.
+ */
+export declare const WorkWaitSchema: GenMessage<WorkWait>;
+
+/**
+ * PauseProjectRequest names what to pause.
+ *
+ * @generated from message lgtm.v1.PauseProjectRequest
+ */
+export declare type PauseProjectRequest = Message<"lgtm.v1.PauseProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * One team of the project. Absent for every agent of the project.
+   *
+   * @generated from field: optional string team_id = 2;
+   */
+  teamId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PauseProjectRequest.
+ * Use `create(PauseProjectRequestSchema)` to create a new message.
+ */
+export declare const PauseProjectRequestSchema: GenMessage<PauseProjectRequest>;
+
+/**
+ * PauseProjectResponse holds the pause.
+ *
+ * @generated from message lgtm.v1.PauseProjectResponse
+ */
+export declare type PauseProjectResponse = Message<"lgtm.v1.PauseProjectResponse"> & {
+  /**
+   * The pause, as Project.pause or Team.pause has it.
+   *
+   * @generated from field: lgtm.v1.AgentPause pause = 1;
+   */
+  pause?: AgentPause | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PauseProjectResponse.
+ * Use `create(PauseProjectResponseSchema)` to create a new message.
+ */
+export declare const PauseProjectResponseSchema: GenMessage<PauseProjectResponse>;
+
+/**
+ * ResumeProjectRequest names the pause to end.
+ *
+ * @generated from message lgtm.v1.ResumeProjectRequest
+ */
+export declare type ResumeProjectRequest = Message<"lgtm.v1.ResumeProjectRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * One team of the project. Absent for the pause of the whole project.
+   *
+   * @generated from field: optional string team_id = 2;
+   */
+  teamId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ResumeProjectRequest.
+ * Use `create(ResumeProjectRequestSchema)` to create a new message.
+ */
+export declare const ResumeProjectRequestSchema: GenMessage<ResumeProjectRequest>;
+
+/**
+ * ResumeProjectResponse is the empty receipt of a resume.
+ *
+ * @generated from message lgtm.v1.ResumeProjectResponse
+ */
+export declare type ResumeProjectResponse = Message<"lgtm.v1.ResumeProjectResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ResumeProjectResponse.
+ * Use `create(ResumeProjectResponseSchema)` to create a new message.
+ */
+export declare const ResumeProjectResponseSchema: GenMessage<ResumeProjectResponse>;
 
 /**
  * ProjectRun says where a project is whose workflow has steps and no phases.
@@ -2996,6 +3280,79 @@ export enum PlanGoalState {
 export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
 
 /**
+ * StalledWorkKind says what is stalled.
+ *
+ * @generated from enum lgtm.v1.StalledWorkKind
+ */
+export enum StalledWorkKind {
+  /**
+   * @generated from enum value: STALLED_WORK_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A task without a result, or a review task without a reviewer.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_TASK = 1;
+   */
+  TASK = 1,
+
+  /**
+   * A sprint that is unfinished while its lead is idle or ended.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_SPRINT = 2;
+   */
+  SPRINT = 2,
+
+  /**
+   * A submitted sprint without a reviewer.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_REVIEW = 3;
+   */
+  REVIEW = 3,
+
+  /**
+   * A project that is unfinished while its lead is idle.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_PROJECT = 4;
+   */
+  PROJECT = 4,
+
+  /**
+   * An agent that could not start.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_START = 5;
+   */
+  START = 5,
+
+  /**
+   * A submitted sprint whose review waits for the review browser.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_REVIEW_BROWSER = 6;
+   */
+  REVIEW_BROWSER = 6,
+
+  /**
+   * A machine of the project whose runner is not connected.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_MACHINE = 7;
+   */
+  MACHINE = 7,
+
+  /**
+   * An agent that ended and still holds its folder. Studio takes no folder away.
+   *
+   * @generated from enum value: STALLED_WORK_KIND_HELD_FOLDER = 8;
+   */
+  HELD_FOLDER = 8,
+}
+
+/**
+ * Describes the enum lgtm.v1.StalledWorkKind.
+ */
+export declare const StalledWorkKindSchema: GenEnum<StalledWorkKind>;
+
+/**
  * The lifecycle of an import project.
  *
  * @generated from enum lgtm.v1.ImportStatus
@@ -3817,6 +4174,33 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof SetProjectSettingsRequestSchema;
     output: typeof SetProjectSettingsResponseSchema;
+  },
+  /**
+   * PauseProject requires Lgtm-Request-Key. It stops every agent of a project, or of one team of it,
+   * at once, also in the middle of a tool call, and no agent of them starts until ResumeProject. A
+   * stop waits for a machine that is not connected. Every task, checkout and conversation stays. A
+   * second call changes nothing. An unknown project or team returns `not_found`, and an archived
+   * project returns `failed_precondition`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.PauseProject
+   */
+  pauseProject: {
+    methodKind: "unary";
+    input: typeof PauseProjectRequestSchema;
+    output: typeof PauseProjectResponseSchema;
+  },
+  /**
+   * ResumeProject requires Lgtm-Request-Key. It ends the pause of a project or of one team of it, and
+   * starts exactly the agents that the pause stopped, with their conversations. An agent on a machine
+   * that is not connected starts when the machine is back. A second call changes nothing. An unknown
+   * project or team returns `not_found`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ResumeProject
+   */
+  resumeProject: {
+    methodKind: "unary";
+    input: typeof ResumeProjectRequestSchema;
+    output: typeof ResumeProjectResponseSchema;
   },
   /**
    * Lists recoverable conversations for this repository and saved account.
