@@ -36,7 +36,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// An agent returns the result of its step, and another one accepts or refuses it.
 	// A read-only starter conversation proposes files for the owner.
 	// A read-only explorer of an import hands in its report.
-	const wantTools = 66
+	// A lead records a wait on purpose, and pauses its own teams.
+	const wantTools = 68
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

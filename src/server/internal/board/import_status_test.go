@@ -23,7 +23,7 @@ func testImportStatus(t *testing.T, f *fixture) {
  ALTER TABLE projects ADD COLUMN import_session bytea;
  UPDATE projects SET kind = 'import';
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
+ UPDATE agents SET start_id='start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE verified_import_results(project_id text,commit_id text);

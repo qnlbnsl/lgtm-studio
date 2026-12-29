@@ -52,7 +52,7 @@ type Querier interface {
 var defaultEvents = []lgtmv1.NotifyEvent{
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL,
 	lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED,
-	lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT,
+	lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT, lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED,
 }
 
 // defaultQuiet are the mock's quiet hours: off, from 22:00 to 07:00 in UTC, with the bypass on.
@@ -134,7 +134,7 @@ func check(s *lgtmv1.NotificationSettings) (*lgtmv1.NotificationSettings, error)
 	s.Email = email
 	events := make([]lgtmv1.NotifyEvent, 0, len(s.Events))
 	for _, event := range s.Events {
-		if event <= lgtmv1.NotifyEvent_NOTIFY_EVENT_UNSPECIFIED || event > lgtmv1.NotifyEvent_NOTIFY_EVENT_POST_WAITING {
+		if event <= lgtmv1.NotifyEvent_NOTIFY_EVENT_UNSPECIFIED || event > lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED || event == lgtmv1.NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN {
 			return nil, errInvalid
 		}
 		events = append(events, event)

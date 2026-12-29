@@ -84,12 +84,14 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 		var wait bool
 		var err error
 		work := stalledWork{Kind: "task", Sprint: t.Sprint, Task: t.Task, Worker: t.Worker}
-		supervised := s.requests.AskOwner != nil
+		supervised := s.requests.Supervised
 		if supervised {
 			if t.Reminded {
 				return nil
 			}
-			wait, err = s.recoveryWait(ctx, tx, work, checkedAt)
+			if wait, err = s.waitsOnPurpose(ctx, tx, work, checkedAt); err == nil && !wait {
+				wait, err = s.recoveryWait(ctx, tx, work, checkedAt)
+			}
 		} else {
 			wait, err = s.recoveryAgentWaits(ctx, tx, []string{t.Worker}, []string{t.Worker})
 		}

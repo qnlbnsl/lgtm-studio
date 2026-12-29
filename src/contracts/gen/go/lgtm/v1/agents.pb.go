@@ -1441,15 +1441,15 @@ type Agent struct {
 	// True while the agent is stopped only because its sign-in got a new secret. The server starts it
 	// again without the owner once the machine has checked that secret.
 	RenewingSignIn bool `protobuf:"varint,101,opt,name=renewing_sign_in,json=renewingSignIn,proto3" json:"renewing_sign_in,omitempty"`
-	// Independent import reviews form a separate team in the project tree.
-	// The assignment sprint identifies the row across changes of reviewer.
-	ReviewTeamId string `protobuf:"bytes,102,opt,name=review_team_id,json=reviewTeamId,proto3" json:"review_team_id,omitempty"`
 	// True when a pause of the project or of the team stopped the agent. Its state is
 	// AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
 	// that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
 	Paused bool `protobuf:"varint,280,opt,name=paused,proto3" json:"paused,omitempty"`
 	// True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
-	Finished      bool `protobuf:"varint,281,opt,name=finished,proto3" json:"finished,omitempty"`
+	Finished bool `protobuf:"varint,281,opt,name=finished,proto3" json:"finished,omitempty"`
+	// Independent import reviews form a separate team in the project tree.
+	// The assignment sprint identifies the row across changes of reviewer.
+	ReviewTeamId  string `protobuf:"bytes,102,opt,name=review_team_id,json=reviewTeamId,proto3" json:"review_team_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1792,13 +1792,6 @@ func (x *Agent) GetRenewingSignIn() bool {
 	return false
 }
 
-func (x *Agent) GetReviewTeamId() string {
-	if x != nil {
-		return x.ReviewTeamId
-	}
-	return ""
-}
-
 func (x *Agent) GetPaused() bool {
 	if x != nil {
 		return x.Paused
@@ -1811,6 +1804,13 @@ func (x *Agent) GetFinished() bool {
 		return x.Finished
 	}
 	return false
+}
+
+func (x *Agent) GetReviewTeamId() string {
+	if x != nil {
+		return x.ReviewTeamId
+	}
+	return ""
 }
 
 // AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
@@ -4843,10 +4843,10 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x0econtext_target\x180 \x01(\v2\x16.lgtm.v1.ContextTargetR\rcontextTarget\x12/\n" +
 	"\ahandoff\x181 \x01(\v2\x15.lgtm.v1.AgentHandoffR\ahandoff\x12=\n" +
 	"\rhighest_level\x18d \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\fhighestLevel\x12(\n" +
-	"\x10renewing_sign_in\x18e \x01(\bR\x0erenewingSignIn\x12$\n" +
-	"\x0ereview_team_id\x18f \x01(\tR\freviewTeamId\x12\x17\n" +
+	"\x10renewing_sign_in\x18e \x01(\bR\x0erenewingSignIn\x12\x17\n" +
 	"\x06paused\x18\x98\x02 \x01(\bR\x06paused\x12\x1b\n" +
-	"\bfinished\x18\x99\x02 \x01(\bR\bfinishedB\v\n" +
+	"\bfinished\x18\x99\x02 \x01(\bR\bfinished\x12$\n" +
+	"\x0ereview_team_id\x18f \x01(\tR\freviewTeamIdB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +

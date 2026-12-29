@@ -73,6 +73,12 @@ type AgentLifecycle interface {
 	// StopProjectAgents stops every living agent of the project as the owner's Stop does. It
 	// locks the machines of the agents, so the caller holds no repository lock yet.
 	StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error
+	// PauseAgents stops the agents that a pause covers, and ResumePausedAgents starts them again. Each
+	// calls its function to change the stored pause, under the locks of the machines and the project.
+	PauseAgents(ctx context.Context, tx *store.Tx, projectID, teamID string, record func() error) error
+	ResumePausedAgents(ctx context.Context, tx *store.Tx, projectID, teamID string, clear func() error) error
+	// ActOnStall carries out the action of a person on stalled work in one keyed write.
+	ActOnStall(ctx context.Context, receipt store.Request, req *webv1.ActOnStalledWorkRequest) (*webv1.ActOnStalledWorkResponse, error)
 	// OfferedLevels returns the permission levels that the harness offers on the machine, from its
 	// latest description, or nil when no description is known (issue 272).
 	OfferedLevels(ctx context.Context, tx *store.Tx, machineID, harness string) (selection.Levels, error)

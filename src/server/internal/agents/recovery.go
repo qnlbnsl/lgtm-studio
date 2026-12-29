@@ -53,7 +53,7 @@ SELECT a.machine_id,s.id,p.lead_agent_id,'',s.name,a.id,
  LEFT JOIN teams tm ON s.id=ANY(tm.sprint_ids) AND NOT tm.deleted
  JOIN agents a ON a.id=CASE WHEN s.phase_id='queued' THEN p.lead_agent_id ELSE coalesce(tm.id,p.lead_agent_id) END
  WHERE s.phase_id NOT IN ('paused','done','verify','inventory')
- AND a.state IN ('idle','failed','stopped') AND a.failure_reason IS DISTINCT FROM 'account_unreadable'
+ AND a.state IN ('idle','failed','stopped') AND coalesce(a.failure_reason,'') NOT IN ('account_unreadable','account_check_died')
  AND (EXISTS(SELECT 1 FROM tasks x WHERE x.sprint_id=s.id AND x.state='queued' AND x.kind<>3 AND ` + board.StartableTask + `)
  OR ((tm.id IS NOT NULL OR p.import_request_id IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.sprint_id=s.id AND t.state NOT IN ('done','dropped'))))
@@ -99,7 +99,7 @@ func movingAgent(agent string) string {
 
 const unreadableStarts = `SELECT a.machine_id,'',p.lead_agent_id,'',a.name,a.id AS worker,0,false,'start'
  FROM agents a JOIN projects p ON p.id=a.project_id AND NOT p.deleted AND NOT p.archived
- WHERE a.state='failed' AND a.failure_before_start AND a.failure_reason='account_unreadable'
+ WHERE a.state='failed' AND a.failure_before_start AND a.failure_reason IN ('account_unreadable','account_check_died')
  AND a.chat_id IS NULL AND a.role<>'explorer'
  AND (p.import_request_id IS NULL OR a.id=p.lead_agent_id OR EXISTS(SELECT 1 FROM project_stages ps WHERE ps.project_id=p.id AND ps.phase_id='import' AND ps.end_result_agreed))
  AND NOT EXISTS(SELECT 1 FROM import_discovery d WHERE d.worker_id=a.id) AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.holder_agent_id=a.id)
@@ -220,11 +220,7 @@ func (s *Service) superviseWork(ctx context.Context, tx *store.Tx, machine strin
 // neither hide a true stall nor announce it a second time.
 func (s *Service) endRecovery(ctx context.Context, tx *store.Tx, key string) error {
 	var told bool
-	err := tx.QueryRow(ctx, "SELECT request_id IS NOT NULL FROM work_recoveries WHERE work_key=$1 FOR UPDATE", key).Scan(&told)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM stalled_work WHERE work_key=$1)", key).Scan(&told); err != nil {
 		return err
 	}
 	if told {
@@ -288,15 +284,10 @@ func (s *Service) noticeStands(ctx context.Context, tx *store.Tx, key string) (b
 }
 
 func (s *Service) withdrawRecovery(ctx context.Context, tx *store.Tx, key string) error {
-	var request *string
-	err := tx.QueryRow(ctx, "DELETE FROM work_recoveries WHERE work_key=$1 RETURNING request_id", key).Scan(&request)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil || request == nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM work_recoveries WHERE work_key=$1", key); err != nil {
 		return err
 	}
-	return s.requests.CloseRecovery(ctx, tx, *request)
+	return unlistStalls(ctx, tx, key)
 }
 
 func (s *Service) personCancelled(ctx context.Context, tx *store.Tx, id string, turn int64) (bool, error) {
@@ -316,6 +307,7 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
  FROM projects p LEFT JOIN sprints s ON s.project_id=p.id AND s.id=$1
  WHERE (($1<>'' AND s.phase_id NOT IN ('paused','done')) OR
  ($1='' AND EXISTS(SELECT 1 FROM agents a WHERE a.id=$2 AND a.project_id=p.id))) AND NOT p.deleted AND NOT p.archived
+ AND NOT EXISTS(SELECT 1 FROM project_pauses u WHERE u.project_id=p.id AND (u.team_id='' OR EXISTS(SELECT 1 FROM teams tm WHERE tm.id=u.team_id AND s.id=ANY(tm.sprint_ids))))
  AND NOT EXISTS(SELECT 1 FROM project_merges m WHERE m.project_id=p.id AND m.state='waiting')
  AND NOT EXISTS(SELECT 1 FROM review_series r WHERE r.sprint_id=s.id AND r.state IN (3,4))
  AND (p.import_request_id IS NULL OR (p.import_status=1 AND NOT p.import_end_requested
@@ -355,8 +347,7 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
 	var blocked bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM requests r WHERE r.open AND r.agent_id=ANY($1)
  AND (($6 AND r.kind='question' AND r.agent_id=$4) OR r.task_id=$2 OR (r.sprint_id=$3 AND (r.task_id IS NULL OR $2=''))
- OR (r.kind='permission' AND r.task_id IS NULL AND r.sprint_id IS NULL))
- AND NOT EXISTS(SELECT 1 FROM work_recoveries wr WHERE wr.request_id=r.id))
+ OR (r.kind='permission' AND r.task_id IS NULL AND r.sprint_id IS NULL)))
  OR EXISTS(SELECT 1 FROM posts b WHERE b.author_agent_id=ANY($1) AND b.to_owner AND b.status=2 AND NOT b.purged
  AND (b.task_id=$2 OR (b.task_id IS NULL AND b.author_agent_id=$4)))
  OR EXISTS(SELECT 1 FROM agents a WHERE a.id=ANY($1) AND (
@@ -447,15 +438,19 @@ func (s *Service) noticeFrom(ctx context.Context, tx *store.Tx, lead string, now
 }
 
 // projectMoves reports whether a project goes on without the owner, or already has the
-// owner's attention. An open stall notice counts too, so a project has one at a time.
+// owner's attention. An agent on a machine that is not connected moves nothing.
 func (s *Service) projectMoves(ctx context.Context, tx *store.Tx, lead string, now time.Time) (bool, error) {
+	away, err := s.awayMachines(ctx, tx, lead)
+	if err != nil {
+		return false, err
+	}
 	var moves bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.project_id=p.id AND (`+movingAgent("a")+` OR a.usage_hold_until>$1))
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.project_id=p.id AND NOT a.machine_id=ANY($3) AND (`+movingAgent("a")+` OR a.usage_hold_until>$1))
  OR EXISTS(SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  OR EXISTS(SELECT 1 FROM posts b WHERE b.project_id=p.id AND b.to_owner AND b.status=2 AND NOT b.purged)
  OR EXISTS(SELECT 1 FROM review_series r WHERE r.project_id=p.id AND r.state IN (3,4))
  OR EXISTS(SELECT 1 FROM architecture_jobs j WHERE j.repository_id=p.repository_id AND j.state=1)
- FROM projects p WHERE p.lead_agent_id=$2`, now, lead).Scan(&moves)
+ FROM projects p WHERE p.lead_agent_id=$2`, now, lead, away).Scan(&moves)
 	if err != nil || moves {
 		return moves, err
 	}
@@ -484,6 +479,7 @@ const (
 	tellTeam
 	tellProject
 	askOwner
+	// reported work is on the stall notice of its project.
 	reported
 )
 
@@ -587,6 +583,15 @@ const (
 
 func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, now time.Time) error {
 	key := w.id()
+	if waits, err := s.waitsOnPurpose(ctx, tx, w, now); err != nil {
+		return err
+	} else if waits {
+		// The lead decided that it stands still. A stall after the wait is a new one.
+		if _, err := tx.Exec(ctx, "DELETE FROM work_recovery_budgets WHERE work_id=$1", key); err != nil {
+			return err
+		}
+		return s.withdrawRecovery(ctx, tx, key)
+	}
 	if wait, err := s.recoveryWait(ctx, tx, w, now); err != nil {
 		return err
 	} else if wait {
@@ -601,8 +606,7 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		return s.endRecovery(ctx, tx, key)
 	}
 	var revision int
-	var request *string
-	err := tx.QueryRow(ctx, "SELECT step,due_at,revision,request_id FROM work_recoveries WHERE work_key=$1 FOR UPDATE", key).Scan(&r.Step, &r.Due, &revision, &request)
+	err := tx.QueryRow(ctx, "SELECT step,due_at,revision FROM work_recoveries WHERE work_key=$1 FOR UPDATE", key).Scan(&r.Step, &r.Due, &revision)
 	fresh := errors.Is(err, pgx.ErrNoRows)
 	switch {
 	case fresh:
@@ -712,7 +716,7 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=$2,tried=$3,reported=$4,reminder_revision=0 WHERE work_id=$1", w.id(), r.Attempts, r.Tried, r.Reported || next == reported); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE work_recoveries SET step=$2,due_at=$3,request_id=$4,revision=$5 WHERE work_key=$1", key, next, now.Add(wait), request, w.Revision)
+		_, err := tx.Exec(ctx, "UPDATE work_recoveries SET step=$2,due_at=$3,revision=$4 WHERE work_key=$1", key, next, now.Add(wait), w.Revision)
 		return err
 	}
 	if r.Step == tryReplacement {
@@ -750,6 +754,20 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if r.Step == tellProject && handedOver && r.Tried&projectNotified != 0 {
 		return save(askOwner)
 	}
+	text := w.description() + w.cause(reason, detail, state)
+	if w.Kind == "import" {
+		text = fmt.Sprintf(idleProjectNotice, w.Title)
+		if state == "working" {
+			text = StallNotice(name, max(now.Sub(since).Truncate(time.Minute), time.Minute))
+		}
+	}
+	text += r.actions()
+	if r.Step == askOwner {
+		if err := s.listWork(ctx, tx, w, name, text, now); err != nil {
+			return err
+		}
+		return save(reported)
+	}
 	target, unavailable, notified := w.ProjectLead, projectUnavailable, projectNotified
 	if r.Step == tellTeam {
 		target, unavailable, notified = team, teamUnavailable, teamNotified
@@ -770,26 +788,6 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		if online, err := s.actionMachineHeld(ctx, tx, m); err != nil || !online {
 			return err
 		}
-	}
-	text := w.description() + w.cause(reason, detail, state)
-	if w.Kind == "import" {
-		text = fmt.Sprintf(idleProjectNotice, w.Title)
-		if state == "working" {
-			text = StallNotice(name, max(now.Sub(since).Truncate(time.Minute), time.Minute))
-		}
-	}
-	text += r.actions()
-	if r.Step == askOwner {
-		req := &linkv1.AskOwnerRequest{Question: text}
-		if w.Task != "" {
-			req.TaskId = &w.Task
-		}
-		result, err := s.requests.AskOwner(ctx, tx, machine, w.ProjectLead, req)
-		if err != nil {
-			return err
-		}
-		request = &result.RequestId
-		return save(reported)
 	}
 	if status == "failed" || status == "stopped" || silent {
 		r.Tried |= unavailable

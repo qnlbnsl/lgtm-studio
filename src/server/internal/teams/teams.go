@@ -43,6 +43,8 @@ type Workers interface {
 	// StopWorker reports whether the worker files its closing report before it stops.
 	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (closing bool, err error)
 	ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error)
+	// PauseTeams pauses or resumes one team or every team of the lead, and returns their names.
+	PauseTeams(ctx context.Context, tx *store.Tx, leadID, workerID string, resume bool) ([]string, error)
 }
 
 // Part is the Teams part.
@@ -117,4 +119,8 @@ func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, l
 
 func (a agentWorkers) ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error) {
 	return a.service.ListWorkers(ctx, tx, leadID)
+}
+
+func (a agentWorkers) PauseTeams(ctx context.Context, tx *store.Tx, leadID, workerID string, resume bool) ([]string, error) {
+	return a.service.PauseTeams(ctx, tx, leadID, workerID, resume)
 }

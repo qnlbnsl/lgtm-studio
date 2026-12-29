@@ -48,7 +48,7 @@ func pendingImportAction(ctx context.Context, q querier, project string) (text, 
 
 // ContinueImport runs after a successful lead turn. A cancelled, paused or
 // failed turn is never a signal to restart work. An open question of the project
-// stops it, and an open notice about a stall does not. One reminder per unfinished
+// stops it. One reminder per unfinished
 // step prevents a lead that cannot act from billing an endless loop of turns.
 func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) error {
 	var projectID string
@@ -56,7 +56,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  JOIN agents a ON a.id=p.lead_agent_id
  WHERE p.lead_agent_id=$1 AND p.import_status=$2 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
  AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
- AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open AND NOT EXISTS(SELECT 1 FROM work_recoveries n WHERE n.request_id=r.id))
+ AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  AND NOT EXISTS (SELECT 1 FROM posts WHERE project_id=p.id AND author_agent_id=a.id AND status=2 AND NOT purged)
  AND NOT EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id=a.id)
  AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))`, lead, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&projectID)
@@ -98,6 +98,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  AND NOT EXISTS(SELECT 1 FROM import_reviews r WHERE r.sprint_id=s.id)
  AND NOT EXISTS(SELECT 1 FROM import_browser_waits bw WHERE bw.sprint_id=s.id AND bw.waiting>0 AND bw.submission=(SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id=s.id AND o.phase_id='collect'))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
+ AND NOT EXISTS(SELECT 1 FROM work_waits ww WHERE ww.sprint_id=s.id AND ww.task_id='' AND `+OpenWait+`)
  AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
  AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
  AND (v.text LIKE $2 OR v.text LIKE $3))
@@ -265,7 +266,7 @@ func repairTeam(ctx context.Context, q querier, p project, sprint string) (strin
 		return "", err
 	}
 	var active bool
-	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state NOT IN ('stopped','failed'))", team).Scan(&active); err != nil || !active {
+	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND (state NOT IN ('stopped','failed') OR resume_mark IS NOT NULL))", team).Scan(&active); err != nil || !active {
 		return "", err
 	}
 	return team, nil

@@ -303,15 +303,15 @@ message Agent {
   // True while the agent is stopped only because its sign-in got a new secret. The server starts it
   // again without the owner once the machine has checked that secret.
   bool renewing_sign_in = 101;
-  // Independent import reviews form a separate team in the project tree.
-  // The assignment sprint identifies the row across changes of reviewer.
-  string review_team_id = 102;
   // True when a pause of the project or of the team stopped the agent. Its state is
   // AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
   // that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
   bool paused = 280;
   // True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
   bool finished = 281;
+  // Independent import reviews form a separate team in the project tree.
+  // The assignment sprint identifies the row across changes of reviewer.
+  string review_team_id = 102;
 }
 
 // AgentPause is a pause that stopped every agent of a project or of one team. No agent under it

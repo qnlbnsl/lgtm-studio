@@ -100,14 +100,11 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN worktree_path text;
- ALTER TABLE agents ADD COLUMN start_id text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean);
- CREATE TABLE work_recoveries(request_id text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
@@ -146,8 +143,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before {
 					t.Fatal("advanced with an open question", err)
 				}
-				// The same request as an open notice about a stall does not stop the import.
-				if _, err = tx.Exec(ctx, "INSERT INTO work_recoveries VALUES ('asked')"); err != nil {
+				if _, err = tx.Exec(ctx, "UPDATE requests SET open=false"); err != nil {
 					t.Fatal(err)
 				}
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {

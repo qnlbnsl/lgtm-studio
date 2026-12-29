@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"testing"
@@ -84,6 +85,10 @@ func (f *fakeWorkers) ListWorkers(context.Context, *store.Tx, string) ([]agents.
 	return f.workers, nil
 }
 
+func (f *fakeWorkers) PauseTeams(_ context.Context, _ *store.Tx, _, workerID string, resume bool) ([]string, error) {
+	return []string{fmt.Sprintf("%s %t", workerID, resume)}, nil
+}
+
 type toolsFixture struct {
 	db   *store.Store
 	part *teams.Part
@@ -132,6 +137,8 @@ func toolCall(start, callID string, tool any) *linkv1.CallToolRequest {
 		req.Tool = &linkv1.CallToolRequest_ReadWorker{ReadWorker: tool}
 	case *linkv1.StopWorkerRequest:
 		req.Tool = &linkv1.CallToolRequest_StopWorker{StopWorker: tool}
+	case *linkv1.PauseTeamRequest:
+		req.Tool = &linkv1.CallToolRequest_PauseTeam{PauseTeam: tool}
 	case *linkv1.ListWorkersRequest:
 		req.Tool = &linkv1.CallToolRequest_ListWorkers{ListWorkers: tool}
 	}
@@ -246,6 +253,11 @@ func TestToolResults(t *testing.T) {
 	if err != nil || len(summaries) != 1 || summaries[0].GetWorkerId() != testWorker || summaries[0].GetName() != "Reviewer 1" ||
 		summaries[0].GetRole() != linkv1.WorkerRole_WORKER_ROLE_REVIEWER || summaries[0].GetState() != linkv1.WorkerState_WORKER_STATE_IDLE {
 		t.Fatalf("list_workers returned %v, %v; want the reviewer.", listed, err)
+	}
+
+	paused, err := f.call(t, toolCall(testStart, callID(9), &linkv1.PauseTeamRequest{WorkerId: proto.String(testWorker), Resume: true}))
+	if err != nil || !slices.Equal(paused.GetPauseTeam().GetTeams(), []string{testWorker + " true"}) {
+		t.Fatalf("pause_team returned %v, %v; want the changed team.", paused, err)
 	}
 
 	stopped, err := f.call(t, toolCall(testStart, callID(5), &linkv1.StopWorkerRequest{WorkerId: testWorker}))

@@ -342,6 +342,15 @@ SELECT role, state, project_id, harness, permission_level FROM agents WHERE id =
 		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: "The lead of this start has stopped."}
 	}
 
+	if paused, err := startsPaused(ctx, tx, lead.projectID, request.LeadID, teamLead); err != nil {
+		return StartedWorker{}, err
+	} else if paused {
+		if caller == nil {
+			return StartedWorker{}, projects.ErrPaused
+		}
+		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true, Reason: projects.ErrPaused.Error()}
+	}
+
 	var projectMachine, projectFolder, repositoryID string
 	if err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1", lead.projectID).Scan(&projectMachine); err != nil {
 		return StartedWorker{}, err
@@ -1579,6 +1588,9 @@ type Worker struct {
 	// the lead's worktree when the lead works in one, and the lead's folder otherwise. It is empty
 	// when the worktree was removed.
 	Folder string
+	// Paused is true for a worker that the end of a pause starts again, and Finished for one that stopped
+	// after its work was done.
+	Paused, Finished bool
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
@@ -1599,12 +1611,14 @@ func (w Worker) Final() bool {
 	return w.State == webv1.AgentState_AGENT_STATE_STOPPED || w.State == webv1.AgentState_AGENT_STATE_FAILED
 }
 
-const workerSelect = `
+var workerSelect = `
 SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, ''), w.role, w.state,
        w.active_turn, w.failure_reason, w.branch,
        CASE WHEN w.branch IS NOT NULL THEN coalesce(w.worktree_path, '')
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
-            ELSE coalesce(f.resolved_path, '') END
+            ELSE coalesce(f.resolved_path, '') END,
+       w.state IN ('stopped', 'failed') AND coalesce(` + heldByPause("w") + `, false),
+       coalesce(w.state = 'stopped' AND w.finished_start = w.start_id, false)
 FROM agents w
 JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
 JOIN projects p ON p.id = w.project_id
@@ -1614,7 +1628,10 @@ func scanWorker(row pgx.Row) (Worker, error) {
 	var worker Worker
 	var role, state string
 	err := row.Scan(&worker.ID, &worker.Name, &worker.LeadID, &worker.MachineID, &worker.StartID, &role, &state,
-		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder)
+		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder, &worker.Paused, &worker.Finished)
+	if worker.Paused || worker.FailureReason != nil && *worker.FailureReason == pausedReason {
+		state, worker.FailureReason = "stopped", nil
+	}
 	worker.Role = agentRoles[role]
 	worker.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	return worker, err
@@ -1641,7 +1658,7 @@ func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Work
 func listWorkers(ctx context.Context, q machines.Querier, leadID string, withBoard bool) ([]Worker, error) {
 	// A stopped worker can still be responsible for a blocked task. Its
 	// lead needs that identifier until the task is assigned or released.
-	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed')`
+	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed') OR w.resume_mark IS NOT NULL`
 	if withBoard {
 		current += ` OR EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id=w.id)`
 	}

@@ -432,14 +432,6 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
   renewingSignIn: boolean;
 
   /**
-   * Independent import reviews form a separate team in the project tree.
-   * The assignment sprint identifies the row across changes of reviewer.
-   *
-   * @generated from field: string review_team_id = 102;
-   */
-  reviewTeamId: string;
-
-  /**
    * True when a pause of the project or of the team stopped the agent. Its state is
    * AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
    * that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
@@ -454,6 +446,14 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool finished = 281;
    */
   finished: boolean;
+
+  /**
+   * Independent import reviews form a separate team in the project tree.
+   * The assignment sprint identifies the row across changes of reviewer.
+   *
+   * @generated from field: string review_team_id = 102;
+   */
+  reviewTeamId: string;
 };
 
 /**

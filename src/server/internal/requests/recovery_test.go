@@ -33,7 +33,7 @@ func TestRecovery(t *testing.T) {
 			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
 			"queued", "blocked", "waitingLead", "decompose", "cap", "idleCap", "leadCap", "automatic",
 			"quotaReset", "accountBlocked", "importLead",
-			"answered", "withdrawn", "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval",
+			"told", "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval",
 			"reviewApproval", "reviewStuck", "pendingRun", "blockedFinish", "handoffFinish", "startProgress",
 		} {
 			t.Run(backend+"/"+scenario, func(t *testing.T) {
@@ -101,7 +101,7 @@ func TestRecovery(t *testing.T) {
 						b.SetModelPolicy(policy)
 					}
 					b.SetWake(s.WakeAgent)
-					s.RegisterRequestHooks(agents.RequestHooks{AskOwner: f.service.AskOwner, CloseRecovery: f.service.CloseRecovery, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
+					s.RegisterRequestHooks(agents.RequestHooks{Supervised: true, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
 					return s
 				}
 				s := restart()
@@ -124,11 +124,11 @@ func TestRecovery(t *testing.T) {
 					t.Fatalf("Queued %d sign-in checks", checks)
 				}
 				now := time.Now()
-				openRequests := func() int {
+				openStalls := func() int {
 					t.Helper()
 					var n int
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
-						return tx.QueryRow(ctx, "SELECT count(*) FROM requests WHERE project_id=$1 AND open", f.project).Scan(&n)
+						return tx.QueryRow(ctx, "SELECT count(*) FROM stalled_work WHERE project_id=$1", f.project).Scan(&n)
 					})
 					return n
 				}
@@ -265,7 +265,7 @@ func TestRecovery(t *testing.T) {
 					}
 				case "idleCap":
 					exec("UPDATE agents SET state='idle',failure_reason=NULL,failure_before_start=false,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
-				case "cap", "recovered", "answered", "withdrawn", "blockedFinish", "handoffFinish":
+				case "cap", "recovered", "told", "blockedFinish", "handoffFinish":
 					exec("UPDATE agents SET last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 				case "unclaimed":
 					exec("UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id=$1", task)
@@ -296,21 +296,6 @@ func TestRecovery(t *testing.T) {
 						}
 					}
 					return out
-				}
-				checkClosedRequest := func(outcome webv1.RequestOutcome) {
-					t.Helper()
-					before := f.commands.count()
-					if openRequests() != 1 {
-						t.Fatal("Expected an open recovery request")
-					}
-					exec("UPDATE requests SET open=false,outcome=$2,closed_at=now() WHERE project_id=$1 AND open", f.project, int32(outcome))
-					for i := range 10 {
-						sweep(time.Duration(i+2) * time.Hour)
-						sweep(time.Duration(i+2)*time.Hour + 40*time.Minute)
-					}
-					if openRequests() != 0 || f.commands.count() != before {
-						t.Fatal("The owner heard of the same stall twice")
-					}
 				}
 				if scenario != "idleCap" {
 					sweep(0)
@@ -345,11 +330,11 @@ func TestRecovery(t *testing.T) {
 						exec("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", team.id)
 						sweep(at + time.Second)
 					}
-					if f.commands.count() != 0 || openRequests() != 0 {
+					if f.commands.count() != 0 || openStalls() != 0 {
 						t.Fatal("Brief idle periods accumulated")
 					}
 					return
-				case "cap", "idleCap", "leadCap", "withdrawn", "blockedFinish", "handoffFinish":
+				case "cap", "idleCap", "leadCap", "blockedFinish", "handoffFinish":
 					for i := range 8 {
 						at := time.Duration(i*5) * time.Minute
 						idle()
@@ -372,7 +357,7 @@ func TestRecovery(t *testing.T) {
 						}
 						sweep(at)
 						sweep(at + time.Minute)
-						if openRequests() != 0 {
+						if openStalls() != 0 {
 							t.Fatalf("The owner was asked at stall %d while claims still changed", i+1)
 						}
 						if scenario == "leadCap" {
@@ -389,18 +374,15 @@ func TestRecovery(t *testing.T) {
 					for i := range 40 {
 						sweep(40*time.Minute + time.Duration(i)*time.Minute)
 					}
-					if openRequests() != 1 || f.commands.count() != 4 {
+					if openStalls() != 1 || f.commands.count() != 4 {
 						t.Fatal("The owner did not have one open request after the budget ended")
-					}
-					if scenario == "withdrawn" {
-						checkClosedRequest(webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
 					}
 					if scenario == "cap" {
 						exec("INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,outcome) VALUES($1,18,5,$2,false,1),($1,19,4,$2,false,NULL)", task, w.id)
 						exec("UPDATE tasks SET last_event_number=19 WHERE id=$1", task)
 						sweep(2 * time.Hour)
 						sweep(2*time.Hour + time.Minute)
-						if f.commands.count() != 5 || openRequests() != 0 {
+						if f.commands.count() != 5 || openStalls() != 0 {
 							t.Fatal("A filed result did not reset the budget")
 						}
 					}
@@ -464,7 +446,7 @@ func TestRecovery(t *testing.T) {
 					for i := 2; i <= 40; i++ {
 						sweep(time.Duration(i) * time.Minute)
 					}
-					if len(starts()) > 1 || openRequests() != 1 {
+					if len(starts()) > 1 || openStalls() != 1 {
 						t.Fatal("Silent import failure")
 					}
 					return
@@ -601,39 +583,18 @@ func TestRecovery(t *testing.T) {
 							}
 						}
 					}
-					public, err := readPublic(ctx, tx)
-					if err != nil {
+					var asked, count int
+					var text string
+					if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM requests WHERE project_id=$1),count(*),max(body) FROM stalled_work WHERE project_id=$1", f.project).Scan(&asked, &count, &text); err != nil {
 						return err
 					}
-					visible := false
-					for _, r := range public {
-						if (r.GetTaskId() == task || (scenario == "lead" || scenario == "importReview") && r.GetAgentId() == lead.id) && r.State == webv1.RequestState_REQUEST_STATE_OPEN {
-							visible = true
-						}
+					if count != 1 || asked != 0 {
+						t.Fatalf("The notice lists %d pieces of work beside %d questions, want 1 and 0", count, asked)
 					}
-					if !visible {
-						t.Fatal("Missing from the open requests feed")
-					}
-					var body []byte
-					var count int
-					if err := tx.QueryRow(ctx, "SELECT count(*) FROM requests WHERE project_id=$1 AND open", f.project).Scan(&count); err != nil {
-						return err
-					}
-					if count != 1 {
-						t.Fatalf("Expected one owner request, got %d", count)
-					}
-					if err := tx.QueryRow(ctx, "SELECT body FROM requests WHERE agent_id=$1 AND open ", lead.id).Scan(&body); err != nil {
-						return err
-					}
-					q := new(linkv1.QuestionAsked)
-					if err := proto.Unmarshal(body, q); err != nil {
-						return err
-					}
-					text := q.Questions[0].Text
 					if scenario == "laterBlocked" && !strings.Contains(text, "The account was blocked.") {
 						t.Fatal(text)
 					}
-					if strings.Contains(text, "(") || strings.Contains(text, "Check the") || strings.Count(text, ".") != 3 {
+					if strings.Contains(text, "(") || strings.Contains(text, "Check the") || strings.Count(text, ".") != 4 {
 						t.Error(text)
 					}
 					if (scenario != "lead" && scenario != "importReview" && !strings.Contains(text, "Check parser") || scenario == "lead" && !strings.Contains(text, "Parsing")) || !strings.Contains(text, "lead") || scenario == "repeated" && (!strings.Contains(text, "unreadable") || !strings.Contains(text, "replacement")) {
@@ -641,14 +602,27 @@ func TestRecovery(t *testing.T) {
 					}
 					return nil
 				})
-				if scenario == "answered" {
-					checkClosedRequest(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
+				if scenario == "told" {
+					stall := func() (id string) {
+						f.write(t, func(ctx context.Context, tx *store.Tx) error {
+							return tx.QueryRow(ctx, "SELECT id FROM project_stalls WHERE project_id=$1", f.project).Scan(&id)
+						})
+						return id
+					}
+					first, before := stall(), f.commands.count()
+					for i := range 10 {
+						sweep(time.Duration(i+2) * time.Hour)
+						sweep(time.Duration(i+2)*time.Hour + 40*time.Minute)
+					}
+					if stall() != first || f.commands.count() != before {
+						t.Fatal("The owner heard of the same stall twice")
+					}
 				}
 				if scenario == "recovered" {
 					exec("UPDATE tasks SET state='done',holder_agent_id=NULL WHERE id=$1", task)
 					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 					sweep(time.Hour)
-					if openRequests() != 0 {
+					if openStalls() != 0 {
 						t.Fatal("The question remained open after the work moved")
 					}
 				}

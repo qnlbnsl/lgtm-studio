@@ -43,6 +43,8 @@ type actionLead struct {
 	keepCheckout bool
 	// finished marks a stop that nobody asked for. The runner may refuse it, so the owner can still type.
 	finished bool
+	// paused marks the stop of a pause. Any other request takes its place.
+	paused bool
 }
 
 // SendMessage stores the owner's message and its command in one keyed write. Send now gives a
@@ -370,6 +372,9 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil || waited {
 			return err
 		}
+		if paused, err := s.stopPausedAgent(ctx, tx, lead.agentID); err != nil || paused {
+			return err
+		}
 		return errActionEnded
 	}
 	c, err := readModeState(ctx, tx, lead.agentID)
@@ -408,10 +413,13 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	if err != nil {
 		return err
 	}
-	owner, takesOver := actionOwner, intent.mayRefuse() && !lead.finished
+	owner := actionOwner
 	if lead.finished {
 		owner = stopOwnerFinished
+	} else if lead.paused {
+		owner = stopOwnerPaused
 	}
+	takesOver := intent != nil && intent.ownerRequestedBy != nil && stopRank(&owner) > stopRank(intent.ownerRequestedBy)
 	if intent != nil && intent.ownerRequestedBy != nil && intent.keepCheckout && !takesOver {
 		return nil
 	}

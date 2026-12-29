@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -33,6 +34,10 @@ type stallFixture struct {
 	pending      []string // agents that wait for a queued list
 	hung         []string // agents whose turn does not end
 	writing      []string // agents that write output all the time
+	told         map[string]bool
+	starts       []string // what the Teams part was asked to start
+	startWaits   string
+	startRefused error
 }
 
 func newStallFixture(t *testing.T, backend string) *stallFixture {
@@ -42,7 +47,7 @@ func newStallFixture(t *testing.T, backend string) *stallFixture {
 
 func newStallFixtureOn(t *testing.T, db *store.Store) *stallFixture {
 	t.Helper()
-	f := &stallFixture{fixture: fixtureOnStore(t, db, nil), sprint: newID(t), task: newID(t), now: time.Now()}
+	f := &stallFixture{fixture: fixtureOnStore(t, db, nil), sprint: newID(t), task: newID(t), now: time.Now(), told: map[string]bool{}}
 	f.lead = f.agent(t, "", levelAsk)
 	f.team = f.agent(t, f.lead.id, levelAsk)
 	facts, _ := proto.Marshal(&linkv1.Facts{AgentLimit: 8})
@@ -104,6 +109,17 @@ func (f *stallFixture) sweep(t *testing.T, at time.Duration) {
 	for _, id := range f.writing {
 		f.exec(t, "UPDATE agents SET last_output_at=$2 WHERE id=$1", id, f.now.Add(at))
 	}
+	if err := f.part(t).Sweep(t.Context(), f.now.Add(at)); err != nil {
+		t.Fatal(err)
+	}
+	if id := f.stallID(t); id != "" {
+		f.told[id] = true
+	}
+}
+
+// part returns a new Agents part, as after a restart of the server.
+func (f *stallFixture) part(t *testing.T) *agents.Service {
+	t.Helper()
 	b := board.New(f.db, f.registry, nil)
 	s := agents.NewService(f.db, nil, f.registry, filingCommands{f.commands}, projects.NewService(f.db, nil, f.registry, nil, nil, t.Context()), nil, t.Context())
 	s.WorkerBoard = b
@@ -113,9 +129,72 @@ func (f *stallFixture) sweep(t *testing.T, at time.Duration) {
 		return slices.ContainsFunc(f.pending, func(id string) bool { return slices.Contains(ids, id) }), nil
 	}}})
 	b.SetWake(s.WakeAgent)
-	s.RegisterRequestHooks(agents.RequestHooks{AskOwner: f.service.AskOwner, CloseRecovery: f.service.CloseRecovery, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
-	if err := s.Sweep(t.Context(), f.now.Add(at)); err != nil {
-		t.Fatal(err)
+	s.RegisterRequestHooks(agents.RequestHooks{Supervised: true, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
+	s.StartForLead = func(_ context.Context, _ *store.Tx, _, lead string, request *linkv1.StartWorkerRequest) (string, error) {
+		f.starts = append(f.starts, lead+" "+request.Role.String()+" "+request.GetTaskId()+request.GetReviewedSubjectId())
+		return f.startWaits, f.startRefused
+	}
+	return s
+}
+
+// act carries out an action for the only work on the notice.
+func (f *stallFixture) act(t *testing.T, action webv1.StalledWorkAction, key string) (*webv1.ActOnStalledWorkResponse, error) {
+	t.Helper()
+	request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: f.stalled(t)[0], Action: action}
+	return f.actOn(t, request, key)
+}
+
+func (f *stallFixture) actOn(t *testing.T, request *webv1.ActOnStalledWorkRequest, key string) (*webv1.ActOnStalledWorkResponse, error) {
+	t.Helper()
+	return f.part(t).ActOnStall(t.Context(), store.Request{Key: key, Caller: "owner", Procedure: "ActOnStalledWork", ReceiptSafe: true, FingerprintVersion: 1,
+		Fingerprints: map[int16][]byte{1: []byte(request.WorkId)}}, request)
+}
+
+// wantState checks the cause and the action of the only work on the notice, and the agents of both.
+func (f *stallFixture) wantState(t *testing.T, why string, cause webv1.StalledWorkCause, action webv1.StalledWorkAction, agent, by string) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var c webv1.StalledWorkCause
+		var a webv1.StalledWorkAction
+		var about, does string
+		if err := tx.QueryRow(ctx, "SELECT cause,action,coalesce(agent_id,''),coalesce(action_agent_id,'') FROM stalled_work WHERE project_id=$1", f.project).Scan(&c, &a, &about, &does); err != nil {
+			return err
+		}
+		if c != cause || a != action || about != agent || does != by {
+			t.Fatalf("%s: the work has the cause %s of %q and the action %s of %q, want %s of %q and %s of %q", why, c, about, a, does, cause, agent, action, by)
+		}
+		return nil
+	})
+}
+
+// stallID returns the identifier of the open notice, or an empty text.
+func (f *stallFixture) stallID(t *testing.T) (id string) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return tx.QueryRow(ctx, "SELECT coalesce((SELECT id FROM project_stalls WHERE project_id=$1),'')", f.project).Scan(&id)
+	})
+	return id
+}
+
+// stalled returns the keys of the work on the open notice.
+func (f *stallFixture) stalled(t *testing.T) (keys []string) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT work_key FROM stalled_work WHERE project_id=$1 ORDER BY work_key", f.project)
+		if err != nil {
+			return err
+		}
+		keys, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return keys
+}
+
+func (f *stallFixture) wantStalled(t *testing.T, why string, keys ...string) {
+	t.Helper()
+	slices.Sort(keys)
+	if got := f.stalled(t); !slices.Equal(got, keys) {
+		t.Fatalf("%s: the notice lists %v, want %v", why, got, keys)
 	}
 }
 
@@ -186,49 +265,49 @@ func (f *stallFixture) defining(t *testing.T) {
 	f.exec(t, "DELETE FROM sprints WHERE id=$1", f.sprint)
 }
 
-// text returns the text of the only open notice.
-func (f *stallFixture) text(t *testing.T) string {
+// text returns the text of the only work on the open notice.
+func (f *stallFixture) text(t *testing.T) (text string) {
 	t.Helper()
-	q := new(linkv1.QuestionAsked)
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		var body []byte
-		if err := tx.QueryRow(ctx, "SELECT body FROM requests WHERE project_id=$1 AND open", f.project).Scan(&body); err != nil {
-			return err
-		}
-		return proto.Unmarshal(body, q)
+		return tx.QueryRow(ctx, "SELECT body FROM stalled_work WHERE project_id=$1", f.project).Scan(&text)
 	})
-	return q.Questions[0].Text
+	return text
 }
 
-// notices counts the stall notices that the owner ever got, and those that are open.
+// notices counts the stall notices that the owner ever got, and those that are open. No notice is a question.
 func (f *stallFixture) notices(t *testing.T) (all, open int) {
 	t.Helper()
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		rows, err := tx.Query(ctx, "SELECT body,open FROM requests WHERE project_id=$1 AND by_tool", f.project)
+		var asked bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_stalls WHERE project_id=$1) <> EXISTS(SELECT 1 FROM stalled_work WHERE project_id=$1)", f.project).Scan(&asked); err != nil {
+			return err
+		}
+		if asked {
+			t.Error("A notice without work, or work without a notice.")
+		}
+		rows, err := tx.Query(ctx, "SELECT body FROM requests WHERE project_id=$1 AND by_tool", f.project)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var body []byte
-			var isOpen bool
-			if err := rows.Scan(&body, &isOpen); err != nil {
-				return err
-			}
+		bodies, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		if err != nil {
+			return err
+		}
+		for _, body := range bodies {
 			q := new(linkv1.QuestionAsked)
 			if err := proto.Unmarshal(body, q); err != nil {
 				return err
 			}
 			if text := q.Questions[0].Text; strings.Contains(text, " is stalled. ") || strings.Contains(text, " has written nothing for ") {
-				all++
-				if isOpen {
-					open++
-				}
+				t.Errorf("A stall became a question: %q", text)
 			}
 		}
-		return rows.Err()
+		return nil
 	})
-	return all, open
+	if f.stallID(t) != "" {
+		open = 1
+	}
+	return len(f.told), open
 }
 
 func (f *stallFixture) want(t *testing.T, all, open int, why string) {
@@ -399,9 +478,6 @@ func TestStallNotice(t *testing.T) {
 				f.quiet(t, at+time.Minute, at+40*time.Minute)
 				f.want(t, 1, 1, "After a short movement")
 			}
-			f.exec(t, "UPDATE requests SET open=false,outcome=$2,closed_at=now() WHERE project_id=$1 AND open", f.project, int32(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
-			f.quiet(t, 6*time.Hour, 7*time.Hour)
-			f.want(t, 1, 0, "After the notice was closed")
 			f.exec(t, "INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,outcome) VALUES($1,1,5,$2,false,1)", f.task, f.team.id)
 			f.quiet(t, 8*time.Hour, 9*time.Hour)
 			f.want(t, 2, 1, "After real progress")
@@ -427,14 +503,11 @@ func TestStallNotice(t *testing.T) {
 			f.addTask(t, newID(t), sprint)
 			f.quiet(t, 0, 3*time.Hour)
 			f.want(t, 1, 1, "Two stalls of one project")
-			var first string
-			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				return tx.QueryRow(ctx, "SELECT work_key FROM work_recoveries WHERE request_id IS NOT NULL").Scan(&first)
-			})
-			_, first, _ = strings.Cut(first, "/")
-			f.exec(t, "UPDATE sprints SET phase_id='done' WHERE id=$1", first)
+			f.wantStalled(t, "Two stalls of one project", "lead/"+f.sprint, "lead/"+sprint)
+			f.exec(t, "UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 			f.quiet(t, 4*time.Hour, 5*time.Hour)
-			f.want(t, 2, 1, "The second stall outlived the first")
+			f.want(t, 1, 1, "The second stall outlived the first")
+			f.wantStalled(t, "The second stall outlived the first", "lead/"+f.sprint)
 		}},
 		scenario{"finishedTasks", func(t *testing.T, f *stallFixture) {
 			f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
@@ -691,6 +764,158 @@ func TestStallNotice(t *testing.T) {
 			}
 		}})
 	}
+	// addTeam adds a sprint whose team is idle and whose task nobody took.
+	addTeam := func(t *testing.T, f *stallFixture, number int) (testAgent, string) {
+		team, sprint := f.agent(t, f.lead.id, levelAsk), newID(t)
+		f.exec(t, "UPDATE agents SET role='team_lead' WHERE id=$1", team.id)
+		f.idle(t)
+		f.addSprint(t, sprint, number, team.id)
+		f.addTask(t, newID(t), sprint)
+		return team, sprint
+	}
+	wait := func(t *testing.T, f *stallFixture, by string, req *linkv1.WaitForWorkRequest) (err error) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err = board.New(f.db, f.registry, nil).WaitForWork(ctx, tx, by, req)
+			return nil
+		})
+		return err
+	}
+	scenarios = append(scenarios,
+		scenario{"five", func(t *testing.T, f *stallFixture) {
+			keys := []string{"lead/" + f.sprint}
+			for number := 2; number <= 5; number++ {
+				_, sprint := addTeam(t, f, number)
+				keys = append(keys, "lead/"+sprint)
+			}
+			f.quiet(t, 0, 3*time.Hour)
+			f.want(t, 1, 1, "Five stalls of one project")
+			f.wantStalled(t, "Five stalls of one project", keys...)
+			// A question of the lead stands beside the notice.
+			if _, err := f.askOwner(t, f.lead, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
+				t.Fatal(err)
+			}
+			f.quiet(t, 3*time.Hour, 4*time.Hour)
+			f.want(t, 1, 1, "Beside a question")
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				var open int
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM requests WHERE project_id=$1 AND open", f.project).Scan(&open); err != nil || open != 1 {
+					t.Errorf("%d open questions beside the notice: %v", open, err)
+				}
+				return nil
+			})
+		}},
+		scenario{"onPurpose", func(t *testing.T, f *stallFixture) {
+			team, sprint := addTeam(t, f, 2)
+			if err := wait(t, f, team.id, &linkv1.WaitForWorkRequest{SprintId: &f.sprint, Reason: "No.", ForSprintId: &sprint}); err == nil {
+				t.Fatal("A team lead recorded a wait of another team")
+			}
+			request := &linkv1.WaitForWorkRequest{SprintId: &sprint, Reason: "It needs the parser.", ForSprintId: &f.sprint}
+			if err := wait(t, f, team.id, request); err != nil {
+				t.Fatal(err)
+			}
+			if err := wait(t, f, f.team.id, &linkv1.WaitForWorkRequest{TaskId: &f.task, Reason: "No.", ForSprintId: &sprint}); err == nil {
+				t.Fatal("Two waits closed a circle")
+			}
+			f.work(t, f.team.id)
+			f.writing = []string{f.team.id}
+			for at := time.Duration(0); at < 5*time.Hour; at += 10 * time.Minute {
+				f.sweep(t, at)
+			}
+			f.want(t, 0, 0, "While the awaited work moves")
+			if f.commands.count() != 0 {
+				t.Fatalf("Studio woke an agent for work that waits: %v", f.commands.commands)
+			}
+			f.writing = nil
+			f.idle(t)
+			f.quiet(t, 5*time.Hour, 7*time.Hour)
+			f.want(t, 1, 1, "The awaited work stalls")
+			f.wantStalled(t, "Only the awaited work is named", "lead/"+f.sprint)
+			if len(f.wakes(team.id)) != 0 {
+				t.Fatalf("The waiting team was woken: %v", f.wakes(team.id))
+			}
+			f.exec(t, "UPDATE sprints SET phase_id='done' WHERE id=$1", f.sprint)
+			f.sweep(t, 7*time.Hour+time.Minute)
+			if wakes := f.wakes(team.id); len(wakes) != 1 || !strings.Contains(wakes[0], "The wait of Parsing") {
+				t.Fatalf("The team did not hear once that its wait ended: %q", wakes)
+			}
+			f.idle(t)
+			f.quiet(t, 7*time.Hour+2*time.Minute, 10*time.Hour)
+			f.want(t, 2, 1, "A stall after the wait")
+			f.wantStalled(t, "A stall after the wait", "lead/"+sprint)
+			// A wait that a lead records later takes its work off the notice, and its end brings the stall back.
+			other, awaited := addTeam(t, f, 3)
+			f.work(t, other.id)
+			f.writing = []string{other.id}
+			if err := wait(t, f, f.lead.id, &linkv1.WaitForWorkRequest{SprintId: &sprint, Reason: "It needs the list.", ForSprintId: &awaited}); err != nil {
+				t.Fatal(err)
+			}
+			f.sweep(t, 11*time.Hour)
+			f.want(t, 2, 0, "A wait on reported work")
+			if err := wait(t, f, f.lead.id, &linkv1.WaitForWorkRequest{SprintId: &sprint, End: true}); err != nil {
+				t.Fatal(err)
+			}
+			f.writing = nil
+			f.idle(t)
+			f.quiet(t, 11*time.Hour, 13*time.Hour)
+			f.want(t, 3, 1, "After the end of the wait")
+			f.wantStalled(t, "After the end of the wait", "lead/"+sprint, "lead/"+awaited)
+		}},
+		scenario{"pausedProject", func(t *testing.T, f *stallFixture) {
+			f.exec(t, "INSERT INTO project_pauses(project_id,paused_at) VALUES($1,$2)", f.project, f.now)
+			f.quiet(t, 0, 3*time.Hour)
+			f.want(t, 0, 0, "A paused project")
+			if f.commands.count() != 0 {
+				t.Fatalf("Studio woke a paused project: %v", f.commands.commands)
+			}
+			f.exec(t, "DELETE FROM project_pauses")
+			f.quiet(t, 3*time.Hour, 4*time.Hour)
+			f.want(t, 1, 1, "After the pause")
+		}},
+		scenario{"reviewBrowser", func(t *testing.T, f *stallFixture) {
+			f.verifying(t, "The browser is away.")
+			f.exec(t, "INSERT INTO import_browser_waits(sprint_id,submission,attempts,waiting) VALUES($1,1,1,1)", f.sprint)
+			f.quiet(t, 0, 29*time.Minute)
+			f.want(t, 0, 0, "Less than half an hour")
+			f.quiet(t, 30*time.Minute, 3*time.Hour)
+			f.want(t, 1, 1, "The review browser stays away")
+			f.wantStalled(t, "The review browser stays away", "browser/"+f.sprint)
+			f.exec(t, "UPDATE import_browser_waits SET waiting=0")
+			f.sweep(t, 3*time.Hour+time.Minute)
+			f.want(t, 1, 0, "The review browser is back")
+		}},
+		scenario{"runnerAway", func(t *testing.T, f *stallFixture) {
+			w := f.agent(t, f.team.id, levelAsk)
+			f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$2 WHERE id=$1", f.task, w.id)
+			f.hung = []string{w.id}
+			f.commands.setHeld(f.machine, false)
+			f.quiet(t, 0, 29*time.Minute)
+			f.want(t, 0, 0, "Less than half an hour")
+			f.quiet(t, 30*time.Minute, 3*time.Hour)
+			f.want(t, 1, 1, "A runner stays away")
+			f.wantStalled(t, "A runner stays away", "machine/"+f.project+"/"+f.machine)
+			f.commands.setHeld(f.machine, true)
+			f.sweep(t, 3*time.Hour+time.Minute)
+			f.want(t, 1, 0, "The runner is back")
+		}},
+		scenario{"heldFolder", func(t *testing.T, f *stallFixture) {
+			w := f.agent(t, f.team.id, levelAsk)
+			f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$2 WHERE id=$1", f.task, w.id)
+			f.exec(t, "UPDATE agents SET state='failed',failure_reason='process_not_reported',active_turn=NULL,holds_folder=true WHERE id=$1", w.id)
+			f.quiet(t, 0, 29*time.Minute)
+			f.want(t, 0, 0, "Less than half an hour")
+			f.quiet(t, 30*time.Minute, 3*time.Hour)
+			f.want(t, 1, 1, "An errored agent keeps its folder")
+			f.wantStalled(t, "An errored agent keeps its folder", "folder/"+w.id)
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				var holds bool
+				if err := tx.QueryRow(ctx, "SELECT holds_folder FROM agents WHERE id=$1", w.id).Scan(&holds); err != nil || !holds {
+					t.Errorf("Studio took the folder away: %v", err)
+				}
+				return nil
+			})
+		}},
+	)
 	for _, backend := range filingDatabases {
 		for _, sc := range scenarios {
 			t.Run(backend+"/"+sc.name, func(t *testing.T) {
@@ -698,6 +923,158 @@ func TestStallNotice(t *testing.T) {
 				slots <- struct{}{}
 				t.Cleanup(func() { <-slots })
 				sc.run(t, newStallFixture(t, backend))
+			})
+		}
+	}
+}
+
+const (
+	causeNoReviewer = webv1.StalledWorkCause_STALLED_WORK_CAUSE_NO_REVIEWER
+	causeStopped    = webv1.StalledWorkCause_STALLED_WORK_CAUSE_AGENT_STOPPED
+	causeNoResult   = webv1.StalledWorkCause_STALLED_WORK_CAUSE_AGENT_NO_RESULT
+	causeLeadIdle   = webv1.StalledWorkCause_STALLED_WORK_CAUSE_LEAD_IDLE
+	causeErrored    = webv1.StalledWorkCause_STALLED_WORK_CAUSE_AGENT_ERRORED
+	actNone         = webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE
+	actReviewer     = webv1.StalledWorkAction_STALLED_WORK_ACTION_START_REVIEWER
+	actAgent        = webv1.StalledWorkAction_STALLED_WORK_ACTION_START_AGENT
+	actWake         = webv1.StalledWorkAction_STALLED_WORK_ACTION_WAKE_LEAD
+	actResume       = webv1.StalledWorkAction_STALLED_WORK_ACTION_RESUME_AGENT
+)
+
+// Each stalled piece of work names its cause and the action that helps, and the action works once.
+func TestStalledWorkActions(t *testing.T) {
+	refusal := func(t *testing.T, err error, want string) {
+		t.Helper()
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
+			t.Fatalf("the action gave %v, want the refusal %q", err, want)
+		}
+	}
+	done := func(t *testing.T, f *stallFixture, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.wantStalled(t, "The person acted")
+	}
+	// holder gives the task to a worker in a final or idle state.
+	holder := func(t *testing.T, f *stallFixture, state string) testAgent {
+		t.Helper()
+		w := f.agent(t, f.team.id, levelAsk)
+		f.exec(t, "UPDATE agents SET state=$2,active_turn=NULL,failure_reason=CASE WHEN $2='failed' THEN 'process_ended' END WHERE id=$1", w.id, state)
+		f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$2 WHERE id=$1", f.task, w.id)
+		return w
+	}
+	for name, run := range map[string]func(*testing.T, *stallFixture){
+		"builderNobody": func(t *testing.T, f *stallFixture) {
+			f.quiet(t, 0, 50*time.Minute)
+			f.wantState(t, "Nobody took the task", causeLeadIdle, actWake, f.team.id, f.team.id)
+			before := len(f.wakes(f.team.id))
+			_, err := f.act(t, actWake, "one")
+			done(t, f, err)
+			if texts := f.wakes(f.team.id); len(texts) != before+1 || !strings.Contains(texts[before], "The owner asks you to continue this work.") {
+				t.Fatalf("the lead heard %q", texts[before:])
+			}
+		},
+		"reviewer": func(t *testing.T, f *stallFixture) {
+			f.exec(t, "UPDATE tasks SET kind=3 WHERE id=$1", f.task)
+			f.quiet(t, 0, 50*time.Minute)
+			f.wantState(t, "No reviewer", causeNoReviewer, actReviewer, "", "")
+			f.startRefused = &agents.WorkerRefusal{Sentence: "No reviewer of another vendor is available."}
+			_, err := f.act(t, actReviewer, "one")
+			refusal(t, err, "No reviewer of another vendor is available.")
+			f.wantStalled(t, "A refused start keeps the notice", "task/"+f.task)
+			f.startRefused, f.startWaits = nil, "The machine has no free place."
+			request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: "task/" + f.task, Action: actReviewer}
+			reply, err := f.actOn(t, request, "two")
+			done(t, f, err)
+			if reply.GetWaitsBecause() != f.startWaits {
+				t.Fatalf("the reply is %v", reply)
+			}
+			n := len(f.starts)
+			if again, err := f.actOn(t, request, "two"); err != nil || again.GetWaitsBecause() != f.startWaits {
+				t.Fatalf("the repeated call gave %v and %v", again, err)
+			}
+			_, err = f.actOn(t, request, "three")
+			refusal(t, err, "The work moved in the meantime.")
+			if len(f.starts) != n || f.starts[n-1] != f.team.id+" WORKER_ROLE_REVIEWER "+f.task {
+				t.Fatalf("the starts are %v", f.starts)
+			}
+		},
+		"stoppedBuilder": func(t *testing.T, f *stallFixture) {
+			w := holder(t, f, "stopped")
+			f.quiet(t, 0, 50*time.Minute)
+			f.wantState(t, "The builder stopped", causeStopped, actAgent, w.id, "")
+			_, err := f.act(t, actWake, "one")
+			refusal(t, err, "The work moved in the meantime.")
+			_, err = f.act(t, actAgent, "two")
+			done(t, f, err)
+			if len(f.starts) != 1 || f.starts[0] != f.team.id+" WORKER_ROLE_BUILDER "+f.task {
+				t.Fatalf("the starts are %v", f.starts)
+			}
+		},
+		"erroredBuilder": func(t *testing.T, f *stallFixture) {
+			w := holder(t, f, "failed")
+			f.exec(t, "UPDATE agents SET harness='codex' WHERE id=$1", w.id)
+			choice, _ := proto.Marshal(&webv1.HarnessChoice{Harness: "codex", Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{SignedIn: true, Levels: []webv1.PermissionLevel{levelAsk}}}})
+			f.exec(t, "INSERT INTO harness_choices(id,machine_id,harness,present,result) VALUES($1,$2,'codex',true,$3)", newID(t), f.machine, choice)
+			f.quiet(t, 0, 50*time.Minute)
+			f.wantState(t, "The builder errored", causeErrored, actResume, w.id, w.id)
+			_, err := f.act(t, actResume, "one")
+			done(t, f, err)
+			var state string
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, "SELECT state FROM agents WHERE id=$1", w.id).Scan(&state)
+			})
+			if state != "starting" {
+				t.Fatalf("the agent is %s", state)
+			}
+		},
+		"idleBuilder": func(t *testing.T, f *stallFixture) {
+			w := holder(t, f, "idle")
+			f.exec(t, "INSERT INTO task_events(task_id,number,kind,agent_id,by_owner) VALUES($1,1,3,$2,false)", f.task, w.id)
+			for at := time.Duration(0); at <= 2*time.Hour; at += time.Minute {
+				f.exec(t, "UPDATE agents SET last_answer_turn=last_turn WHERE id=$1", w.id)
+				f.quiet(t, at, at)
+			}
+			f.wantState(t, "The builder filed nothing", causeNoResult, actWake, w.id, f.team.id)
+			// The machine goes away, so nobody can wake the lead.
+			f.commands.setHeld(f.machine, false)
+			f.sweep(t, 121*time.Minute)
+			f.wantState(t, "The machine is away", causeNoResult, actNone, w.id, "")
+			f.commands.setHeld(f.machine, true)
+			f.sweep(t, 122*time.Minute)
+			f.wantState(t, "The machine is back", causeNoResult, actWake, w.id, f.team.id)
+			// The builder stops while the notice is open.
+			f.exec(t, "UPDATE agents SET state='stopped' WHERE id=$1", w.id)
+			_, err := f.act(t, actWake, "one")
+			refusal(t, err, "The work moved in the meantime.")
+		},
+		"deliverable": func(t *testing.T, f *stallFixture) {
+			f.verifying(t, "The reviewer gave no verdict.")
+			f.quiet(t, 0, 50*time.Minute)
+			f.wantState(t, "No reviewer of the deliverable", causeNoReviewer, actReviewer, "", "")
+			_, err := f.act(t, actReviewer, "one")
+			done(t, f, err)
+			if len(f.starts) != 1 || f.starts[0] != f.lead.id+" WORKER_ROLE_REVIEWER "+f.team.id {
+				t.Fatalf("the starts are %v", f.starts)
+			}
+		},
+		"paused": func(t *testing.T, f *stallFixture) {
+			f.quiet(t, 0, 50*time.Minute)
+			request := &webv1.ActOnStalledWorkRequest{ProjectId: f.project, StallId: f.stallID(t), WorkId: f.stalled(t)[0], Action: actWake}
+			f.exec(t, "INSERT INTO project_pauses(project_id,team_id,paused_at) VALUES($1,'',$2)", f.project, f.now)
+			_, err := f.actOn(t, request, "one")
+			refusal(t, err, "The work moved in the meantime.")
+			request.ProjectId = newID(t)
+			if _, err := f.actOn(t, request, "two"); connect.CodeOf(err) != connect.CodeNotFound {
+				t.Fatalf("an unknown project gave %v", err)
+			}
+		},
+	} {
+		for _, backend := range filingDatabases {
+			t.Run(backend+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				run(t, newStallFixture(t, backend))
 			})
 		}
 	}

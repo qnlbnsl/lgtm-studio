@@ -150,6 +150,12 @@ ORDER BY machine_id`, now)
 			result = errAgentSweep
 		}
 	}
+	if s.WorkerBoard != nil && s.requests.Supervised {
+		if err := s.watchProjects(ctx, at); err != nil {
+			sweepFailed(ctx, "projects", "", err)
+			result = errAgentSweep
+		}
+	}
 	return result
 }
 
@@ -273,7 +279,7 @@ ORDER BY id`, machineID, checkedAt)
 		if err != nil || !held {
 			return err
 		}
-		if machine.RunsAgents && s.WorkerBoard != nil && s.requests.AskOwner != nil {
+		if machine.RunsAgents && s.WorkerBoard != nil && s.requests.Supervised {
 			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
 				return err
 			}
@@ -684,6 +690,9 @@ func (s *Service) pendingStops(ctx context.Context, tx *store.Tx, machineID stri
 		if err := s.commands.ReplaceCommand(ctx, tx, machineID, id, true); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.dropPauseStops(ctx, tx, machineID); err != nil {
+		return nil, err
 	}
 	rows, err = tx.Query(ctx, `
 SELECT i.agent_id, i.start_id FROM agent_stop_intents i

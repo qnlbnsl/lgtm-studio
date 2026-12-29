@@ -394,6 +394,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if read.Branch != nil {
 			fields["branch"] = read.GetBranch()
 		}
+		addWorkerRest(fields, read.GetPaused(), read.GetFinished())
 		addWorkerRequests(fields, read.GetRequests(), read.GetRequestsLeftOut())
 		value = fields
 	case *linkv1.CallToolResponse_StopWorker:
@@ -468,6 +469,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 				"role":      enumWord(worker.GetRole().String(), "WORKER_ROLE_"),
 				"state":     enumWord(worker.GetState().String(), "WORKER_STATE_"),
 			}
+			addWorkerRest(fields, worker.GetPaused(), worker.GetFinished())
 			addWorkerRequests(fields, worker.GetRequests(), worker.GetRequestsLeftOut())
 			workers = append(workers, fields)
 		}
@@ -623,7 +625,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if lookup, isMap := mapToolLookups[name]; isMap {
 		return architectureToolRequest(lookup, raw)
 	}
-	if name == "start_worker" || name == "message_worker" || name == "repair_checkout" {
+	if name == "start_worker" || name == "message_worker" || name == "repair_checkout" || name == "wait_for_work" || name == "pause_team" {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -1118,7 +1120,7 @@ var boardTools = map[string]bool{
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
 	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
-	"start_review_round": true, "close_review_round": true,
+	"start_review_round": true, "close_review_round": true, "wait_for_work": true, "pause_team": true,
 }
 
 // projectTools are the tools for a repository's projects, plan and chats. Their requests
@@ -1657,6 +1659,20 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
 				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
 		}, "sprint_id", "to_phase_id")},
+		{"wait_for_work", object("Record that a task or a sprint waits on purpose until another task or sprint of your project is done. Use it whenever you hold work or a review back. "+
+			"Studio wakes nobody for it and reports no stall while the awaited work moves. The wait ends by itself when the awaited work is done, and Studio tells you. A second call replaces it.", map[string]any{
+			"task_id":       str("The task that waits. Give either task_id or sprint_id."),
+			"sprint_id":     str("The sprint that waits, also when only its review waits."),
+			"reason":        text(1024, "Why it waits, in one sentence. Required unless end is true."),
+			"for_task_id":   str("The awaited task. Give either for_task_id or for_sprint_id."),
+			"for_sprint_id": str("The awaited sprint."),
+			"end":           flag("True to end the wait at once."),
+		})},
+		{"pause_team", object("Pause a team of yours: every agent of it stops at once, also in the middle of a tool call, and keeps its task, checkout and conversation. "+
+			"With resume, the same agents go on where they stopped. Use it instead of stop_worker when the work goes on later. Returns the names of the teams that changed.", map[string]any{
+			"worker_id": str("The identifier of the team's lead. Absent for all your teams."),
+			"resume":    flag("True to end the pause."),
+		})},
 		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. Give each a title, brief, kind and complexity, the files it may edit, "+
 			"the tasks it depends on and its done_when checks. An earlier task of the same call is #1, #2 and so on. Name statements for work on a statement whose wording changed. "+
 			"During import Decompose, add build tasks directly. Studio generates their review tasks on completion. Returns each task's identifier and label.", map[string]any{
