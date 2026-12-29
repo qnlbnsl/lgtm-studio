@@ -55,7 +55,7 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	checkOmitted := func(file string, clean bool) {
 		t.Helper()
 		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
-		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil {
+		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil || req.BaseCommit != tested {
 			t.Fatalf("Observed %v, wanted %q, err=%v", req, file, err)
 		}
 		// The head is the record of the work only when the checkout holds nothing else.
@@ -196,5 +196,12 @@ func TestFinishOfAKeeperWithoutGit(t *testing.T) {
 	}
 	if got := finish(&linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head}); got.HeadCommit != nil || !got.UncommittedChanges {
 		t.Fatalf("The checkout with a new file gave %v, want uncommitted changes and no head.", got)
+	}
+}
+
+func TestFinishCannotChooseItsBase(t *testing.T) {
+	t.Parallel()
+	if req, _ := boardToolRequest("finish_task", []byte(`{"task_id":"task","summary":"done","outcome":"complete","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)); req != nil {
+		t.Fatal("agent selected its own base")
 	}
 }

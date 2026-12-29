@@ -8160,8 +8160,10 @@ type ReadTaskResult struct {
 	Scope *string `protobuf:"bytes,12,opt,name=scope,proto3,oneof" json:"scope,omitempty"`
 	// Pass this as scope_after to continue. Absent on the last page.
 	NextScopeAfter *uint32 `protobuf:"varint,13,opt,name=next_scope_after,json=nextScopeAfter,proto3,oneof" json:"next_scope_after,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Studio's comparison of this task with its starting commit.
+	AcceptedTestFailures []*v1.AcceptedTestFailure `protobuf:"bytes,14,rep,name=accepted_test_failures,json=acceptedTestFailures,proto3" json:"accepted_test_failures,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ReadTaskResult) Reset() {
@@ -8283,6 +8285,13 @@ func (x *ReadTaskResult) GetNextScopeAfter() uint32 {
 		return *x.NextScopeAfter
 	}
 	return 0
+}
+
+func (x *ReadTaskResult) GetAcceptedTestFailures() []*v1.AcceptedTestFailure {
+	if x != nil {
+		return x.AcceptedTestFailures
+	}
+	return nil
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -8418,8 +8427,10 @@ type FinishTaskRequest struct {
 	// True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
 	// fills it, never the agent. False also when the runner cannot read the checkout.
 	UncommittedChanges bool `protobuf:"varint,151,opt,name=uncommitted_changes,json=uncommittedChanges,proto3" json:"uncommitted_changes,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The worktree's recorded starting commit, supplied only by the runner.
+	BaseCommit    string `protobuf:"bytes,152,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FinishTaskRequest) Reset() {
@@ -8534,6 +8545,13 @@ func (x *FinishTaskRequest) GetUncommittedChanges() bool {
 		return x.UncommittedChanges
 	}
 	return false
+}
+
+func (x *FinishTaskRequest) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
 }
 
 // FinishTaskResult is the task's new state.
@@ -17665,7 +17683,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\vscope_after\x18\x02 \x01(\rH\x00R\n" +
 	"scopeAfter\x88\x01\x01B\x0e\n" +
-	"\f_scope_after\"\xae\x04\n" +
+	"\f_scope_after\"\x82\x05\n" +
 	"\x0eReadTaskResult\x12-\n" +
 	"\x04task\x18\x01 \x01(\v2\x19.lgtm.link.v1.TaskSummaryR\x04task\x12!\n" +
 	"\fsprint_label\x18\x02 \x01(\tR\vsprintLabel\x12\x14\n" +
@@ -17681,7 +17699,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	" \x01(\tH\x02R\x06commit\x88\x01\x01\x12!\n" +
 	"\fhandoff_note\x18\v \x01(\tR\vhandoffNote\x12\x19\n" +
 	"\x05scope\x18\f \x01(\tH\x03R\x05scope\x88\x01\x01\x12-\n" +
-	"\x10next_scope_after\x18\r \x01(\rH\x04R\x0enextScopeAfter\x88\x01\x01B\x0f\n" +
+	"\x10next_scope_after\x18\r \x01(\rH\x04R\x0enextScopeAfter\x88\x01\x01\x12R\n" +
+	"\x16accepted_test_failures\x18\x0e \x03(\v2\x1c.lgtm.v1.AcceptedTestFailureR\x14acceptedTestFailuresB\x0f\n" +
 	"\r_plan_sectionB\n" +
 	"\n" +
 	"\b_outcomeB\t\n" +
@@ -17694,7 +17713,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\b_task_id\"\x88\x01\n" +
 	"\x0fClaimTaskResult\x120\n" +
 	"\x04task\x18\x01 \x01(\v2\x1c.lgtm.link.v1.ReadTaskResultR\x04task\x12C\n" +
-	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\x9a\x04\n" +
+	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\xbc\x04\n" +
 	"\x11FinishTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x123\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x19.lgtm.link.v1.TaskOutcomeR\aoutcome\x12\x18\n" +
@@ -17709,7 +17728,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	" \x01(\tH\x02R\x06treeId\x88\x01\x01\x12%\n" +
 	"\vhead_commit\x18\x96\x01 \x01(\tH\x03R\n" +
 	"headCommit\x88\x01\x01\x120\n" +
-	"\x13uncommitted_changes\x18\x97\x01 \x01(\bR\x12uncommittedChangesB\t\n" +
+	"\x13uncommitted_changes\x18\x97\x01 \x01(\bR\x12uncommittedChanges\x12 \n" +
+	"\vbase_commit\x18\x98\x01 \x01(\tR\n" +
+	"baseCommitB\t\n" +
 	"\a_commitB\b\n" +
 	"\x06_gradeB\n" +
 	"\n" +
@@ -18857,20 +18878,21 @@ var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(ToolStatus)(0),                        // 220: lgtm.link.v1.ToolStatus
 	(RequestDecision)(0),                   // 221: lgtm.link.v1.RequestDecision
 	(RequestAction)(0),                     // 222: lgtm.link.v1.RequestAction
-	(*v1.ModelWakeOutcome)(nil),            // 223: lgtm.v1.ModelWakeOutcome
-	(v1.PostStatus)(0),                     // 224: lgtm.v1.PostStatus
-	(v1.ImportPart)(0),                     // 225: lgtm.v1.ImportPart
-	(RunState)(0),                          // 226: lgtm.link.v1.RunState
-	(TestScope)(0),                         // 227: lgtm.link.v1.TestScope
-	(*TestSource)(nil),                     // 228: lgtm.link.v1.TestSource
-	(*QuestionOption)(nil),                 // 229: lgtm.link.v1.QuestionOption
-	(*CheckoutRecovery)(nil),               // 230: lgtm.link.v1.CheckoutRecovery
-	(*v1.ImportExtras)(nil),                // 231: lgtm.v1.ImportExtras
-	(*v1.RepositoryInventory)(nil),         // 232: lgtm.v1.RepositoryInventory
-	(*UiPageScript)(nil),                   // 233: lgtm.link.v1.UiPageScript
-	(v1.ImportStatus)(0),                   // 234: lgtm.v1.ImportStatus
-	(*v1.ImportExtraChoice)(nil),           // 235: lgtm.v1.ImportExtraChoice
-	(*structpb.Value)(nil),                 // 236: google.protobuf.Value
+	(*v1.AcceptedTestFailure)(nil),         // 223: lgtm.v1.AcceptedTestFailure
+	(*v1.ModelWakeOutcome)(nil),            // 224: lgtm.v1.ModelWakeOutcome
+	(v1.PostStatus)(0),                     // 225: lgtm.v1.PostStatus
+	(v1.ImportPart)(0),                     // 226: lgtm.v1.ImportPart
+	(RunState)(0),                          // 227: lgtm.link.v1.RunState
+	(TestScope)(0),                         // 228: lgtm.link.v1.TestScope
+	(*TestSource)(nil),                     // 229: lgtm.link.v1.TestSource
+	(*QuestionOption)(nil),                 // 230: lgtm.link.v1.QuestionOption
+	(*CheckoutRecovery)(nil),               // 231: lgtm.link.v1.CheckoutRecovery
+	(*v1.ImportExtras)(nil),                // 232: lgtm.v1.ImportExtras
+	(*v1.RepositoryInventory)(nil),         // 233: lgtm.v1.RepositoryInventory
+	(*UiPageScript)(nil),                   // 234: lgtm.link.v1.UiPageScript
+	(v1.ImportStatus)(0),                   // 235: lgtm.v1.ImportStatus
+	(*v1.ImportExtraChoice)(nil),           // 236: lgtm.v1.ImportExtraChoice
+	(*structpb.Value)(nil),                 // 237: google.protobuf.Value
 }
 var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	36,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
@@ -19069,111 +19091,112 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	72,  // 193: lgtm.link.v1.ReadTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
 	63,  // 194: lgtm.link.v1.ReadTaskResult.depends_on:type_name -> lgtm.link.v1.TaskRef
 	9,   // 195: lgtm.link.v1.ReadTaskResult.outcome:type_name -> lgtm.link.v1.TaskOutcome
-	74,  // 196: lgtm.link.v1.ClaimTaskResult.task:type_name -> lgtm.link.v1.ReadTaskResult
-	216, // 197: lgtm.link.v1.ClaimTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	9,   // 198: lgtm.link.v1.FinishTaskRequest.outcome:type_name -> lgtm.link.v1.TaskOutcome
-	13,  // 199: lgtm.link.v1.FinishTaskRequest.verdict:type_name -> lgtm.link.v1.ReviewVerdict
-	14,  // 200: lgtm.link.v1.FinishTaskRequest.flags:type_name -> lgtm.link.v1.LedgerFlag
-	96,  // 201: lgtm.link.v1.FinishTaskRequest.findings:type_name -> lgtm.link.v1.Finding
-	8,   // 202: lgtm.link.v1.FinishTaskResult.state:type_name -> lgtm.link.v1.TaskState
-	10,  // 203: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
-	210, // 204: lgtm.link.v1.PostRequest.continuations:type_name -> lgtm.v1.ModelContinuationBinding
-	210, // 205: lgtm.link.v1.PostRequest.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	223, // 206: lgtm.link.v1.PostResult.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
-	83,  // 207: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
-	10,  // 208: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
-	218, // 209: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
-	210, // 210: lgtm.link.v1.PostView.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	223, // 211: lgtm.link.v1.PostView.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
-	224, // 212: lgtm.link.v1.PostView.status:type_name -> lgtm.v1.PostStatus
-	85,  // 213: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
-	86,  // 214: lgtm.link.v1.StatementSpec.scope:type_name -> lgtm.link.v1.StatementScope
-	87,  // 215: lgtm.link.v1.StatementScope.cells:type_name -> lgtm.link.v1.StatementCell
-	225, // 216: lgtm.link.v1.StatementCell.part:type_name -> lgtm.v1.ImportPart
-	15,  // 217: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
-	16,  // 218: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
-	94,  // 219: lgtm.link.v1.CloseReviewRoundRequest.repeats:type_name -> lgtm.link.v1.FindingGroup
-	17,  // 220: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
-	97,  // 221: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
-	18,  // 222: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
-	213, // 223: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
-	4,   // 224: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	214, // 225: lgtm.link.v1.StartProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	216, // 226: lgtm.link.v1.StartProjectResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	102, // 227: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
-	5,   // 228: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
-	20,  // 229: lgtm.link.v1.ProjectSummary.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
-	5,   // 230: lgtm.link.v1.ReadProjectResult.lead_state:type_name -> lgtm.link.v1.WorkerState
-	20,  // 231: lgtm.link.v1.ReadProjectResult.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
-	48,  // 232: lgtm.link.v1.ReadProjectResult.workers:type_name -> lgtm.link.v1.WorkerSummary
-	210, // 233: lgtm.link.v1.MessageProjectRequest.continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	0,   // 234: lgtm.link.v1.MessageProjectResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	19,  // 235: lgtm.link.v1.MergeProjectResult.outcome:type_name -> lgtm.link.v1.MergeProjectOutcome
-	119, // 236: lgtm.link.v1.ListPlanResult.lines:type_name -> lgtm.link.v1.PlanLine
-	21,  // 237: lgtm.link.v1.PlanLine.state:type_name -> lgtm.link.v1.PlanGoalState
-	21,  // 238: lgtm.link.v1.SetPlanGoalRequest.state:type_name -> lgtm.link.v1.PlanGoalState
-	126, // 239: lgtm.link.v1.RecordMocksRequest.screens:type_name -> lgtm.link.v1.MockScreenRecord
-	128, // 240: lgtm.link.v1.RecordMocksRequest.components:type_name -> lgtm.link.v1.MockComponentRecord
-	129, // 241: lgtm.link.v1.RecordMocksRequest.fields:type_name -> lgtm.link.v1.MockFieldRecord
-	125, // 242: lgtm.link.v1.RecordMocksRequest.omitted_states:type_name -> lgtm.link.v1.MockOmittedState
-	22,  // 243: lgtm.link.v1.MockScreenRecord.kind:type_name -> lgtm.link.v1.ScreenKind
-	127, // 244: lgtm.link.v1.MockScreenRecord.states:type_name -> lgtm.link.v1.MockStateRecord
-	23,  // 245: lgtm.link.v1.MockFieldRecord.match:type_name -> lgtm.link.v1.FieldMatch
-	207, // 246: lgtm.link.v1.RunActionRequest.inputs:type_name -> lgtm.link.v1.RunActionRequest.InputsEntry
-	226, // 247: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
-	137, // 248: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
-	138, // 249: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
-	139, // 250: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
-	226, // 251: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
-	226, // 252: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
-	143, // 253: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
-	144, // 254: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
-	145, // 255: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
-	24,  // 256: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
-	227, // 257: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
-	228, // 258: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
-	151, // 259: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
-	229, // 260: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
-	25,  // 261: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
-	214, // 262: lgtm.link.v1.AskOwnerRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	4,   // 263: lgtm.link.v1.AskOwnerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	215, // 264: lgtm.link.v1.AskOwnerRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	162, // 265: lgtm.link.v1.ReadPromotedChatResult.messages:type_name -> lgtm.link.v1.PromotedChatMessage
-	26,  // 266: lgtm.link.v1.PromotedChatMessage.author:type_name -> lgtm.link.v1.PromotedChatAuthor
-	230, // 267: lgtm.link.v1.RepairCheckoutResult.assignment:type_name -> lgtm.link.v1.CheckoutRecovery
-	231, // 268: lgtm.link.v1.ReadImportExtrasResult.extras:type_name -> lgtm.v1.ImportExtras
-	232, // 269: lgtm.link.v1.ReadImportExtrasResult.inventory:type_name -> lgtm.v1.RepositoryInventory
-	212, // 270: lgtm.link.v1.ReadImportExtrasResult.preview_failure:type_name -> lgtm.v1.ImportPreviewFailure
-	194, // 271: lgtm.link.v1.ReadImportExtrasResult.remaining:type_name -> lgtm.link.v1.ImportRemainder
-	171, // 272: lgtm.link.v1.RecordUiInventoryRequest.components:type_name -> lgtm.link.v1.UiComponent
-	172, // 273: lgtm.link.v1.RecordUiInventoryRequest.screens:type_name -> lgtm.link.v1.UiScreen
-	173, // 274: lgtm.link.v1.UiScreen.agreed_states:type_name -> lgtm.link.v1.UiAgreedState
-	174, // 275: lgtm.link.v1.RecordUiInventoryResult.items:type_name -> lgtm.link.v1.UiItem
-	233, // 276: lgtm.link.v1.CaptureUiPageRequest.script:type_name -> lgtm.link.v1.UiPageScript
-	178, // 277: lgtm.link.v1.CaptureUiPageResult.instances:type_name -> lgtm.link.v1.UiInstanceNode
-	181, // 278: lgtm.link.v1.CheckUiItemResult.entries:type_name -> lgtm.link.v1.UiReviewEntry
-	182, // 279: lgtm.link.v1.UiReviewEntry.scores:type_name -> lgtm.link.v1.UiScores
-	27,  // 280: lgtm.link.v1.UiReviewEntry.verdict:type_name -> lgtm.link.v1.UiVerdict
-	27,  // 281: lgtm.link.v1.DecideUiRegionRequest.verdict:type_name -> lgtm.link.v1.UiVerdict
-	27,  // 282: lgtm.link.v1.DecideUiRegionResult.verdict:type_name -> lgtm.link.v1.UiVerdict
-	187, // 283: lgtm.link.v1.AddUiFlowRequest.links:type_name -> lgtm.link.v1.UiFlow
-	186, // 284: lgtm.link.v1.AddUiFlowRequest.pages:type_name -> lgtm.link.v1.UiFlowPage
-	187, // 285: lgtm.link.v1.UiFlowPage.links:type_name -> lgtm.link.v1.UiFlow
-	190, // 286: lgtm.link.v1.AddUiFlowResult.links:type_name -> lgtm.link.v1.UiFlowNode
-	189, // 287: lgtm.link.v1.AddUiFlowResult.pages:type_name -> lgtm.link.v1.UiFlowPageResult
-	190, // 288: lgtm.link.v1.UiFlowPageResult.links:type_name -> lgtm.link.v1.UiFlowNode
-	164, // 289: lgtm.link.v1.FinishImportRequest.retrospective:type_name -> lgtm.link.v1.SubmitSessionReportRequest
-	234, // 290: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
-	194, // 291: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
-	235, // 292: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
-	235, // 293: lgtm.link.v1.ImportRemainder.unaffected_cells:type_name -> lgtm.v1.ImportExtraChoice
-	204, // 294: lgtm.link.v1.ProposeStarterRequest.files:type_name -> lgtm.link.v1.StarterFile
-	236, // 295: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	296, // [296:296] is the sub-list for method output_type
-	296, // [296:296] is the sub-list for method input_type
-	296, // [296:296] is the sub-list for extension type_name
-	296, // [296:296] is the sub-list for extension extendee
-	0,   // [0:296] is the sub-list for field type_name
+	223, // 196: lgtm.link.v1.ReadTaskResult.accepted_test_failures:type_name -> lgtm.v1.AcceptedTestFailure
+	74,  // 197: lgtm.link.v1.ClaimTaskResult.task:type_name -> lgtm.link.v1.ReadTaskResult
+	216, // 198: lgtm.link.v1.ClaimTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	9,   // 199: lgtm.link.v1.FinishTaskRequest.outcome:type_name -> lgtm.link.v1.TaskOutcome
+	13,  // 200: lgtm.link.v1.FinishTaskRequest.verdict:type_name -> lgtm.link.v1.ReviewVerdict
+	14,  // 201: lgtm.link.v1.FinishTaskRequest.flags:type_name -> lgtm.link.v1.LedgerFlag
+	96,  // 202: lgtm.link.v1.FinishTaskRequest.findings:type_name -> lgtm.link.v1.Finding
+	8,   // 203: lgtm.link.v1.FinishTaskResult.state:type_name -> lgtm.link.v1.TaskState
+	10,  // 204: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
+	210, // 205: lgtm.link.v1.PostRequest.continuations:type_name -> lgtm.v1.ModelContinuationBinding
+	210, // 206: lgtm.link.v1.PostRequest.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	224, // 207: lgtm.link.v1.PostResult.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
+	83,  // 208: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
+	10,  // 209: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
+	218, // 210: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
+	210, // 211: lgtm.link.v1.PostView.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	224, // 212: lgtm.link.v1.PostView.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
+	225, // 213: lgtm.link.v1.PostView.status:type_name -> lgtm.v1.PostStatus
+	85,  // 214: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
+	86,  // 215: lgtm.link.v1.StatementSpec.scope:type_name -> lgtm.link.v1.StatementScope
+	87,  // 216: lgtm.link.v1.StatementScope.cells:type_name -> lgtm.link.v1.StatementCell
+	226, // 217: lgtm.link.v1.StatementCell.part:type_name -> lgtm.v1.ImportPart
+	15,  // 218: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
+	16,  // 219: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
+	94,  // 220: lgtm.link.v1.CloseReviewRoundRequest.repeats:type_name -> lgtm.link.v1.FindingGroup
+	17,  // 221: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
+	97,  // 222: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
+	18,  // 223: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
+	213, // 224: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	4,   // 225: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	214, // 226: lgtm.link.v1.StartProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	216, // 227: lgtm.link.v1.StartProjectResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	102, // 228: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
+	5,   // 229: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
+	20,  // 230: lgtm.link.v1.ProjectSummary.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	5,   // 231: lgtm.link.v1.ReadProjectResult.lead_state:type_name -> lgtm.link.v1.WorkerState
+	20,  // 232: lgtm.link.v1.ReadProjectResult.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	48,  // 233: lgtm.link.v1.ReadProjectResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	210, // 234: lgtm.link.v1.MessageProjectRequest.continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	0,   // 235: lgtm.link.v1.MessageProjectResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	19,  // 236: lgtm.link.v1.MergeProjectResult.outcome:type_name -> lgtm.link.v1.MergeProjectOutcome
+	119, // 237: lgtm.link.v1.ListPlanResult.lines:type_name -> lgtm.link.v1.PlanLine
+	21,  // 238: lgtm.link.v1.PlanLine.state:type_name -> lgtm.link.v1.PlanGoalState
+	21,  // 239: lgtm.link.v1.SetPlanGoalRequest.state:type_name -> lgtm.link.v1.PlanGoalState
+	126, // 240: lgtm.link.v1.RecordMocksRequest.screens:type_name -> lgtm.link.v1.MockScreenRecord
+	128, // 241: lgtm.link.v1.RecordMocksRequest.components:type_name -> lgtm.link.v1.MockComponentRecord
+	129, // 242: lgtm.link.v1.RecordMocksRequest.fields:type_name -> lgtm.link.v1.MockFieldRecord
+	125, // 243: lgtm.link.v1.RecordMocksRequest.omitted_states:type_name -> lgtm.link.v1.MockOmittedState
+	22,  // 244: lgtm.link.v1.MockScreenRecord.kind:type_name -> lgtm.link.v1.ScreenKind
+	127, // 245: lgtm.link.v1.MockScreenRecord.states:type_name -> lgtm.link.v1.MockStateRecord
+	23,  // 246: lgtm.link.v1.MockFieldRecord.match:type_name -> lgtm.link.v1.FieldMatch
+	207, // 247: lgtm.link.v1.RunActionRequest.inputs:type_name -> lgtm.link.v1.RunActionRequest.InputsEntry
+	227, // 248: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
+	137, // 249: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
+	138, // 250: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
+	139, // 251: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
+	227, // 252: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
+	227, // 253: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
+	143, // 254: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
+	144, // 255: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
+	145, // 256: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
+	24,  // 257: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
+	228, // 258: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
+	229, // 259: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
+	151, // 260: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
+	230, // 261: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
+	25,  // 262: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
+	214, // 263: lgtm.link.v1.AskOwnerRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	4,   // 264: lgtm.link.v1.AskOwnerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	215, // 265: lgtm.link.v1.AskOwnerRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	162, // 266: lgtm.link.v1.ReadPromotedChatResult.messages:type_name -> lgtm.link.v1.PromotedChatMessage
+	26,  // 267: lgtm.link.v1.PromotedChatMessage.author:type_name -> lgtm.link.v1.PromotedChatAuthor
+	231, // 268: lgtm.link.v1.RepairCheckoutResult.assignment:type_name -> lgtm.link.v1.CheckoutRecovery
+	232, // 269: lgtm.link.v1.ReadImportExtrasResult.extras:type_name -> lgtm.v1.ImportExtras
+	233, // 270: lgtm.link.v1.ReadImportExtrasResult.inventory:type_name -> lgtm.v1.RepositoryInventory
+	212, // 271: lgtm.link.v1.ReadImportExtrasResult.preview_failure:type_name -> lgtm.v1.ImportPreviewFailure
+	194, // 272: lgtm.link.v1.ReadImportExtrasResult.remaining:type_name -> lgtm.link.v1.ImportRemainder
+	171, // 273: lgtm.link.v1.RecordUiInventoryRequest.components:type_name -> lgtm.link.v1.UiComponent
+	172, // 274: lgtm.link.v1.RecordUiInventoryRequest.screens:type_name -> lgtm.link.v1.UiScreen
+	173, // 275: lgtm.link.v1.UiScreen.agreed_states:type_name -> lgtm.link.v1.UiAgreedState
+	174, // 276: lgtm.link.v1.RecordUiInventoryResult.items:type_name -> lgtm.link.v1.UiItem
+	234, // 277: lgtm.link.v1.CaptureUiPageRequest.script:type_name -> lgtm.link.v1.UiPageScript
+	178, // 278: lgtm.link.v1.CaptureUiPageResult.instances:type_name -> lgtm.link.v1.UiInstanceNode
+	181, // 279: lgtm.link.v1.CheckUiItemResult.entries:type_name -> lgtm.link.v1.UiReviewEntry
+	182, // 280: lgtm.link.v1.UiReviewEntry.scores:type_name -> lgtm.link.v1.UiScores
+	27,  // 281: lgtm.link.v1.UiReviewEntry.verdict:type_name -> lgtm.link.v1.UiVerdict
+	27,  // 282: lgtm.link.v1.DecideUiRegionRequest.verdict:type_name -> lgtm.link.v1.UiVerdict
+	27,  // 283: lgtm.link.v1.DecideUiRegionResult.verdict:type_name -> lgtm.link.v1.UiVerdict
+	187, // 284: lgtm.link.v1.AddUiFlowRequest.links:type_name -> lgtm.link.v1.UiFlow
+	186, // 285: lgtm.link.v1.AddUiFlowRequest.pages:type_name -> lgtm.link.v1.UiFlowPage
+	187, // 286: lgtm.link.v1.UiFlowPage.links:type_name -> lgtm.link.v1.UiFlow
+	190, // 287: lgtm.link.v1.AddUiFlowResult.links:type_name -> lgtm.link.v1.UiFlowNode
+	189, // 288: lgtm.link.v1.AddUiFlowResult.pages:type_name -> lgtm.link.v1.UiFlowPageResult
+	190, // 289: lgtm.link.v1.UiFlowPageResult.links:type_name -> lgtm.link.v1.UiFlowNode
+	164, // 290: lgtm.link.v1.FinishImportRequest.retrospective:type_name -> lgtm.link.v1.SubmitSessionReportRequest
+	235, // 291: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
+	194, // 292: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
+	236, // 293: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
+	236, // 294: lgtm.link.v1.ImportRemainder.unaffected_cells:type_name -> lgtm.v1.ImportExtraChoice
+	204, // 295: lgtm.link.v1.ProposeStarterRequest.files:type_name -> lgtm.link.v1.StarterFile
+	237, // 296: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	297, // [297:297] is the sub-list for method output_type
+	297, // [297:297] is the sub-list for method input_type
+	297, // [297:297] is the sub-list for extension type_name
+	297, // [297:297] is the sub-list for extension extendee
+	0,   // [0:297] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }

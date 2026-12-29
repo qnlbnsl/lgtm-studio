@@ -383,3 +383,32 @@ func TestSnapshotDistinguishesDeletionFromExportIgnore(t *testing.T) {
 	gitIn(t, dir, "mv", "logic.go", "moved.go")
 	check([]uint32{1}, "CHANGELOG.md", "logic.go", "moved.go")
 }
+
+func TestRecordedBaseAndProjectMergeBase(t *testing.T) {
+	t.Parallel()
+	dir, base := newRepository(t)
+	ctx := t.Context()
+	opts := Options{}
+	gitIn(t, dir, "branch", "target", base)
+	if err := RecordBase(ctx, dir, base, opts); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "change", "new")
+	gitIn(t, dir, "add", "change")
+	gitIn(t, dir, "commit", "-m", "change")
+	head := gitIn(t, dir, "rev-parse", "HEAD")
+	source, err := Snapshot(ctx, dir, head, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Remove()
+	if source.Message().GetBaseCommit() != base {
+		t.Fatal("snapshot lost its starting commit")
+	}
+	if got := MergeBase(ctx, dir, head, "target", opts); got != base {
+		t.Fatalf("merge base %q", got)
+	}
+	if got := MergeBase(ctx, dir, head, "missing", opts); got != "" {
+		t.Fatalf("missing branch gave %q", got)
+	}
+}

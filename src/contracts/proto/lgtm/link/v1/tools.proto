@@ -1289,6 +1289,8 @@ message ReadTaskResult {
   optional string scope = 12;
   // Pass this as scope_after to continue. Absent on the last page.
   optional uint32 next_scope_after = 13;
+  // Studio's comparison of this task with its starting commit.
+  repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 14;
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -1336,6 +1338,8 @@ message FinishTaskRequest {
   // True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
   // fills it, never the agent. False also when the runner cannot read the checkout.
   bool uncommitted_changes = 151;
+  // The worktree's recorded starting commit, supplied only by the runner.
+  string base_commit = 152;
 }
 
 // FinishTaskResult is the task's new state.
