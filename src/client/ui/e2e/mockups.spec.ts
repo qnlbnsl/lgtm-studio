@@ -4,7 +4,7 @@ import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@co
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { PhaseScope, WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
@@ -17,6 +17,8 @@ const repository = { id: 'mock-repo', name: 'Drawing repository', mainBranch: 'm
 const project = { id: 'mock-project', name: 'Drawing project', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id, leadAgentId: 'mock-lead' };
 const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, runnerId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const display = 'https://127.0.0.1:18443';
+// The recorded pages are at a path of the server.
+const pages = '/frames/' + 'k'.repeat(52) + '/';
 const projectDesign = '/p/' + project.id + '/design';
 const repositoryDesign = '/r/' + repository.id + '/design';
 const exact = { exact: true };
@@ -31,7 +33,7 @@ function ended(signal: AbortSignal) {
 
 const allServices = [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MockupService.typeName];
 
-function fixture(services: string[]) {
+function fixture(services: string[], importing: boolean) {
   const at = timestampFromMs(Date.now() - 3600_000);
   const screens = [
     { id: 'inbox', name: 'Inbox', kind: ScreenKind.PHONE, rev: 2, status: MockStatus.CHANGED, states: ['Empty'], updatedAt: at, comments: [
@@ -89,7 +91,7 @@ function fixture(services: string[]) {
       await ended(signal);
     });
     router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { projects: [project] } } };
+      yield { change: { case: 'all', value: { projects: [importing ? { ...project, kind: ProjectKind.IMPORT, importScopeReady: true } : project] } } };
       await ended(signal);
     });
     router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
@@ -116,7 +118,7 @@ function fixture(services: string[]) {
       watchMockups: (r, ctx) => {
         record('watchMockups', ctx, r);
         const read = () => r.repositoryId ? {
-          revision: 1, screens: [screens[0]!], uses: [{ screenId: 'inbox', projectIds: [project.id] }],
+          revision: 1, screens: [screens[0]!], components: work.components, uses: [{ screenId: 'inbox', projectIds: [project.id] }],
         } : work;
         return follow(ctx.signal, (first) => first
           ? { change: { case: 'all', value: { states: [read()] } } }
@@ -125,7 +127,7 @@ function fixture(services: string[]) {
       openMockFrame: (r, ctx) => {
         record('openMockFrame', ctx, r);
         const rev = r.rev ?? 'latest-' + (r.repositoryId ? 1 : work.revision);
-        return { frame: { id: String(calls.length), url: display + '/' + [r.screenId || r.componentId, rev, r.state ?? 'default'].join('/') } };
+        return { frame: { id: String(calls.length), url: pages + [r.screenId || r.componentId, rev, r.state ?? 'default'].join('/') } };
       },
       releaseMockFrame: (r, ctx) => { record('releaseMockFrame', ctx, r); return {}; },
       markMockChangesSeen: (r, ctx) => { record('markMockChangesSeen', ctx, r); change.seen = true; changed(); return {}; },
@@ -164,21 +166,22 @@ function fixture(services: string[]) {
   };
 }
 
-const check = test.extend<{ services: string[]; site: { origin: string; peer: ReturnType<typeof fixture> } }>({
+const check = test.extend<{ services: string[]; importing: boolean; site: { origin: string; server: string; peer: ReturnType<typeof fixture> } }>({
   services: [allServices, { option: true }],
-  site: async ({ page, website, services }, use) => {
+  importing: [false, { option: true }],
+  site: async ({ page, website, services, importing }, use) => {
     const web = await serveWebsite(website);
-    const peer = fixture(services);
+    const peer = fixture(services, importing);
     try {
       const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: peer.routes });
       try {
         await page.route('**/*', (route) => {
           const url = new URL(route.request().url());
-          if (url.origin === display) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1><button onclick="this.textContent=42">Try</button>' });
+          if (url.origin === display || url.origin === server.origin && url.pathname.startsWith(pages)) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1><button onclick="this.textContent=42">Try</button>' });
           return url.origin === server.origin || url.origin === web.origin ? route.continue() : route.abort();
         });
         await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
-        await use({ origin: web.origin, peer });
+        await use({ origin: web.origin, server: server.origin, peer });
       } finally { await server.stop(); }
     } finally { await web.stop(); }
   },
@@ -203,15 +206,15 @@ check('mockups open on demand with states, revisions, components and field filte
   await expect(page.getByRole('link', { name: 'src/Filter.tsx' })).toHaveAttribute('href', '#/p/' + project.id + '/files?f=src%2FFilter.tsx');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveCSS('width', '1180px');
   await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
-  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/latest-2/Empty');
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', site.server + pages + 'inbox/latest-2/Empty');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('sandbox', 'allow-scripts allow-popups allow-forms');
   await page.getByRole('link', { name: 'Next screen', ...exact }).click();
-  await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', display + '/settings/latest-2/default');
+  await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', site.server + pages + 'settings/latest-2/default');
 
   await nav(page).getByRole('link', { name: /^Changes/ }).click();
   await page.getByRole('button', { name: 'Compare', ...exact }).click();
-  await expect(page.locator('iframe[src="' + display + '/inbox/1/default"]')).toBeVisible();
-  await expect(page.locator('iframe[src="' + display + '/inbox/2/default"]')).toBeVisible();
+  await expect(page.locator('iframe[src="' + site.server + pages + 'inbox/1/default"]')).toBeVisible();
+  await expect(page.locator('iframe[src="' + site.server + pages + 'inbox/2/default"]')).toBeVisible();
   await page.getByRole('button', { name: 'Mark seen', ...exact }).click();
   await expect(page.getByRole('button', { name: 'Mark seen', ...exact })).toHaveCount(0);
   const seen = site.peer.callsOf('markMockChangesSeen')[0];
@@ -239,15 +242,15 @@ check('open screen previews follow a new design with unchanged screen revisions'
   const inbox = page.getByRole('row').filter({ hasText: 'Inbox' });
   const preview = page.locator('iframe[title="Inbox preview"]');
   await inbox.getByRole('button', { name: 'Inbox preview', ...exact }).click();
-  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-2/default');
+  await expect(preview).toHaveAttribute('src', site.server + pages + 'inbox/latest-2/default');
   site.peer.setDesign({ revision: 3 });
-  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-3/default');
+  await expect(preview).toHaveAttribute('src', site.server + pages + 'inbox/latest-3/default');
 
   await inbox.getByRole('link', { name: 'Inbox', ...exact }).click();
   await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
-  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-3/Empty');
+  await expect(preview).toHaveAttribute('src', site.server + pages + 'inbox/latest-3/Empty');
   site.peer.setDesign({ revision: 4 });
-  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-4/Empty');
+  await expect(preview).toHaveAttribute('src', site.server + pages + 'inbox/latest-4/Empty');
   await expect(page.getByText('Revision 2', exact).first()).toBeVisible();
 });
 
@@ -384,8 +387,8 @@ check.describe('on a server that offers mockups without previews or maps', () =>
     await expect(reply).toContainText('Added the filter.');
     await expect(reply).toContainText('Revision 2');
     await reply.getByRole('button', { name: 'Compare', ...exact }).click();
-    await expect(reply.locator('iframe[src="' + display + '/inbox/1/default"]')).toBeVisible();
-    await expect(reply.locator('iframe[src="' + display + '/inbox/2/default"]')).toBeVisible();
+    await expect(reply.locator('iframe[src="' + site.server + pages + 'inbox/1/default"]')).toBeVisible();
+    await expect(reply.locator('iframe[src="' + site.server + pages + 'inbox/2/default"]')).toBeVisible();
   });
 });
 
@@ -411,6 +414,57 @@ check('the repository shows projects changing a screen and the recorded design f
   await expect(editor).toHaveAttribute('src', display + '/editor');
   await expect(editor).toHaveAttribute('sandbox', /allow-same-origin/);
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
+});
+
+check('the repository lists the recorded components with their previews', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + repositoryDesign);
+  const components = nav(page).getByRole('link', { name: /^Components/ });
+  await expect(components).toHaveText('Components1');
+  await expect(nav(page).getByRole('link', { name: /^(Changes|Data)/ })).toHaveCount(0);
+  await components.click();
+  await expect(page).toHaveURL(new RegExp(repositoryDesign + '/components$'));
+  await expect(components).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('row').filter({ hasText: 'Filter button' })).toContainText('Inbox');
+  await page.getByRole('button', { name: 'Filter button preview', ...exact }).click();
+  await expect(page.frameLocator('iframe[title="Filter button preview"]').getByRole('heading')).toHaveText('Recorded frame');
+  // The components of the design file keep their own address.
+  await page.goto(site.origin + '/#' + repositoryDesign + '/components/controls');
+  await expect(nav(page).getByRole('link', { name: 'Design file', ...exact })).toHaveAttribute('aria-current', 'page');
+});
+
+check('a design editor whose display port is out of reach says so and can be tried again', async ({ page, site }) => {
+  let reachable = false;
+  await page.route(display + '/**', (route) => reachable ? route.fallback() : route.abort('connectionrefused'));
+  await page.goto(site.origin + '/#' + repositoryDesign + '/file');
+  await page.getByRole('button', { name: 'Create design file', ...exact }).click();
+  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText('The frame is unavailable.');
+  await expect(dialog.locator('iframe')).toHaveCount(0);
+  await expect.poll(() => site.peer.callsOf('releaseMockFrame').length).toBe(1);
+  reachable = true;
+  await dialog.getByRole('alert').getByRole('button').click();
+  await expect(dialog.locator('iframe')).toHaveAttribute('src', display + '/editor');
+});
+
+check.describe('an import project', () => {
+  check.use({ importing: true });
+
+  check('shows Design once it has recorded a screen', async ({ page, site }) => {
+    const design = page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: 'Design', ...exact });
+    site.peer.setDesign({ revision: 0, screens: [] });
+    await page.goto(site.origin + '/#/p/' + project.id + '/questions');
+    await expect(page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: 'Map', ...exact })).toBeVisible();
+    await expect.poll(() => site.peer.callsOf('watchMockups').length).toBeGreaterThan(0);
+    await expect(design).toHaveCount(0);
+    site.peer.setDesign({ revision: 3, screens: [{ id: 'inbox', name: 'Inbox', kind: ScreenKind.PHONE, rev: 2, status: MockStatus.DRAFT, states: ['Empty'], updatedAt: timestampFromMs(Date.now()), comments: [] }] });
+    await design.click();
+    await expect(design).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: 'Inbox preview', ...exact }).click();
+    await expect(page.frameLocator('iframe[title="Inbox preview"]').getByRole('heading')).toHaveText('Recorded frame');
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: 'Map', ...exact }).click();
+    await expect(design).not.toHaveAttribute('aria-current', 'page');
+  });
 });
 
 check('the design editor closes on a change of address, and the bell takes the next click', async ({ page, site }) => {

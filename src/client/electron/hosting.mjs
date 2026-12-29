@@ -40,8 +40,15 @@ async function bundle(resources, name) {
 
 // The routes that a Studio server answers itself. Every other path is a file of the packaged interface.
 const publicPath = path => path === '/healthz' || /^\/install\/[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(path);
-export const servicePath = path => publicPath(path) || path === '/mcp' || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
+// A recorded page has its key in the path. A path that leaves the page is none of the server's.
+const framePath = path => /^\/frames\/[a-z2-7]{52}\/(?!(.*\/)?(\.|%2e){1,2}(\/|$))/i.test(path);
+export const servicePath = path => publicPath(path) || framePath(path) || path === '/mcp' || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
   /^\/github\/app\/(created|installed|authorized)$/.test(path);
+
+/** Every answer below /frames/, also a refusal, keeps the page out of the website's origin. */
+export function isolateFrame(req, res) {
+  if (/^\/frames(\/|\?|$)/.test(req.url)) res.setHeader('content-security-policy', 'sandbox allow-scripts allow-popups allow-forms');
+}
 
 /**
  * The folder of the packaged interface. Without one, a checkout opens the address of a development
@@ -152,14 +159,15 @@ async function website(root, backend, authorize, path, req, res) {
     if (res.destroyed) return;
   }
 
-  if (publicRoute || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
+  const frame = framePath(path);
+  if (publicRoute || frame || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
       /^\/github\/app\/(created|installed|authorized)$/.test(path)) {
     const headers = endToEnd(req.headers);
     for (const key of Object.keys(headers)) {
-      if (key === 'forwarded' || key.startsWith('x-forwarded-')) delete headers[key];
+      if (key === 'forwarded' || key.startsWith('x-forwarded-') || frame && key === 'cookie') delete headers[key];
     }
     const forward = deadline => upstream(backend, res, req.url, { ...headers, ...forwarded }, req, deadline);
-    const reply = await (authorize ? authorize({ path, headers, method: req.method }, forward) : forward());
+    const reply = await (authorize && !frame ? authorize({ path, headers, method: req.method }, forward) : forward());
     if (!reply) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
     res.writeHead(reply.statusCode, endToEnd(reply.headers));
     res.flushHeaders();
@@ -226,6 +234,7 @@ async function voice(backend, authorize, url, req, browser, head) {
 
 async function listen(port, serverPort, handle, upgrade) {
   const server = createServer((req, res) => {
+    isolateFrame(req, res);
     if (req.headersDistinct.host?.length !== 1 || req.headers.host !== host) return res.writeHead(421).end();
     // A request cannot nominate Origin, Cookie or other credentials for removal by the proxy.
     const options = req.headers.connection?.split(',') ?? [];

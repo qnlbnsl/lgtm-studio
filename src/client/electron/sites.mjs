@@ -116,7 +116,14 @@ export async function openServer(address, { session, dialog, macMedia, root, cur
   return site;
 }
 
-/** True for an address of a site's own origin. */
-export const matches = url => address => URL.parse(address)?.origin === url.origin;
+/**
+ * True for an address of a site's own origin. A page of an agent below /frames/ shares the address
+ * of the site and is no part of it, so it never opens in a window of Studio.
+ */
+export const matches = url => address => {
+  const target = URL.parse(address);
+  if (target?.origin !== url.origin) return false;
+  try { return !/\/frames(\/|$)/.test(decodeURIComponent(target.pathname)); } catch { return false; }
+};
 
 export const choiceFile = userData => join(userData, 'studio.json');

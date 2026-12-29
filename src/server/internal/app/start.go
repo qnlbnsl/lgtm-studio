@@ -736,7 +736,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetTests(testService)
 	projectService.SetMergeTests(testService)
 	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines.
-	// Each shows in a frame on a display port of its own.
+	// Each shows in a frame on a display port of its own. The recorded pages of mockups take none.
 	displays := display.New(display.Options{
 		Sessions: sessions, Follower: follower,
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
@@ -1238,6 +1238,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if installer != nil {
 		handler = installer.Wrap(handler)
 	}
+	// The recorded pages stand in front of every gate, so that each answer below their path carries
+	// their sandbox. A frame's key is its pass, and the frame ends with the session that opened it.
+	handler = displays.Pages(handler)
 
 	// The last probe comes immediately before the listener opens.
 	if err := st.probe(); err != nil {

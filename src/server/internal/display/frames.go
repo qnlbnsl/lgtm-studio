@@ -1,7 +1,9 @@
-// Package display serves frames on the server's display ports, stage 2, part 9, sprint G. A frame
-// is an address at which the website shows a page that an agent or a running product made. Each
-// open frame has a display port of its own, so the page never shares the website's origin. The key
-// in the frame's address is its only pass, and the page never receives the owner's session.
+// Package display serves frames, stage 2, part 9, sprint G. A frame is an address at which the
+// website shows a page that an agent or a running product made. A running product and the design
+// editor need an origin of their own, so each of their frames has a display port. A recorded page
+// needs none: the server's own listener serves it below /frames/ (Pages), and its sandbox keeps it
+// out of the website's origin. The key in the frame's address is its only pass, and the page never
+// receives the owner's session.
 package display
 
 import (
@@ -105,16 +107,20 @@ type Spec struct {
 	// Handler answers every request that carries the frame's key or cookie. The listener has
 	// removed the website's cookies and the frame's key from the request.
 	Handler http.Handler
-	// KeyInPath puts the frame's key in a path prefix of its address, /lgtm-frame/<key>/. A
-	// sandboxed page without an origin of its own sends no cookie, so its relative assets carry the
-	// key in their path instead.
+	// KeyInPath puts the frame's key in the path of its address. A sandboxed page without an origin
+	// of its own sends no cookie, so its relative assets carry the key in their path instead. Such a
+	// frame is served by Pages at /frames/<key>/ and takes no display port. A frame of the review
+	// browser is the exception: it is at /lgtm-frame/<key>/ on a display port.
 	KeyInPath bool
 }
 
 // Frame is an open frame as the website receives it.
 type Frame struct {
-	ID        string
-	URL       string
+	ID string
+	// URL is the whole address of a frame on a display port, or the path of a frame that Pages
+	// serves, which holds at every address of the server.
+	URL string
+	// Port is the display port, or 0 without one.
 	Port      int
 	ExpiresAt time.Time
 }
@@ -148,6 +154,8 @@ type frame struct {
 	secure bool
 	// keyInPath is true when the frame's address carries its key in a path prefix.
 	keyInPath bool
+	// onPages is true when Pages serves the frame, so that it has no server and no slot.
+	onPages bool
 	// slot is the configured port that the frame holds.
 	slot int
 
@@ -213,11 +221,14 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview) {
 		return Frame{}, errors.New("A frame needs a handler and a kind.")
 	}
-	if len(l.options.Ports) == 0 {
+	onPages := spec.KeyInPath && !spec.Internal
+	if len(l.options.Ports) == 0 && !onPages {
 		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
 	scheme, host, plain := "http", "", false
-	if host, plain = l.pageHost(ctx); !plain {
+	if onPages {
+		// The website knows the address at which it reaches the server.
+	} else if host, plain = l.pageHost(ctx); !plain {
 		var err error
 		if loopback, ok := l.loopbackPageHost(ctx); ok {
 			scheme, host = "https", loopback
@@ -235,13 +246,17 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
-		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath,
+		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath, onPages: onPages,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	listener, slot, index, err := l.takePort()
+	take := l.takePort
+	if onPages {
+		take = func() (net.Listener, int, int, error) { return nil, 0, 0, l.admit() }
+	}
+	listener, slot, index, err := take()
 	for err != nil {
 		l.mu.Unlock()
 		reclaimed := l.reclaim()
@@ -249,7 +264,14 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		if !reclaimed {
 			return Frame{}, err
 		}
-		listener, slot, index, err = l.takePort()
+		listener, slot, index, err = take()
+	}
+	life, cancel := context.WithCancel(context.Background())
+	f.life, f.cancel, f.session = life, cancel, verifier
+	if onPages {
+		l.frames[id] = f
+		f.address = pagesPrefix + f.key + "/"
+		return Frame{ID: id, URL: f.address, ExpiresAt: f.deadline}, nil
 	}
 	f.slot = slot
 	f.port = listener.Addr().(*net.TCPAddr).Port
@@ -258,8 +280,6 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		published = l.options.PlainPorts[index]
 	}
 	f.origin = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(published))
-	life, cancel := context.WithCancel(context.Background())
-	f.life, f.cancel, f.session = life, cancel, verifier
 	f.server = &http.Server{
 		BaseContext:       func(net.Listener) context.Context { return life },
 		Handler:           l.serveFrame(f),
@@ -278,11 +298,10 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	return Frame{ID: id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, nil
 }
 
-// takePort opens the first free display port and returns its slot and its index among the
-// configured ports. The caller holds the lock.
-func (l *Listener) takePort() (net.Listener, int, int, error) {
+// admit refuses a frame above the limit of open frames. The caller holds the lock.
+func (l *Listener) admit() error {
 	if l.closed {
-		return nil, 0, 0, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
+		return connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
 	used := 0
 	for _, f := range l.frames {
@@ -291,7 +310,16 @@ func (l *Listener) takePort() (net.Listener, int, int, error) {
 		}
 	}
 	if used >= MaxFrames {
-		return nil, 0, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+		return connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+	}
+	return nil
+}
+
+// takePort opens the first free display port and returns its slot and its index among the
+// configured ports. The caller holds the lock.
+func (l *Listener) takePort() (net.Listener, int, int, error) {
+	if err := l.admit(); err != nil {
+		return nil, 0, 0, err
 	}
 	for i, port := range l.options.Ports {
 		// A port 0 is a free port of the system, so each of them is its own slot.
@@ -504,7 +532,7 @@ func (l *Listener) Owner(id string) (string, bool) {
 	return f.owner, true
 }
 
-// end closes a frame's port. It reports whether this call ended it.
+// end closes a frame and its port. It reports whether this call ended it.
 func (l *Listener) end(f *frame) bool {
 	return l.endWhen(f, func(*frame) bool { return true })
 }
@@ -520,10 +548,14 @@ func (l *Listener) endWhen(f *frame, due func(*frame) bool) bool {
 	f.ended = true
 	f.cancel()
 	f.mu.Unlock()
-	_ = f.server.Close()
+	if !f.onPages {
+		_ = f.server.Close()
+	}
 	l.mu.Lock()
 	delete(l.frames, f.id)
-	delete(l.busy, f.slot)
+	if !f.onPages {
+		delete(l.busy, f.slot)
+	}
 	l.mu.Unlock()
 	return true
 }
@@ -601,9 +633,12 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 	f.mu.Unlock()
 }
 
+// pageSandbox gives a recorded page an opaque origin, also in a tab of its own.
+const pageSandbox = "sandbox allow-scripts allow-popups allow-forms"
+
 const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
-	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups allow-forms"
+	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; " + pageSandbox
 
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.
@@ -639,12 +674,11 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 		}
 		w.Header().Set("Content-Type", media)
 		// Sandboxed modules, stylesheets and fonts are fetched from an
-		// opaque origin. Keep the frame keyed and omit credentials.
+		// opaque origin. A proxy can replace the Origin of a request, so the
+		// answer does not depend on it. The key in the address is the pass,
+		// and a wildcard never carries credentials.
 		if ext := path.Ext(name); ext != ".html" && ext != ".htm" {
-			w.Header().Add("Vary", "Origin")
-			if r.Header.Get("Origin") == "null" {
-				w.Header().Set("Access-Control-Allow-Origin", "null")
-			}
+			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		w.Header().Set("Content-Security-Policy", mockPagePolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
