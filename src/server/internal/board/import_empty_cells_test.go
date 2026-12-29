@@ -165,7 +165,7 @@ func testImportWithAnEmptyInterfaceCell(t *testing.T, f *fixture) {
 		progress := func() *web.GetImportProgressResponse {
 			t.Helper()
 			out := new(web.GetImportProgressResponse)
-			if err := importProgressFor(ctx, tx, "p1", extras, out); err != nil {
+			if err := importProgressFor(ctx, tx, "p1", extras, out, true); err != nil {
 				t.Fatal(err)
 			}
 			return out
@@ -491,7 +491,7 @@ func testEmptyCellContradictsTheRecords(t *testing.T, f *fixture) {
 		remaining := func() []*web.ImportExtraChoice {
 			t.Helper()
 			var out web.GetImportProgressResponse
-			if err := uiMeasures(ctx, tx, "p1", selected, &out, "", nil); err != nil {
+			if err := uiMeasures(ctx, tx, "p1", selected, &out, "", nil, true); err != nil {
 				t.Fatal(err)
 			}
 			return remainingCells(selected, &out)

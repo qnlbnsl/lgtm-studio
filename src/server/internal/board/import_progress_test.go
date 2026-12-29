@@ -572,7 +572,14 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 			{Component: "web/later", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
 		}}
 		var out webv1.GetImportProgressResponse
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
+			t.Fatal("a valid check waits for the registered drawing", &out)
+		}
+		out.Reset()
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, true); err != nil {
 			t.Fatal(err)
 		}
 		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Total != 1 || out.ComponentsVerified.Count != 0 {
@@ -648,17 +655,32 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		var out webv1.GetImportProgressResponse
 		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
 			t.Fatal("replacement kept progress credit", &out)
 		}
+		// The shown count follows the checks that are valid now, in the drawing as it is.
+		for _, valid := range []uint32{0, 1} {
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=$1", valid); err != nil {
+				return err
+			}
+			for _, final := range []bool{false, true} {
+				out.Reset()
+				if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, final); err != nil {
+					return err
+				}
+				if done := valid == 1 && !final; (out.ScreensVerified.Count == 1) != done || (len(remainingCells(extras, &out)) == 0) != done {
+					t.Fatal("the shown count and the final count", valid, final, &out)
+				}
+			}
+		}
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
 			return err
 		}
 		out.Reset()
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensVerified.Count != 1 {
