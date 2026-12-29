@@ -359,6 +359,16 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3,
 		teamLead.ID, p.ID, number, teamName, sprint.ID); err != nil {
 		return err
 	}
+	if p.Import && len(previous) > 0 {
+		// The declared states follow the sprint, with their checks, captures and links. They name a team
+		// and no sprint, so a team that still holds another sprint keeps all of its states.
+		if _, err := tx.Exec(ctx, `
+UPDATE ui_items SET inventory_team = $1 WHERE inventory_team = ANY($2)
+    AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = ui_items.inventory_team AND cardinality(t.sprint_ids) > 0)`,
+			teamLead.ID, previous); err != nil {
+			return err
+		}
+	}
 	// The new team takes the default need-to-know of the service's settings. Stage 2, part 9.
 	if err := b.keepNeedToKnow(ctx, tx, p.ID, teamLead.ID); err != nil {
 		return err

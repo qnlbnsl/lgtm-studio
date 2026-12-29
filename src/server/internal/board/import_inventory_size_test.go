@@ -186,7 +186,7 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids []string, inventory string) {
 	t.Helper()
 	start, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,agreed_states text DEFAULT '');
+	if _, err := tx.Exec(ctx, progressItems+`
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
  UPDATE projects SET import_start_commit='`+start+`' WHERE id='p1'`); err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 			commit = refreshed
 		}
 		for _, state := range states {
-			if _, err := tx.Exec(ctx, "INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state,source_commit,screen_ids) VALUES('r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
+			if _, err := tx.Exec(ctx, "INSERT INTO ui_items(item_key,repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state,source_commit,screen_ids) VALUES($1 || $2,'r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -231,7 +231,7 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 	if err := review.Bind(ctx, tx, "interface-reviewer"); err != nil {
 		t.Fatal(err)
 	}
-	text, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
+	text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,9 +249,13 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 	if strings.Count(text, start) != 1 || strings.Count(text, refreshed) != 1 {
 		t.Fatal("the inventory repeats its commits")
 	}
-	if other, err := ReviewedInterface(ctx, tx, "p1", "someone-else"); err != nil || other != "" {
+	if len(results) != len(ids)*len(states) {
+		t.Fatal("a state has no result", len(results))
+	}
+	if other, more, err := ReviewedInterface(ctx, tx, "p1", "someone-else"); err != nil || other != "" || len(more) != 0 {
 		t.Fatal("an agent without this review read its inventory", err)
 	}
+	testReviewedResults(t, ctx, tx, inventory)
 	// A small inventory stands in the brief itself.
 	if _, err := tx.Exec(ctx, "DELETE FROM import_reviews; DELETE FROM ui_items WHERE screen_ids<>'"+ids[0]+"'"); err != nil {
 		t.Fatal(err)
@@ -259,9 +263,72 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(review.Brief, "kind interface") || !strings.Contains(review.Brief, states[5]) {
+	if strings.Contains(review.Brief, "longer than this brief") || !strings.Contains(review.Brief, states[5]) {
 		t.Fatal("a small inventory is not in the brief")
 	}
+}
+
+// The reviewer of 1,006 states reads what Studio found for each of them. An accepted review stays
+// bound to the declaration alone.
+func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, inventory string) {
+	t.Helper()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 1006 - 396 {
+		exec(`INSERT INTO ui_items(item_key,repository_id,cell,source_path,component_name,route,state) VALUES($1,'r1','apps/web','apps/web/src/kit.tsx',$1,'','Default')`, fmt.Sprintf("part-%d", i))
+	}
+	declared, err := reviewUIInventory(ctx, tx, "p1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every state but one is drawn. The others have a check, and three of those did not pass.
+	exec("UPDATE ui_items SET node_id='1:2',snapshot='saved',capture=$1,checked=true,valid_digest=$1,placement_ok=true,interaction_ok=true,visual_ok=true WHERE item_key<>'part-0'", []byte("x"))
+	exec("UPDATE ui_items SET checked=false WHERE item_key='part-1'")
+	exec("UPDATE ui_items SET valid_digest=NULL WHERE item_key='part-2'")
+	exec("UPDATE ui_items SET interaction_ok=false,link_checks=$1 WHERE item_key='part-3'", []byte(`[{"hash":"one"},{"problem":"Link \"Save\" landed on \"/old\"."}]`))
+	exec("UPDATE ui_items SET visual_ok=false WHERE item_key IN ('part-4','part-1')")
+	exec("UPDATE ui_items SET placement_ok=false,placement_problem='The label moved.' WHERE item_key='part-5'")
+	exec("INSERT INTO ui_evidence VALUES('r1','a','defect',$1),('r1','b','review',''),('r1','c','false_positive','Only the font smoothing differs.')", "The border is missing. "+strings.Repeat("x", 1000))
+	exec("INSERT INTO ui_regions VALUES('r1','part-4','a'),('r1','part-4','b'),('r1','part-6','c'),('r1','part-1','a')")
+
+	if again, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || again != declared {
+		t.Fatal("a check changed the text that an accepted review is bound to", err)
+	}
+	review, err := PrepareImportReview(ctx, tx, lead, builder1)
+	if err != nil {
+		t.Fatal("the reviewer cannot start", err)
+	}
+	if len(review.Brief) > reviewBriefBytes {
+		t.Fatal("the brief is too long", len(review.Brief))
+	}
+	for _, want := range []string{inventory, "with 1006 states", "1005 are drawn, 1003 have a check of the current drawing, 1000 passed, 1 have open picture differences and 1 have link problems",
+		"kind interface", "evidence for matching frames and prototype links", "The border is missing.", `\"Save\" landed`, "The label moved."} {
+		if !strings.Contains(review.Brief, want) {
+			t.Error("the brief lacks", want)
+		}
+	}
+	text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
+	if err != nil || len(results) != 1006 {
+		t.Fatal(len(results), err)
+	}
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.Brief, digest) {
+		t.Fatal("the brief is not bound to the declaration")
+	}
+	whole := strings.Join(results, "") + "\n"
+	for _, want := range []string{`"part-0" "Default" not drawn`, `"part-1" "Default" drawn, without a check of the current drawing`, `"part-2" "Default" drawn, without a check of the current drawing`,
+		`"part-3" "Default" not passed: link problem "Link \"Save\" landed on \"/old\"."`, `"part-5" "Default" not passed: different frame or component placement "The label moved."`, `"part-6" "Default" passed`} {
+		if !strings.Contains(whole, want+"\n") {
+			t.Error("the results lack", want)
+		}
+	}
+	if !strings.Contains(whole, `"part-4" "Default" not passed: open picture differences: 1 confirmed as a defect "The border is missing. `) || !strings.Contains(whole, "open picture differences: 1 undecided\n") {
+		t.Error("the results lack the picture differences")
+	}
+	exec("DELETE FROM ui_items WHERE component_name<>''")
 }
 
 func TestScreenInventoryByteBudget(t *testing.T) {

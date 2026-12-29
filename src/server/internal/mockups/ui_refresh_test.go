@@ -272,6 +272,17 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		if got := read("first", ""); got.GetFragment() != "" {
 			t.Fatal("another agent read the inventory of a review", got)
 		}
+		// The same record holds what Studio's own check found, with the stored reasons.
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:3',snapshot='saved',capture=$1,checked=true,valid_digest=$1,placement_ok=true,link_checks=$2 WHERE route='/'", []byte("{}"), []byte(`[{"problem":"The link is dead."}]`)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,reason,scores,browser_crop,design_crop) SELECT 'repo','hash','defect','The border is missing.','{}',capture,capture FROM ui_items WHERE route='/';
+ INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash) SELECT 'repo',item_key,'button',0,0,1,2,'hash' FROM ui_items WHERE route='/'`); err != nil {
+			return err
+		}
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `"/" "Ready" not passed: link problem "The link is dead."; open picture differences: 1 confirmed as a defect "The border is missing."`) || !strings.Contains(got, `"/new" "Ready" not drawn`) {
+			t.Fatal("the reviewer cannot read the results of the checks", got)
+		}
 		var left int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE inventory_project='import'").Scan(&left); err != nil || left != 3 {
 			t.Fatal("a removed component or route still counts", left, err)
@@ -317,10 +328,18 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		}
 		whole, page := "", read("check", "")
 		for page.NextCursor != nil {
+			if len(page.Fragment) > recordPageBytes {
+				t.Fatal("a page is too long", len(page.Fragment))
+			}
 			whole, page = whole+page.Fragment, read("check", *page.NextCursor)
+			// A check that ends between two pages does not send the reviewer back to the start.
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=NOT checked"); err != nil {
+				return err
+			}
 		}
-		if whole += page.Fragment; strings.Count(whole, "State ") != 150 {
-			t.Fatal("the reviewer read an incomplete inventory", strings.Count(whole, "State "))
+		declared, results, found := strings.Cut(whole+page.Fragment, "Studio's own result")
+		if !found || strings.Count(declared, "State ") != 150 || strings.Count(results, "State ") != 150 {
+			t.Fatal("the reviewer read an incomplete inventory", strings.Count(declared, "State "), strings.Count(results, "State "))
 		}
 		cursor := read("check", "").GetNextCursor()
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || '.' WHERE inventory_project='import' AND route='/'"); err != nil {
