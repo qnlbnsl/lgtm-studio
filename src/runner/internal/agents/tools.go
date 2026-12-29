@@ -1395,7 +1395,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"rev": map[string]any{"type": "integer", "minimum": 1,
 				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
 		}, "comment_id", "text")},
-		{"record_design", object("Register a committed OpenPencil file without edits, even with Ask before every change. Only the Import lead registers the shared drawing once, after it contains all agreed states for both themes and before Verify. Team leads can register separate files. Registration binds the revision to your worktree for openpencil. To import an existing .fig archive, "+
+		{"record_design", object("Register a committed OpenPencil file without edits, even with Ask before every change. Only the Import lead registers the shared drawing once, after it contains all agreed states for both themes and before Verify. Register earlier only if a blocked or dependent team would hold up others. Register again after a correction. Team leads can register separate files. Registration binds the revision to your worktree for openpencil. To import an existing .fig archive, "+
 			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
