@@ -304,10 +304,10 @@ test('C the import under review shows a blocked review and shared screens', asyn
   importing(studio, { reviewers: [1, 2, 3, 4] });
   sprints(studio, ['done', 'verify', 'done', 'verify', 'verify']);
   // Two deliverables hold screens of the same interface path, and the server cannot split them.
-  answer(studio, { parts: [...pages(52, 52), suite(543)], delivery: 'queued', buildWork: [...buildWork, { sprintId: 'd5', component: 'apps/web', tasks: known(4, 4) }],
+  answer(studio, { parts: [...pages(52, 52), suite(543)], delivery: 'queued', buildWork: [{ ...buildWork[0]!, tasks: known(9, 9) }, buildWork[1]!, { sprintId: 'd5', component: 'apps/web', tasks: known(4, 4) }],
     reviews: [review(1, 'done'), review(2, 'running'), review(3, 'done'), review(4, 'blocked'), review(5, 'queued')], drawing: [] });
   await openImport(page, studio);
-  await expect(row(page, 2)).toHaveText(['5/9 tasks', '52/52 screens · shared', 'Reviewing', '—']);
+  await expect(row(page, 2)).toHaveText(['9/9 tasks', '52/52 screens · shared', 'Reviewing', '—']);
   await expect(row(page, 5)).toHaveText(['4/4 tasks', '52/52 screens · shared', 'Queued', '—']);
   await expect(row(page, 4).nth(2)).toHaveText('Blocked');
   await expect(page.getByRole('region', { name: 'In the drawing now' })).toHaveCount(0);
