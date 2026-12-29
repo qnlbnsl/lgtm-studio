@@ -3952,3 +3952,14 @@ When an interface is selected again after a delivery, the next delivery starts f
 After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
 The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.
 A runner that is too old for this fetch does not get it, and the delivery waits and names the reason until the runner is updated.
+
+## The design editor as a part of the desktop app
+
+This is a direction of the owner from 2026-12-29, and it is not approved for building.
+The OpenPencil editor becomes a small bundled part of the desktop app, and the server has no part in it.
+The runner holds the agent that changes the design file, and the agent can use OpenPencil's tools.
+The file is synchronized to the app, which shows each change.
+The app also handles the changes of a person.
+When both changed the same part, the app tells the agent what the person changed, and the agent tries again.
+The screens for a wrong or breaking change of a person, such as a deleted screen, are still to be designed.
+The deployment modes differ only in where the runner is: in personal mode it is on the same computer.

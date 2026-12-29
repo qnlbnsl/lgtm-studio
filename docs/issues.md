@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2828.
+The highest number in use on 2026-12-29 was 2830.
 The numbers 2814 to 2824 belong to entries that the first import wrote on the base branch.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
@@ -46,7 +46,7 @@ A new entry is added to this overview too.
 
 There is no such entry.
 
-### P1: 11 entries
+### P1: 12 entries
 
 - 2286, runner: The server ends a start after eight minutes while the client still installs tools.
 - 2528, import: Pending approvals are hard to match to the lead's messages.
@@ -59,6 +59,7 @@ There is no such entry.
 - 2730, sign in: A harness that dies during the account check is shown as an account problem.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
+- 2829, import: The design file of an import is hard to read and heavy to open.
 
 ### P2: 115 entries
 
@@ -68,7 +69,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827, 2828.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827, 2828, 2829.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -84,7 +85,7 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592, 2796.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 224 entries
+### P3: 225 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -107,7 +108,7 @@ There is no such entry.
 - Tests and actions: 1840, 1843, 1895, 1933, 1950, 1963, 1964, 1974, 1975, 1984, 2000, 2001, 2002, 2010, 2019, 2020, 2041, 2054, 2065, 2066, 2077, 2094, 2285, 2446, 2489, 2519, 2579, 2580, 2583, 2601, 2693, 2694.
 - Usage: 1960, 2703.
 - Voice: 2472.
-- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2826.
+- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2826, 2830.
 - Workflows: 1958, 1959, 2537, 2546, 2586, 2603.
 
 ### Waits for the owner: 38 entries
@@ -4588,3 +4589,31 @@ That read has its own write, which retires each proposed version that the commit
 When the application of the setup then fails or is refused, the retired proposals stay retired.
 What must hold: a setup that is not applied leaves the workflow and profile proposals as they were.
 Where: `ProposeCommit` in `src/server/internal/workflow/definitions.go` and `repositorySetup` in `src/server/internal/checkouts/import.go`.
+
+## 2829. The design file of an import is hard to read and heavy to open
+
+Priority: P1. Area: import. It waits for the owner, who is deciding the new shape of the design editor.
+Found on 2026-12-29 with the first complete import. State: open.
+The import draws every screen, every state and every component on one page, which is named "Components".
+The page named "Screens" holds only a few component instances.
+All frames stand in one row, and their names are addresses with a fingerprint.
+OpenPencil draws the links only for selected layers, so the links of this row cover each other.
+The file of the first import has about 185,000 layers and 1,181 links.
+OpenPencil needed about 80 seconds to open it, and a browser tab was reset during a later attempt.
+A trial on a copy gave each area its own page, each screen its own row with its states side by side, and readable names.
+The trial took 33 seconds and kept all links.
+A file with one area opened in about 13 seconds.
+An agent cannot do this well with the OpenPencil tools, because each call loads and saves the whole file.
+What must hold: an imported design opens quickly, and a person can find a screen and follow its links.
+Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2830. A frame counts as reachable when its address answers with an error
+
+Priority: P3. Area: website.
+Found on 2026-12-29 by reading the code. State: open.
+The website asks the address of a display port once before it shows the frame.
+The request does not see the status, so an answer such as 404 or 502 counts as a success.
+The person then sees an empty frame and no "Retry".
+A second fault is related: an update of the preview list clears the error of a frame that is still unreachable.
+What must hold: a frame that cannot show its page says so.
+Where: `displayAnswers` in `src/client/ui/src/server/display.ts` and `src/client/ui/src/screens/browser.tsx`.
