@@ -14,7 +14,7 @@ import { openThreadView } from '../server/agent-thread';
 import { captureSession, projectRecord } from '../server/sync';
 import { approvalWaits } from './import-center/waits';
 import { DeliverableTag } from './import-center/plan';
-import { runOf } from '../project-run';
+import { sprintDeliverable } from '../project-run';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
 import { workerStateWord } from '../server/agent-records';
@@ -85,7 +85,7 @@ function Proposal({ x, amendment, children, rationale }: {
 }
 
 function ServerStatement({ s, project, x, agreed, lead, questions, children, statements }: { statements: WireStatement[]; s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
-  const own = runOf(s, project.id).deliverables?.[x.number];
+  const own = work.deliverableOf(x);
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
   const tasks = project.kind === 'import' && agreed ? s.tasks.filter((task) => sprints.some((sp) => sp.id === task.sprint)) : [];
@@ -274,7 +274,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
         return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sp.name })}>
-          <h3 class="mc-label">{tx('mission.result_revision.review_paused_name', { name: sp.name })}</h3>
+          <div class="mc-decide"><DeliverableTag d={sprintDeliverable(sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
           <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
           {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
           <button type="button" class="btn sm" disabled={work.workBusy('sprint:' + sp.id)}
@@ -286,7 +286,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? tx('mission.result_revision.each_proposal_needs_a_decision_before') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
-            <div class="mc-decide">{runOf(s, project.id).deliverables?.[x.number] && <DeliverableTag d={runOf(s, project.id).deliverables![x.number]!} />}
+            <div class="mc-decide">{work.deliverableOf(x) && <DeliverableTag d={work.deliverableOf(x)!} />}
             <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}

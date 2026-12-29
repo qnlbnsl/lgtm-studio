@@ -1,41 +1,41 @@
 // The run of a project: stalled work, the pause, the progress of an import, the approvals, the reviewers and the
 // failures that a task kept. LGTM_PICTURES names a folder for pictures; without it only the assertions run.
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind } from '@lgtm/api/agents';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtraChoice_Timing as Timing, ImportStatus, ProjectService } from '@lgtm/api/projects';
-import { TaskOutcome, TaskEventKind, TaskState, WorkService } from '@lgtm/api/work';
+import { ImportExtraChoice_Timing as Timing, ImportStatus, ProjectService, StalledWorkAction as Action, StalledWorkCause as Cause, StalledWorkKind as Kind, type StalledWorkSchema } from '@lgtm/api/projects';
+import { TestRunState } from '@lgtm/api/tests';
+import { ImportProgressPart_TestingStage as TestingStage, ImportProgressPartSchema, SprintLane, TaskKind, TaskOutcome, TaskEventKind, TaskState, WorkService,
+  type GetImportProgressResponseSchema } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
-import type { Count, Deliverable, ImportPlan, ProjectRun, Stall, WorkRow } from '../src/project-run';
 import { goTo, openStudio, studioTest, type StudioSite } from './support/studio/server';
 import { importWorkspace } from './support/studio/import-projects';
 
 const folder = process.env.LGTM_PICTURES;
-const test = studioTest(importWorkspace);
+// A call without an answer is not registered at all, so the calls of the notices start with an empty one.
+const test = studioTest(() => importWorkspace().answer(ProjectService.method.actOnStalledWork, () => ({}))
+  .answer(ProjectService.method.pauseProject, () => ({})).answer(ProjectService.method.resumeProject, () => ({})));
 test.use({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, timezoneId: 'UTC' });
 test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop', 'The layouts are drawn for the desktop.'); });
 
-const minute = 60_000, now = Date.now(), ago = (n: number) => now - n * minute;
+const minute = 60_000, now = Date.now(), at = (n: number) => timestampFromMs(now - n * minute);
 const CONSOLE = 'console', IMPORT = 'importlgtm';
+const exact = { exact: true };
 
-/** Puts what the server will send later into the store. */
-async function run(page: Page, project: string, value: ProjectRun) {
-  await page.evaluate(([project, value]) => {
-    const { store, act } = window.lgtm;
-    (store.state.runs ??= {})[project as string] = value as never;
-    act.toggleExpanded('repo:lgtm', true);
-  }, [project, value] as const);
-}
-const expand = (page: Page, ...keys: string[]) => page.evaluate((keys) => { for (const key of keys) window.lgtm.act.toggleExpanded(key, true); }, keys);
-async function shoot(page: Page, name: string, light = true) {
+const expand = (page: Page, ...keys: string[]) => page.evaluate((keys) => { for (const key of keys) window.lgtm.act.toggleExpanded(key, true); }, ['repo:lgtm', ...keys]);
+/** Pictures in both themes. Every picture also checks that no text of the drawn parts leaves its box. */
+async function shoot(page: Page, name: string) {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(await page.locator('.ic-body, .mc-doc-body, .view-body, .pn').evaluateAll((all) => all.filter((el) => el.scrollWidth - el.clientWidth > 1).map((el) => el.className))).toEqual([]);
   if (!folder) return;
   await page.mouse.move(700, 899);
-  for (const theme of light ? ['dark', 'light'] as const : ['dark'] as const) {
+  for (const theme of ['dark', 'light'] as const) {
     await page.evaluate((theme) => { window.lgtm.act.setPref('theme', theme); }, theme);
     await page.evaluate(() => document.fonts.ready);
     // The sample server closes its streams now and then, so a picture counts only between two live moments.
-    const live = () => expect(page.getByText('Reconnecting', { exact: true })).toHaveCount(0);
+    const live = () => expect(page.getByText('Reconnecting', exact)).toHaveCount(0);
     await expect(async () => {
       await live(); await page.waitForTimeout(250);
       await page.screenshot({ path: `${folder}/${name}-${theme}.png`, animations: 'disabled' });
@@ -44,235 +44,368 @@ async function shoot(page: Page, name: string, light = true) {
   }
 }
 const say = (studio: StudioSite, ...lines: [string, string][]) => studio.server.set(AgentService.method.watchThread, lines.map(([who, text], i) => ({
-  number: BigInt(i + 1), turn: 1n, threadRevision: 1n, kind: who === 'owner' ? ThreadItemKind.USER : ThreadItemKind.AGENT, beganAt: timestampFromMs(ago(60 - i * 5)), content: { case: 'text', value: text } })));
+  number: BigInt(i + 1), turn: 1n, threadRevision: 1n, kind: who === 'owner' ? ThreadItemKind.USER : ThreadItemKind.AGENT, beganAt: at(60 - i * 5), content: { case: 'text', value: text } })));
 const agent = (studio: StudioSite, id: string, projectId: string, role: AgentRole, name: string, state: AgentState, fields: object = {}) => studio.server.save(AgentService.method.watchAgents, {
   id, projectId, role, name, runnerId: 'studio', harness: 'claude', modelId: 'opus', effortId: 'high', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW, state,
-  threadRevision: 1n, startedAt: timestampFromMs(ago(180)), startedByAgentId: projectId + '-lead', ...fields } as { id: string });
+  threadRevision: 1n, startedAt: at(180), startedByAgentId: projectId + '-lead', ...fields } as { id: string });
+const change = (studio: StudioSite, project: string, fields: object) => studio.server.change(ProjectService.method.watchProjects, project, fields);
+const tree = (page: Page, text: string | RegExp) => page.locator('.tree-row').filter({ hasText: text });
 
 // ---- the ordinary project ------------------------------------------------------------------------
 function consoleTeams(studio: StudioSite, paused = false) {
-  const work = paused ? AgentState.STOPPED : AgentState.WORKING, idle = paused ? AgentState.STOPPED : AgentState.IDLE;
+  const run = (state: AgentState) => paused ? { state: AgentState.STOPPED, paused: true } : { state };
   say(studio, ['owner', 'Keep the thread view small. The Git views can follow.'],
     ['agent', 'The thread view is split into five tasks. Two builders work on it, and the Git views start when the phone layout is merged.']);
-  agent(studio, 'git-lead', CONSOLE, AgentRole.TEAM_LEAD, 'Build lead', idle, { teamId: 'console-git' });
-  agent(studio, 'nav-lead', CONSOLE, AgentRole.TEAM_LEAD, 'Build lead', AgentState.STOPPED, { teamId: 'console-nav' });
+  agent(studio, 'git-lead', CONSOLE, AgentRole.TEAM_LEAD, 'Build lead', AgentState.IDLE, { teamId: 'console-git', ...run(AgentState.IDLE) });
+  agent(studio, 'nav-lead', CONSOLE, AgentRole.TEAM_LEAD, 'Build lead', AgentState.STOPPED, { teamId: 'console-nav', finished: true });
   agent(studio, 'threads-b2', CONSOLE, AgentRole.BUILDER, 'Builder 2', AgentState.STOPPED, { teamId: 'console-threads', startedByAgentId: 'threads-lead' });
-  for (const id of ['threads-lead', 'threads-b1', 'threads-tw']) studio.server.change(AgentService.method.watchAgents, id, { state: work });
-  studio.server.change(AgentService.method.watchAgents, 'console-lead', { state: idle });
-  const team = (id: string, name: string, leadAgentId: string, sprintIds: string[]) => studio.server.save(WorkService.method.watchTeams,
-    { id, projectId: CONSOLE, name, leadAgentId, branch: 'feature/' + id, sprintIds, createdAt: timestampFromMs(ago(900)) });
-  team('console-nav', 'Navigation', 'nav-lead', ['sp1']);
+  for (const id of ['threads-lead', 'threads-b1', 'threads-tw']) studio.server.change(AgentService.method.watchAgents, id, run(AgentState.WORKING));
+  studio.server.change(AgentService.method.watchAgents, 'console-lead', run(AgentState.IDLE));
+  const team = (id: string, name: string, leadAgentId: string, sprintIds: string[], fields = {}) => studio.server.save(WorkService.method.watchTeams,
+    { id, projectId: CONSOLE, name, leadAgentId, branch: 'feature/' + id, sprintIds, createdAt: at(900), ...fields });
+  team('console-nav', 'Navigation', 'nav-lead', ['sp1'], { finished: true });
   team('console-git', 'Git views', 'git-lead', ['sp7']);
-  studio.server.save(WorkService.method.watchTasks, { ...studio.server.list<{ id: string }>(WorkService.method.watchTasks).find((t) => t.id === 't22')!, state: TaskState.CLAIMED, holderAgentId: 'threads-b2' } as { id: string });
+  studio.server.change(WorkService.method.watchTasks, 't22', { state: TaskState.CLAIMED, holderAgentId: 'threads-b2' });
+  change(studio, CONSOLE, { waits: [{ sprintId: 'sp7', forSprintId: 'sp2', reason: 'Both change the layout of the pane.', byAgentId: 'git-lead', since: at(95) }],
+    ...(paused && { pause: { pausedAt: at(12), agents: 5, stopped: 5 } }) });
 }
-const teams: ProjectRun['teams'] = {
-  'console-nav': { finished: ago(240) },
-  'console-git': { hold: { until: 'LS-A01-2 Thread view', to: `/p/${CONSOLE}/sprint/sp2`, reason: 'Both change the layout of the pane.', since: ago(95) } },
-};
-const stall = (id: string, label: string | undefined, title: string, cause: Stall['cause'], since: number, who = {}): Stall =>
-  ({ id, ...(label && { label }), title, to: `/p/${CONSOLE}/sprint/sp2`, cause, since: ago(since), ...who });
+const stalled = (id: string, title: string, cause: Cause, action: Action, since: number, fields: Partial<MessageInitShape<typeof StalledWorkSchema>> = {}) =>
+  ({ id, kind: Kind.TASK, title, cause, action, since: at(since), text: `${title} makes no progress. Studio told the lead twice.`, ...fields });
 const five = [
-  stall('1', 'LS-A01-21', 'Group tool calls under one disclosure', 'no_reviewer', 74),
-  stall('2', 'LS-A01-22', 'Large items load on request', 'agent_stopped', 61, { agent: 'Builder 2' }),
-  stall('3', 'LS-A01-7', 'Phone layout pass', 'lead_idle', 52, { agent: 'Build lead' }),
-  stall('4', 'LS-A01-18', 'Thread opens at the latest message', 'folder_held', 47, { agent: 'Builder 1' }),
-  stall('5', undefined, 'Screen reviews', 'browser_offline', 38, { machine: 'Buildbox' }),
+  stalled('w1', 'Group tool calls under one disclosure', Cause.NO_REVIEWER, Action.START_REVIEWER, 74, { taskId: 't21', sprintId: 'sp2' }),
+  stalled('w2', 'Large items load on request', Cause.AGENT_STOPPED, Action.START_AGENT, 61, { taskId: 't22', sprintId: 'sp2', agentId: 'threads-b2' }),
+  stalled('w3', 'Phone layout pass', Cause.LEAD_IDLE, Action.WAKE_LEAD, 52, { kind: Kind.SPRINT, sprintId: 'sp7', agentId: 'git-lead', actionAgentId: 'git-lead' }),
+  stalled('w4', 'Thread opens at the latest message', Cause.AGENT_HOLDS_FOLDER, Action.NONE, 47, { taskId: 't18', sprintId: 'sp2', agentId: 'threads-b1' }),
+  stalled('w5', 'Laptop', Cause.MACHINE_OFFLINE, Action.OPEN_MACHINES, 38, { kind: Kind.MACHINE, runnerId: 'laptop' }),
 ];
-async function openConsole(page: Page, studio: StudioSite, path: string, value: ProjectRun) {
+const stall = (work: object[], id = 's1') => ({ stall: { id, announcedAt: at(30), work } });
+async function openConsole(page: Page, studio: StudioSite, path: string) {
   await openStudio(page, studio);
   await goTo(page, `/p/${CONSOLE}${path}`);
-  await run(page, CONSOLE, value);
   await expand(page, 'project:' + CONSOLE);
 }
 
-test('A stalled work', async ({ page, studio }) => {
+test('A stalled work is one notice with one action for each piece', async ({ page, studio }) => {
   consoleTeams(studio);
-  await openConsole(page, studio, '/board', { stalls: [five[1]!], teams });
-  await expect(page.locator('.pn.one')).toBeVisible();
+  change(studio, CONSOLE, stall([five[1]!]));
+  await openConsole(page, studio, '/board');
+  await expect(page.locator('.pn.one')).toContainText('Builder 2 stopped without a result');
   await shoot(page, 'A1-one-stall');
-  await run(page, CONSOLE, { stalls: five, teams });
-  await expect(page.locator('.pn-list li')).toHaveCount(5);
-  // One notice for the project, and it takes no answer.
+  change(studio, CONSOLE, stall(five));
+  const rows = page.locator('.pn-list li');
+  await expect(rows).toHaveCount(5);
+  // One notice for the project. It takes no answer, and nothing in it puts the work off.
   await expect(page.locator('.pn')).toHaveCount(1);
   await expect(page.locator('.pn :is(input, textarea)')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Start reviewer' })).toBeVisible();
+  await expect(page.locator('.pn').getByRole('button')).toHaveText(['', 'Start reviewer', 'Start new agent', 'Wake Build lead']);
+  await expect(page.getByText(/wait$/)).toHaveCount(0);
+  await expect(rows.nth(3)).toContainText('Builder 1 errored and holds its folder');
+  await expect(rows.nth(4).getByRole('link')).toHaveText(['Laptop is offline', 'Open Machines']);
+  // The questions of the project keep a count of their own beside the sign of the stall.
+  const mark = tree(page, 'Agent console').locator('.tree-stall');
+  await expect(mark.getByRole('img', { name: 'Stalled' })).toBeVisible();
+  await expect(mark.getByTitle('2 open requests')).toHaveText('2');
   await shoot(page, 'A2-five-stalls');
+  await page.getByRole('button', { name: 'Hide the stalled work' }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('.pn-head')).toHaveText(/^5 stalled since \d\d:\d\d$/);
+  await page.getByRole('button', { name: 'Show the stalled work' }).click();
   const long = 'Keep the scroll position of every thread when the conversation is resized, reloaded or opened from a link in a message';
-  await run(page, CONSOLE, { teams, stalls: Array.from({ length: 9 }, (_, i) => ({ ...five[i % 5]!, id: 'w' + i, title: long, label: 'LS-A01-' + (180 + i),
-    ...(i % 5 === 4 && { machine: 'continuous-integration-runner-03' }) })) });
-  await shoot(page, 'A3-nine-stalls-long-names', false);
-  await run(page, CONSOLE, { teams, stalls: [{ ...five[4]!, title: long, label: 'LS-A01-188', machine: 'continuous-integration-runner-03' }] });
-  await shoot(page, 'check-A-one-long', false);
+  change(studio, CONSOLE, stall(Array.from({ length: 9 }, (_, i) => ({ ...five[i % 5]!, id: 'long' + i, ...(i % 5 !== 4 && { title: long }) }))));
+  await expect(rows).toHaveCount(9);
+  await shoot(page, 'A3-nine-stalls-long-names');
+  // The bell names the project once.
+  await page.locator('.bell').click();
+  await expect(page.getByRole('menuitem', { name: 'Agent console · 9 stalled' })).toHaveCount(1);
 });
 
-test('B pause', async ({ page, studio }) => {
+test('A an action is in flight, is refused and succeeds', async ({ page, studio }) => {
   consoleTeams(studio);
-  await openConsole(page, studio, '/board', { teams });
-  await expand(page, 'team:console-threads');
-  await shoot(page, 'B1-running-with-pause-button');
-  await goTo(page, `/p/${CONSOLE}/team/console-git`);
-  await expect(page.locator('.pn-team')).toContainText('On hold');
-  await shoot(page, 'B4-team-on-hold');
-  await goTo(page, `/p/${CONSOLE}/team/console-nav`);
-  await expect(page.locator('.pn-team')).toContainText('Finished');
-  await shoot(page, 'check-B-team-finished', false);
-  await goTo(page, `/p/${CONSOLE}/team`);
-  await shoot(page, 'B5-teams', true);
+  change(studio, CONSOLE, stall(five));
+  const answers: ((x: object | Error) => void)[] = [];
+  studio.server.answer(ProjectService.method.actOnStalledWork, () => new Promise((resolve, reject) => { answers.push((x) => x instanceof Error ? reject(x) : resolve(x)); }));
+  await openConsole(page, studio, '/board');
+  const button = page.getByRole('button', { name: 'Start new agent' });
+  await button.click();
+  await expect(button).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Start reviewer' })).toBeEnabled();
+  await expect.poll(() => answers.length).toBe(1);
+  answers[0]!(new ConnectError('Builder 3 already works on this task.', Code.FailedPrecondition));
+  await expect(page.getByText('Builder 3 already works on this task.')).toBeVisible();
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect.poll(() => answers.length).toBe(2);
+  answers[1]!({ waitsBecause: 'All 16 places of Workstation are in use.' });
+  await expect(page.getByText('All 16 places of Workstation are in use.')).toBeVisible();
+  const calls = studio.server.callsOf(ProjectService.method.actOnStalledWork);
+  expect(calls[1]!.request).toMatchObject({ projectId: CONSOLE, stallId: 's1', workId: 'w2', action: Action.START_AGENT });
+  // The refused call is settled, so the second press is a call of its own.
+  expect(new Set(calls.map((call) => call.key)).size).toBe(2);
+  change(studio, CONSOLE, { stall: undefined });
+  await expect(page.locator('.pn')).toHaveCount(0);
 });
-test('B paused', async ({ page, studio }) => {
-  consoleTeams(studio, true);
-  const agents = ['console-lead', 'threads-lead', 'threads-b1', 'threads-tw', 'git-lead'];
-  await openConsole(page, studio, '/board', { teams, pause: { since: ago(12), agents, stopped: 5, offline: [] } });
+
+test('B the pause of a project and its end', async ({ page, studio }) => {
+  consoleTeams(studio);
+  studio.server.answer(ProjectService.method.pauseProject, () => { consoleTeams(studio, true); return { pause: { pausedAt: at(0), agents: 5, stopped: 0 } }; });
+  studio.server.answer(ProjectService.method.resumeProject, () => { throw new ConnectError('Workstation has no free place.', Code.FailedPrecondition); });
+  await openConsole(page, studio, '/board');
   await expand(page, 'team:console-threads');
+  await expect(tree(page, 'Navigation').locator('.state')).toHaveText('Finished');
+  await expect(tree(page, 'Git views').locator('.state')).toHaveText('On hold');
+  await expect(page.getByTitle('Git views · On hold until LS-A01-2 Thread view is done')).toBeVisible();
+  await shoot(page, 'B1-running-with-pause-button');
+  await page.getByRole('button', { name: 'Pause project' }).click();
   await expect(page.getByRole('button', { name: 'Resume 5 agents' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Pause project' })).toHaveCount(0);
   await expect(page.locator('.composer-state')).toHaveText('Project lead is paused');
   // Builder 2 stopped before the pause, so its row keeps the word.
-  await expect(page.locator('.tree-row', { hasText: 'Builder 1' })).toContainText('Paused');
-  await expect(page.locator('.tree-row', { hasText: 'Builder 2' })).toContainText('Stopped');
+  await expect(tree(page, 'Builder 1')).toContainText('Paused');
+  await expect(tree(page, 'Builder 2')).toContainText('Stopped');
+  await expect(tree(page, 'Agent console').locator('.state')).toHaveText('Paused');
   await shoot(page, 'B3-paused');
-  for (const id of ['threads-b1', 'threads-tw']) studio.server.change(AgentService.method.watchAgents, id, { state: AgentState.WORKING });
-  await expect(page.locator('.tree-row', { hasText: 'Builder 1' })).toContainText('Working');
-  await run(page, CONSOLE, { teams, pause: { since: ago(0), agents, stopped: 3, offline: ['buildbox'] } });
-  await shoot(page, 'B2-pausing-machine-offline', false);
+  expect(studio.server.callsOf(ProjectService.method.pauseProject).map((call) => call.request)).toMatchObject([{ projectId: CONSOLE }]);
+  studio.server.change(AgentService.method.watchAgents, 'threads-b1', { state: AgentState.WORKING, paused: false, stopping: true });
+  change(studio, CONSOLE, { pause: { pausedAt: at(0), agents: 5, stopped: 3, runnerIds: ['studio', 'laptop'] } });
+  await expect(page.locator('.pn.pause')).toContainText('Pausing3 of 5 agents stoppedLaptop is offline');
+  await expect(tree(page, 'Builder 1')).toContainText('Stopping');
+  await shoot(page, 'B2-pausing-machine-offline');
+  await page.getByRole('button', { name: 'Resume 5 agents' }).click();
+  await expect(page.getByText('Workstation has no free place.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume 5 agents' })).toBeEnabled();
 });
 
-test('F kept failures', async ({ page, studio }) => {
+test('B a team on hold and a finished team say so', async ({ page, studio }) => {
   consoleTeams(studio);
-  const at = (n: number) => timestampFromMs(ago(n));
+  await openConsole(page, studio, '/team/console-git');
+  await expect(page.locator('.pn-team')).toHaveText(/^On holduntil LS-A01-2 Thread view is donesince .*Both change the layout of the pane\.$/);
+  await shoot(page, 'B4-team-on-hold');
+  await goTo(page, `/p/${CONSOLE}/team/console-nav`);
+  await expect(page.locator('.pn-team')).toHaveText('Finished');
+  await goTo(page, `/p/${CONSOLE}/team`);
+  await expect(page.getByRole('table', { name: 'Teams' }).locator('tbody tr td:nth-child(2)')).toHaveText(['Working', 'Finished', 'On hold']);
+  await shoot(page, 'B5-teams');
+});
+
+test('F the failures that a task was allowed to keep', async ({ page, studio }) => {
+  consoleTeams(studio);
+  const kept = (tests: string[], fields = {}) => ({ suiteKey: 'web', os: 'linux', baseCommit: '5e2d90b1c4a7f3aa', baseRunId: 'run-base', runId: 'run-task', tests, ...fields });
   studio.server.change(WorkService.method.watchTasks, 't21', { state: TaskState.DONE, outcome: TaskOutcome.COMPLETE, commit: 'a91c3f0de77b4c1a', files: ['src/thread/ToolCalls.tsx'],
     filesChanged: ['src/thread/ToolCalls.tsx', 'src/thread/tool-calls.css'], summary: 'Consecutive tool calls fold into one row that opens on a click.',
-    history: [{ kind: TaskEventKind.CLAIMED, agentId: 'threads-b1', at: at(130), note: '' }, { kind: TaskEventKind.FINISHED, agentId: 'threads-b1', at: at(20), outcome: TaskOutcome.COMPLETE, commit: 'a91c3f0de77b4c1a', note: '' }] });
-  const kept = (tests: string[]) => [{ suiteKey: 'web', os: 'Linux', baseCommit: '5e2d90b1c4a7f3aa', baseRunId: 'run-base', runId: 'run-task', tests }];
-  await openConsole(page, studio, '/sprint/sp2/tasks/t21', { teams, keptFailures: { t21: kept(['clock.test.ts > shows the week number at the turn of the year', 'upload.test.ts > keeps the order of two large files']) } });
+    history: [{ kind: TaskEventKind.CLAIMED, agentId: 'threads-b1', at: at(130), note: '' }, { kind: TaskEventKind.FINISHED, agentId: 'threads-b1', at: at(20), outcome: TaskOutcome.COMPLETE, commit: 'a91c3f0de77b4c1a', note: '' }],
+    acceptedTestFailures: [kept(['clock.test.ts > shows the week number at the turn of the year', 'upload.test.ts > keeps the order of two large files'])] });
+  await openConsole(page, studio, '/sprint/sp2/tasks/t21');
   await expect(page.locator('.tk-kept')).toBeVisible();
   await expect(page.getByRole('link', { name: '2 tests failed before this change' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Run on the base commit' })).toHaveAttribute('href', /actions\?run=run-base/);
   await shoot(page, 'F1-task-with-earlier-failures');
-  await run(page, CONSOLE, { teams, keptFailures: { t21: [...kept(Array.from({ length: 12 }, (_, i) => `integration/conversation/scroll-position.test.ts > a long conversation with attachments > keeps the position after the window was resized ${i + 1} times`)), { ...kept(['TestCheckoutKeepsUnsavedWork'])[0]!, suiteKey: 'server', os: 'macOS' }] } });
+  studio.server.change(WorkService.method.watchTasks, 't21', { acceptedTestFailures: [
+    kept(Array.from({ length: 12 }, (_, i) => `integration/conversation/scroll-position.test.ts > a long conversation with attachments > keeps the position after the window was resized ${i + 1} times`)),
+    kept(['TestCheckoutKeepsUnsavedWork'], { suiteKey: 'server', os: 'macos' })] });
+  await expect(page.locator('.tk-kept-suite')).toHaveCount(2);
   await page.locator('.tk-kept').scrollIntoViewIfNeeded();
-  await shoot(page, 'check-F-long', false);
+  await shoot(page, 'F2-task-with-long-names');
+  studio.server.change(WorkService.method.watchTasks, 't21', { acceptedTestFailures: [] });
+  await expect(page.locator('.tk-kept')).toHaveCount(0);
 });
 
 // ---- the import ----------------------------------------------------------------------------------
+type Progress = MessageInitShape<typeof GetImportProgressResponseSchema>;
 const titles = ['Repository guide', 'Website screens', 'Component library', 'Test suites', 'Architecture map'];
-const D = titles.map((title, i): Deliverable => ({ number: i + 1, title }));
-const n = (done: number, total: number, unit: Count['unit']): Count => ({ done, total, unit });
-const work = (id: string, title: string, team: string, d?: Deliverable, fields: Partial<WorkRow> = {}): WorkRow => ({ id, title, team, ...(d && { deliverable: d }), ...fields });
-const building: ImportPlan = {
-  pct: 58,
-  rows: [
-    { ...D[0]!, built: [n(1, 1, 'documents')], checked: [n(1, 1, 'documents')], review: { state: 'accepted', round: 1 }, delivered: false },
-    { ...D[1]!, built: [n(44, 52, 'screens')], checked: [n(31, 52, 'screens')], delivered: false },
-    { ...D[2]!, built: [n(64, 64, 'components')], checked: [n(61, 64, 'components')], review: { state: 'queued', round: 1 }, delivered: false },
-    { ...D[3]!, built: [n(543, 543, 'tests')], checked: [n(412, 543, 'tests')], delivered: false },
-    { ...D[4]!, built: [n(1, 1, 'documents')], checked: [n(1, 1, 'documents')], review: { state: 'running', round: 1 }, delivered: false },
-  ],
-  running: [
-    work('r1', 'Build the settings screens', 'Website', D[1], { since: ago(14) }),
-    work('r2', 'Run the web suite', 'Tests', D[3], { since: ago(6) }),
-    work('r3', 'Review the architecture map', 'Reviews', D[4], { since: ago(3) }),
-  ],
-  drawing: {
-    now: work('d1', 'Capture 6 screens', 'Website', D[1], { since: ago(2) }),
-    waiting: [work('d2', 'Check 3 component states', 'Component library', D[2], { since: ago(5) }), work('d3', 'Save 14 links', 'Website', D[1], { since: ago(4) })],
-    last: work('d0', 'Checked 8 screens', 'Website', D[1], { finished: ago(3) }),
-  },
-  next: [work('n1', 'Review the component library', 'Reviews', D[2]), work('n2', 'Build the last 8 screens', 'Website', D[1])],
-  last: work('l1', 'Accepted the repository guide', 'Reviews', D[0], { finished: ago(11) }),
-};
-const all = (row: ImportPlan['rows'][number]) => ({ ...row, built: row.built.map((c) => ({ ...c, done: c.total })), checked: row.checked.map((c) => ({ ...c, done: c.total })) });
-const reviewing: ImportPlan = {
-  pct: 85,
-  rows: building.rows.map((r, i) => ({ ...all(r), review: ([{ state: 'accepted', round: 1 }, { state: 'running', round: 2 }, { state: 'accepted', round: 1 }, { state: 'queued', round: 1 }, { state: 'rejected', round: 1 }] as const)[i]! })),
-  running: [work('r1', 'Review the website screens again', 'Reviews', D[1], { since: ago(9) }), work('r2', 'Repair 2 links of the map', 'Architecture', D[4], { since: ago(4) })],
-  drawing: { waiting: [], last: work('d0', 'Checked 52 screens', 'Website', D[1], { finished: ago(21) }) },
-  next: [work('n1', 'Review the test suites', 'Reviews', D[3]), work('n2', 'Deliver 5 deliverables', 'Import lead')],
-  last: work('l1', 'Accepted the component library', 'Reviews', D[2], { finished: ago(12) }),
-};
-const complete: ImportPlan = { pct: 100, rows: building.rows.map((r) => ({ ...all(r), review: { state: 'accepted', round: 1 }, delivered: true })), running: [], next: [], drawing: { waiting: [] },
-  last: work('l1', 'Delivered 5 deliverables', 'Import lead', undefined, { finished: ago(2) }) };
 const longTitle = 'Screens of the administration console with every state of its permission dialogs';
-const worst: ImportPlan = {
-  pct: 41,
-  rows: Array.from({ length: 11 }, (_, i) => ({ number: i + 1, title: i % 3 ? titles[i % 5]! : longTitle, built: i % 4 === 1 ? [n(1044, 1152, 'screens'), n(2310, 2310, 'components')] : [n(118, 118, 'screens')],
-    checked: i % 4 === 1 ? [n(931, 1152, 'screens'), n(2188, 2310, 'components')] : [n(87, 118, 'screens')], ...(i % 2 && { review: { state: (['running', 'rejected', 'accepted'] as const)[i % 3]!, round: i % 3 + 1 } }), delivered: false })),
-  running: Array.from({ length: 9 }, (_, i) => work('r' + i, `Build ${longTitle.toLowerCase()} ${i + 1}`, 'Administration console and permission dialogs', { number: i + 1, title: longTitle }, { since: ago(9 + i * 41) })),
-  drawing: { now: work('d', 'Capture ' + longTitle.toLowerCase(), 'Administration console and permission dialogs', { number: 2, title: longTitle }, { since: ago(12) }),
-    waiting: Array.from({ length: 14 }, (_, i) => work('w' + i, `Check ${i + 4} screens`, 'Administration console and permission dialogs', { number: i + 1, title: longTitle }, { since: ago(30 - i) })) },
-  next: Array.from({ length: 6 }, (_, i) => work('n' + i, 'Review ' + longTitle.toLowerCase(), 'Reviews', { number: i + 1, title: longTitle })),
-  last: work('l', 'Checked ' + longTitle.toLowerCase(), 'Administration console and permission dialogs', { number: 7, title: longTitle }, { finished: ago(3) }),
-};
-const reviews: ProjectRun['reviews'] = [
-  { deliverable: D[0]!, agent: 'rev-1', state: 'accepted', round: 1 }, { deliverable: D[1]!, agent: 'rev-2', state: 'running', round: 2 },
-  { deliverable: D[2]!, agent: 'rev-3', state: 'accepted', round: 1 }, { deliverable: D[3]!, agent: 'rev-4', state: 'queued', round: 1 }, { deliverable: D[4]!, agent: 'rev-5', state: 'rejected', round: 1 },
-];
-const statementOf = (d: Deliverable, text: string) => ({ number: d.number, text });
-const statements = [
-  statementOf(D[0]!, 'The guide in .lgtm/repository.md describes apps/web, services/api and the shared packages.'),
-  statementOf(D[1]!, 'The website in apps/web is in OpenPencil with sample data.'), statementOf(D[2]!, 'Each component of packages/ui has a master with its variants.'),
-  statementOf(D[3]!, 'The tests of apps/web and services/api are matched to their suites.'), statementOf(D[4]!, 'The map names each area of the code.'),
-];
-const extra = (number: number, text: string) => ({ number, text, proposed: true, pending: true, failurePrevented: 'The pages have no drawing.', ownerWork: 'None.', canDefer: true });
+const known = (count: number, total: number) => ({ count, total, totalKnown: true });
+const measured = (capability: ImportPart, component: string, fields: object) => create(ImportProgressPartSchema, { capability, component, directory: component, ...fields });
+const cell = (component: string, part: ImportPart) => ({ component, part, timing: Timing.NOW });
+const extras = { suites: ['web'], cells: [cell('apps/web', ImportPart.INTERFACE), cell('packages/ui', ImportPart.INTERFACE), cell('apps/web', ImportPart.TESTS)] };
 
-async function openImport(page: Page, studio: StudioSite, path: string, value: ProjectRun, proposals: object[] = [], work = AgentState.WORKING) {
-  const cell = (component: string, part: ImportPart) => ({ component, part, timing: Timing.NOW });
-  studio.server.change(ProjectService.method.watchProjects, IMPORT, { importScopeReady: true, settings: { importExtras: { suites: ['web'], cells: [cell('apps/web', ImportPart.INTERFACE), cell('packages/ui', ImportPart.INTERFACE), cell('apps/web', ImportPart.TESTS)] } } });
-  studio.server.save(WorkService.method.watchProjectStages, { id: IMPORT, phaseId: 'import', endResult: { goal: '', revision: 3, agreed: true, agreedRevision: 2, agreedAt: timestampFromMs(ago(300)), statements: [...statements, ...proposals] } } as { id: string });
-  for (const i of [1, 2, 3, 4]) studio.server.remove(AgentService.method.watchAgents, `${IMPORT}-s${i}`);
-  studio.server.change(AgentService.method.watchAgents, IMPORT + '-lead', { state: work === AgentState.WORKING ? AgentState.IDLE : work });
-  reviews!.forEach((r, i) => agent(studio, r.agent, IMPORT, AgentRole.REVIEWER, 'Reviewer ' + (i + 1), r.state === 'running' || work !== AgentState.WORKING ? work : AgentState.IDLE));
-  const team = (id: string, name: string) => { agent(studio, id + '-lead', IMPORT, AgentRole.TEAM_LEAD, 'Build lead', work, { teamId: id });
-    studio.server.save(WorkService.method.watchTeams, { id, projectId: IMPORT, name, leadAgentId: id + '-lead', branch: 'import/' + id, sprintIds: [], createdAt: timestampFromMs(ago(200)) }); };
-  team('website', 'Website'); team('library', 'Component library'); team('tests', 'Tests');
-  await openStudio(page, studio);
-  await goTo(page, `/p/${IMPORT}${path}`);
-  await run(page, IMPORT, value);
+/** The board of an import: a sprint for each deliverable, in the phases that the test names. */
+function sprints(studio: StudioSite, phases: string[], names = titles, counts: object[] = []) {
+  phases.forEach((phaseId, i) => studio.server.save(WorkService.method.watchSprints, { id: 'd' + (i + 1), projectId: IMPORT, number: i + 1, name: names[i]!, goal: names[i]!, phaseId,
+    lane: phaseId === 'done' ? SprintLane.DONE : SprintLane.IN_PROGRESS, label: 'LS-A04-' + (i + 1), projectCode: 'A04', repositoryLetters: 'LS', rank: BigInt(i + 1), createdAt: at(300), phaseEnteredAt: at(60),
+    statements: [i + 1], teamId: ['guide', 'website', 'library', 'tests', 'guide'][i % 5]!, taskCounts: counts[i] ?? { done: 3 } }));
 }
-const chat = (studio: StudioSite) => say(studio, ['agent', 'The repository guide is accepted. The component library goes into review when its last three states are checked.']);
-
-const second = (studio: StudioSite) => say(studio, ['agent', 'All deliverables are built and checked. The website screens are in a second review, because two links were missing.']);
-const states = [
-  { name: 'a-building', plan: building, pct: '58%', say: chat, light: true }, { name: 'b-under-review', plan: reviewing, pct: '85%', say: second, light: false },
-  { name: 'c-complete', plan: complete, pct: '100%', light: false, say: (studio: StudioSite) => say(studio, ['agent', 'The import is delivered.']) },
+let taskNumber = 0;
+const task = (studio: StudioSite, sprint: number, title: string, state: TaskState, minutes?: number) => { const number = ++taskNumber; studio.server.save(WorkService.method.watchTasks, {
+  id: 'it' + number, projectId: IMPORT, sprintId: 'd' + sprint, number, title, state, label: 'LS-A04-' + number, projectCode: 'A04', repositoryLetters: 'LS', kind: TaskKind.BUILD, brief: title, doneWhen: title,
+  ...(minutes !== undefined && { history: [{ kind: state === TaskState.DONE ? TaskEventKind.FINISHED : TaskEventKind.CLAIMED, agentId: 'website-lead', at: at(minutes), note: '' }] }) }); };
+const review = (sprint: number, state: string, names = titles) => ({ sprintId: 'd' + sprint, number: sprint, title: names[sprint - 1]!, teamId: 'website', reviewerId: state === 'queued' ? '' : 'rev-' + sprint, state });
+const drawing = (tool: string, state: string, done: number, total: number, teamId = 'website', key = 'settings/default') => ({ teamId, agentId: teamId + '-lead', tool, state, done, total, key });
+const pages = (built: number, checked: number) => [
+  measured(ImportPart.INTERFACE, 'apps/web', { screensBuilt: known(built, 52), screensRecorded: known(built, 52), screensVerified: known(checked, 52) }),
+  measured(ImportPart.INTERFACE, 'packages/ui', { componentsBuilt: known(64, 64), componentsRecorded: known(64, 64), componentsVerified: known(checked < 52 ? 61 : 64, 64) }),
 ];
-for (const [variant, query] of [['1', ''], ['2', '?plan=2']] as const) for (const state of states) test(`C layout ${variant} ${state.name}`, async ({ page, studio }) => {
-  state.say(studio);
-  const done = state.plan === complete;
-  if (done) studio.server.change(ProjectService.method.watchProjects, IMPORT, { importStatus: ImportStatus.COMPLETE });
-  await openImport(page, studio, '/center/import' + query, { plan: state.plan, reviews }, [], done ? AgentState.STOPPED : AgentState.WORKING);
-  await expect(page.locator('.pl-pct')).toHaveText(state.pct);
-  await expect(page.locator('.pl-head').getByText('Review deliverables', { exact: true })).toBeVisible();
-  await shoot(page, `C${variant}${state.name}`, state.light);
-  if (state.plan !== building) return;
-  await run(page, IMPORT, { plan: worst });
-  await shoot(page, `check-C${variant}-worst`, false);
+const suite = (run: number) => measured(ImportPart.TESTS, 'apps/web', { sprintId: 'd4', suite: 'web', testingStage: TestingStage.BASELINE, runState: run < 543 ? TestRunState.RUNNING : TestRunState.PASSED, testsMapped: known(543, 543), testsRun: known(run, 543) });
+const buildWork = [{ sprintId: 'd2', component: 'apps/web', tasks: known(5, 9) }, { sprintId: 'd3', component: 'packages/ui' }];
+const statement = (number: number, text: string, fields: object = {}) => ({ number, text, deliverableNumber: number, deliverableTitle: titles[number - 1] ?? '', ...fields });
+const statements = [
+  statement(1, 'The guide in .lgtm/repository.md describes apps/web, services/api and the shared packages.'),
+  statement(2, 'The website in apps/web is in OpenPencil with sample data.'), statement(3, 'Each component of packages/ui has a master with its variants.'),
+  statement(4, 'The tests of apps/web and services/api are matched to their suites.'), statement(5, 'The map names each area of the code.'),
+];
+const extra = (number: number, deliverableTitle: string, text: string) => statement(number, text, { deliverableTitle, proposed: true, pending: true, failurePrevented: 'The pages have no drawing.', ownerWork: 'None.', canDefer: true });
+
+function answer(studio: StudioSite, progress: Progress) { studio.server.answer(WorkService.method.getImportProgress, () => progress); }
+/** An import past Define with its four teams. `reviewers` names the deliverables that have an independent reviewer. */
+function importing(studio: StudioSite, { reviewers = [1, 5], state = AgentState.WORKING, more = [] as object[], grid = true } = {}) {
+  change(studio, IMPORT, { importScopeReady: true, settings: grid ? { importExtras: extras } : {} });
+  studio.server.save(WorkService.method.watchProjectStages, { id: IMPORT, phaseId: 'import', endResult: { goal: '', revision: 3, agreed: true, agreedRevision: 2, agreedAt: at(300), statements: [...statements, ...more] } } as { id: string });
+  for (const i of [1, 2, 3, 4]) studio.server.remove(AgentService.method.watchAgents, `${IMPORT}-s${i}`);
+  studio.server.change(AgentService.method.watchAgents, IMPORT + '-lead', { state: state === AgentState.WORKING ? AgentState.IDLE : state });
+  for (const n of reviewers) agent(studio, 'rev-' + n, IMPORT, AgentRole.REVIEWER, 'Reviewer ' + n, state, { reviewTeamId: 'reviews-' + IMPORT, assignmentSprintId: 'd' + n, assignmentLabel: `${n}. ${titles[(n - 1) % 5]}`, startedAt: at(n * 3) });
+  for (const [id, name] of [['guide', 'Architecture'], ['website', 'Website'], ['library', 'Component library'], ['tests', 'Tests']] as const) {
+    agent(studio, id + '-lead', IMPORT, AgentRole.TEAM_LEAD, 'Build lead', state, { teamId: id });
+    studio.server.save(WorkService.method.watchTeams, { id, projectId: IMPORT, name, leadAgentId: id + '-lead', branch: 'import/' + id, sprintIds: [], createdAt: at(200) });
+  }
+}
+async function openImport(page: Page, studio: StudioSite, path = '/center/import') {
+  await openStudio(page, studio);
+  await expand(page);
+  await goTo(page, `/p/${IMPORT}${path}`);
+}
+/** The first picture: two deliverables are built, one is accepted and one is under review. */
+function building(studio: StudioSite) {
+  say(studio, ['agent', 'The repository guide is accepted. The component library goes into review when its last three states are checked.']);
+  importing(studio);
+  sprints(studio, ['done', 'execute', 'verify', 'execute', 'verify']);
+  task(studio, 2, 'Build the settings screens', TaskState.CLAIMED, 14);
+  task(studio, 4, 'Run the web suite', TaskState.CLAIMED, 6);
+  task(studio, 2, 'Build the last 8 screens', TaskState.QUEUED);
+  task(studio, 1, 'Write the commands of the guide', TaskState.DONE, 11);
+  answer(studio, { parts: [...pages(44, 31), suite(412)], buildWork, delivery: 'queued',
+    reviews: [review(1, 'done'), review(2, 'queued'), review(3, 'queued'), review(4, 'queued'), review(5, 'running')],
+    drawing: [drawing('capture_ui_page', 'running', 2, 6), drawing('check_ui_item', 'queued', 0, 3, 'library'), drawing('add_ui_flow', 'queued', 0, 14), drawing('check_ui_item', 'finished', 8, 8)] });
+}
+const row = (page: Page, n: number) => page.locator('.pl-table tbody tr').nth(n - 1).locator('td');
+
+test('C the import has a row for each deliverable', async ({ page, studio }) => {
+  building(studio);
+  await openImport(page, studio);
+  await expect(page.locator('.pl-table tbody tr')).toHaveCount(5);
+  await expect(row(page, 1)).toHaveText(['3/3 tasks', '—', 'Accepted', '—']);
+  await expect(row(page, 2)).toHaveText(['44/52 screens', '31/52 screens', '—', '—']);
+  await expect(row(page, 3)).toHaveText(['64/64 states', '61/64 states', 'Queued', '—']);
+  await expect(row(page, 4)).toHaveText(['543/543 tests', '412/543 tests', '—', '—']);
+  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Reviewing', '—']);
+  await expect(page.locator('.pl-pct')).toHaveText(/^\d\d%$/);
+  await expect(tree(page, 'Import lgtm-studio').locator('.state')).toHaveText(await page.locator('.pl-pct').innerText());
+  const block = (name: string) => page.getByRole('region', { name, exact: true }).getByRole('listitem');
+  await expect(block('Running now')).toHaveText(['Build the settings screens14 min2 · Website', 'Run the web suite6 min4 · Tests', 'Review Architecture map15 min5 · Reviews']);
+  await expect(block('Next')).toHaveText(['Review Component library3 · Reviews', 'Build the last 8 screens2 · Website']);
+  await expect(block('Finished last')).toHaveText(/^Write the commands of the guide\d\d:\d\d1 · Architecture$/);
+  await expect(block('In the drawing now')).toHaveText(['Capture 6 states2 of 6Website']);
+  await expect(block('Waiting for the drawing')).toHaveText(['Check 3 statesComponent library', 'Link 14 pagesWebsite']);
+  await expect(block('Last in the drawing')).toHaveText(['Checked 8 statesWebsite']);
+  await expect(page.locator('.pl-head').getByRole('button', { name: 'Review deliverables' })).toBeVisible();
+  await shoot(page, 'C1-building');
 });
 
-test('D approvals', async ({ page, studio }) => {
-  const seven = { number: 7, title: 'Example pages' }, nine = { number: 9, title: 'Phone screens' };
-  studio.server.set(AgentService.method.watchThread, [{ number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT, beganAt: timestampFromMs(ago(8)),
+test('C the import under review shows a blocked review and shared screens', async ({ page, studio }) => {
+  say(studio, ['agent', 'All deliverables are built. The review of the test suites waits for the review browser.']);
+  importing(studio, { reviewers: [1, 2, 3, 4] });
+  sprints(studio, ['done', 'verify', 'done', 'verify', 'verify']);
+  // Two deliverables hold screens of the same interface path, and the server cannot split them.
+  answer(studio, { parts: [...pages(52, 52), suite(543)], delivery: 'queued', buildWork: [...buildWork, { sprintId: 'd5', component: 'apps/web', tasks: known(4, 4) }],
+    reviews: [review(1, 'done'), review(2, 'running'), review(3, 'done'), review(4, 'blocked'), review(5, 'queued')], drawing: [] });
+  await openImport(page, studio);
+  await expect(row(page, 2)).toHaveText(['5/9 tasks', '52/52 screens · shared', 'Reviewing', '—']);
+  await expect(row(page, 5)).toHaveText(['4/4 tasks', '52/52 screens · shared', 'Queued', '—']);
+  await expect(row(page, 4).nth(2)).toHaveText('Blocked');
+  await expect(page.getByRole('region', { name: 'In the drawing now' })).toHaveCount(0);
+  await shoot(page, 'C2-under-review');
+});
+
+test('C a finished import reads 100% and keeps every row', async ({ page, studio }) => {
+  say(studio, ['agent', 'The import is delivered.']);
+  change(studio, IMPORT, { importStatus: ImportStatus.COMPLETE });
+  importing(studio, { reviewers: [1, 2, 3, 4, 5], state: AgentState.STOPPED });
+  sprints(studio, Array(5).fill('done'));
+  task(studio, 2, 'Build the last 8 screens', TaskState.DONE, 42);
+  answer(studio, { parts: [...pages(52, 52), suite(543)], buildWork, delivery: 'done', reviews: [1, 2, 3, 4, 5].map((n) => review(n, 'done')), drawing: [] });
+  await openImport(page, studio);
+  await expect(page.locator('.pl-pct')).toHaveText('100%');
+  await expect(page.getByRole('img', { name: 'Delivered' })).toHaveCount(5);
+  await expect(page.locator('.pl-table').getByText('Accepted', exact)).toHaveCount(5);
+  await expect(page.getByRole('region', { name: 'Running now' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pause import' })).toHaveCount(0);
+  await shoot(page, 'C3-complete');
+});
+
+test('C an import without Extras counts the screens and the tasks of its sprints', async ({ page, studio }) => {
+  say(studio, ['agent', 'No extra was chosen. The guide and the screens of the end result are under way.']);
+  importing(studio, { reviewers: [], grid: false });
+  sprints(studio, ['execute', 'execute'], titles, [{ done: 1, queued: 2 }]);
+  answer(studio, { parts: [create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, sprintId: 'd2', screensRecorded: known(2, 6), screensVerified: known(1, 6) })],
+    delivery: 'queued', reviews: [review(1, 'queued'), review(2, 'queued')] });
+  await openImport(page, studio);
+  await expect(row(page, 1)).toHaveText(['1/3 tasks', '—', '—', '—']);
+  await expect(row(page, 2)).toHaveText(['2/6 screens', '1/6 screens', '—', '—']);
+  await shoot(page, 'C4-without-extras');
+});
+
+test('C an import without work, and one with many long names', async ({ page, studio }) => {
+  importing(studio, { reviewers: [], grid: false });
+  answer(studio, {});
+  await openImport(page, studio);
+  await expect(page.locator('.ic-progress')).toBeVisible();
+  await expect(page.locator('.pl-table')).toHaveCount(0);
+  await expect(page.locator('.pl-pct')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review deliverables' })).toBeVisible();
+  await shoot(page, 'C5-no-work');
+  const names = Array.from({ length: 11 }, (_, i) => i % 3 ? titles[i % 5]! : longTitle);
+  importing(studio, { reviewers: [2, 4, 6] });
+  sprints(studio, names.map((_, i) => ['verify', 'execute', 'done'][i % 3]!), names);
+  names.forEach((_, i) => task(studio, i + 1, `Build ${longTitle.toLowerCase()} ${i + 1}`, i % 2 ? TaskState.QUEUED : TaskState.CLAIMED, 9 + i * 41));
+  studio.server.change(WorkService.method.watchTeams, 'website', { name: 'Administration console and permission dialogs' });
+  answer(studio, { parts: [...pages(44, 31), suite(412)], buildWork, delivery: 'queued', reviews: names.map((_, i) => review(i + 1, ['running', 'blocked', 'done', 'queued'][i % 4]!, names)),
+    drawing: [drawing('capture_ui_page', 'running', 0, 1, 'website', 'administration-console/permission-dialog-with-every-choice-open'), ...Array.from({ length: 14 }, (_, i) => drawing('check_ui_item', 'queued', 0, i + 4))] });
+  await page.reload();
+  await expect(page.locator('.pl-table tbody tr')).toHaveCount(11);
+  await expect(page.getByRole('region', { name: 'Waiting for the drawing' }).getByRole('listitem')).toHaveCount(4);
+  await shoot(page, 'C6-long-names');
+  await page.getByRole('button', { name: '11 more' }).click();
+  await expect(page.getByRole('region', { name: 'Waiting for the drawing' }).getByRole('listitem')).toHaveCount(14);
+});
+
+test('D every approval names the number and the title of its deliverable', async ({ page, studio }) => {
+  building(studio);
+  studio.server.set(AgentService.method.watchThread, [{ number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT, beganAt: at(8),
     references: [7, 9].map((number) => ({ target: { case: 'statementNumber', value: number } })),
     content: { case: 'text', value: 'Two deliverables are not in the approved list. The example pages have no drawing yet. The phone screens exist only as a branch.' } }]);
-  await openImport(page, studio, '/deliverables', { deliverables: Object.fromEntries([...D, seven, nine].map((d) => [d.number, d])), reviews, plan: building },
-    [extra(7, 'The example pages in services/examples are in OpenPencil.'), extra(9, 'The phone screens on the branch feature/phone are in OpenPencil.')]);
-  await expect(page.locator('.mc-decide .dl-tag')).toHaveCount(2);
-  await expect(page.locator('.mc-decide').nth(0)).toContainText('7Example pages');
+  // An amendment keeps its own number for the decision and names the deliverable that it changes.
+  importing(studio, { more: [extra(7, 'Example pages', 'The example pages in services/examples are in OpenPencil.'), { ...extra(9, 'Website screens', 'The website in apps/web and the phone screens are in OpenPencil.'), deliverableNumber: 2 }] });
+  await openImport(page, studio, '/deliverables');
+  await expect(page.locator('.mc-decide .dl-tag')).toHaveText(['7Example pages', '2Website screens']);
   await expect(page.locator('.chat-decision .dl-tag')).toHaveText('7Example pages');
-  await expect(page.getByText('9 · Phone screens', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('2 · Website screens', exact).first()).toBeVisible();
+  await page.locator('.bell').click();
+  await expect(page.getByRole('menuitem', { name: /7 · Example pages/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await shoot(page, 'D1-approvals');
 });
 
-test('E reviewers', async ({ page, studio }) => {
-  second(studio);
-  await openImport(page, studio, '/center/import?plan=2', { plan: reviewing, reviews });
+test('D a paused review names its deliverable in the chat and on the page', async ({ page, studio }) => {
+  building(studio);
+  // The sprint got another name, and the deliverable keeps its title.
+  studio.server.change(WorkService.method.watchSprints, 'd2', { phaseId: 'paused', name: 'Screens of the website', outputs: [{ phaseId: 'verify', text: 'Two links of the settings screen are missing.' }] });
+  await openImport(page, studio, '/deliverables');
+  await expect(page.locator('.chat-decision')).toContainText('2Website screensReview paused');
+  await expect(page.locator('.mc-proposals .mc-decide')).toHaveText('2Website screensReview paused');
+  await shoot(page, 'D2-review-paused');
+});
+
+test('E the reviewers are one team with a row for each deliverable', async ({ page, studio }) => {
+  building(studio);
+  // The second reviewer of the map replaced the first.
+  agent(studio, 'rev-old', IMPORT, AgentRole.REVIEWER, 'Reviewer 9', AgentState.STOPPED, { reviewTeamId: 'reviews-' + IMPORT, assignmentSprintId: 'd5', assignmentLabel: '5. Architecture map', startedAt: at(90) });
+  await openImport(page, studio);
   await expand(page, 'project:' + IMPORT, 'reviews:' + IMPORT);
   const rows = page.locator('.tree-row').filter({ has: page.locator('.tree-num') });
-  await expect(rows).toHaveCount(5);
-  await expect(rows.nth(1).getByRole('img', { name: 'Reviewing' })).toBeVisible();
+  await expect(rows).toHaveText(titles.map((title, i) => new RegExp(`${i + 1}.*${title}`)));
+  await expect(rows.nth(0).getByRole('img', { name: 'Accepted' })).toBeVisible();
+  await expect(rows.nth(4).getByRole('img', { name: 'Reviewing' })).toBeVisible();
   // The team holds each reviewer once: no row of its own names an agent beside the team.
-  await expect(page.locator('.tree-row').filter({ hasText: /^Reviewer \d/ })).toHaveCount(0);
+  await expect(tree(page, /^Reviewer \d/)).toHaveCount(0);
   await shoot(page, 'E1-reviewers-in-the-sidebar');
-  await run(page, IMPORT, { plan: reviewing, reviews: Array.from({ length: 12 }, (_, i) => ({ deliverable: { number: i + 1, title: i % 3 ? titles[i % 5]! : longTitle }, agent: 'rev-' + i, state: (['accepted', 'running', 'rejected', 'queued'] as const)[i % 4]!, round: 2 })) });
-  await shoot(page, 'check-E-many', false);
+  await rows.nth(4).click();
+  await expect(page).toHaveURL(/conversation\/rev-5$/);
 });

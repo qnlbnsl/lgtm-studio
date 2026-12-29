@@ -13,7 +13,6 @@ import { endImport, projectStage, stageLoaded, workBusy, workOffered } from '../
 import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
-import { runOf } from '../../project-run';
 import { t } from '../../texts';
 import { DiscoverStep, discoveryHeld, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
@@ -213,7 +212,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   return <div class="ic" data-main>
     <div class="ic-header">
       {project.importEndRequested ? <div class="ic-status" role="status">{t('import_center.status.ending')}</div>
-        : runOf(s, project.id).pause ? <div class="ic-status" role="status">{t('import_center.status.paused')}</div>
+        : project.pause ? <div class="ic-status" role="status">{t('import_center.status.paused')}</div>
         : leadEnded(s, project) ? <ImportStopped s={s} project={project} />
         : <ImportState s={s} project={project} />}
       {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&

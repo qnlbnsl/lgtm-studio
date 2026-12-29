@@ -517,7 +517,7 @@ retryTest('a paused import allows a single retry without editing its requirement
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
   rig.sprints.start([{ ...sprint, phaseId: 'paused', outputs: [{ phaseId: 'verify', text: 'The account page is missing.' }] }]);
   rig.tasks.start([]);
-  const row = page.locator('.hc-attention .rq').filter({ hasText: 'Retry review of Cards from the server?' });
+  const row = page.locator('.hc-attention .rq').filter({ hasText: 'Retry review of 1 · Cards from the server?' });
   await expect(row).toBeVisible();
   await page.evaluate(path => { location.hash = path; }, root + '/conversation/' + lead.id);
   const card = page.locator('.chat-decision:visible');

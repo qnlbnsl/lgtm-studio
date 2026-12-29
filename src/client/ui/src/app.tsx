@@ -1,5 +1,6 @@
 import { PauseButton, ProjectNotices, teamWord } from './screens/project-notices';
-import { pausedAgent, runOf } from './project-run';
+import { reviewRows, stalledSince, teamHold } from './project-run';
+import { useServerProgress } from './screens/import-center/progress-server';
 import { ReviewMark } from './screens/import-center/plan';
 import { activityLabel, projectActivity, type Activity } from './project-activity';
 import { pageHost } from './server/address';
@@ -123,7 +124,7 @@ function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[num
   const waiting = answerableRequests(s, { agent: worker.id }).length;
   // A worker whose program waits at a dialog shows as the roster shows it (issue 1931).
   const dialog = worker.dialog !== undefined && worker.state !== 'stopped' && worker.state !== 'failed';
-  if (pausedAgent(s, worker)) return { state: tx('pause.word'), tone: null };
+  if (worker.paused) return { state: tx('pause.word'), tone: null };
   return waiting ? { state: tx('permissions.tree.count_requests', { count: waiting }), tone: 'warn' }
     : dialog ? { state: KIND_LABEL.question, tone: 'warn' }
     : { state: waitingWord(worker) ?? workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
@@ -182,6 +183,26 @@ function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: Stat
   return rows.filter((row) => kept.has(row) || row.r.id === open);
 }
 type LeadLink = Pick<TreeRowProps, 'to' | 'onLeadClick'>;
+
+/** The independent reviewers of an import, in a team of their own with one row for each deliverable. */
+function ReviewTeam({ s, project, current }: { s: State; project: Project; current: string | null | undefined }) {
+  const key = 'reviews:' + project.id; const open = s.expanded[key] ?? false;
+  if (!reviewRows(s, project.id).length) return null;
+  return <div>
+    <TreeRow kind="team" depth={2} open={open} onToggle={() => act.toggleExpanded(key)} to={resultRoute(project.id)} current={false}
+      icon={<Icon name="eye" size={13} class="faint" />} label={tx('reviews.team')} />
+    {open && <ReviewTeamRows s={s} project={project} current={current} />}
+  </div>;
+}
+function ReviewTeamRows({ s, project, current }: { s: State; project: Project; current: string | null | undefined }) {
+  const { reviews } = useServerProgress(s, project);
+  return <div class="tree-children" style="--guide:41px">
+    {reviewRows(s, project.id, reviews).map(({ sprint, deliverable: d, label, agent, state }) => <TreeRow key={sprint} kind="agent review" depth={3}
+      to={agent ? routeForAgent(s, agent) : resultRoute(project.id)} current={!!agent && current === agent.id}
+      icon={<span class="tree-num num">{d?.number}</span>} label={label} title={[d ? d.number + ' ' + d.title : label, agent?.name].filter(Boolean).join(' · ')}
+      state={<ReviewMark state={state} agent={agent} />} tone={state === 'blocked' ? 'warn' : null} />)}
+  </div>;
+}
 
 function ProjectTree({ s, route, activity }: { s: State; route: Route; activity: ReturnType<typeof projectActivity> }) {
   const [, setLead] = useQuery('lead');
@@ -250,28 +271,27 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
           const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);
           const inTeamRow = new Set(teams.map((t) => t.id));
-          const run = runOf(s, p.id); const stalled = !!run.stalls?.length;
-          // The reviewers of an import are a team of their own, with one row for each reviewed deliverable.
-          const reviews = run.reviews ?? []; const reviewing = new Set(reviews.map((r) => r.agent)); const rk2 = 'reviews:' + p.id;
+          const stalled = !p.pause && !!p.stall?.work.length;
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={run.pause ? <span class="tree-mark"><Icon name="pause" size={11} />{tx('pause.word')}</span>
-              : stalled ? <span class="tree-mark" title={tx('stall.word')}><Icon name="triangle-alert" size={12} />{ps.n || tx('stall.word')}</span>
-              : importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!run.pause && (stalled || (importing ? importWaits(s, p) : ps.n)) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={p.pause ? <span class="tree-mark"><Icon name="pause" size={11} />{tx('pause.word')}</span>
+              : stalled ? <span class="tree-stall"><span class="tree-mark" role="img" aria-label={tx('stall.word')} title={tx('stall.word')}><Icon name="triangle-alert" size={12} />{!ps.n && tx('stall.word')}</span>
+                {!!ps.n && <span class="tree-mark num" title={tx('app.bell.count_open_requests', { count: ps.n })}><Icon name="circle-help" size={12} />{ps.n}</span>}</span>
+              : importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!p.pause && (stalled || (importing ? importWaits(s, p) : ps.n)) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} {...(importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={leadLabel + ' · ' + agentRunsLine(s, lead)} state={run.pause ? pausedAgent(s, lead) ? tx('pause.word') : null : ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={run.pause ? null : ls.tone} />
-              {projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '') && !reviewing.has(worker.id)).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
+              <TreeRow kind="agent" depth={2} {...(importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={leadLabel + ' · ' + agentRunsLine(s, lead)} state={lead.paused ? tx('pause.word') : p.pause ? null : ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={p.pause ? null : ls.tone} />
+              {projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '') && !worker.reviewTeamId).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
                 current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
               {teams.map((t) => {
                 const owner = t.lead ? agentOf(s, t.lead) : agentsOfTeam(s, t.id).find((a) => a.role === 'team-lead');
                 const link = owner?.role === 'team-lead' && owner.project === p.id ? leadLink(owner.id) : undefined;
-                const team = run.teams?.[t.id]; const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
+                const hold = teamHold(s, p, t); const word = teamWord(s, p, t); const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
-                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} title={team?.hold ? teamName(t) + ' · ' + tx('team_run.on_hold') + ' ' + tx('team_run.until', { work: team.hold.until }) : undefined}
-                    state={!topen && tn ? tn : team?.finished ? <span class="tree-mark"><Icon name="check" size={11} class="success-text" />{teamWord(team)}</span> : teamWord(team)} tone={!topen && tn ? 'warn' : null} />
+                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} title={hold?.until && word === tx('team_run.on_hold') ? teamName(t) + ' · ' + word + ' ' + tx('team_run.until', { work: hold.until }) : undefined}
+                    state={!topen && tn ? tn : t.finished ? <span class="tree-mark"><Icon name="check" size={11} class="success-text" />{word}</span> : word} tone={!topen && tn ? 'warn' : null} />
                   {topen && <div class="tree-children" style="--guide:41px">
-                    {agentsOfTeam(s, t.id).map((a) => {
+                    {agentsOfTeam(s, t.id).filter((a) => !a.reviewTeamId).map((a) => {
                     const agentLink = a.role === 'team-lead' ? leadLink(a.id) : undefined;
                     return <ServerWorkerRow link={agentLink} key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
                       current={active === a.id} />;
@@ -279,17 +299,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
                   </div>}
                 </div>;
               })}
-              {reviews.length > 0 && <div>
-                <TreeRow kind="team" depth={2} open={s.expanded[rk2] ?? false} onToggle={() => act.toggleExpanded(rk2)} to={resultRoute(p.id)} current={false}
-                  icon={<Icon name="eye" size={13} class="faint" />} label={tx('reviews.team')} />
-                {s.expanded[rk2] && <div class="tree-children" style="--guide:41px">
-                  {[...reviews].sort((a, b) => a.deliverable.number - b.deliverable.number).map((r) => { const a = agentOf(s, r.agent);
-                    return <TreeRow key={r.deliverable.number} kind="agent review" depth={3} to={a ? routeForAgent(s, a) : resultRoute(p.id)} current={active === r.agent}
-                      icon={<span class="tree-num num">{r.deliverable.number}</span>} label={r.deliverable.title}
-                      title={[r.deliverable.number + ' ' + r.deliverable.title, a?.name, r.round > 1 && tx('reviews.round', { round: r.round })].filter(Boolean).join(' · ')}
-                      state={<ReviewMark state={r.state} paused={!!run.pause && !!a && pausedAgent(s, a)} />} tone={r.state === 'rejected' ? 'warn' : null} />; })}
-                </div>}
-              </div>}
+              {importing && <ReviewTeam s={s} project={p} current={active} />}
             </div>}
           </div>;
         })}
@@ -541,10 +551,8 @@ function Bell({ s }: { s: State }) {
   const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   // One entry for each project with stalled work, however many pieces it has.
-  const stalls = s.projects.filter((p) => !p.archived && !runOf(s, p.id).pause && runOf(s, p.id).stalls?.length).map((p) => {
-    const list = runOf(s, p.id).stalls!;
-    return { id: 'stall:' + p.id, label: tx('stall.bell', { count: list.length, project: p.name }), hint: ago(Math.min(...list.map((x) => x.since)), now), onSelect: () => go('/p/' + p.id) };
-  });
+  const stalls = s.projects.flatMap((p) => p.archived || p.pause || !p.stall?.work.length ? []
+    : [{ id: 'stall:' + p.id, label: tx('stall.bell', { count: p.stall.work.length, project: p.name }), hint: ago(stalledSince(p.stall.work), now), onSelect: () => go('/p/' + p.id) }]);
   const count = stalls.length + lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [

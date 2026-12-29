@@ -125,8 +125,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const failed = job && jobEndedBadly(job) ? failureText(job) : '';
   // The part keeps the reason that the server stored. A job that just ended precedes it.
   const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
-  const scanning = !stopped && discoveryRunning(project);
-  const running = !settled && scanning && !incomplete;
+  const running = !settled && !stopped && discoveryRunning(project) && !incomplete;
   const machineRecord = machineOf(s, project.machine);
   // The server ends each part that stalls or never starts, so every part comes to the owner or to its result.
   const held = parts.some(p => !hasResult(p) && !p.waived);
@@ -200,7 +199,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       </section>}
       <footer class="dc-next">
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}
-        <ReviewDeliverables project={project} scanning={scanning} />
+        <ReviewDeliverables project={project} />
         {nextStep && <button type="button" class={cx('btn', !deliverablesReady(project) && 'primary')} onClick={next}>
           {t(nextStep === 'products' ? 'import_center.discover.choose' : 'import_center.step.extras')}<Icon name="arrow-right" size={14} />
         </button>}

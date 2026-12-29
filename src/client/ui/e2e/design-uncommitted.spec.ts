@@ -7,7 +7,7 @@ import { serveWebsite, test } from './support/repository-server';
 
 test.use({ ignoreHTTPSErrors: true });
 
-test('the Design file shows an uncommitted change beside the recorded commit', async ({ page, website }) => {
+test('the Design file shows an uncommitted change and an outdated drawing beside the recorded commit', async ({ page, website }) => {
   const web = await serveWebsite(website);
   const design = controlledAgentWatch(MockupService.method.watchDesignFile);
   try {
@@ -41,6 +41,13 @@ test('the Design file shows an uncommitted change beside the recorded commit', a
       watch.send({ change: { case: 'saved', value: { ...recorded, commit: 'b'.repeat(40) } } });
       await expect(page.getByTitle('b'.repeat(40))).toBeVisible();
       await expect(label).toHaveCount(0);
+
+      // An outdated drawing stays, with a mark beside its commit.
+      const outdated = page.getByText('Outdated', { exact: true });
+      await expect(outdated).toHaveCount(0);
+      watch.send({ change: { case: 'saved', value: { ...recorded, commit: 'b'.repeat(40), outdated: true } } });
+      await expect(outdated).toBeVisible();
+      await expect(page.getByText(recorded.path, { exact: true })).toBeVisible();
     } finally {
       await server.stop();
     }

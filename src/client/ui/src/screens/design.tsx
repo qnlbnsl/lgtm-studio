@@ -230,6 +230,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
         <span class="mono">{file.path}</span>
         {file.commit && <>{' · '}<span class="mono" title={file.commit}>{file.commit.slice(0, 7)}</span></>}
       </span>}
+      {file?.exists && file.outdated && <span class="dz-flag warn">{tx('design.server.outdated')}</span>}
       {file?.uncommitted && <span class="dz-flag warn">{tx('design.server.uncommitted_changes')}</span>}
       {file?.exists && changed !== null && <time class="muted dz-file" dateTime={new Date(changed).toISOString()}>
         {age === 'now' ? tx('design.server.file_changed_now') : tx('design.server.file_changed_ago', { ago: age })}

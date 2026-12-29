@@ -24,9 +24,10 @@ import {
   type WatchReviewsResponse,
 } from '@lgtm/api/work';
 import type { ThreadItem } from '@lgtm/api/agents';
+import type { StalledWork } from '@lgtm/api/projects';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
-import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
+import type { Agent, Channel, Deliverable, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { retainedAgent } from './agent-records';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
@@ -306,7 +307,7 @@ function toSprint(sp: WireSprint, day: (ms: number) => number): Sprint {
   return {
     id: sp.id, project: sp.projectId, label: sp.label, name: sp.name, goal: sp.goal,
     epic: sp.epic ?? '', priority: PRIORITY_VALUE[sp.priority] ?? 'Medium',
-    phaseId: sp.phaseId, phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
+    number: sp.number, phaseId: sp.phaseId, phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
     team: sp.teamId || null, dependsOn: [...sp.dependsOnSprintIds], statements: [...sp.statements], fix: sp.fix,
     start: day(created), end: Math.max(day(created) + 0.3, day(done ? entered : Date.now())),
   };
@@ -790,10 +791,14 @@ export function projectPhaseName(projectId: Id): string | undefined {
   return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
+/** The deliverable that a statement of an import names. An amendment names the deliverable that it changes. */
+export const deliverableOf = (x: WireStatement | undefined): Deliverable | undefined =>
+  x?.deliverableTitle ? { number: x.deliverableNumber, title: x.deliverableTitle } : undefined;
+
 function projectDecisions(pending: NonNullable<State['pendingProposals']>, stage: ProjectStage): void {
-  const numbers = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner)
-    .map(x => x.number).sort((a, b) => a - b);
-  if (numbers?.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers });
+  const waiting = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner) ?? [];
+  const deliverables = Object.fromEntries(waiting.flatMap(x => { const d = deliverableOf(x); return d ? [[x.number, d]] : []; }));
+  if (waiting.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers: waiting.map(x => x.number).sort((a, b) => a - b), deliverables });
   else pending.delete(stage.id);
 }
 
@@ -1083,10 +1088,29 @@ function projectTeams(s: State): void {
   for (const watch of teamWatches.values()) {
     for (const team of teamsOfProject(watch.projectId)) {
       if (team.deleted) continue;
-      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId, sprintIds: team.sprintIds });
+      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId, sprintIds: team.sprintIds,
+        finished: team.finished, ...(team.pause && { pause: team.pause }) });
     }
   }
   s.teams = teams;
+}
+
+// ---- the pause and the stalled work of a project ------------------------------------------
+/** Stops every agent of a project, or starts again those that its pause stopped. */
+export function pauseProject(projectId: Id): Promise<boolean> {
+  return act('pause:' + projectId, (_, scope, options, body) => scope.clients.projects.pauseProject(body, options),
+    { procedure: 'PauseProject', body: { projectId } }).then((reply) => !!reply);
+}
+export function resumeProject(projectId: Id): Promise<boolean> {
+  return act('pause:' + projectId, (_, scope, options, body) => scope.clients.projects.resumeProject(body, options),
+    { procedure: 'ResumeProject', body: { projectId } }).then((reply) => !!reply);
+}
+
+/** Carries out the action of one piece of stalled work, as the person saw it. A start that waits for a place says why. */
+export async function actOnStalledWork(projectId: Id, stallId: string, work: Pick<StalledWork, 'id' | 'action'>): Promise<void> {
+  const reply = await act('stalled:' + work.id, (_, scope, options, body) => scope.clients.projects.actOnStalledWork(body, options),
+    { procedure: 'ActOnStalledWork', body: { projectId, stallId, workId: work.id, action: work.action } });
+  if (reply?.waitsBecause) toast(reply.waitsBecause);
 }
 
 /** Deletes a team whose agents ended and none of whose tasks is queued or claimed. */

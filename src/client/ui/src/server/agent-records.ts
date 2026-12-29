@@ -143,6 +143,8 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
     ...(agent.renewingSignIn && { renewingSignIn: true }),
+    ...(agent.paused && { paused: true }),
+    ...(agent.reviewTeamId && { reviewTeamId: agent.reviewTeamId }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     runnerId: agent.runnerId,
     ...(agent.branch && { branch: agent.branch }),
@@ -228,6 +230,7 @@ export function projectAgentRecords(s: State): void {
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),
       ...(project.withoutRepository && { withoutRepository: true }),
+      ...(project.pause && { pause: project.pause }), ...(project.stall && { stall: project.stall }), waits: project.waits,
     });
     agents.push(displayAgent(lead, 'project-lead'));
     // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's

@@ -1,5 +1,4 @@
 // The project board, sprint and task pages, the team page, and the repository page.
-import { pausedAgent, runOf, type KeptFailures } from '../project-run';
 import { TeamStanding, teamWord } from './project-notices';
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -22,6 +21,7 @@ import { t as tx } from '../texts';
 import * as work from '../server/work-records';
 import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask, type WireTeam } from '../server/work-records';
 import { AgentState } from '@lgtm/api/agents';
+import type { AcceptedTestFailure } from '@lgtm/api/work';
 import { retainedAgent, workerStateWord } from '../server/agent-records';
 import { captureSession } from '../server/sync';
 import * as co from '../server/checkouts';
@@ -673,7 +673,7 @@ function TaskEventLine({ s, e, commitLink, reviews }: { s: State; e: WireTask['h
   </span>;
 }
 /** The tests that failed on the base commit too, with both runs as the evidence. */
-function KeptFailuresList({ id, base, list, count, commit }: { id: Id; base: string; list: KeptFailures[]; count: number; commit: (hash: string) => string }) {
+function KeptFailuresList({ id, base, list, count, commit }: { id: Id; base: string; list: AcceptedTestFailure[]; count: number; commit: (hash: string) => string }) {
   const run = (runId: string) => href(`${base}/actions?run=${encodeURIComponent(runId)}`);
   return <section id={'kept-' + id} class="tk-kept" aria-label={tx('kept.title')}>
     <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('kept.title')}</h2><span class="count">{count}</span></div>
@@ -715,7 +715,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
     </li>)}
   </ul> : none;
   const latestCommit = commitLink(w.commit, changedKey);
-  const kept = runOf(s, project.id).keptFailures?.[t.id] ?? [];
+  const kept = w.acceptedTestFailures;
   const keptCount = new Set(kept.flatMap((k) => k.tests.map((name) => k.suiteKey + '\n' + name))).size;
   return <article class="tkd" aria-labelledby={'tkd-' + t.id}>
     <header class="tkd-head">
@@ -919,7 +919,7 @@ export function ServerTeams({ s, project }: { s: State; project: Project }) {
                 <a class="wf-strong" href={href(`/p/${project.id}/team/${team.id}`)}>{team.name}</a>
                 {team.deleted && <span class="badge" style="margin-left:6px">{tx('board.team.deleted')}</span>}
               </td>
-              <td class="muted">{teamWord(runOf(s, project.id).teams?.[team.id]) ?? (lead.agent && pausedAgent(s, lead.agent) ? tx('pause.word') : lead.state ? workerStateWord({ state: lead.state }) : '')}</td>
+              <td class="muted">{teamWord(s, project, teamOf(s, team.id)) ?? (lead.agent?.paused ? tx('pause.word') : lead.state ? workerStateWord({ state: lead.state }) : '')}</td>
               <td class="wrap">{lead.name}</td>
               <td class="wrap mono">{team.branch ?? project.branch}</td>
               <td class="num">{team.sprintIds.length}</td>
@@ -944,7 +944,8 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
     </Empty>
   </div>;
   const lead = teamLeadOf(s, team);
-  const standing = runOf(s, project.id).teams?.[team.id];
+  const shown = teamOf(s, team.id);
+  const standing = shown && teamWord(s, project, shown);
   const members = membersOf(s, team);
   const sprints = work.sprintsOfProject(project.id).filter((sp) => team.sprintIds.includes(sp.id));
   const tasks = tasksOfWireTeam(team);
@@ -962,8 +963,8 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
         <Icon name="trash-2" size={14} />{tx('board.team.delete_team')}
       </button>}
     </div>
-    {standing?.finished || standing?.hold ? <TeamStanding team={standing} />
-      : <p class="muted">{tx('board.team.led_by', { b: (children) => <b>{children}</b>, name: lead.name, state: lead.state ? workerStateWord({ state: lead.state }) : '' })}</p>}
+    {standing && standing !== tx('pause.word') ? <TeamStanding s={s} project={project} team={shown} />
+      : <p class="muted">{tx('board.team.led_by', { b: (children) => <b>{children}</b>, name: lead.name, state: standing ?? (lead.state ? workerStateWord({ state: lead.state }) : '') })}</p>}
     <div class="section-head"><h2>{tx('board.team.sprints')}</h2><span class="count">{sprints.length}</span></div>
     {sprints.length === 0 ? <p class="muted" data-empty>{tx('board.team.no_sprints')}</p> : <ul class="wf-made">
       {sprints.map((sp) => <li key={sp.id}>
