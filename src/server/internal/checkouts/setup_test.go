@@ -739,14 +739,6 @@ func TestFinishedImportOnItsOwnBranch(t *testing.T) {
 		f.read("f")
 		f.wantApplied()
 		f.exec("UPDATE projects SET import_status=2")
-		f.exec("UPDATE chat_read_ups SET body='An edit.'")
-		f.read("f")
-		f.wantApplied()
-		f.exec("UPDATE chat_read_ups SET body='The guide.'")
-		f.exec(newMockups)
-		f.read("f")
-		f.wantApplied()
-		f.exec("DELETE FROM mockup_revisions")
 		for range 2 {
 			got := f.read("f")
 			if got.Inventory.Head != setupHead || got.Inventory.Branch != "main" || !got.Inventory.Changed || got.Commit != "" || got.SetupProblem != "" {
@@ -789,4 +781,133 @@ func TestSetupRechecksAssetsWhenTheSetupFileIsUnchanged(t *testing.T) {
 		f.read("f")
 		f.wantApplied("/shop a", "/shop b", "/shop 1")
 	})
+}
+
+func TestSameSetupKeepsTheBranchResult(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+		f.read("f")
+		f.exec("UPDATE repository_imports SET commit_id=''")
+		f.exec("INSERT INTO verified_import_results VALUES('r','import',$1,false)", setupLater)
+		f.exec("INSERT INTO import_options VALUES('import',$1)", setupHead)
+		scan := f.machines.answer
+		f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
+			if call.req.Call.GetRepositoryScan().GetSetupCommit() != "" {
+				inv := proto.CloneOf(f.folders["/shop"])
+				inv.Head, inv.Source, inv.SetupObject = setupLater, setupHead, setupEdited
+				return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
+			}
+			return scan(call)
+		}
+		f.read("f")
+		f.wantApplied("/shop a", "/shop b")
+		f.contains = []string{setupHead}
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.StaleAssets = setupFile, "style" })
+		if f.read("f").SavedSetupDiffers {
+			t.Error("offered the old setup")
+		}
+		f.wantApplied("/shop a", "/shop b")
+	})
+}
+
+func TestSameSetupReturnsFromFeatureBranch(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.read("f")
+		f.contains = []string{setupHead}
+		f.exec("INSERT INTO repository_folders VALUES('f2','r','m2','/clone')")
+		second := proto.CloneOf(f.folders["/shop"])
+		second.Head, second.StaleAssets = setupLater, "style"
+		f.folders["/clone"] = second
+		f.read("f2")
+		f.wantApplied("/shop a")
+		f.edit(func(inv *web.RepositoryInventory) {
+			inv.Head, inv.Branch, inv.StaleAssets = setupLater, "feature", "style"
+		})
+		if got := f.read("f"); got.Commit != setupHead || got.SavedSetupDiffers || f.text("SELECT setup_commit FROM repository_imports") != setupHead {
+			t.Error(got)
+		}
+		f.wantApplied("/shop a", "/shop b")
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.Branch, inv.StaleAssets = setupHead, "main", "" })
+		if f.read("f").SavedSetupDiffers {
+			t.Error("offered the same setup")
+		}
+		f.wantApplied("/shop a", "/shop b", "/shop a")
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.SetupObject = setupFile, setupEdited })
+		if f.read("f").SavedSetupDiffers {
+			t.Error("blocked the next import")
+		}
+		f.wantApplied("/shop a", "/shop b", "/shop a", "/shop 1")
+	})
+}
+
+func TestSameSetupKeepsNewWorkAndApprovals(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]string{"drawing": newDesign, "mockups": newMockups} {
+		t.Run(name, func(t *testing.T) {
+			eachStore(t, func(t *testing.T, f *setupFixture) {
+				f.read("f")
+				f.exec(change)
+				f.exec("INSERT INTO action_approvals VALUES('r','.github/workflows/ci.yml',$1)", strings.Repeat("a", 64))
+				f.exec("INSERT INTO studio_action_triggers VALUES('id','r','f','main','old','earlier','studio:task_completed','.github/workflows/ci.yml',$1)", strings.Repeat("a", 64))
+				f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.StaleAssets = setupLater, "style" })
+				if f.read("f").SavedSetupDiffers {
+					t.Error("offered the old setup")
+				}
+				if _, err := f.files.RepositorySetup(t.Context(), keyed(f.fixture, &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: "restore", Head: setupLater})); err != nil {
+					t.Fatal(err)
+				}
+				if f.text("SELECT CAST(count(*) AS text) FROM studio_action_triggers") != "1" {
+					t.Error("lost trigger")
+				}
+				f.wantApplied("/shop a")
+			})
+		})
+	}
+}
+
+func TestBranchResultScannedOnce(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"missing", "refused", "newer work", "newer guide", "invalid assets"} {
+		t.Run(reason, func(t *testing.T) {
+			eachStore(t, func(t *testing.T, f *setupFixture) {
+				f.finished()
+				f.exec("INSERT INTO verified_import_results VALUES('r','import',$1,false)", setupLater)
+				f.exec("INSERT INTO import_options VALUES('import',$1)", setupHead)
+				switch reason {
+				case "newer work":
+					f.exec(newMockups)
+				case "newer guide":
+					f.exec("INSERT INTO chat_read_ups VALUES('r','An edit.')")
+				case "invalid assets":
+					f.fail = connect.NewError(connect.CodeInvalidArgument, nil)
+				}
+				f.edit(func(inv *web.RepositoryInventory) {
+					inv.SetupObject, inv.Summary = "", ""
+					inv.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
+				})
+				scan, count := f.machines.answer, 0
+				f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
+					if call.req.Call.GetRepositoryScan().GetSetupCommit() == "" {
+						return scan(call)
+					}
+					count++
+					if reason == "missing" {
+						return refusal(link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "Missing commit.")(call)
+					}
+					if reason == "refused" {
+						return refusal(link.CallErrorKind_CALL_ERROR_KIND_READ_ONLY, "Refused.")(call)
+					}
+					inv := &web.RepositoryInventory{Head: setupLater, Source: setupHead, SetupObject: setupEdited, Summary: "Shop", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID}
+					return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
+				}
+				f.read("f")
+				if got := f.read("f"); got.SetupProblem != "" || count != 1 {
+					t.Fatal(count, got)
+				}
+				f.wantApplied()
+			})
+		})
+	}
 }

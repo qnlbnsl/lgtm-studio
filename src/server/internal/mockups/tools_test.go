@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -61,6 +62,9 @@ func TestPreviewDependencyRefusalNamesTheFile(t *testing.T) {
 		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, PreviewPath: "web/part.js"}}}}
 	})})
 	_, err := s.resolveObjects(t.Context(), place{checkout: "/repo"}, strings.Repeat("a", 40), []string{"web/page.html"})
+	if got := connect.CodeOf(publicError(err)); got != connect.CodeFailedPrecondition {
+		t.Errorf("the restore would retry a missing dependency: %v", got)
+	}
 	reply, e := toolRefusal(err)
 	if e != nil || reply.GetRefusal().GetSentence() != missing {
 		t.Fatal(reply, e)

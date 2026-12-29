@@ -26,6 +26,7 @@ func testImportStatus(t *testing.T, f *fixture) {
  ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
+ CREATE TABLE verified_import_results(project_id text,commit_id text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  ALTER TABLE import_options ADD COLUMN previous_source text;
@@ -246,6 +247,16 @@ func testImportStatus(t *testing.T, f *fixture) {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE project_merges SET published_head='current',github_merge_commit='merged'"); err != nil {
+			return err
+		}
+		if end, err := inspectImportEnd(ctx, tx, "p1"); err != nil || end.status != web.ImportStatus_IMPORT_STATUS_COMPLETE {
+			t.Fatal(end, err)
+		}
+		// A failed pull request leaves the accepted result on its verified branch.
+		if _, err := tx.Exec(ctx, `UPDATE project_merges SET state='failed',github_merge_commit='';
+        UPDATE project_stages SET phase_id='delivery';
+        UPDATE import_options SET refresh_base='';
+        INSERT INTO verified_import_results VALUES('p1','current')`); err != nil {
 			return err
 		}
 		return finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)

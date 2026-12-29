@@ -21,6 +21,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -503,63 +504,25 @@ func publishDesignSave(tx *store.Tx, t target) error {
 // rooted in their own directory. Legacy folders share only styles.
 // Structured screen and component bundles have a separate asset allowlist.
 func mockPage(entry string, read func(context.Context, string) ([]byte, error)) (http.Handler, string) {
-	page := display.CommitPage(entry, read)
-	parent := path.Dir(path.Dir(entry))
-	if !strings.HasPrefix(parent+"/", "design/screens/") && !strings.HasPrefix(parent+"/", "design/mockups/") {
-		return page, ""
+	frame := importpaths.FrameFor(entry)
+	local := display.CommitPage(entry, read)
+	if frame.Mount != "" {
+		local = http.StripPrefix("/"+strings.TrimSuffix(frame.Mount, "/"), local)
 	}
-	if parent == "design/mockups" && (path.Base(path.Dir(entry)) == "screens" || path.Base(path.Dir(entry)) == "components") {
-		return bundlePage(entry, read)
-	}
-	const mount = "screen/"
-	local := http.StripPrefix("/screen", page)
-	styles := display.CommitPage(parent+"/index.html", read)
+	shared := display.CommitPage(path.Join(frame.Root, "index.html"), read)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/"+mount):
+		case strings.HasPrefix(name, frame.Mount):
+			if name != frame.Mount && strings.HasSuffix(name, "/") {
+				r = r.Clone(r.Context())
+				r.URL.Path += "index.html"
+			}
 			local.ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, ".css") && (path.Dir(r.URL.Path) == "/" || path.Dir(r.URL.Path) == "/assets"):
-			styles.ServeHTTP(w, r)
+		case frame.Shared(name):
+			shared.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
-	}), mount
-}
-
-// Preserve the bundle's depth below the frame key. A shared stylesheet can
-// resolve its bundled fonts without exposing arbitrary repository files.
-func bundlePage(entry string, read func(context.Context, string) ([]byte, error)) (http.Handler, string) {
-	dir := path.Dir(entry)
-	local := http.StripPrefix("/"+dir, display.CommitPage(entry, read))
-	bundle := display.CommitPage("index.html", read)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.URL.Path
-		switch {
-		case strings.HasPrefix(name, "/"+dir+"/"):
-			local.ServeHTTP(w, r)
-		case path.Dir(name) == "/design/mockups" && strings.HasSuffix(name, ".css"):
-			bundle.ServeHTTP(w, r)
-		case !strings.Contains(name, "/.") && ((strings.HasPrefix(name, "/design/mockups/assets/") && bundleAsset(name)) ||
-			(strings.HasPrefix(name, "/third_party/") && bundleFont(name))):
-			bundle.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	}), dir + "/"
-}
-
-func bundleFont(name string) bool {
-	switch path.Ext(name) {
-	case ".woff", ".woff2", ".ttf", ".otf":
-		return true
-	}
-	return false
-}
-
-func bundleAsset(name string) bool {
-	switch path.Ext(name) {
-	case ".js", ".mjs", ".css", ".png", ".jpeg", ".jpg", ".svg", ".webp", ".avif", ".gif", ".ico":
-		return true
-	}
-	return bundleFont(name)
+	}), frame.Mount
 }

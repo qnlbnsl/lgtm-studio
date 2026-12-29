@@ -19,6 +19,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // Store each edge once. Hundreds of pages can share the same scripts and fonts.
@@ -72,34 +73,86 @@ func previewError(name string) error {
 // Read regular blobs from the selected tree only. Batch each level of the graph
 // so that recording a large set of pages does not start one process per file.
 func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string, objects map[string]string) (previewFiles, error) {
+	type resource struct {
+		name  string
+		frame importpaths.PreviewFrame
+	}
 	files := previewFiles{}
-	seen := map[string]bool{}
-	var next []string
-	for _, p := range paths {
-		if screenName(p) && !seen[p] {
-			seen[p] = true
-			next = append(next, p)
+	seen := map[resource]bool{}
+	var next []resource
+	enqueue := func(r resource) {
+		if !seen[r] {
+			seen[r] = true
+			next = append(next, r)
 		}
 	}
+	for _, p := range paths {
+		if screenName(p) {
+			enqueue(resource{p, importpaths.FrameFor(p)})
+		}
+	}
+	// References to directories are optional. Bind the index page when
+	// present, so changes to unrelated files in the folder do not count.
+	alias := map[string]string{}
 	budget, edges := scanByteBudget, setupLimit
 	for len(next) > 0 {
 		level := next
 		next = nil
-		blobs, ok := c.treeObjects(ctx, head, level, false)
+		paths := make([]string, 0, len(level))
+		dirs := map[string]bool{}
+		for _, r := range level {
+			if r.name == "." {
+				// A root page can refer to its own folder. Never list the
+				// whole tree to discover the root index.
+				dirs["."] = true
+				continue
+			}
+			paths = append(paths, r.name)
+		}
+		blobs, ok := c.treeObjects(ctx, head, paths, dirs)
 		if !ok {
 			return nil, gitFailed()
 		}
+		if len(dirs) > 0 {
+			var indexes []string
+			for dir := range dirs {
+				if name := path.Join(dir, "index.html"); assetName(name) {
+					indexes = append(indexes, name)
+				}
+				alias[dir] = ""
+			}
+			found, ok := c.treeObjects(ctx, head, indexes, map[string]bool{})
+			if !ok {
+				return nil, gitFailed()
+			}
+			for name, id := range found {
+				alias[path.Dir(name)] = name
+				blobs[name] = id
+			}
+		}
 		var input bytes.Buffer
-		var names []string
-		for _, p := range level {
+		var names []resource
+		for _, r := range level {
+			p := r.name
+			if dirs[p] {
+				p = alias[p]
+				if p == "" {
+					continue
+				}
+				r.name = p
+			}
 			if blobs[p] == "" {
+				if path.Ext(p) == "" {
+					alias[p] = ""
+					continue
+				}
 				return nil, previewError(p)
 			}
 			objects[p] = blobs[p]
 			switch strings.ToLower(path.Ext(p)) {
 			case ".html", ".htm", ".svg", ".css", ".js", ".mjs", ".cjs":
 				input.WriteString(blobs[p] + "\n")
-				names = append(names, p)
+				names = append(names, r)
 			}
 		}
 		if len(names) == 0 {
@@ -113,31 +166,46 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 		if budget < 0 {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The local preview sources exceed the import limit.")
 		}
-		for _, p := range names {
+		for _, r := range names {
+			p := r.name
 			header, rest, _ := bytes.Cut(data, []byte{'\n'})
 			size, ok := strings.CutPrefix(string(header), blobs[p]+" blob ")
 			n, err := strconv.Atoi(size)
 			if !ok || err != nil || n < 0 || n >= len(rest) || rest[n] != '\n' {
 				return nil, previewError(p)
 			}
-			refs, err := previewReferences(p, rest[:n:n])
+			refs, err := previewReferences(r.frame, p, rest[:n:n])
 			if err != nil {
 				return nil, err
 			}
 			data = rest[n+1:]
 			if len(refs) > 0 {
-				files[p] = refs
+				files[p] = append(files[p], refs...)
 			}
 			for _, dep := range refs {
 				edges -= len(dep) + 3
-				if !seen[dep] {
-					seen[dep] = true
-					next = append(next, dep)
-				}
+				enqueue(resource{dep, r.frame})
 				if len(seen) > importlimits.Paths || edges < 0 {
 					return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The local preview references exceed the setup limit.")
 				}
 			}
+		}
+	}
+	for p, refs := range files {
+		for i, dep := range refs {
+			if name, ok := alias[dep]; ok {
+				refs[i] = name
+			}
+		}
+		slices.Sort(refs)
+		refs = slices.Compact(refs)
+		if refs[0] == "" {
+			refs = refs[1:]
+		}
+		if len(refs) == 0 {
+			delete(files, p)
+		} else {
+			files[p] = refs
 		}
 	}
 	return files, nil
@@ -145,7 +213,7 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 
 // The frame disallows base URLs. Resolve local references relative to the
 // containing file, dropping query strings and fragments before the Git lookup.
-func previewReferences(file string, data []byte) ([]string, error) {
+func previewReferences(frame importpaths.PreviewFrame, file string, data []byte) ([]string, error) {
 	refs := map[string]bool{}
 	var problem error
 	add := func(raw string) {
@@ -154,19 +222,21 @@ func previewReferences(file string, data []byte) ([]string, error) {
 			return
 		}
 		u, err := url.Parse(raw)
-		if err != nil {
-			problem = &Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "A local preview reference is invalid.", PreviewPath: file}
+		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || strings.Contains(u.Path, "{{") || strings.Contains(u.Path, "${") {
 			return
 		}
-		if u.IsAbs() || u.Host != "" || u.Path == "" {
+		name, served := frame.Resolve(file, u.Path)
+		if !served || (name != "." && !assetName(name)) || name == setupPath {
+			if ext := path.Ext(name); ext != "" && ext != "." {
+				if !assetName(name) {
+					name = file
+				}
+				problem = previewError(name)
+			}
 			return
 		}
-		name := path.Join(path.Dir(file), u.Path)
-		if path.IsAbs(u.Path) {
-			name = strings.TrimPrefix(path.Clean(u.Path), "/")
-		}
-		if !assetName(name) || name == setupPath || len(refs) >= importlimits.Paths {
-			problem = &Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "A local preview reference is invalid.", PreviewPath: file}
+		if len(refs) >= importlimits.Paths {
+			problem = refuse(link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The local preview references exceed the setup limit.")
 			return
 		}
 		refs[name] = true
@@ -174,7 +244,7 @@ func previewReferences(file string, data []byte) ([]string, error) {
 	script := func(src []byte) {
 		tree, err := js.Parse(parse.NewInputBytes(src[:len(src):len(src)]), js.Options{})
 		if err != nil {
-			problem = &Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "Studio could not read the local script imports.", PreviewPath: file}
+			// A parser limitation is not evidence of a missing local file.
 			return
 		}
 		js.Walk(scriptReferences(add), tree)

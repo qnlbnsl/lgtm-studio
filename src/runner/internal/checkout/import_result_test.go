@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 func TestImportResultAfterDelivery(t *testing.T) {
@@ -168,9 +169,64 @@ func TestPreviewReferences(t *testing.T) {
 		"module.js": {`import "./next.js"; export * from "./more.js"; const img=new URL("icon.svg",import.meta.url); // import './ignored.js'`, []string{"icon.svg", "more.js", "next.js"}},
 		"style.css": {`/*url(missing)*/ @import "a.css"; x{background:url(images/a%20b.jpg?v=1#x)}`, []string{"a.css", "images/a b.jpg"}},
 	} {
-		got, err := previewReferences(name, []byte(tc.source))
+		got, err := previewReferences(importpaths.FrameFor(name), name, []byte(tc.source))
 		if err != nil || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestPreviewDependencyResolution(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.open(t, f.worktree)
+	for p, data := range map[string]string{
+		"start.html": `<iframe src="./"></iframe>`, "index.html": `<p>Index</p>`,
+		"web/app.html": `<script src="/app.js"></script><link rel="stylesheet" href="sub/theme.css"><iframe src="nested/"></iframe>`,
+		"web/app.js":   "", "web/sub/theme.css": `body {background:url(/tile.png)}`, "web/tile.png": "tile",
+		"web/nested/index.html": `<img src="logo.png">`, "web/nested/logo.png": "logo",
+		"web/template.html": `<style>@import "tailwindcss";</style><script src="modern.js"></script><img src="{{x}}"><img src="10%.png"><iframe src="other/"></iframe><img src="assets">`,
+		"web/modern.js":     "const unsupported: number = 3", "web/assets/file.png": "", "web/other/file.txt": "",
+		"web/bad.html": `<script src="../outside.js"></script>`, "outside.js": "",
+		"design/screens/shop/page.html": `<link rel="stylesheet" href="../theme.css">`,
+		"design/screens/theme.css":      `body{background:url(icon.png)}`, "design/screens/icon.png": "",
+		"design/mockups/screens/home.html": `<script src="../assets/demo.js"></script><link rel="stylesheet" href="/design/mockups/theme.css">`,
+		"design/mockups/assets/demo.js":    "", "design/mockups/theme.css": `@font-face{src:url(../../third_party/font.woff2)}`, "third_party/font.woff2": "",
+		"design/mockups/screens/bad.html": `<script src="../assets/bad.html"></script>`, "design/mockups/assets/bad.html": "",
+	} {
+		write(t, filepath.Join(f.worktree, p), data)
+	}
+	head := commitAll(t, f.worktree, "Add preview inputs")
+	for _, tc := range []struct {
+		root, missing string
+		want          []string
+	}{
+		{"start.html", "", []string{"index.html"}},
+		{"web/app.html", "", []string{"web/app.js", "web/tile.png", "web/nested/index.html", "web/nested/logo.png"}},
+		{"web/template.html", "", []string{"web/modern.js"}},
+		{"web/bad.html", "outside.js", nil},
+		{"design/screens/shop/page.html", "design/screens/icon.png", nil},
+		{"design/mockups/screens/home.html", "", []string{"design/mockups/assets/demo.js", "third_party/font.woff2"}},
+		{"design/mockups/screens/bad.html", "design/mockups/assets/bad.html", nil},
+	} {
+		objects := map[string]string{}
+		files, err := c.previewFiles(t.Context(), head, []string{tc.root}, objects)
+		if tc.missing != "" {
+			if err == nil || AsCallError(err).GetPreviewPath() != tc.missing {
+				t.Errorf("%s should refuse %s, got %v", tc.root, tc.missing, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.root, err)
+			continue
+		}
+		for _, p := range tc.want {
+			stale := map[string]bool{p: true}
+			files.invalidate(stale)
+			if objects[p] == "" || !stale[tc.root] {
+				t.Errorf("%s lost %s: %v", tc.root, p, files)
+			}
 		}
 	}
 }

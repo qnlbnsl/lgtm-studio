@@ -36,13 +36,18 @@ func agentBusy(out *web.RepositorySetupResponse) bool {
 
 // newSetup reports whether a scan found a valid committed setup other than the applied one. A runner
 // that does not name the object of the file leaves the choice to the owner.
-func newSetup(inv *web.RepositoryInventory, applied, stale string) bool {
-	return inv.SetupObject != "" && (inv.SetupObject != applied || inv.StaleAssets != stale) && inv.Summary != "" && importscope.SetupProblem(inv) == ""
+func newSetup(inv *web.RepositoryInventory, applied string) bool {
+	return inv.SetupObject != "" && inv.SetupObject != applied && inv.Summary != "" && importscope.SetupProblem(inv) == ""
+}
+
+func changedAssets(inv *web.RepositoryInventory, applied, stale string) bool {
+	return applied != "" && inv.SetupObject == applied && inv.StaleAssets != stale && inv.Summary != "" && importscope.SetupProblem(inv) == ""
 }
 
 // foundSetup is a committed setup that Studio did not apply yet and can apply by itself.
 type foundSetup struct {
-	repo string
+	repo       string
+	assetsOnly bool
 	// waits is true while an import, a reviewed commit or the agent holds the repository.
 	waits bool
 	// adopt is true when an earlier version applied the setup and did not record its object.
@@ -105,7 +110,7 @@ func (s *fileService) setup(ctx context.Context, req *connect.Request[web.Reposi
 		// Another read was first and its result is in the answer, or the setup has to wait.
 	case connect.CodeOf(failure) == connect.CodeAborted:
 		// The checkout is not newer than the applied setup, or the repository has something newer.
-		again.Msg.SavedSetupDiffers = true
+		again.Msg.SavedSetupDiffers = !found.assetsOnly
 	default:
 		again.Msg.SetupProblem = publicSentence(failure)
 	}
@@ -117,16 +122,16 @@ func (s *fileService) setup(ctx context.Context, req *connect.Request[web.Reposi
 // particular a later squash need not descend from this local commit.
 func (s *fileService) applyImportResult(ctx context.Context, ref *web.CheckoutRef, out *web.RepositorySetupResponse) (bool, error) {
 	var f foundSetup
-	var commit, source, path string
+	var project, commit, source, path string
 	err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-		err := q.QueryRow(ctx, `SELECT v.repository_id,v.commit_id,o.verified_source,b.resolved_path
+		err := q.QueryRow(ctx, `SELECT v.repository_id,v.project_id,v.commit_id,o.verified_source,b.resolved_path
  FROM verified_import_results v JOIN projects p ON p.id=v.project_id AND p.repository_id=v.repository_id
  JOIN import_options o ON o.project_id=p.id
  JOIN repository_imports i ON i.repository_id=p.repository_id AND i.folder_id=p.folder_id
  JOIN repository_folders b ON b.id=p.folder_id AND b.machine_id=p.machine_id AND b.repository_id=p.repository_id
  WHERE b.id=$1 AND b.machine_id=$2 AND i.state='ready' AND i.commit_id='' AND NOT v.applied
  AND NOT p.deleted AND NOT p.archived AND p.import_status=$3 AND p.import_request_id IS NOT NULL`,
-			ref.GetFolderId(), out.MachineId, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&f.repo, &commit, &source, &path)
+			ref.GetFolderId(), out.MachineId, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&f.repo, &project, &commit, &source, &path)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -142,39 +147,70 @@ func (s *fileService) applyImportResult(ctx context.Context, ref *web.CheckoutRe
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
 		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupCommit: commit}}
 	})
+	// Retire only this pending result on a permanent refusal. A later
+	// verification or a successful merge can still deliver its own setup.
+	retire := func() error {
+		return s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := f.hold(ctx, tx, c.machineID, source); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `DELETE FROM verified_import_results WHERE repository_id=$1 AND commit_id=$2 AND project_id=$3 AND NOT applied`, f.repo, commit, project)
+			return err
+		})
+	}
+	afterRefusal := func(err error) error {
+		switch connect.CodeOf(err) {
+		case connect.CodeNotFound, connect.CodeFailedPrecondition, connect.CodeInvalidArgument, connect.CodePermissionDenied:
+			return retire()
+		}
+		return err
+	}
 	if err != nil {
-		return false, err
+		if connect.CodeOf(err) == connect.CodeAborted {
+			return false, retire()
+		}
+		return false, afterRefusal(err)
 	}
 	inv := result.Reply.GetRepositoryScan()
-	if inv == nil || inv.Head != commit || inv.Source != source || !newSetup(inv, f.saw.object, f.saw.stale) || f.saw.loses(inv) {
-		return false, nil
+	if inv == nil || inv.Head != commit || inv.Source != source || !newSetup(inv, f.saw.object) || f.saw.loses(inv) {
+		return false, retire()
 	}
-	return false, s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := f.hold(ctx, tx, c.machineID, source); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE verified_import_results SET applied=true WHERE repository_id=$1 AND commit_id=$2 AND NOT applied
+		tag, err := tx.Exec(ctx, `UPDATE verified_import_results SET applied=true WHERE repository_id=$1 AND commit_id=$2 AND project_id=$7 AND NOT applied
  AND EXISTS(SELECT 1 FROM projects p JOIN repository_folders b ON b.id=p.folder_id AND b.repository_id=p.repository_id
  WHERE p.id=verified_import_results.project_id AND p.import_status=$3 AND NOT p.deleted AND NOT p.archived
- AND b.id=$4 AND b.machine_id=$5 AND b.resolved_path=$6)`, f.repo, commit, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE), ref.GetFolderId(), c.machineID, c.path)
+ AND b.id=$4 AND b.machine_id=$5 AND b.resolved_path=$6)`, f.repo, commit, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE), ref.GetFolderId(), c.machineID, c.path, project)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() != 1 {
 			return setupChanged()
 		}
-		if err := s.importAssets(ctx, tx, f.repo, c.machineID, c.path, commit, inv.Design, inv.Screens, inv.AssetIndex); err != nil {
+		return s.refreshAssets(ctx, tx, f.repo, c, inv, inv.AssetIndex, f.saw.stale)
+	})
+	// The transaction has rolled back any partially imported assets.
+	return false, afterRefusal(err)
+}
+
+// Only the asset revisions and their freshness belong to this read. The
+// folder's delivery commit stays the base for the next setup, even on a branch.
+func (s *fileService) refreshAssets(ctx context.Context, tx *store.Tx, repo string, c checkout, inv *web.RepositoryInventory, index []byte, stale string) error {
+	if s.importAssets != nil {
+		if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, inv.Head, inv.Design, inv.Screens, index); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE repository_imports SET
+	}
+	_, err := tx.Exec(ctx, `UPDATE repository_imports SET setup_stale_assets=$3,
  setup_design=coalesce((SELECT max(revision) FROM design_file_revisions WHERE repository_id=$1),0),
  setup_mockups=coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$2),0)
- WHERE repository_id=$1`, f.repo, "repository:"+f.repo)
-		if err != nil {
-			return err
-		}
-		return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: f.repo, Change: store.Saved})
-	})
+ WHERE repository_id=$1`, repo, "repository:"+repo, stale)
+	if err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repo, Change: store.Saved})
 }
 
 // setupRecords is everything that decides whether Studio can apply a setup by itself.
@@ -183,7 +219,7 @@ type setupRecords struct {
 	object, stale, appliedCommit                   string
 	design, mockups, appliedDesign, appliedMockups int64
 	guide, appliedGuide                            string
-	hasGuide                                       bool
+	hasGuide, kept                                 bool
 	// delivered is true when the newest drawing is the one of the import that delivered the setup.
 	delivered bool
 	// works is true while an agent or an import of the repository works, or while an import can resume.
@@ -194,6 +230,7 @@ type setupRecords struct {
 func readSetupRecords(ctx context.Context, q machines.Querier, repo, source string) (r setupRecords, err error) {
 	err = q.QueryRow(ctx, `SELECT coalesce(i.folder_id,''),coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.setup_object,''),coalesce(i.setup_stale_assets,''),coalesce(i.setup_commit,''),
  n.design,n.mockups,coalesce(i.setup_design,0),coalesce(i.setup_mockups,0),coalesce(u.body,''),coalesce(i.setup_guide,''),u.body IS NOT NULL,
+ EXISTS(SELECT 1 FROM verified_import_results v WHERE v.repository_id=$1 AND v.applied AND i.commit_id=''),
  EXISTS(SELECT 1 FROM import_design_checkouts c JOIN projects p ON p.id=c.project_id JOIN import_options o ON o.project_id=p.id
   WHERE p.repository_id=$1 AND c.revision=n.design AND o.verified_source<>'' AND o.verified_source=$3),
  EXISTS(SELECT 1 FROM projects p LEFT JOIN agents a ON a.id=p.lead_agent_id
@@ -203,7 +240,7 @@ func readSetupRecords(ctx context.Context, q machines.Querier, repo, source stri
   coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$2),0) AS mockups) n
  LEFT JOIN repository_imports i ON i.repository_id=$1 LEFT JOIN chat_read_ups u ON u.repository_id=$1`,
 		repo, "repository:"+repo, source, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&r.folder, &r.state, &r.commit, &r.object, &r.stale, &r.appliedCommit,
-		&r.design, &r.mockups, &r.appliedDesign, &r.appliedMockups, &r.guide, &r.appliedGuide, &r.hasGuide, &r.delivered, &r.works)
+		&r.design, &r.mockups, &r.appliedDesign, &r.appliedMockups, &r.guide, &r.appliedGuide, &r.hasGuide, &r.kept, &r.delivered, &r.works)
 	return r, err
 }
 
