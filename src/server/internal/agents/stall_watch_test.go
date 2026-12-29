@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -335,8 +336,8 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, 1, 
 		}
 		hooks := f.service.stallHooks()
 		waiting := true
-		hooks.PendingRuns = []RunPending{func(_ context.Context, _ *store.Tx, agent string) (bool, error) {
-			return waiting && agent == teamLead.agent, nil
+		hooks.PendingRuns = []RunPending{func(_ context.Context, _ *store.Tx, agents []string) (bool, error) {
+			return waiting && slices.Contains(agents, teamLead.agent), nil
 		}}
 		f.service.SetStallHooks(hooks)
 		f.sweepAt(t, now.Add(61*time.Minute))

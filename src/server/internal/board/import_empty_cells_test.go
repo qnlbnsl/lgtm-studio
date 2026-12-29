@@ -41,6 +41,7 @@ func beginInterfaceImport(t *testing.T, ctx context.Context, tx *store.Tx, f *fi
  ALTER TABLE import_discovery ADD COLUMN screen_paths text NOT NULL DEFAULT '[]';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE work_recoveries(request_id text);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
@@ -355,7 +356,7 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 			}
 			before = len(f.told)
 		}
-		b.UIListPending = func(context.Context, *store.Tx, string) (bool, error) { return true, nil }
+		b.UIListPending = func(context.Context, *store.Tx, []string) (bool, error) { return true, nil }
 		if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
 			t.Fatal("lead prompted while its drawing list was running", err)
 		}

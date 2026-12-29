@@ -31,6 +31,11 @@ func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
 	testImportInventory(t, personalWorkflow(t), "automatic")
 }
 
+func TestSQLiteUnavailableVerification(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "unavailable")
+}
+
 func TestSQLiteSharedScreenProgress(t *testing.T) {
 	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "shared")
@@ -63,7 +68,8 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
  CREATE TABLE agent_waiting_notices(lead_id text);
- CREATE TABLE requests(project_id text,open boolean);
+ CREATE TABLE requests(id text,project_id text,open boolean);
+ CREATE TABLE work_recoveries(request_id text);
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
@@ -354,16 +360,48 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			return nil
 		}
 		if scenario == "unavailable" {
-			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"unavailable":"Missing video decoder"}`); err != nil {
-				return err
+			const verdict = `{"pass":false,"checks":[],"findings":[],"unavailable":"Missing video decoder"}`
+			before := len(f.told)
+			for attempt := 1; attempt <= 5; attempt++ {
+				if attempt > 1 {
+					if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+						return err
+					}
+				}
+				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+					return err
+				}
+				if got := len(f.told) - before; got != min(attempt, 3) {
+					t.Fatalf("After %d identical failures the lead got %d handoffs", attempt, got)
+				}
 			}
 			recorded, err := importStageOutput(ctx, tx, id, "verify")
 			if err != nil || !strings.HasPrefix(recorded, verificationHold) || !strings.Contains(recorded, "video decoder") {
 				t.Fatal(recorded, err)
 			}
-			before := len(f.told)
+			before = len(f.told)
 			if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
 				t.Fatal("stalled verification was retried", err)
+			}
+			if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+				return err
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", strings.Replace(verdict, "video decoder", "browser driver", 1)); err != nil || len(f.told) != before+1 {
+				t.Fatal("The lead missed a different failure", err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner)
+ SELECT $1,max(number)+1,'collect','Updated evidence.',false FROM sprint_outputs WHERE sprint_id=$1`, id); err != nil {
+				return err
+			}
+			resumed, err := PrepareImportReview(ctx, tx, lead, builder1)
+			if err != nil {
+				return err
+			}
+			if err := resumed.Bind(ctx, tx, "reviewer-2"); err != nil {
+				return err
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || len(f.told) != before+2 {
+				t.Fatal("The lead missed the failure of another submission", err)
 			}
 			return nil
 		}
