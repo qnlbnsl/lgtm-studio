@@ -536,7 +536,8 @@ func publishProblem(err error) string {
 // ImportBlocked preserves the verified branch and exposes an owner retry.
 // Publication failures do not invalidate the independent deliverable reviews.
 func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
-	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp()
+	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp(),
+        delivery_problem=coalesce((SELECT nullif(m.delivery_error,'') FROM project_merges m WHERE m.project_id=$1),'Studio could not publish the verified import. It is still on its branch.')
         WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)`, id)
 	if err != nil || changed.RowsAffected() == 0 {
 		return err

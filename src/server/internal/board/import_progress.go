@@ -510,11 +510,11 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 // survives it. Select one reviewer per sprint even when policy required
 // a fresh session, and never treat that history as a live binding.
 func importReviewProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	var phase string
+	var phase, problem string
 	var status int32
 	var ending bool
-	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,'')
- FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase)
+	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,''),coalesce(ps.delivery_problem,'')
+ FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase, &problem)
 	if err != nil {
 		return err
 	}
@@ -523,7 +523,9 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		out.Delivery = "done"
 	case ending || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_PARTIAL || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH:
 		out.Delivery = "blocked"
-	case phase == "delivery" || phase == "publishing" || phase == "handover":
+	case phase == "delivery" && problem != "":
+		out.Delivery = "blocked"
+	case phase == "publishing" || phase == "handover":
 		out.Delivery = "running"
 	default:
 		out.Delivery = "queued"
