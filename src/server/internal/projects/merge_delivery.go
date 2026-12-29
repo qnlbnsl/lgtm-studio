@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -69,7 +71,7 @@ func (s *Service) setMergeDelivery(ctx context.Context, tx *store.Tx, id string,
 		return storeMergeDelivery(ctx, tx, id, "Local merge: the repository remote is not on GitHub.com.", "", "")
 	}
 	if s.mergeGitHub != nil {
-		choice, err := settings.Git(ctx, tx, id, checkout.remote)
+		choice, err := connections.GitChoice(ctx, tx, id, checkout.remote)
 		if err != nil {
 			return err
 		}
@@ -80,11 +82,13 @@ func (s *Service) setMergeDelivery(ctx context.Context, tx *store.Tx, id string,
 	return storeMergeDelivery(ctx, tx, id, "Local merge: no GitHub account is connected for this repository.", "", "")
 }
 
+// storeMergeDelivery keeps remote_head. The next publication of an import goes on top of that commit,
+// and any other delivery replaces it with its own push.
 func storeMergeDelivery(ctx context.Context, tx *store.Tx, id, local, phase, remote string) error {
 	_, err := tx.Exec(ctx, `
 UPDATE project_merges SET local_reason = $2, delivery_phase = $3, delivery_remote = $4,
     delivery_next = clock_timestamp(), delivery_error = '', delivery_command = NULL, delivery_machine = NULL,
-    local_sync = '', github_pull = NULL, published_head = '', remote_head = '', github_merge_commit = ''
+    local_sync = '', github_pull = NULL, published_head = '', github_merge_commit = ''
 WHERE project_id = $1`, id, local, phase, remote)
 	return err
 }
@@ -115,7 +119,7 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 			if s.mergeGitHub == nil || owner == "" {
 				return nil
 			}
-			choice, err := settings.Git(ctx, tx, id, checkout.remote)
+			choice, err := connections.GitChoice(ctx, tx, id, checkout.remote)
 			if err != nil || choice.Identity == nil {
 				return err
 			}
@@ -130,7 +134,7 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 func verifiedImport(ctx context.Context, tx *store.Tx, id string) (*linkv1.VerifiedImportPush, error) {
 	v := &linkv1.VerifiedImportPush{}
 	var branch string
-	err := tx.QueryRow(ctx, "SELECT d.repository,d.base_branch,d.base_commit,d.verified_commit,d.previous_basic,p.branch FROM import_github_delivery d JOIN projects p ON p.id=d.project_id WHERE d.project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic, &branch)
+	err := tx.QueryRow(ctx, "SELECT d.repository,d.base_branch,d.base_commit,d.verified_commit,coalesce(nullif(m.remote_head,''),d.previous_basic),p.branch FROM import_github_delivery d JOIN projects p ON p.id=d.project_id LEFT JOIN project_merges m ON m.project_id=d.project_id WHERE d.project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic, &branch)
 	if branch == importdestination.LocalBranch(id) {
 		v.ReplacementProjectId = id
 	}
@@ -157,6 +161,44 @@ func manualImportHead(ctx context.Context, tx *store.Tx, id string) (string, err
 		return "", err
 	}
 	return head, err
+}
+
+// importCommit is the one commit that publishes the import, or nil while the owner wants the
+// import's own commits. The problem says why Studio cannot publish it.
+func importCommit(ctx context.Context, tx *store.Tx, job dueMergeDelivery) (c *linkv1.ImportCommit, problem string, err error) {
+	service, err := settings.Read(ctx, tx)
+	if err != nil || !service.GetSquashImports() {
+		return nil, "", err
+	}
+	author, err := connections.PublicIdentity(ctx, tx, job.id, job.remote)
+	if err != nil {
+		return nil, "", err
+	}
+	if author == nil {
+		owner, name := settings.GitHubRepository(job.remote)
+		problem, err = connections.MissingAccount(ctx, tx, owner+"/"+name)
+		return nil, problem, err
+	}
+	c = &linkv1.ImportCommit{Title: strings.Join(strings.Fields(job.title), " "), Author: author}
+	if v := job.verified; v != nil {
+		c.BaseCommit, c.VerifiedCommit, c.PublishedCommit = v.BaseCommit, v.VerifiedCommit, v.PreviousBasic
+		return c, "", nil
+	}
+	c.VerifiedCommit, c.PublishedCommit = job.manualHead, job.remoteHead
+	if c.BaseCommit, err = importBase(ctx, tx, job.id, job.manualHead); err != nil {
+		return nil, "", err
+	}
+	if !deliveryCommit.MatchString(c.BaseCommit) || c.BaseCommit == c.VerifiedCommit {
+		return nil, "The import has no commits after its base commit.", nil
+	}
+	return c, "", nil
+}
+
+// importBase is the commit against which Studio verified the head of an import.
+func importBase(ctx context.Context, tx *store.Tx, id, head string) (base string, err error) {
+	err = tx.QueryRow(ctx, `SELECT coalesce(nullif(h.delivery_base,''),`+importscope.SourceCommit+`)
+ FROM projects p LEFT JOIN studio_history h ON h.repository_id=p.repository_id AND h.commit_id=$2 WHERE p.id=$1`, id, head).Scan(&base)
+	return base, err
 }
 
 type dueMergeDelivery struct {
@@ -296,7 +338,12 @@ func (s *Service) advanceMergeDelivery(ctx context.Context, job dueMergeDelivery
 	case deliveryOpen:
 		opened, err := s.mergeGitHub.PrepareMergePull(ctx, job.id, job.remote, pull, job.remoteHead)
 		if err != nil {
-			return s.updateDelivery(ctx, job, deliveryOpen, "GitHub could not prepare the pull request. The review remains open and will retry.", nil, "", false)
+			problem := "GitHub could not prepare the pull request. The review remains open and will retry."
+			var known *connect.Error
+			if (job.verified != nil || job.manualHead != "") && errors.As(err, &known) && known.Code() != connect.CodeInternal {
+				problem = known.Message()
+			}
+			return s.updateDelivery(ctx, job, deliveryOpen, problem, nil, "", false)
 		}
 		if opened.Commit != "" {
 			return s.updateDelivery(ctx, job, deliverySync, "", opened.Delivery, opened.Commit, false)
@@ -456,9 +503,18 @@ SELECT EXISTS (SELECT FROM project_merges WHERE delivery_phase = 'pushing' AND d
 			}
 			source, destination = "", importdestination.Branch
 		}
+		var single *linkv1.ImportCommit
+		if job.verified != nil || job.manualHead != "" {
+			var problem string
+			if single, problem, err = importCommit(ctx, tx, job); err != nil {
+				return err
+			} else if problem != "" {
+				return s.blockImport(ctx, tx, job.id, problem)
+			}
+		}
 		commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
-				FolderId: checkout.folderID, Branch: source, RemoteBranch: destination, VerifiedImport: job.verified,
+				FolderId: checkout.folderID, Branch: source, RemoteBranch: destination, VerifiedImport: job.verified, ImportCommit: single,
 				ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			}},
 		}, folderCommandTTL)
@@ -527,6 +583,17 @@ FOR UPDATE`, result.Command.GetId(), result.MachineID).Scan(&id, &previous, &dir
 		localHead := push.GetLocalCommit()
 		if localHead == "" {
 			localHead = push.GetRemoteCommit()
+		}
+		if (direct || v != nil) && push.GetRemoteCommit() != localHead {
+			// The architecture check must not take the published commit for a change from outside.
+			base, err := importBase(ctx, tx, id, expected)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id,delivery_base)
+ SELECT repository_id,$2,$3 FROM projects WHERE id=$1 ON CONFLICT(repository_id,commit_id) DO NOTHING`, id, push.GetRemoteCommit(), base); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, `
 UPDATE project_merges SET delivery_phase = 'open', delivery_error = '', published_head = $2,

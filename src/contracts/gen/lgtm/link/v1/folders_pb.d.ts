@@ -1048,6 +1048,13 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
    * @generated from field: lgtm.link.v1.VerifiedImportPush verified_import = 7;
    */
   verifiedImport?: VerifiedImportPush | undefined;
+
+  /**
+   * Publish the import as one commit. Absent to publish the commits of the branch.
+   *
+   * @generated from field: lgtm.link.v1.ImportCommit import_commit = 8;
+   */
+  importCommit?: ImportCommit | undefined;
 };
 
 /**
@@ -1055,6 +1062,55 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
  * Use `create(PushBranchSchema)` to create a new message.
  */
 export declare const PushBranchSchema: GenMessage<PushBranch>;
+
+/**
+ * ImportCommit is the one commit that publishes an import. The local branch keeps its commits.
+ *
+ * @generated from message lgtm.link.v1.ImportCommit
+ */
+export declare type ImportCommit = Message<"lgtm.link.v1.ImportCommit"> & {
+  /**
+   * The title, one line of at most 256 bytes. The commit has no other message.
+   *
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * The connected account, with GitHub's no-reply address, as the author and the committer.
+   *
+   * @generated from field: lgtm.link.v1.GitIdentity author = 2;
+   */
+  author?: GitIdentity | undefined;
+
+  /**
+   * The commit that the import starts from, and the parent of its first publication.
+   *
+   * @generated from field: string base_commit = 3;
+   */
+  baseCommit: string;
+
+  /**
+   * The verified tip of the local branch. The published commit has its tree.
+   *
+   * @generated from field: string verified_commit = 4;
+   */
+  verifiedCommit: string;
+
+  /**
+   * The commit that Studio published last for this import. A later publication goes on top of it.
+   * Empty for the first one.
+   *
+   * @generated from field: string published_commit = 5;
+   */
+  publishedCommit: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportCommit.
+ * Use `create(ImportCommitSchema)` to create a new message.
+ */
+export declare const ImportCommitSchema: GenMessage<ImportCommit>;
 
 /**
  * Bind an import push to the reviewed revision and the original GitHub base.

@@ -95,6 +95,9 @@ message ServiceSettings {
   ModelDefaults model_defaults = 17;
   // The inert checklist from the last restore. Only RestorePortableSetup can change it.
   SetupChecklist setup_checklist = 18;
+  // True when an import is published as one commit. True by default. A write that omits it keeps
+  // the saved value.
+  optional bool squash_imports = 19;
 }
 
 // GitMessagesModel is the model that writes commit messages.

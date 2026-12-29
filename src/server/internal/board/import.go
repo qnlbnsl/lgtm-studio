@@ -475,6 +475,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 					out.githubQueued = err == nil
 				}
 				out.githubBlocked = !out.githubQueued
+				out.githubProblem = publishProblem(err)
 			}
 		}
 		// The verified history above retains the base. Later resumes can
@@ -511,13 +512,26 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return refuse("The GitHub publishing service is unavailable.")
 		}
 		if err = b.publishImport(ctx, tx, p.RepositoryID, p.ID); err != nil {
-			return importProblem("Studio could not queue a pull request. The verified import is still on its branch.")
+			reason := publishProblem(err)
+			if reason == "" {
+				reason = "Studio could not queue a pull request. The verified import is still on its branch."
+			}
+			return importProblem(reason)
 		}
 		out.text = "The owner requested a pull request for " + head
 	} else {
 		out.text = "The owner kept the verified import local at " + head
 	}
 	return nil
+}
+
+// publishProblem is the reason that the publisher gives the owner, or empty for a failure of the server.
+func publishProblem(err error) string {
+	var known interface{ OwnerSentence() string }
+	if errors.As(err, &known) {
+		return known.OwnerSentence()
+	}
+	return ""
 }
 
 // ImportBlocked preserves the verified branch and exposes an owner retry.

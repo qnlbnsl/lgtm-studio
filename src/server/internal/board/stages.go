@@ -303,6 +303,7 @@ type output struct {
 	localMerged   bool
 	githubQueued  bool
 	githubBlocked bool
+	githubProblem string
 	text          string
 	url           *string
 	byOwner       bool
@@ -411,6 +412,9 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 				heading = "Studio queued the verified import for GitHub. Wait for merge confirmation. Do not push or ask for another approval."
 			} else if out.githubBlocked {
 				heading = "The import is verified locally. Check the GitHub account and base branch before retrying delivery."
+				if out.githubProblem != "" {
+					heading = "The import is verified locally. Studio did not queue a pull request. " + out.githubProblem
+				}
 			} else if out.localMerged {
 				to = workflow.Phase(w, "handover")
 				heading = "Studio verified the import and fast-forwarded the selected local base."

@@ -604,11 +604,14 @@ func (c *Checkout) sampleSource(name string, limit int64) []byte {
 
 // MergedImportTip recognizes a previously delivered setup. An arbitrary
 // ancestor, an unrelated branch, or a changed setup must never be taken over.
+// An import published as one commit leaves two such tips: the local branch, whose
+// exact tree is in the history of the base, and the published commit itself.
 func MergedImportTip(tip, base string, read func(...string) (string, error)) bool {
 	if !validObjectName(tip) || !validObjectName(base) {
 		return false
 	}
-	if _, err := read("merge-base", "--is-ancestor", tip, base); err != nil {
+	_, err := read("merge-base", "--is-ancestor", tip, base)
+	if err != nil && !deliveredTree(tip, base, read) {
 		return false
 	}
 	line, err := read("rev-list", "--parents", "-1", tip)
@@ -618,7 +621,7 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	}
 	data, err := read("cat-file", "blob", tip+":"+setupPath)
 	var d setupDocument
-	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) || d.Source != fields[1] {
+	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) {
 		return false
 	}
 	if !validObjectName(d.Objects[guideFile]) {
@@ -628,12 +631,25 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	if err != nil || current != data {
 		return false
 	}
+	if d.Source != fields[1] {
+		_, ok := ImportHistory(fields[1], tip, read)
+		return ok
+	}
 	delta, err := read("diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", fields[1], tip)
 	if err != nil || strings.Count(delta, "\x00") != 2 {
 		return false
 	}
 	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
 		strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
+}
+
+func deliveredTree(tip, base string, read func(...string) (string, error)) bool {
+	tree, err := read("rev-parse", "--verify", tip+"^{tree}")
+	if err != nil || !validObjectName(tree) {
+		return false
+	}
+	delivered, err := read("log", "--format=%T", base, "--", setupPath)
+	return err == nil && slices.Contains(strings.Fields(delivered), tree)
 }
 
 // studioDefinition reports whether a file is an agent profile or a workflow of the repository.

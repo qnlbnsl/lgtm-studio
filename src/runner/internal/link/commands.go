@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/publish"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/signing"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
@@ -425,7 +426,7 @@ const pushFailureLimit = 512
 
 // validPush checks the command while the output filter is locked.
 func (h *commandHandler) validPush(request *linkv1.PushBranch) bool {
-	if request == nil || !validCommandID(request.GetFolderId()) ||
+	if request == nil || !validCommandID(request.GetFolderId()) || !importdestination.ValidCommit(request) ||
 		!commandString(request.GetResolvedPath(), resolvedPathLimit) ||
 		!optionalCommandString(request.FirstCommit, commitLimit) ||
 		(request.GetVerifiedImport() == nil && !commandString(request.GetBranch(), worktreeBranchMax)) ||
@@ -434,7 +435,8 @@ func (h *commandHandler) validPush(request *linkv1.PushBranch) bool {
 		return false
 	}
 	for _, value := range []string{request.GetFolderId(), request.GetResolvedPath(), request.GetFirstCommit(),
-		request.GetBranch(), request.GetRemoteBranch()} {
+		request.GetBranch(), request.GetRemoteBranch(), request.GetImportCommit().GetTitle(),
+		request.GetImportCommit().GetAuthor().GetName(), request.GetImportCommit().GetAuthor().GetEmail()} {
 		if h.filter.containsSecret(value) {
 			return false
 		}
@@ -494,7 +496,11 @@ func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBra
 		}
 		return nil, errors.New("The machine could not get push credentials.")
 	}
-	return publish.Push(ctx, checkout.Path, request, credentials, machine)
+	key := ""
+	if request.GetImportCommit().GetAuthor().GetSign() {
+		key = signing.ReadyKey(h.runnerStateDir())
+	}
+	return publish.Push(ctx, checkout.Path, request, credentials, machine, key)
 }
 
 func (h *commandHandler) finishPush(ctx context.Context, attempt commandAttempt, outcome linkv1.CommandOutcome, push *linkv1.PushBranchResult) error {

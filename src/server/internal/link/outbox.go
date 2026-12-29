@@ -46,6 +46,7 @@ func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID stri
 		// Resolve the tracked checkout here so a supplied path cannot redirect a push.
 		saved := &linkv1.PushBranch{
 			VerifiedImport: push.VerifiedImport,
+			ImportCommit:   push.ImportCommit,
 			FolderId:       push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
 		}
 		if !runUUID.MatchString(saved.FolderId) {
@@ -187,7 +188,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		push := action.PushBranch
 		if push == nil || !runUUID.MatchString(push.GetFolderId()) ||
 			(push.VerifiedImport == nil && !validWorktreeBranch(push.GetBranch())) ||
-			(push.VerifiedImport != nil && (!importdestination.ValidPush(push) || !validWorktreeBranch(push.VerifiedImport.BaseBranch))) || !validWorktreeBranch(push.GetRemoteBranch()) ||
+			(push.VerifiedImport != nil && (!importdestination.ValidPush(push) || !validWorktreeBranch(push.VerifiedImport.BaseBranch))) || !validWorktreeBranch(push.GetRemoteBranch()) || !importdestination.ValidCommit(push) ||
 			!validResolvedPath(push.GetResolvedPath()) || !validOptionalReportText(push.FirstCommit, firstCommitTextLimit) {
 			break
 		}
@@ -195,11 +196,15 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		if v := push.VerifiedImport; v != nil {
 			verified = &linkv1.VerifiedImportPush{Repository: v.Repository, BaseBranch: v.BaseBranch, BaseCommit: v.BaseCommit, VerifiedCommit: v.VerifiedCommit, PreviousBasic: v.PreviousBasic, ReplacementProjectId: v.ReplacementProjectId}
 		}
+		var single *linkv1.ImportCommit
+		if c := push.ImportCommit; c != nil {
+			single = &linkv1.ImportCommit{Title: c.Title, Author: copyGitIdentity(c.Author), BaseCommit: c.BaseCommit, VerifiedCommit: c.VerifiedCommit, PublishedCommit: c.PublishedCommit}
+		}
 		return string(CommandPushBranch), &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
 				FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
 				ResolvedPath: push.GetResolvedPath(), FirstCommit: copyOptionalString(push.FirstCommit),
-				FolderTarget: foldertarget.Copy(push.GetFolderTarget()), VerifiedImport: verified,
+				FolderTarget: foldertarget.Copy(push.GetFolderTarget()), VerifiedImport: verified, ImportCommit: single,
 			}},
 		}, nil
 	case *linkv1.Command_PushCheckout:

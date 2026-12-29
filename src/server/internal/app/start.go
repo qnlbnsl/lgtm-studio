@@ -1000,11 +1000,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The person's GitHub sign-in, when it covers the repository, gives the author and turns
 	// signing on, as the owner decided on 2026-12-07.
 	gitChoice := func(ctx context.Context, q settings.Querier, projectID string) (settings.GitChoice, error) {
-		choice, err := settings.Git(ctx, q, projectID)
-		if err != nil {
-			return choice, err
-		}
-		return connections.SignInIdentity(ctx, q, choice)
+		return connections.GitChoice(ctx, q, projectID)
 	}
 	projectService.SetGitChoice(gitChoice)
 	projectService.SetPromotionClient(machineCalls)

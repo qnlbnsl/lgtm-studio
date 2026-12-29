@@ -362,6 +362,59 @@ func TestImportWorktreeContinuesAfterFullMerge(t *testing.T) {
 	}
 }
 
+// GitHub merged the import that Studio published as one commit. The next import starts at that base,
+// and the import's own commits stay under a reference.
+func TestImportWorktreeContinuesAfterASquashedImport(t *testing.T) {
+	t.Parallel()
+	for _, changed := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		const branch = "lgtm-studio-import"
+		current := f.run(t, f.lead, "branch", "--show-current")
+		f.run(t, f.lead, "switch", "-c", branch)
+		write := func(name, content string) string {
+			t.Helper()
+			file := filepath.Join(f.lead, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(content+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f.run(t, f.lead, "add", name)
+			f.run(t, f.lead, "commit", "-m", name)
+			return f.run(t, f.lead, "rev-parse", "HEAD")
+		}
+		guide := write(".lgtm/repository.md", "The guide")
+		tip := write(".lgtm/studio.json", `{"version":1,"source":"`+guide+`","objects":{".lgtm/repository.md":"`+f.run(t, f.lead, "rev-parse", "HEAD:.lgtm/repository.md")+`"},"summary":"Imported"}`)
+		published := f.run(t, f.lead, "commit-tree", tip+"^{tree}", "-p", f.head, "-m", "Import")
+		if changed {
+			tip = write(".lgtm/repository.md", "Work that nobody published")
+		}
+		f.run(t, f.lead, "switch", current)
+		f.run(t, f.lead, "merge", "--no-ff", "--no-edit", published)
+		merged := f.run(t, f.lead, "rev-parse", "HEAD")
+		if !mergedImportSetup(t.Context(), worktreeGit(), f.lead, published, merged) {
+			t.Fatal("The published commit is not recognized.")
+		}
+		req := f.request(branch)
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &merged
+		wt, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if changed {
+			if wt != nil || f.run(t, f.lead, "rev-parse", branch) != tip {
+				t.Fatal("A branch with unpublished work was taken over.")
+			}
+			continue
+		}
+		if wt == nil {
+			t.Fatalf("The squashed import is refused: %v", reason)
+		}
+		defer wt.Dir.Close()
+		if f.run(t, wt.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "rev-parse", "refs/lgtm/delivered/"+tip) != tip {
+			t.Fatal("The next import has the wrong base or lost the commits of the last.")
+		}
+	}
+}
+
 // A resumed import opens its saved worktree. Recreating it as a first launch
 // would refuse the branch once the lead has integrated any team's commits.
 func TestImportWorktreeSurvivesRunnerUpdate(t *testing.T) {

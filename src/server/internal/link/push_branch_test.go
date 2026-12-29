@@ -29,6 +29,7 @@ CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text, resolved_
 INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', $3, ARRAY[$3, $4])`, folder, machine.ID, first, second)
 	source, destination := "feature/local", "feature/remote"
 	var binding *linkv1.VerifiedImportPush
+	var single *linkv1.ImportCommit
 	dispatch := func() string {
 		t.Helper()
 		var id string
@@ -39,7 +40,7 @@ INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', $3, ARRAY[$3
 			}
 			id, err = f.state.EnqueueCommand(ctx, tx, machine.ID, &linkv1.Command{
 				Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
-					FolderId: folder, ResolvedPath: "/work/another-folder", Branch: source, RemoteBranch: destination, VerifiedImport: binding,
+					FolderId: folder, ResolvedPath: "/work/another-folder", Branch: source, RemoteBranch: destination, VerifiedImport: binding, ImportCommit: single,
 				}},
 			}, time.Minute)
 			return err
@@ -79,11 +80,15 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	source, destination = "", "lgtm-studio-import"
 	const replacement = "0190a000-0000-7000-8000-000000000001"
 	binding = &linkv1.VerifiedImportPush{ReplacementProjectId: replacement, Repository: "owner/project", BaseBranch: "main", BaseCommit: first, VerifiedCommit: second}
+	single = &linkv1.ImportCommit{Title: "Import", Author: &linkv1.GitIdentity{Name: "octo", Email: "42+octo@users.noreply.github.com", Sign: true}, BaseCommit: first, VerifiedCommit: second, PublishedCommit: first}
 	verifiedID := dispatch()
 	data := storetest.Scalar[[]byte](t, f.obs, "SELECT payload FROM link_commands WHERE id = $1", verifiedID)
 	var verified linkv1.Command
 	if err := proto.Unmarshal(data, &verified); err != nil || !proto.Equal(binding, verified.GetPushBranch().GetVerifiedImport()) || verified.GetPushBranch().GetBranch() != "" {
 		t.Fatal("The outbox dropped the verified import binding.")
+	}
+	if !proto.Equal(single, verified.GetPushBranch().GetImportCommit()) {
+		t.Fatal("The outbox dropped the commit of the import.")
 	}
 	if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		command, branch, err := PendingPushBranch(ctx, tx, machine.ID, folder)
@@ -97,6 +102,7 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	result.CommandId = verifiedID
 	requireResultError(t, f, machine.ID, stream.ID, result, nil)
 	source, destination, binding = "feature/local", "feature/remote", nil
+	single = nil
 	var settled []Settlement
 	if err := f.state.RegisterPart(PartHooks{CommandSettled: map[CommandKind]func(context.Context, *store.Tx, Settlement) error{
 		CommandPushBranch: func(_ context.Context, _ *store.Tx, result Settlement) error {

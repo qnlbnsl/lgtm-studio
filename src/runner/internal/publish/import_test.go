@@ -59,7 +59,7 @@ func TestVerifiedImportPush(t *testing.T) {
 				if scenario == "invalid source" {
 					req.Branch = "main"
 				}
-				if _, err := Push(t.Context(), dir, req, creds, "machine"); !errors.Is(err, errImportChanged) {
+				if _, err := Push(t.Context(), dir, req, creds, "machine", ""); !errors.Is(err, errImportChanged) {
 					t.Fatalf("unsafe push: %v", err)
 				}
 				return
@@ -71,13 +71,13 @@ func TestVerifiedImportPush(t *testing.T) {
 			repo := repository{dir: dir, git: path, env: environment()}
 			destination := remote{repo: repo, destination: dst}
 			before := git("ls-remote", "origin", "refs/heads/"+branch)
-			got, err := repo.publishImport(t.Context(), destination, v, creds, "machine")
+			got, err := repo.publishImport(t.Context(), destination, v, nil, creds, "machine", "")
 			after := git("ls-remote", "origin", "refs/heads/"+branch)
 			if scenario == "publish" {
 				if err != nil || got.GetRemoteCommit() != tip || after != tip+"\trefs/heads/"+branch {
 					t.Fatalf("publish: %v %s", err, after)
 				}
-				if _, err = repo.publishImport(t.Context(), destination, v, creds, "machine"); err != nil {
+				if _, err = repo.publishImport(t.Context(), destination, v, nil, creds, "machine", ""); err != nil {
 					t.Fatal(err)
 				}
 			} else if err == nil || after != before {
