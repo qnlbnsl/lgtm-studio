@@ -8,7 +8,8 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2813.
+The highest number in use on 2026-12-29 was 2827.
+The numbers 2814 to 2824 belong to entries that the first import wrote on the base branch.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +60,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 113 entries
+### P2: 115 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +68,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -80,10 +81,10 @@ There is no such entry.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592, 2796.
+- Website: 1902, 1923, 2526, 2592, 2796, 2825.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 223 entries
+### P3: 224 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -106,7 +107,7 @@ There is no such entry.
 - Tests and actions: 1840, 1843, 1895, 1933, 1950, 1963, 1964, 1974, 1975, 1984, 2000, 2001, 2002, 2010, 2019, 2020, 2041, 2054, 2065, 2066, 2077, 2094, 2285, 2446, 2489, 2519, 2579, 2580, 2583, 2601, 2693, 2694.
 - Usage: 1960, 2703.
 - Voice: 2472.
-- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779.
+- Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779, 2826.
 - Workflows: 1958, 1959, 2537, 2546, 2586, 2603.
 
 ### Waits for the owner: 38 entries
@@ -4547,3 +4548,33 @@ The verdict was refused as malformed, and another reviewer had to start.
 What must hold: a complete verdict at the end of the last line counts, and a verdict that is quoted in the middle of an answer does not count.
 Every deployment mode behaves in the same way.
 Where: `parseImportVerdict` in `src/server/internal/board/import_evidence.go`.
+
+## 2825. The file explorer is missing on the Files tab
+
+Priority: P2. Area: website.
+Reported on 2026-12-29. State: open.
+The Files tab no longer shows the file explorer.
+The cause is not known, and nobody has reproduced it yet.
+What must hold: the Files tab always shows the file explorer, or a visible control that brings it back.
+Where: `src/client/ui/src/screens/files.tsx`.
+
+## 2826. Whether Studio can be built on Visual Studio Code is not investigated
+
+Priority: P3. Area: website.
+Asked on 2026-12-29. State: open.
+The idea is to modify Visual Studio Code so that it becomes Studio, instead of building the editor, the file explorer and similar parts again.
+The investigation must say which parts of Studio this replaces, and which parts must be built as they are now.
+It must also cover the licence, the work of following new versions, and the website, because Studio runs in a browser and in the desktop app.
+Nothing is built before the owner decides.
+
+## 2827. An import that stays on its branch does not show its screens in the repository
+
+Priority: P2. Area: import.
+Found on 2026-12-29 after the first complete import. State: open.
+The owner kept the finished import on its branch, because the pull request had failed.
+The repository then showed no screens, and Studio did not say why.
+The screens appear only after the setup is in the opened folder and the owner chooses "Use saved setup".
+A second case is related: when the base branch changed a source of the drawing after the import started, a restore leaves out the drawing.
+What must hold: the owner can see the result of a finished import from the repository, whatever the delivery was.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/checkouts/import.go` and `src/runner/internal/checkout/import_memory.go`.
