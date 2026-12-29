@@ -397,15 +397,24 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	}
 	paused := false
 	held := false
+	var handoffsExhausted bool
 	if retry {
 		text = cut(IncompleteReview+text, 3000)
 		previous, err := verificationHistory(ctx, tx, id, submission)
 		if err != nil {
 			return false, err
 		}
-		held = browserPause != "" || strings.HasPrefix(text, IncompleteReview+"Verification capability unavailable.") || verificationStalled(text, previous)
+		// Count the same failure before and after Studio marked it stalled. A new
+		// submission or a different failure gets its own three handoffs.
+		stalled := cut(verificationHold+strings.TrimPrefix(text, IncompleteReview), 3000)
+		if err := tx.QueryRow(ctx, `SELECT count(*) >= 3 FROM sprint_outputs
+ WHERE sprint_id=$1 AND number>$2 AND phase_id='verify' AND text IN ($3,$4)`,
+			id, submission, text, stalled).Scan(&handoffsExhausted); err != nil {
+			return false, err
+		}
+		held = handoffsExhausted || browserPause != "" || strings.HasPrefix(text, IncompleteReview+"Verification capability unavailable.") || verificationStalled(text, previous)
 		if held {
-			text = cut(verificationHold+strings.TrimPrefix(text, IncompleteReview), 3000)
+			text = stalled
 		}
 	} else if b.importRounds != nil {
 		reason, err := b.importRounds.RecordImportRound(ctx, tx, ImportRound{Project: projectID, Sprint: id, Worker: worker, Statement: sprint.Number, Submission: submission, Summary: text, Pass: pass, Findings: findings})
@@ -445,6 +454,10 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		}
 		if err = recordSprint(tx, p, id); err != nil {
 			return false, err
+		}
+		if handoffsExhausted {
+			// Leave the result for the ordinary stall watch without waking the lead again.
+			return true, nil
 		}
 		team, err := sprintTeam(ctx, tx, id)
 		if err != nil {
