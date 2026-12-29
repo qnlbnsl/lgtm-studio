@@ -677,6 +677,7 @@ test('the main area comes before a long sidebar, and an open dialog before both'
         <button id="open" onclick="document.querySelector('dialog').showModal()">Open</button>
         <button id="side" onclick="document.querySelector('nav b').textContent = 'Changed'">Side</button>
         <button id="dead">Dead</button>
+        ${name === 'long' ? '<script>let n = 0; JSON.stringify = () => String(n++)</script>' : ''}
         <dialog><p>Delete the order?</p><button>Confirm</button></dialog></${name === 'role' ? 'div' : 'main'}>`
     res.setHeader('Content-Type', 'text/html')
     res.end(`<nav><b>Projects</b><button>New</button>${links}</nav>${name === 'plain' ? '<h1>Orders</h1>' : main}

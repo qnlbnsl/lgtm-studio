@@ -309,7 +309,7 @@ async function snapshot(frame) {
     const usable = controls.findIndex(text => /^(button|summary|a) /.test(text) && !text.endsWith(' disabled'))
     if (areas.length && usable > 3) controls.splice(3, 0, ...controls.splice(usable, 1))
     return {
-      start: JSON.stringify([whole.slice(0, 1250), found.slice(0, 24).map(describe)]),
+      start: [whole.slice(0, 1250), found.slice(0, 24).map(describe)],
       text: [...texts, rest].filter(Boolean).join('\n\n').slice(0, 1250),
       controls: controls.slice(0, 24),
       elements: [...root.querySelectorAll('*')].filter(el => el.getClientRects().length).length,
@@ -318,7 +318,8 @@ async function snapshot(frame) {
       width: innerWidth, contentWidth: root.scrollWidth, height: root.scrollHeight,
     }
   })
-  documentStarts.set(view, start)
+  // Compare here. The page can replace its own JSON.stringify.
+  documentStarts.set(view, JSON.stringify(start))
   return view
 }
 
