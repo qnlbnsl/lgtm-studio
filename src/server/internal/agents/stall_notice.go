@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,12 +38,12 @@ func listStall(ctx context.Context, tx *store.Tx, id, project string, item stall
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO stalled_work (project_id, work_key, kind, title, body, task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id, revision)
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), $10, $11, $12, NULLIF($13, ''), $14)
+INSERT INTO stalled_work (project_id, work_key, kind, title, body, task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id, revision, way)
+VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), $10, $11, $12, NULLIF($13, ''), $14, $15)
 ON CONFLICT (project_id, work_key) DO UPDATE SET title = excluded.title, body = excluded.body, agent_id = excluded.agent_id,
-    cause = excluded.cause, action = excluded.action, action_agent_id = excluded.action_agent_id, revision = excluded.revision`,
+    cause = excluded.cause, action = excluded.action, action_agent_id = excluded.action_agent_id, revision = excluded.revision, way = excluded.way`,
 		project, item.Key, int32(item.Kind), item.Title, item.Text, item.Task, item.Sprint, item.Agent, item.Runner, now,
-		int32(item.State.Cause), int32(item.State.Action), item.State.ActionAgent, item.State.Revision); err != nil {
+		int32(item.State.Cause), int32(item.State.Action), item.State.ActionAgent, item.State.Revision, item.State.Way); err != nil {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
@@ -71,20 +72,16 @@ func unlistStalls(ctx context.Context, tx *store.Tx, keys ...string) error {
 }
 
 // listWork puts stalled work on the notice, with what brings it back.
-func (s *Service) listWork(ctx context.Context, tx *store.Tx, w stalledWork, worker, text string, now time.Time) error {
+func (s *Service) listWork(ctx context.Context, tx *store.Tx, w stalledWork, text string, now time.Time) error {
 	item := stallItem{Key: w.id(), Title: w.Title, Task: w.Task, Sprint: w.Sprint}
 	var err error
 	if item.State, _, err = s.stallStateOf(ctx, tx, item.Key, now); err != nil {
 		return err
 	}
 	item.Agent = item.State.Agent
-	var project, lead, state string
-	if err := tx.QueryRow(ctx, "SELECT p.id, a.name, a.state FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE a.id = $1", w.ProjectLead).Scan(&project, &lead, &state); err != nil {
+	var project string
+	if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE lead_agent_id = $1", w.ProjectLead).Scan(&project); err != nil {
 		return err
-	}
-	way := "A message to " + lead + " starts the work again."
-	if state == "failed" || state == "stopped" {
-		way = "Resume starts " + lead + " and the work again."
 	}
 	switch w.Kind {
 	case "task":
@@ -97,9 +94,8 @@ func (s *Service) listWork(ctx context.Context, tx *store.Tx, w stalledWork, wor
 		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_PROJECT
 	case "start":
 		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_START
-		way = "Resume starts " + worker + " again."
 	}
-	item.Text = text + " " + way
+	item.Text = text
 	id, err := store.NewID()
 	if err != nil {
 		return err
@@ -160,9 +156,9 @@ func (s *Service) waitsOnPurpose(ctx context.Context, tx *store.Tx, w stalledWor
 	return false, nil
 }
 
-// awayMachines returns the machines of the project's agents that are not connected.
+// awayMachines returns the machines that are not connected, with the removed ones of the project's agents.
 func (s *Service) awayMachines(ctx context.Context, tx *store.Tx, lead string) ([]string, error) {
-	rows, err := tx.Query(ctx, "SELECT DISTINCT a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.lead_agent_id = $1 ORDER BY a.machine_id", lead)
+	rows, err := tx.Query(ctx, "SELECT a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.lead_agent_id = $1 UNION SELECT id FROM machines", lead)
 	if err != nil {
 		return nil, err
 	}
@@ -184,16 +180,39 @@ func (s *Service) notConnected(ctx context.Context, q machines.Querier, ids []st
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return presence[id].Held }), nil
 }
 
-// longWait is something outside the work of a project that the project waits for.
+// longWait is something outside the work of a project that the project waits for: the owner, GitHub, a machine,
+// the review browser or a folder.
 type longWait struct {
 	Project, Lead, Machine string
 	Kind                   webv1.StalledWorkKind
 	Title, Sprint, Agent   string
 	Task                   string
 	Stopped                bool
+	// Phase is set for an import: the phase of its paused deliverable, or the phase of the import itself.
+	Phase, Reason string
+	Number        int64
+	At            *time.Time
 }
 
+// ownerKey begins the keys of the work that only the owner can continue. No recovery belongs to it.
+const ownerKey = "owner/"
+
+// recovered holds for work w of a notice that the sweep recovers.
+const recovered = "(w.kind < 6 AND w.work_key NOT LIKE '" + ownerKey + "%')"
+
+// owners reports whether only the owner can go on, so that no time can help.
+func (w longWait) owners() bool { return strings.HasPrefix(w.key(), ownerKey) }
+
 func (w longWait) key() string {
+	switch w.Phase {
+	case "":
+	case "publishing":
+		return "publishing/" + w.Project
+	case "paused":
+		return ownerKey + "review/" + w.Sprint
+	default:
+		return ownerKey + w.Phase + "/" + w.Project
+	}
 	switch w.Kind {
 	case webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER:
 		return "browser/" + w.Sprint
@@ -206,6 +225,10 @@ func (w longWait) key() string {
 func (w longWait) item() stallItem {
 	item := stallItem{Key: w.key(), Kind: w.Kind, Title: w.Title, Task: w.Task, Sprint: w.Sprint, Agent: w.Agent,
 		State: stallState{Cause: webv1.StalledWorkCause_STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE}}
+	if w.Phase != "" {
+		item.State.Cause, item.Text = webv1.StalledWorkCause_STALLED_WORK_CAUSE_OTHER, w.Reason
+		return item
+	}
 	switch w.Kind {
 	case webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER:
 		item.Text = fmt.Sprintf("The review of sprint %s waits for the review browser. The review starts when the browser answers.", w.Title)
@@ -224,20 +247,41 @@ func (w longWait) item() stallItem {
 }
 
 // longWaits finds the reviews that wait for the browser, and the agents with work that ended with their
-// folder or whose machine can be away. An idle lead needs its machine only in an import, which goes on by itself.
+// folder or whose machine, or the machine of their run, can be away. An idle lead needs its machine only in an
+// import, which goes on by itself. Of an import, it also finds the decisions of the owner and the publication.
 var longWaits = `
-SELECT p.id, p.lead_agent_id, '', 6, s.name, s.id, '', '', false FROM import_browser_waits w JOIN sprints s ON s.id = w.sprint_id JOIN projects p ON p.id = s.project_id
+SELECT p.id, p.lead_agent_id, '', 6, s.name, s.id, '', '', false, '', '', 0, CAST(NULL AS timestamptz) FROM import_browser_waits w JOIN sprints s ON s.id = w.sprint_id JOIN projects p ON p.id = s.project_id
 WHERE w.waiting > 0 AND s.phase_id = 'verify' AND NOT ` + pausedSprint + ` AND ` + goesOn + `
 UNION ALL
-SELECT DISTINCT p.id, p.lead_agent_id, a.machine_id, 7, coalesce(NULLIF(m.name, ''), m.host_name), '', '', '', false
-FROM agents a JOIN projects p ON p.id = a.project_id JOIN machines m ON m.id = a.machine_id
-WHERE (a.state IN ('starting', 'working') OR a.resume_mark IS NOT NULL OR ` + hasWork + ` OR a.id = p.lead_agent_id AND p.import_request_id IS NOT NULL) AND NOT ` + projects.PausedAgent("a") + ` AND ` + goesOn + `
+SELECT p.id, p.lead_agent_id, m.id, 7, coalesce(NULLIF(m.name, ''), m.host_name), '', '', '', false, '', '', 0, NULL
+FROM (SELECT a.project_id, a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id
+    WHERE (a.state IN ('starting', 'working') OR a.resume_mark IS NOT NULL OR ` + hasWork + ` OR a.id = p.lead_agent_id AND p.import_request_id IS NOT NULL) AND NOT ` + projects.PausedAgent("a") + `
+    UNION SELECT a.project_id, r.machine_id FROM action_runs r JOIN agents a ON a.id = r.starter_agent_id WHERE r.ended_at IS NULL AND NOT ` + projects.PausedAgent("a") + `
+    UNION SELECT a.project_id, j.machine_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id JOIN agents a ON a.id = r.agent_id
+    WHERE r.finished_at IS NULL AND j.state IN ('queued', 'sent') AND NOT ` + projects.PausedAgent("a") + `) needs
+JOIN projects p ON p.id = needs.project_id JOIN machines m ON m.id = needs.machine_id WHERE ` + goesOn + `
 UNION ALL
 SELECT p.id, p.lead_agent_id, a.machine_id, 8, a.name, coalesce(held.sprint_id, (SELECT i.sprint_id FROM import_reviews i JOIN sprints s ON s.id = i.sprint_id WHERE i.worker_id = a.id AND s.phase_id = 'verify' ORDER BY i.sprint_id LIMIT 1), ''),
-    a.id, coalesce(held.id, ''), a.state = 'stopped' FROM agents a JOIN projects p ON p.id = a.project_id
+    a.id, coalesce(held.id, ''), a.state = 'stopped', '', '', 0, NULL FROM agents a JOIN projects p ON p.id = a.project_id
 LEFT JOIN tasks held ON held.id = (SELECT t.id FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed' ORDER BY t.number, t.id LIMIT 1)
 WHERE a.state IN ('failed', 'stopped') AND a.holds_folder AND a.chat_id IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND (` + hasWork + ` OR a.role = 'lead' AND (p.import_request_id IS NOT NULL
-    OR EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id NOT IN ('paused', 'done')))) AND ` + goesOn
+    OR EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id NOT IN ('paused', 'done')))) AND ` + goesOn + `
+UNION ALL
+SELECT p.id, p.lead_agent_id, '', 3, s.name, s.id, '', '', false, 'paused', o.text, o.number, NULL FROM sprints s JOIN projects p ON p.id = s.project_id
+JOIN sprint_outputs o ON o.sprint_id = s.id AND o.number = (SELECT max(x.number) FROM sprint_outputs x WHERE x.sprint_id = s.id)
+WHERE p.import_request_id IS NOT NULL AND s.phase_id = 'paused' AND NOT ` + pausedSprint + ` AND ` + goesOn + `
+UNION ALL
+SELECT p.id, p.lead_agent_id, '', 9, p.name, '', '', '', false, 'delivery', ps.delivery_problem, 0, ps.phase_entered_at FROM projects p JOIN project_stages ps ON ps.project_id = p.id
+WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'delivery' AND ps.delivery_problem <> '' AND ` + goesOn + `
+UNION ALL
+SELECT p.id, p.lead_agent_id, '', 4, p.name, '', '', '', false, 'handover', 'The import is delivered. The previews that the owner refused are still selected.', 0, ps.phase_entered_at
+FROM projects p JOIN project_stages ps ON ps.project_id = p.id JOIN import_options o ON o.project_id = p.id
+WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'handover' AND o.setup_policy = 'skip' AND ` + goesOn + `
+UNION ALL
+SELECT p.id, p.lead_agent_id, CASE WHEN m.delivery_phase IN ('open', 'merge') THEN '' ELSE l.machine_id END, 9, p.name, '', '', '', false, 'publishing',
+    coalesce(NULLIF(m.delivery_error, ''), 'The publication of the import has had no result for a long time.'), 0, ps.phase_entered_at
+FROM projects p JOIN project_stages ps ON ps.project_id = p.id JOIN agents l ON l.id = p.lead_agent_id LEFT JOIN project_merges m ON m.project_id = p.id
+WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'publishing' AND ` + goesOn
 
 // pausedSprint holds while a pause covers the sprint s of the project p.
 const pausedSprint = `EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = p.id
@@ -251,8 +295,8 @@ const hasWork = `EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id AN
     OR EXISTS (SELECT 1 FROM teams tm JOIN sprints s ON s.id = ANY(tm.sprint_ids) WHERE tm.id = a.id AND NOT tm.deleted AND s.phase_id NOT IN ('paused', 'done'))`
 
 // watchProjects ends the waits on purpose whose awaited work is done, and lists what a project waited for
-// longer than the time of a stall: the review browser, a machine, or the folder of an ended agent. It
-// needs no machine, so it also sees a project whose runner stays away.
+// longer than the time of a stall: the review browser, a machine, or the folder of an ended agent. A decision
+// of the owner is listed at once. It needs no machine, so it also sees a project whose runner stays away.
 func (s *Service) watchProjects(ctx context.Context, now time.Time) error {
 	var ended []endedWait
 	var found []longWait
@@ -294,6 +338,17 @@ ORDER BY ww.sprint_id, ww.task_id`)
 		found = slices.DeleteFunc(found, func(w longWait) bool {
 			return w.Machine != "" && slices.Contains(away, w.Machine) != (w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_MACHINE)
 		})
+		var decided []string
+		for _, w := range found {
+			if w.Phase == "handover" {
+				if open, err := board.PreviewDecisionOpen(ctx, tx, w.Project); err != nil {
+					return err
+				} else if !open {
+					decided = append(decided, w.key())
+				}
+			}
+		}
+		found = slices.DeleteFunc(found, func(w longWait) bool { return slices.Contains(decided, w.key()) })
 		if rows, err = tx.Query(ctx, `SELECT w.wait_key, w.since, w.stall_id, w.progress, p.id IS NULL OR p.deleted OR p.archived
 FROM project_long_waits w LEFT JOIN projects p ON p.id = w.project_id`); err != nil {
 			return err
@@ -305,8 +360,8 @@ FROM project_long_waits w LEFT JOIN projects p ON p.id = w.project_id`); err != 
 		for _, w := range waits {
 			known[w.Key] = w
 		}
-		if rows, err = tx.Query(ctx, `SELECT w.work_key, w.kind < 6 AND (p.deleted OR p.archived OR NOT EXISTS (SELECT 1 FROM work_recoveries r JOIN machines m ON m.id = r.machine_id WHERE r.work_key = w.work_key)), w.kind < 6,
-    w.cause, w.action, coalesce(w.agent_id, ''), coalesce(w.action_agent_id, ''), w.revision
+		if rows, err = tx.Query(ctx, `SELECT w.work_key, `+recovered+` AND (p.deleted OR p.archived OR NOT EXISTS (SELECT 1 FROM work_recoveries r JOIN machines m ON m.id = r.machine_id WHERE r.work_key = w.work_key)), `+recovered+`,
+    w.cause, w.action, coalesce(w.agent_id, ''), coalesce(w.action_agent_id, ''), w.revision, w.way
 FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`); err != nil {
 			return err
 		}
@@ -359,10 +414,13 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 		last := known[key]
 		delete(known, key)
 		switch {
-		case last.Since == nil:
+		case last.Since == nil || w.owners() && !listed[key]:
 			write(key, func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, "INSERT INTO project_long_waits (project_id, wait_key, since) VALUES ($1, $2, $3) ON CONFLICT (project_id, wait_key) DO UPDATE SET since = excluded.since", w.Project, key, now)
-				return err
+				if err != nil || !w.owners() {
+					return err
+				}
+				return s.listLongWait(ctx, tx, w, last, now)
 			})
 		case !listed[key] && !now.Before(last.Since.Add(ownerNoticeWait)):
 			write(key, func(ctx context.Context, tx *store.Tx) error {
@@ -426,7 +484,13 @@ type savedWait struct {
 func (s *Service) listLongWait(ctx context.Context, tx *store.Tx, w longWait, last savedWait, now time.Time) error {
 	var progress string
 	var err error
-	if w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER {
+	if w.Phase != "" {
+		// Each refusal and each pause is a new one.
+		progress = strconv.FormatInt(w.Number, 10)
+		if w.At != nil {
+			progress = w.At.UTC().Format(time.RFC3339Nano)
+		}
+	} else if w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER {
 		// Another failure of the same submission is no progress.
 		progress, err = stalledWork{Kind: "review", Sprint: w.Sprint}.progress(ctx, tx)
 		progress, _, _ = strings.Cut(progress, "|")
@@ -490,11 +554,11 @@ func (s *Service) listReleased(ctx context.Context, tx *store.Tx, agent string, 
 			w.id(), w.Machine, tryReplacement, now.Add(time.Minute), w.Revision); err != nil {
 			return err
 		}
-		var state, reason, name string
-		if err := tx.QueryRow(ctx, "SELECT state, coalesce(failure_reason, ''), name FROM agents WHERE id = $1", agent).Scan(&state, &reason, &name); err != nil {
+		var state, reason string
+		if err := tx.QueryRow(ctx, "SELECT state, coalesce(failure_reason, '') FROM agents WHERE id = $1", agent).Scan(&state, &reason); err != nil {
 			return err
 		}
-		if err := s.listWork(ctx, tx, w, name, w.description()+w.cause(reason, "", state), now); err != nil {
+		if err := s.listWork(ctx, tx, w, w.description()+w.cause(reason, "", state), now); err != nil {
 			return err
 		}
 	}

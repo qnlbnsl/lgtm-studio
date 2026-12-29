@@ -84,7 +84,7 @@ func TestRecovery(t *testing.T) {
 						s.RegisterWorkerChanges(notices.WorkerChanged)
 					}
 					if scenario == "pendingRun" {
-						s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+						s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{func(_ context.Context, _ *store.Tx, ids, _ []string) (bool, error) {
 							return slices.Contains(ids, w.id), nil
 						}}})
 					}
@@ -606,7 +606,7 @@ func TestRecovery(t *testing.T) {
 					}
 					var asked, count int
 					var text string
-					if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM requests WHERE project_id=$1),count(*),max(body) FROM stalled_work WHERE project_id=$1", f.project).Scan(&asked, &count, &text); err != nil {
+					if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM requests WHERE project_id=$1),count(*),max(trim(body||' '||way)) FROM stalled_work WHERE project_id=$1", f.project).Scan(&asked, &count, &text); err != nil {
 						return err
 					}
 					if count != 1 || asked != 0 {

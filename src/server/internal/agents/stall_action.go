@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,8 @@ type stallState struct {
 	Agent, ActionAgent string
 	// Revision names the assignment of the work and the starts of both agents.
 	Revision string
+	// Way says in a full sentence what brings the work back.
+	Way string
 }
 
 // stallPlace is where a stalled piece of work belongs.
@@ -112,10 +115,66 @@ func (s *Service) stallStateOf(ctx context.Context, q machines.Querier, key stri
 	if err != nil {
 		return st, place, err
 	}
+	refused, err := s.needSignIn(ctx, q, &st, place)
+	if err != nil {
+		return st, place, err
+	}
 	var start, actionStart string
 	err = q.QueryRow(ctx, "SELECT coalesce((SELECT start_id FROM agents WHERE id = $1), ''), coalesce((SELECT start_id FROM agents WHERE id = $2), '')", st.Agent, st.ActionAgent).Scan(&start, &actionStart)
 	st.Revision = fmt.Sprintf("%d/%s/%s/%s/%s", place.Assignment, st.Agent, start, st.ActionAgent, actionStart)
-	return st, place, err
+	if err != nil || place.ProjectLead == "" {
+		return st, place, err
+	}
+	about, end := place.ProjectLead, " and the work again."
+	if place.Kind == "start" {
+		about, end = place.Worker, " again."
+	}
+	var name, state string
+	if err := q.QueryRow(ctx, "SELECT name, state FROM agents WHERE id = $1", about).Scan(&name, &state); err != nil {
+		return st, place, err
+	}
+	switch {
+	case refused != "":
+		st.Way = refused + " A new sign-in lets the work go on."
+	case place.Kind == "start" || state == "failed" || state == "stopped":
+		st.Way = "Resume starts " + name + end
+	default:
+		st.Way = "A message to " + name + " starts the work again."
+	}
+	return st, place, nil
+}
+
+// needSignIn returns why the harness of an agent that should go on has no working sign-in. A message cannot help
+// such an agent, so the action goes.
+func (s *Service) needSignIn(ctx context.Context, q machines.Querier, st *stallState, place stallPlace) (refused string, err error) {
+	if place.ProjectLead == "" || st.Action == webv1.StalledWorkAction_STALLED_WORK_ACTION_RESUME_AGENT || st.Cause == webv1.StalledWorkCause_STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER {
+		return "", nil
+	}
+	needed := []string{st.Agent, st.ActionAgent}
+	if st.Action == webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE {
+		needed = append(needed, place.lead())
+	}
+	for _, id := range needed {
+		if id == "" {
+			continue
+		}
+		var machine, harness, signIn string
+		if err := q.QueryRow(ctx, "SELECT machine_id, harness, coalesce(sign_in_id, '') FROM agents WHERE id = $1", id).Scan(&machine, &harness, &signIn); err != nil {
+			return "", err
+		}
+		standing, err := s.startStanding(ctx, q, machine, harness, signIn)
+		if err != nil {
+			return "", err
+		}
+		if standing.Refused != "" && id == st.ActionAgent {
+			st.Action, st.ActionAgent = webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE, ""
+		}
+		refused = cmp.Or(refused, standing.Refused)
+	}
+	if refused != "" {
+		st.Cause = webv1.StalledWorkCause_STALLED_WORK_CAUSE_OTHER
+	}
+	return refused, nil
 }
 
 func (s *Service) readStallState(ctx context.Context, q machines.Querier, key string, now time.Time) (stallState, stallPlace, error) {
@@ -202,8 +261,8 @@ func (s *Service) canResumeNow(ctx context.Context, q machines.Querier, id strin
 func saveStallState(ctx context.Context, tx *store.Tx, key string, st stallState) error {
 	var project string
 	err := tx.QueryRow(ctx, `
-UPDATE stalled_work SET cause = $2, action = $3, agent_id = NULLIF($4, ''), action_agent_id = NULLIF($5, ''), revision = $6
-WHERE work_key = $1 RETURNING project_id`, key, int32(st.Cause), int32(st.Action), st.Agent, st.ActionAgent, st.Revision).Scan(&project)
+UPDATE stalled_work SET cause = $2, action = $3, agent_id = NULLIF($4, ''), action_agent_id = NULLIF($5, ''), revision = $6, way = $7
+WHERE work_key = $1 RETURNING project_id`, key, int32(st.Cause), int32(st.Action), st.Agent, st.ActionAgent, st.Revision, st.Way).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -275,7 +334,7 @@ func (s *Service) actOnStall(ctx context.Context, tx *store.Tx, req *webv1.ActOn
 		var project, listed bool
 		if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND NOT deleted), EXISTS (SELECT 1 FROM project_stalls n JOIN stalled_work w ON w.project_id = n.project_id
-    WHERE n.project_id = $1 AND n.id = $2 AND w.work_key = $3 AND w.kind < 6)`,
+    WHERE n.project_id = $1 AND n.id = $2 AND w.work_key = $3 AND `+recovered+`)`,
 			req.GetProjectId(), req.GetStallId(), key).Scan(&project, &listed); err != nil {
 			return stallState{}, stallPlace{}, err
 		}

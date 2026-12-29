@@ -670,6 +670,9 @@ an agent has stopped and nudges it back, or tells its lead.
   An action of an old notice changes nothing when the work moved, finished, stopped or was assigned again.
   The owner hears of a stall once, and hears of it again only after real progress.
   A server with saved notification settings sends the new notification when questions were on.
+  The notice covers an import in every phase, also after its delivery.
+  A refused delivery and a deliverable whose review is paused are on the notice at once, because only the owner can go on.
+  The approval of the deliverables and the first choice of the delivery are questions, so they ring the bell and are no stall.
 - **Waits on purpose** (built, 2026-12-29).
   A lead records that a task, a sprint or a review waits for other work of the project, and why.
   Studio wakes nobody and announces nothing while the awaited work moves.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,10 +77,13 @@ func sourceOf(topic string) (source, bool) {
 	return source{}, false
 }
 
-// eventSource is the topic whose records make an event.
-func eventSource(event lgtmv1.NotifyEvent) string {
+// eventSource is the topic whose records make an event. An approval that is no request is the one of an import.
+func eventSource(event lgtmv1.NotifyEvent, sourceID string) string {
 	switch event {
 	case lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL:
+		if strings.Contains(sourceID, "/deliverables/") {
+			return "projects"
+		}
 		return "requests"
 	case lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED:
 		return "projects"
@@ -210,6 +214,29 @@ func scanStall(row pgx.CollectableRow) (candidate, error) {
 	}, err
 }
 
+// importSelect finds the imports whose next step belongs to the owner: the approval of the deliverables, or the
+// first choice of the delivery. A refused delivery is on the stall notice.
+const importSelect = `SELECT p.id, p.name, ps.phase_id, ps.phase_entered_at, ps.end_result_revision FROM projects p JOIN project_stages ps ON ps.project_id = p.id
+WHERE p.import_request_id IS NOT NULL AND p.import_status = 1 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted
+    AND (ps.phase_id = 'delivery' AND ps.delivery_problem = '' OR NOT ps.end_result_agreed AND (ps.phase_id = 'define' AND p.import_scope_ready OR ps.phase_id = 'import'))
+    AND NOT EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = p.id AND u.team_id = '') `
+
+func scanImport(row pgx.CollectableRow) (candidate, error) {
+	var id, name, phase string
+	var entered time.Time
+	var revision int64
+	err := row.Scan(&id, &name, &phase, &entered, &revision)
+	c := candidate{
+		event: lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, sourceID: id + "/deliverables/" + strconv.FormatInt(revision, 10), sourceKey: id,
+		title: "The deliverables of " + name + " wait for your approval.", route: "/p/" + id + "/deliverables",
+	}
+	if phase == "delivery" {
+		c.event, c.sourceID = lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, id+"/delivery/"+entered.UTC().Format(time.RFC3339Nano)
+		c.title = "The verified import of " + name + " waits for your choice of the delivery."
+	}
+	return c, err
+}
+
 func projectOne(ctx context.Context, q Querier, key string, now time.Time) ([]candidate, error) {
 	merges, err := mergeOne(ctx, q, key, now)
 	if err != nil {
@@ -217,7 +244,12 @@ func projectOne(ctx context.Context, q Querier, key string, now time.Time) ([]ca
 	}
 	rows, err := q.Query(ctx, stallSelect+`AND n.project_id = $1`, key)
 	stalls, err := collect(rows, err, scanStall)
-	return append(merges, stalls...), err
+	if err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(ctx, importSelect+`AND p.id = $1`, key)
+	imports, err := collect(rows, err, scanImport)
+	return slices.Concat(merges, stalls, imports), err
 }
 
 func projectAll(ctx context.Context, q Querier, now time.Time) ([]candidate, error) {
@@ -227,7 +259,12 @@ func projectAll(ctx context.Context, q Querier, now time.Time) ([]candidate, err
 	}
 	rows, err := q.Query(ctx, stallSelect+`ORDER BY n.announced_at LIMIT $1`, sweepLimit)
 	stalls, err := collect(rows, err, scanStall)
-	return append(merges, stalls...), err
+	if err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(ctx, importSelect+`ORDER BY ps.phase_entered_at LIMIT $1`, sweepLimit)
+	imports, err := collect(rows, err, scanImport)
+	return slices.Concat(merges, stalls, imports), err
 }
 
 const agentSelect = `SELECT a.id, a.name, coalesce(a.failure_reason, ''), coalesce(a.start_id, ''), a.created_at, a.project_id,
@@ -585,7 +622,7 @@ func stillOpen(ctx context.Context, q Querier, event lgtmv1.NotifyEvent, key, so
 	if key == reminderKey {
 		return reminderOpen(ctx, q, sourceID)
 	}
-	src, ok := sourceOf(eventSource(event))
+	src, ok := sourceOf(eventSource(event, sourceID))
 	if !ok {
 		return false, nil
 	}

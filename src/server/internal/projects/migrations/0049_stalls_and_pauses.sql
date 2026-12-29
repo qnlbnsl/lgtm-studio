@@ -30,6 +30,8 @@ CREATE TABLE stalled_work (
     action_agent_id text,
     -- The assignment and the starts that the row shows. An action names it.
     revision text NOT NULL DEFAULT '',
+    -- What brings the work back. It stands before the body when the cause is another one.
+    way text NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, work_key)
 );
 CREATE INDEX stalled_work_key ON stalled_work (work_key);

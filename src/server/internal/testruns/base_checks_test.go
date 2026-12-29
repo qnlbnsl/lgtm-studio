@@ -343,7 +343,7 @@ func TestBaseRunRecovery(t *testing.T) {
 		pending := func(want bool) {
 			t.Helper()
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				got, err := RunPending(ctx, tx, []string{builder})
+				got, err := RunPending(ctx, tx, []string{builder}, nil)
 				if err == nil && got != want {
 					t.Fatalf("pending=%v, want %v", got, want)
 				}
@@ -529,7 +529,7 @@ func TestBaseDefinitiveFailures(t *testing.T) {
 			}
 			f.notices = nil
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				got, err := RunPending(ctx, tx, []string{f.agent})
+				got, err := RunPending(ctx, tx, []string{f.agent}, nil)
 				if err == nil && got != waiting {
 					t.Fatalf("pending=%t want %t", got, waiting)
 				}

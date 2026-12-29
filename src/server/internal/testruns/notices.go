@@ -23,11 +23,15 @@ const listedFailures = 20
 // outputExcerpt is the most bytes of one result's output in an account.
 const outputExcerpt = 2 << 10
 
-// RunPending reports whether a run started by this agent still owes it a result.
-func RunPending(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error) {
+// RunPending reports whether a run started by one of the agents still owes it a result. A run whose jobs
+// are all on machines that are away owes none. A job without a machine ends by itself when none connects.
+func RunPending(ctx context.Context, tx *store.Tx, agentIDs, away []string) (bool, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_runs r
- WHERE agent_id=ANY($1) AND (finished_at IS NULL OR notice_pending OR `+pendingComparison+`))`, agentIDs).Scan(&pending)
+ WHERE agent_id=ANY($1) AND (notice_pending OR `+pendingComparison+` OR finished_at IS NULL AND (
+  NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.run_id=r.id AND j.state IN ('queued','sent'))
+  OR EXISTS (SELECT 1 FROM test_jobs j WHERE j.run_id=r.id AND j.state IN ('queued','sent') AND NOT coalesce(j.machine_id,'')=ANY($2)))))`,
+		agentIDs, append([]string{}, away...)).Scan(&pending)
 	return pending, err
 }
 

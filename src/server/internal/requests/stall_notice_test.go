@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -40,6 +41,7 @@ type stallFixture struct {
 	starts       []string // what the Teams part was asked to start
 	startWaits   string
 	startRefused error
+	signedOut    string // why no sign-in of an agent works
 }
 
 func newStallFixture(t *testing.T, backend string) *stallFixture {
@@ -127,11 +129,16 @@ func (f *stallFixture) part(t *testing.T) *agents.Service {
 	s.WorkerBoard = b
 	s.SetStallHooks(agents.StallHooks{Watch: func(context.Context, machines.Querier) (*webv1.StallWatch, error) {
 		return &webv1.StallWatch{On: true, WorkerMinutes: 10, LeadMinutes: 20, CrashRestarts: f.crashes}, nil
-	}, PendingRuns: []agents.RunPending{testruns.RunPending, func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+	}, PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending, func(_ context.Context, _ *store.Tx, ids, _ []string) (bool, error) {
 		return slices.ContainsFunc(f.pending, func(id string) bool { return slices.Contains(ids, id) }), nil
 	}}})
 	s.DrawingsPending = func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
 		return slices.ContainsFunc(f.drawings, func(id string) bool { return slices.Contains(ids, id) }), nil
+	}
+	if f.signedOut != "" {
+		s.SetSignIns(agents.SignInHooks{StartStanding: func(_ context.Context, _ machines.Querier, _, harness, id string) (agents.StartStanding, error) {
+			return agents.StartStanding{SignInID: id, Harness: harness, Refused: f.signedOut}, nil
+		}})
 	}
 	b.SetWake(s.WakeAgent)
 	s.RegisterRequestHooks(agents.RequestHooks{Supervised: true, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
@@ -283,7 +290,7 @@ func (f *stallFixture) defining(t *testing.T) {
 func (f *stallFixture) text(t *testing.T) (text string) {
 	t.Helper()
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		return tx.QueryRow(ctx, "SELECT body FROM stalled_work WHERE project_id=$1", f.project).Scan(&text)
+		return tx.QueryRow(ctx, "SELECT trim(CASE WHEN cause=1 THEN way||' '||body ELSE body||' '||way END) FROM stalled_work WHERE project_id=$1", f.project).Scan(&text)
 	})
 	return text
 }

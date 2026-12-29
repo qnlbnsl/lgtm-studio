@@ -69,7 +69,7 @@ SELECT a.machine_id,'',a.id,'',p.name,a.id,0,false,'import'
  FROM projects p JOIN agents a ON a.id=p.lead_agent_id JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.import_request_id IS NOT NULL AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.deleted AND NOT p.archived
  AND (a.state IN ('idle','failed','stopped') OR ` + silentTurn("a") + `)
- AND (ps.phase_id='import' AND ps.end_result_agreed OR ` + leadDefines + `)
+ AND (ps.phase_id='import' AND ps.end_result_agreed OR ps.phase_id='handover' OR ` + leadDefines + `)
  AND NOT EXISTS(SELECT 1 FROM agents w WHERE w.project_id=p.id AND ` + movingAgent("w") + `)
  AND NOT EXISTS(SELECT 1 FROM sprints s WHERE s.project_id=p.id AND s.phase_id='paused')
  AND NOT EXISTS(SELECT 1 FROM import_browser_waits b JOIN sprints s ON s.id=b.sprint_id WHERE s.project_id=p.id AND s.phase_id='verify' AND b.waiting>0)
@@ -294,7 +294,7 @@ func stallOpen(ctx context.Context, q machines.Querier, key string) (open bool, 
 	case "review":
 		query = `SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND s.phase_id='verify'` + running + team
 	case "import":
-		query = `SELECT 1 FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1 AND ps.phase_id IN ('define','import')` + running
+		query = `SELECT 1 FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1 AND ps.phase_id IN ('define','import','handover')` + running
 	default:
 		query = `SELECT 1 FROM agents w JOIN projects p ON p.id=w.project_id WHERE w.id=$1 AND w.state IN ('starting','failed')
  AND w.owner_stopped_start IS DISTINCT FROM w.start_id AND NOT ` + projects.PausedAgent("w") + running
@@ -328,7 +328,8 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
  WHERE (($1<>'' AND s.phase_id NOT IN ('paused','done')) OR
  ($1='' AND EXISTS(SELECT 1 FROM agents a WHERE a.id=$2 AND a.project_id=p.id))) AND NOT p.deleted AND NOT p.archived
  AND NOT EXISTS(SELECT 1 FROM project_pauses u WHERE u.project_id=p.id AND (u.team_id='' OR EXISTS(SELECT 1 FROM teams tm WHERE tm.id=u.team_id AND s.id=ANY(tm.sprint_ids))))
- AND NOT EXISTS(SELECT 1 FROM project_merges m WHERE m.project_id=p.id AND m.state='waiting')
+ AND NOT EXISTS(SELECT 1 FROM project_merges m WHERE m.project_id=p.id AND m.state='waiting'
+  AND NOT EXISTS(SELECT 1 FROM project_stages ps WHERE ps.project_id=p.id AND ps.phase_id='handover'))
  AND NOT EXISTS(SELECT 1 FROM review_series r WHERE r.sprint_id=s.id AND r.state IN (3,4))
  AND (p.import_request_id IS NULL OR (p.import_status=1 AND NOT p.import_end_requested
  AND (($1='' AND p.lead_agent_id=$2) OR EXISTS(SELECT 1 FROM project_stages ps WHERE ps.project_id=p.id AND ps.phase_id='import' AND ps.end_result_agreed))))
@@ -504,7 +505,7 @@ func (s *Service) projectMoves(ctx context.Context, tx *store.Tx, lead string, n
 			return moves, err
 		}
 	}
-	return s.runsPending(ctx, tx, ids)
+	return s.runsPending(ctx, tx, ids, away)
 }
 
 func (s *Service) recoveryRunsPending(ctx context.Context, tx *store.Tx, ids []string) (bool, error) {
@@ -513,12 +514,12 @@ func (s *Service) recoveryRunsPending(ctx context.Context, tx *store.Tx, ids []s
 			return wait, err
 		}
 	}
-	return s.runsPending(ctx, tx, ids)
+	return s.runsPending(ctx, tx, ids, nil)
 }
 
-func (s *Service) runsPending(ctx context.Context, tx *store.Tx, ids []string) (bool, error) {
+func (s *Service) runsPending(ctx context.Context, tx *store.Tx, ids, away []string) (bool, error) {
 	for _, pending := range s.stallHooks().PendingRuns {
-		if wait, err := pending(ctx, tx, ids); err != nil || wait {
+		if wait, err := pending(ctx, tx, ids, away); err != nil || wait {
 			return wait, err
 		}
 	}
@@ -637,6 +638,14 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	waits, err := s.waitsOnPurpose(ctx, tx, w, now)
 	if err == nil && !waits {
 		waits, err = s.waitsForPlace(ctx, tx, w, now)
+	}
+	delivered := false
+	if err == nil && w.Kind == "import" {
+		// The lead has nothing to do about a decision that the owner owes after the delivery.
+		var project string
+		if err = tx.QueryRow(ctx, "SELECT p.id,ps.phase_id='handover' FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1", w.ProjectLead).Scan(&project, &delivered); err == nil && delivered {
+			waits, err = board.PreviewDecisionOpen(ctx, tx, project)
+		}
 	}
 	if err != nil {
 		return err
@@ -817,12 +826,14 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		if w.Kind != "import" {
 			text = w.description() + text
 		}
+	case state == "idle" && delivered:
+		text = w.description() + "The import is delivered, and its lead did not finish it."
 	case state == "idle" && w.Kind == "import":
 		text = fmt.Sprintf(idleProjectNotice, w.Title)
 	}
 	text += r.actions()
 	if r.Step == askOwner {
-		if err := s.listWork(ctx, tx, w, name, text, now); err != nil {
+		if err := s.listWork(ctx, tx, w, text, now); err != nil {
 			return err
 		}
 		return save(reported)
@@ -955,6 +966,9 @@ func importLeft(ctx context.Context, tx *store.Tx, lead string) (string, error) 
 			return " The import choices wait for the remaining discovery.", err
 		}
 		return " The discovery is settled. Review the recorded evidence, resolve the import choices and complete the definition.", nil
+	}
+	if phase == "handover" {
+		return " The import is delivered. Call finish_import with the session report.", nil
 	}
 	rows, err := tx.Query(ctx, `SELECT s.number,s.phase_id,s.id FROM sprints s JOIN projects p ON p.id=s.project_id
  WHERE p.lead_agent_id=$1 AND s.phase_id<>'done' ORDER BY s.number`, lead)

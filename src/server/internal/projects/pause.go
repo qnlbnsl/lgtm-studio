@@ -91,7 +91,7 @@ FROM work_waits WHERE project_id = $1 ORDER BY since, sprint_id, task_id`, p.Id)
 		return err
 	}
 	stall.AnnouncedAt = timestamppb.New(announced)
-	rows, err = tx.Query(ctx, `SELECT work_key, kind, title, body, task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id, revision
+	rows, err = tx.Query(ctx, `SELECT work_key, kind, title, trim(CASE WHEN cause = 1 THEN way || ' ' || body ELSE body || ' ' || way END), task_id, sprint_id, agent_id, machine_id, since, cause, action, action_agent_id, revision
 FROM stalled_work WHERE project_id = $1 ORDER BY since, work_key`, p.Id)
 	if err != nil {
 		return err

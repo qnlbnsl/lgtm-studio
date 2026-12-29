@@ -58,7 +58,7 @@ type Service struct {
 	StartForLead func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
 	// DrawingsPending reports whether a list of drawings of one of the agents is queued. Such a list also
 	// needs the machine of the project lead.
-	DrawingsPending     RunPending
+	DrawingsPending     func(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error)
 	FinishPendingImport func(context.Context, *store.Tx, string) error
 	CancelImportMap     func(context.Context, *store.Tx, string) error
 	modelPolicy         *modelpolicy.Service
