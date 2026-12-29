@@ -14,6 +14,18 @@ var wantUIImportTools = []string{"record_ui_inventory", "capture_ui_page", "chec
 
 func TestUIImportToolScope(t *testing.T) {
 	t.Parallel()
+	for tool, rules := range map[string][]string{
+		"decide_ui_region": {"false_positive", "one pixel", "broken links", "reason"},
+		"record_mocks":     {"two linked pages", "without a leading slash"},
+		"record_design":    {"once", "both themes"},
+	} {
+		description := requireToolDefinition(t, tool)["description"].(string)
+		for _, rule := range rules {
+			if !strings.Contains(description, rule) {
+				t.Errorf("%s omits %q", tool, rule)
+			}
+		}
+	}
 	if text := requireToolDefinition(t, "record_ui_inventory")["description"].(string); !strings.Contains(text, "never drawn") || !strings.Contains(text, "same source file") {
 		t.Error("The inventory tool omits how to correct a route that was never drawn.")
 	}
