@@ -518,11 +518,12 @@ func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
 }
 
 type checkOrigin struct {
-	locked bool
-	list   string
-	index  int
-	replay *uiReplay
-	slots  chan struct{}
+	publish func() error
+	locked  bool
+	list    string
+	index   int
+	replay  *uiReplay
+	slots   chan struct{}
 }
 
 func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte, origin checkOrigin) (*pb.CallToolResponse, error) {
@@ -583,7 +584,11 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	}
 	// Publish only after rechecking the drawing under the save lock.
 	// A list that has yielded twice already holds it for the entire turn.
-	if !origin.locked {
+	if origin.list != "" && !origin.locked {
+		if err := origin.publish(); err != nil {
+			return nil, err
+		}
+	} else if origin.list == "" {
 		unlock, err := s.lockUI(ctx, j)
 		if err != nil {
 			return nil, err

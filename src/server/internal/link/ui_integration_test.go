@@ -42,6 +42,8 @@ const (
 
 type uiPeer struct {
 	onCompare     func()
+	onEdit        func()
+	extraPages    int
 	service       *mockups.Service
 	afterSave     func()
 	sendTool      func(context.Context, string, int, *pb.CallToolRequest) (*pb.CallToolResponse, error)
@@ -173,6 +175,9 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 				m.t.Fatal("source read outside import commit")
 			}
 			result.Data = []byte("export function Button(){}; routes=['/','/next']")
+			for i := range m.extraPages {
+				result.Data = fmt.Appendf(result.Data, "; route='/p%d'", i)
+			}
 			ans.Result = &pb.CallReply_ReadFile{ReadFile: &pb.FileInfo{Size: uint64(len(result.Data))}}
 			break
 		}
@@ -239,13 +244,20 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 	if jobs := meta.Arguments.Jobs; meta.Arguments.Action == "flow" {
+		if m.onEdit != nil {
+			m.onEdit()
+		}
+		unchanged := []string{"1:4"}
+		for i := range m.extraPages {
+			unchanged = append(unchanged, fmt.Sprintf("9:%d", i))
+		}
 		var drawings []any
 		for _, job := range jobs {
 			// Simulate a page captured before the layer index existed.
 			layers := map[string][]string{"menu": {"1:6"}, "Next": {"1:7"}}
 			drawings = append(drawings, map[string]any{"node": job.Node, "snapshot": "saved", "layers": layers})
 		}
-		data, _ := json.Marshal(map[string]any{"drawings": drawings, "unchanged": []string{"1:4"}})
+		data, _ := json.Marshal(map[string]any{"drawings": drawings, "unchanged": unchanged})
 		w.WriteField("result", string(data))
 		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
 	} else if len(jobs) > 0 {
@@ -300,7 +312,9 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		var placements []*pb.UiInstanceNode
 		if meta.Arguments.Kind == "screen" {
 			node = "1:3"
-			if meta.Arguments.Capture.Script.Route == "/next" || meta.Arguments.Capture.Script.Route == "/?page=receipt#next" {
+			if route := meta.Arguments.Capture.Script.Route; m.extraPages > 0 && strings.HasPrefix(route, "/p") {
+				node = "9:" + route[2:]
+			} else if meta.Arguments.Capture.Script.Route == "/next" || meta.Arguments.Capture.Script.Route == "/?page=receipt#next" {
 				node = "1:4"
 			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
 				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}

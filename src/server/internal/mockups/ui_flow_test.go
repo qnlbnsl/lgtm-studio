@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -120,9 +121,9 @@ func TestUIFlowQueue(t *testing.T) {
 					}
 				}
 				groups = append(groups, names)
-				if during != nil {
-					during()
+				if run := during; run != nil {
 					during = nil
+					run()
 				}
 				var b bytes.Buffer
 				form := multipart.NewWriter(&b)
@@ -137,7 +138,7 @@ func TestUIFlowQueue(t *testing.T) {
 			}
 			s := restart()
 			type edit struct{ id, team, source, dest string }
-			batch := func(before func(), edits ...edit) []*pb.CallToolResponse {
+			batchWithClients := func(clients []context.Context, before func(), edits ...edit) []*pb.CallToolResponse {
 				t.Helper()
 				key := uiFile{machine: "machine", checkout: "/import", path: "design/import-interface.fig"}
 				unlock, err := s.lockFile(ctx, key)
@@ -159,7 +160,18 @@ func TestUIFlowQueue(t *testing.T) {
 						}
 						return e
 					}))
-					go func() { reply, e := work(ctx); answers[i] = reply; done <- e }()
+					client := ctx
+					if i < len(clients) {
+						client = clients[i]
+					}
+					go func() {
+						reply, e := work(client)
+						answers[i] = reply
+						if errors.Is(e, context.Canceled) && client.Err() != nil {
+							e = nil
+						}
+						done <- e
+					}()
 					deadline := time.Now().Add(3 * time.Second)
 					for {
 						s.uiMu.Lock()
@@ -182,6 +194,9 @@ func TestUIFlowQueue(t *testing.T) {
 					must(<-done)
 				}
 				return answers
+			}
+			batch := func(before func(), edits ...edit) []*pb.CallToolResponse {
+				return batchWithClients(nil, before, edits...)
 			}
 			a := edit{"a", "first", "button", "second"}
 			b := edit{"b", "second", "other", "first"}
@@ -257,6 +272,44 @@ func TestUIFlowQueue(t *testing.T) {
 				}
 			}
 			check("second", 14)
+			// Both copies reached the queue before the file became available.
+			// The first connection dropped while the second was still live.
+			dead, disconnect := context.WithCancel(ctx)
+			defer disconnect()
+			resend := edit{"resent", "first", "button", "first"}
+			answers = batchWithClients([]context.Context{dead}, disconnect, resend, resend)
+			if answers[1].GetAddUiFlow() == nil || writes != 6 {
+				t.Fatal("live resend failed", answers, writes)
+			}
+			check("first", 15)
+
+			// Drop a different connection on each editor attempt. The
+			// remaining edits still commit once, in their original order.
+			var clients []context.Context
+			var cancel []context.CancelFunc
+			var queued []edit
+			for i := range 3 {
+				client, stop := context.WithCancel(ctx)
+				defer stop()
+				clients = append(clients, client)
+				cancel = append(cancel, stop)
+				queued = append(queued, edit{fmt.Sprint("dropped", i), "second", "dropped", "first"})
+			}
+			var drop func()
+			drop = func() {
+				cancel[0]()
+				cancel = cancel[1:]
+				if len(cancel) > 0 {
+					during = drop
+				}
+			}
+			during = drop
+			queued = append(queued, edit{"one", "first", "button", "first"}, edit{"two", "first", "button", "second"})
+			answers = batchWithClients(clients, nil, queued...)
+			if answers[3].GetAddUiFlow() == nil || answers[4].GetAddUiFlow() == nil || writes != 7 || bytes.Contains(doc, []byte("dropped")) {
+				t.Fatal("lost surviving calls", answers, writes)
+			}
+			check("second", 17)
 		})
 	}
 }

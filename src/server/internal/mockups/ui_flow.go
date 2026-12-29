@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -22,7 +23,38 @@ type uiFlowCall struct {
 	done      chan struct{}
 	duplicate *uiFlowCall
 	recovered *pb.CallToolResponse
+	refusal   *pb.CallToolResponse
 	receipted bool
+}
+
+// A retry can arrive after the file was installed but before its receipt
+// committed. Even if planning now refuses it, check that exact request
+// under the drawing lock before recording the refusal. Never reapply it.
+func (s *Service) retryRefusedFlow(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest, refusal *pb.CallToolResponse) (*pb.CallToolResponse, error) {
+	j := &uiJob{repo: c.repositoryID, Key: req.GetAddUiFlow().ScreenKey, Action: "flow"}
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT i.pending_save,i.design_path,a.machine_id,a.worktree_path,a.id
+ FROM ui_items i JOIN projects p ON p.id=i.inventory_project JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+ WHERE i.repository_id=$1 AND i.item_key=$2 AND i.inventory_project=$3 AND i.pending_save IS NOT NULL AND a.worktree_path<>''`, j.repo, j.Key, c.projectID).Scan(&data, &j.Path, &j.owner.machine, &j.owner.checkout, &j.owner.agent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refusal, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var intent uiSaveIntent
+	if json.Unmarshal(data, &intent) != nil || intent.Checkout != j.owner.checkout || !validPath(j.Path) {
+		return refusal, nil
+	}
+	for _, f := range intent.Flows {
+		var saved pb.CallToolRequest
+		if proto.Unmarshal(f.Request, &saved) == nil && saved.AgentId == req.AgentId && saved.StartId == req.StartId && saved.CallId == req.CallId && proto.Equal(saved.GetAddUiFlow(), req.GetAddUiFlow()) {
+			return singleUIJob(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+				return s.queueFlow(ctx, &uiFlowCall{uiPart: uiPart{plan: j, c: c, req: req}, refusal: refusal})
+			})
+		}
+	}
+	return refusal, nil
 }
 
 func (s *Service) queueFlow(ctx context.Context, p *uiFlowCall) (*pb.CallToolResponse, error) {
@@ -128,6 +160,10 @@ func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	if p.refusal != nil {
+		p.reply = p.refusal
+		return nil
+	}
 	if p.recovered != nil {
 		p.reply = p.recovered
 		return saveFlowReceipt(ctx, tx, p.req, p.reply)
@@ -149,6 +185,11 @@ func (s *Service) flowTurn(ctx context.Context, calls []*uiFlowCall) error {
 	seen := map[[3]string]*uiFlowCall{}
 	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		for _, p := range calls {
+			// A disconnected transport cannot represent a live resend.
+			if p.ctx.Err() != nil && !errors.Is(context.Cause(p.ctx), errUIStopping) {
+				p.err = p.ctx.Err()
+				continue
+			}
 			key := [3]string{p.req.AgentId, p.req.StartId, p.req.CallId}
 			if prev := seen[key]; prev != nil {
 				if proto.Equal(prev.req.GetAddUiFlow(), p.req.GetAddUiFlow()) {
@@ -172,11 +213,13 @@ func (s *Service) flowTurn(ctx context.Context, calls []*uiFlowCall) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range active {
-		if _, _, err = s.recoverUIDrawing(ctx, p.c, p.req, &p.job, base); err != nil {
-			return err
+	active = slices.DeleteFunc(active, func(p *uiFlowCall) bool {
+		if _, _, err := s.recoverUIDrawing(ctx, p.c, p.req, &p.job, base); err != nil {
+			p.refuse(err)
+			return true
 		}
-	}
+		return false
+	})
 	for len(active) > 0 {
 		parts := make([]uiPart, len(active))
 		for i, p := range active {
@@ -374,7 +417,7 @@ func (s *Service) recoverFlows(ctx context.Context, j *uiJob, base []byte, calls
 				return e
 			}
 			if json.Unmarshal(p.data, &p.intent) != nil {
-				return errUIScope
+				continue // An unreadable intent belongs only to this item.
 			}
 			if len(p.intent.Flows) > 0 && p.intent.Checkout == j.owner.checkout && snapshot == p.intent.Snapshot && bytes.Equal(p.intent.Digest, base) {
 				saved = append(saved, p)
@@ -396,15 +439,26 @@ func (s *Service) recoverFlows(ctx context.Context, j *uiJob, base []byte, calls
 			for _, f := range p.intent.Flows {
 				req := new(pb.CallToolRequest)
 				if proto.Unmarshal(f.Request, req) != nil || req.GetAddUiFlow().GetScreenKey() != p.key {
-					return errUIScope
+					continue
 				}
-				job := &uiJob{Key: p.key, Flow: req.GetAddUiFlow(), Capture: p.intent.Capture, Targets: f.Targets}
-				reply, e := saveUIDrawing(ctx, tx, j.repo, job, p.intent.Drawing)
-				if e != nil {
-					return e
-				}
-				if e = saveFlowReceipt(ctx, tx, req, reply); e != nil {
-					return e
+				// A removed destination or a malformed record must not roll
+				// back other calls in the installed file.
+				var reply *pb.CallToolResponse
+				err := tx.Savepoint(ctx, func(child *store.Tx) error {
+					job := &uiJob{Key: p.key, Flow: req.GetAddUiFlow(), Capture: p.intent.Capture, Targets: f.Targets}
+					var e error
+					reply, e = saveUIDrawing(ctx, child, j.repo, job, p.intent.Drawing)
+					if e != nil {
+						return e
+					}
+					return restoreFlowReceipt(ctx, child, req, reply)
+				})
+				if err != nil {
+					var db *store.Error
+					if err == errMachineReply || err == errPencilChanged || err == errInvalid || errors.As(err, &db) && strings.HasPrefix(db.SQLState, "23") {
+						continue
+					}
+					return err
 				}
 				for _, call := range calls {
 					if call.req.AgentId == req.AgentId && call.req.StartId == req.StartId && call.req.CallId != req.CallId && proto.Equal(call.req.GetAddUiFlow(), req.GetAddUiFlow()) {
@@ -420,4 +474,21 @@ func (s *Service) recoverFlows(ctx context.Context, j *uiJob, base []byte, calls
 		}
 		return publishDesignSave(tx, target{repositoryID: j.repo})
 	})
+}
+
+// The file digest proves the outcome of this exact request. Correct a
+// refusal recorded during a retry, but leave a different request alone.
+func restoreFlowReceipt(ctx context.Context, tx *store.Tx, req *pb.CallToolRequest, reply *pb.CallToolResponse) error {
+	hash, err := link.ToolRequestHash(req)
+	if err != nil {
+		return err
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(reply)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO tool_call_receipts(agent_id,start_id,call_id,request_sha256,reply)
+ VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent_id,start_id,call_id) DO UPDATE SET reply=excluded.reply
+ WHERE tool_call_receipts.request_sha256=excluded.request_sha256`, req.AgentId, req.StartId, req.CallId, hash, data)
+	return err
 }

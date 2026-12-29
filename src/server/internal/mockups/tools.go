@@ -238,6 +238,14 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}
+	reply, err := s.dispatchTool(ctx, tx, caller, role, req)
+	if err == nil && caller.kind == "import" && req.GetAddUiFlow() != nil && reply.GetRefusal() != nil {
+		return s.retryRefusedFlow(ctx, tx, caller, req, reply)
+	}
+	return reply, err
+}
+
+func (s *Service) dispatchTool(ctx context.Context, tx *store.Tx, caller caller, role string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	if agentactions.UIListTool(req.GetOpenpencil()) != "" {
 		return s.uiListTool(ctx, tx, caller, role, req)
 	}
@@ -255,7 +263,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	}
 	work := designWork{c: caller, role: role, start: req.StartId}
 	if req.GetOpenpencil() != nil || req.GetRecordDesign() != nil || req.GetReadDesignRecord().GetKind() == "verify_design" || req.GetRecordMocks() != nil || req.GetRecordUiInventory() != nil {
-		if stopping, err := agents.Stopping(ctx, tx, machineID, caller.agent, req.StartId); err != nil {
+		if stopping, err := agents.Stopping(ctx, tx, caller.machine, caller.agent, req.StartId); err != nil {
 			return nil, err
 		} else if stopping {
 			return pencilRefusal(errUIStopping)
@@ -340,7 +348,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 				AND f.machine_id=p.machine_id AND f.machine_id=$3
 				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='import'
 				AND NOT p.deleted AND NOT p.archived`,
-				caller.projectID, caller.repositoryID, machineID).Scan(&checkout)
+				caller.projectID, caller.repositoryID, caller.machine).Scan(&checkout)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return toolRefusal(errDesignProject)
 			}

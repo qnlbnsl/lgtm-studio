@@ -380,6 +380,20 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 		}
 		return nil
 	}
+	// Yield while the browser starts. The first completed comparison
+	// takes the file back for the rest of this turn, across all waves.
+	var unlock func()
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
+	var once sync.Once
+	var lockErr error
+	publish := func() error {
+		once.Do(func() { unlock, lockErr = s.lockUI(ctx, parts[0].plan) })
+		return lockErr
+	}
 	limits := make(chan struct{}, 4)
 	for at := 0; at < len(parts); at += 4 {
 		wave := parts[at:min(at+4, len(parts))]
@@ -389,7 +403,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked, publish: publish})
 			}
 		})
 		for _, p := range wave {
