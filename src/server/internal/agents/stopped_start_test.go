@@ -30,6 +30,7 @@ type stoppedStartFixture struct {
 	db                     *store.Store
 	service                *Service
 	machine, lead, project string
+	exhausted              string
 }
 
 // eachStoppedStart runs a case on PostgreSQL and on SQLite, which personal mode uses.
@@ -93,7 +94,7 @@ func (f *stoppedStartFixture) prepare(t *testing.T) {
 	t.Helper()
 	place := func(harness, model string) md.Placement {
 		return md.Placement{MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1, Harness: harness, RunMode: "acp",
-			EligibleMachine: true, SignedIn: true, Authorized: true,
+			EligibleMachine: true, SignedIn: true, Authorized: true, QuotaExhausted: harness == f.exhausted,
 			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
@@ -110,6 +111,39 @@ func (f *stoppedStartFixture) prepare(t *testing.T) {
  VALUES($1,$2,'sprint',$3,'Parser','Repair the parser.',$4,$5,$5,'',$6,$7,'A bounded parser change.','queued',false,$5,$8)`,
 			id, f.project, number+1, int32(kind), []string{}, int32(linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM), int32(v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND), subject)
 	}
+}
+
+func TestImportReplacementReviewRefusal(t *testing.T) {
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		f.exec(t, "UPDATE projects SET kind='import',branch='topic',merge_target='main',import_request_id='import' WHERE id=$1", f.project)
+		f.exec(t, `INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256)
+SELECT project_id,repository_id,'import',true,workflow_sha256 FROM sprints WHERE id='sprint'`)
+		for i, exhausted := range []string{"codex", "claude"} {
+			f.exhausted = exhausted
+			w := f.builder(t)
+			report := f.started(t, w)
+			f.exec(t, `INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,outcome)
+VALUES('build',$1,5,$2,false,1)`, i+1, w.ID)
+			f.exec(t, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id=$1", w.ID)
+			f.stop(t, report, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+		}
+		for _, check := range []struct {
+			exhausted string
+			want      error
+		}{{"claude", errWorkerUsageLimit}, {"", errWorkerAskSameVendor}} {
+			f.exhausted = check.exhausted
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				_, err := f.service.StartWorker(ctx, tx, f.machine, WorkerStart{
+					LeadID: f.lead, Role: v1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask, TaskID: "review",
+					InLeadCheckout: true, PermissionLevel: v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Review: &ReviewChoice{SubjectVendor: "openai"},
+				})
+				if !errors.Is(err, check.want) {
+					t.Fatalf("With %q exhausted the lead saw %v, want %v", check.exhausted, err, check.want)
+				}
+				return nil
+			})
+		}
+	})
 }
 
 func (f *stoppedStartFixture) start(t *testing.T, role v1.AgentRole, task string) (worker StartedWorker, err error) {

@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -63,7 +64,11 @@ func (w *correctionWorkers) StartWorker(ctx context.Context, tx *store.Tx, machi
 func TestTaskCorrection(t *testing.T) {
 	t.Parallel()
 	for _, db := range []string{"PostgreSQL", "SQLite"} {
-		for _, outcome := range []string{"return", "replace", "reclassified"} {
+		for _, outcome := range []string{
+			"return", "failed", "stopped", "blocked", "committed",
+			"replace", "reclassified", "unavailable", "quota", "forbidden",
+			"owner", "initial", "newly_available", "observed", "unknown",
+		} {
 			t.Run(db+"/"+outcome, func(t *testing.T) {
 				workers := &correctionWorkers{reviewWorkers: reviewWorkers{fakeWorkers: &fakeWorkers{}}}
 				var f toolsFixture
@@ -163,6 +168,89 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	builder := must(lead, start).GetStartWorker()
 	exec("UPDATE agents SET state='working' WHERE id=$1", builder.WorkerId)
 	commit := strings.Repeat("d", 40)
+	// The correction must still have an independent reviewer on a two-vendor installation.
+	checkReplacement := func(next *linkv1.StartWorkerResult) {
+		t.Helper()
+		wantBuilder, authors, wantReviewer := "anthropic", "anthropic", "openai"
+		switch outcome {
+		case "failed", "stopped", "blocked", "observed":
+			wantBuilder, authors, wantReviewer = "openai", "openai", "anthropic"
+		case "quota", "forbidden", "owner", "unavailable":
+			wantBuilder, authors, wantReviewer = "openai", "anthropic,openai", ""
+		case "unknown":
+			wantBuilder = "openai"
+		}
+		if got := next.GetModelResolution().GetSelection().GetVendor(); got != wantBuilder {
+			t.Errorf("Replacement vendor = %s, want %s", got, wantBuilder)
+		}
+		exec("UPDATE agents SET state='working' WHERE id=$1", next.WorkerId)
+		head := strings.Repeat("e", 40)
+		must(next.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Fixed the icon.", Commit: &head, HeadCommit: &head, TreeId: proto.String(strings.Repeat("b", 40))})
+		tasks := must(lead, &linkv1.ListTasksRequest{}).GetListTasks().Tasks
+		review := tasks[len(tasks)-1].TaskId
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			r, err := workers.policy.TaskRequest(ctx, tx, review)
+			if outcome == "unknown" {
+				if !errors.Is(err, modelpolicy.ErrAssignment) {
+					t.Errorf("Unidentified contributor allowed review: %v", err)
+				}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if got := strings.Join(r.Request.AuthorVendors, ","); got != authors {
+				t.Errorf("Review authors = %s, want %s", got, authors)
+			}
+			res, err := workers.policy.ResolveInTx(ctx, tx, r)
+			if err != nil {
+				return err
+			}
+			if got := res.GetSelection().GetVendor(); got != wantReviewer {
+				t.Errorf("Reviewer vendor = %q, want %q", got, wantReviewer)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switch outcome {
+	case "failed", "stopped", "blocked", "committed":
+		ended := "stopped"
+		if outcome == "failed" {
+			ended = "failed"
+		}
+		if outcome == "blocked" || outcome == "committed" {
+			finish := &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED, Summary: "Waiting for a file."}
+			if outcome == "committed" {
+				finish.Commit, finish.HeadCommit = &commit, &commit
+			} else {
+				// A commit named in a dirty checkout has no runner confirmation.
+				finish.UncommittedChanges, finish.Commit = true, &commit
+			}
+			must(builder.WorkerId, finish)
+			if outcome == "blocked" {
+				exec("UPDATE agents SET state='idle',start_id='different' WHERE id=$1", builder.WorkerId)
+				reason := call(lead, &linkv1.AssignTaskRequest{TaskId: task, WorkerId: builder.WorkerId}).GetRefusal().GetSentence()
+				if strings.Contains(reason, commit) || !strings.Contains(reason, "source checkout") || !strings.Contains(reason, "Uncommitted changes") {
+					t.Errorf("Wrong advice for a dirty checkout: %q", reason)
+				}
+			}
+		}
+		exec("UPDATE agents SET state=$1 WHERE id=$2", ended, builder.WorkerId)
+		reviewer.SignedIn = true
+		next := must(lead, start).GetStartWorker()
+		last := workers.starts[len(workers.starts)-1]
+		if outcome == "committed" {
+			if last.StartPoint != commit || last.StartPointAgent != builder.WorkerId {
+				t.Fatal("The start lost the verified commit.")
+			}
+		} else if last.StartPoint != "" || last.StartPointAgent != "" {
+			t.Fatal("The start used an unverified commit.")
+		}
+		checkReplacement(next)
+		return
+	}
 	must(builder.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Added the icon.", Commit: &commit, HeadCommit: &commit, TreeId: proto.String(strings.Repeat("c", 40))})
 	exec("UPDATE agents SET state='idle' WHERE id=$1", builder.WorkerId)
 	review := must(lead, &linkv1.ListTasksRequest{}).GetListTasks().Tasks[1].TaskId
@@ -190,27 +278,39 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	workers.policy = modelpolicy.New(options)
 	work.SetModelPolicy(workers.policy)
 	must(lead, &linkv1.UpdateTaskRequest{TaskId: task, Brief: proto.String("Fix the icon size.")})
-	// A new start would now prefer the other model. The author can only
-	// continue on its own verified process.
+	// The author can only continue on its own verified process.
 	if outcome != "return" {
-		if outcome == "replace" {
+		switch outcome {
+		case "replace":
 			exec("UPDATE agents SET start_id='different' WHERE id=$1", builder.WorkerId)
-		} else {
+		case "quota":
+			author.QuotaExhausted = true
+		case "forbidden":
+			author.Authorized = false
+		default:
 			// A changed classification blocks the author's assignment. Its commit stays in the work.
-			must(lead, &linkv1.UpdateTaskRequest{TaskId: task, ComplexityReason: "Now two components."})
+			update := &linkv1.UpdateTaskRequest{TaskId: task, ComplexityReason: "Now two components."}
+			if outcome == "reclassified" || outcome == "unavailable" {
+				// The high-complexity order has Opus in place of Sonnet.
+				if outcome == "reclassified" {
+					author = placement("original", "claude", "claude-opus-5-6")
+				}
+				update.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH.Enum()
+			}
+			must(lead, update)
 		}
 		reason := call(lead, assign).GetRefusal().GetSentence()
 		post.Text = "Check the icon size again."
 		if got := must(lead, post).GetPost().WakeOutcomes[0].Refusal; got != v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING {
 			t.Fatal(got)
 		}
-		for _, want := range []string{"new builder", "last commit " + commit, "Uncommitted changes", "start_worker", "task_id", "stop_worker", "without asking the owner"} {
+		for _, want := range []string{"new builder", "last commit " + commit, "Uncommitted changes", "start_worker", "task_id", "stop_worker", "omit branch and in_lead_checkout", "without asking the owner"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("Missing %q in %q", want, reason)
 			}
 		}
 		exec("UPDATE projects SET import_request_id=NULL")
-		if other := call(lead, assign).GetRefusal().GetSentence(); !strings.Contains(other, "commit of your checkout") || strings.Contains(other, commit) {
+		if other := call(lead, assign).GetRefusal().GetSentence(); !strings.Contains(other, "source checkout") || strings.Contains(other, commit) {
 			t.Errorf("The refusal promises a commit that no start uses: %q", other)
 		}
 		exec("UPDATE projects SET import_request_id='import'")
@@ -232,6 +332,39 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		exec("UPDATE agents SET holds_folder=false,resume_mark='with_turn' WHERE id=$1", builder.WorkerId)
 		noSecondWriter()
 		exec("UPDATE agents SET resume_mark=NULL WHERE id=$1", builder.WorkerId)
+		if outcome == "observed" || outcome == "unknown" {
+			// The replaced process differed from the requested model.
+			saved := &v1.AgentModelSelection{Requested: builder.ModelResolution, ModelDiscrepancy: true}
+			if outcome == "observed" {
+				saved.Observations = []*v1.ModelObservedSelection{{ResolutionId: builder.ModelResolution.Id, Selection: reader.ModelResolution.Selection}}
+			}
+			data, err := proto.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("UPDATE model_policy_agent_selections SET selection=$1 WHERE agent_id=$2", data, builder.WorkerId)
+		}
+		if outcome == "owner" || outcome == "initial" || outcome == "newly_available" {
+			origin := v1.ModelOrigin_MODEL_ORIGIN_USER_EDIT
+			if outcome != "owner" {
+				origin = v1.ModelOrigin_MODEL_ORIGIN_INITIAL_FILL
+			}
+			order := &v1.ModelLadder{Origin: origin, Rungs: []*v1.ModelLadderRung{
+				{RungId: "first", Selection: reader.ModelResolution.Selection},
+				{RungId: "second", Selection: builder.ModelResolution.Selection},
+			}}
+			if outcome == "newly_available" {
+				order.Rungs = order.Rungs[:1]
+			}
+			data, err := proto.Marshal(&v1.ServiceSettings{ModelDefaults: &v1.ModelDefaults{
+				GroupSlots: []*v1.ModelGroupSlot{{Group: v1.ModelDefaultGroup_MODEL_DEFAULT_GROUP_BUILDERS,
+					WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: v1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM, Ladder: order}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("UPDATE service_settings SET settings=$1 WHERE id=1", data)
+		}
 		replacement := must(lead, start).GetStartWorker()
 		last := workers.starts[len(workers.starts)-1]
 		if last.StartPoint != commit || last.StartPointAgent != builder.WorkerId || last.TaskID != task || len(workers.messages) != 0 {
@@ -241,15 +374,22 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		if got := must(lead, &linkv1.ReadTaskRequest{TaskId: task}).GetReadTask().Task; got.GetHolderAgentId() != replacement.WorkerId {
 			t.Fatal(got)
 		}
-		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			r, err := workers.policy.TaskRequest(ctx, tx, review)
-			if err == nil && strings.Join(r.Request.AuthorVendors, ",") != "anthropic,openai" {
-				t.Fatalf("Lost the review authors: %v", r.Request.AuthorVendors)
+		if outcome == "reclassified" {
+			// A replacement that has not yet delivered cannot clear a blocked author.
+			if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				_, err := workers.policy.TaskRequest(ctx, tx, review)
+				if !errors.Is(err, modelpolicy.ErrAssignment) {
+					t.Fatalf("A new start alone cleared the blocked author: %v", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
-			return err
-		}); err != nil {
-			t.Fatal(err)
 		}
+		if (outcome == "owner" || outcome == "initial") && replacement.ModelResolution.GetWinningSource().GetScope().GetServiceId() != "service" {
+			t.Fatal("The saved order was skipped.")
+		}
+		checkReplacement(replacement)
 		return
 	}
 	// A model or an account that is no longer allowed holds back the restored assignment.

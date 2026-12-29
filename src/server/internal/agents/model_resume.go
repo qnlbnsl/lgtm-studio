@@ -81,6 +81,9 @@ JOIN model_policy_assignments original ON original.agent_id=a.id AND original.st
 WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3
 ORDER BY last.created_at DESC, last.id DESC LIMIT 1`,
 				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task, &state)
+			if errors.Is(err, pgx.ErrNoRows) && r.TaskID != "" {
+				return r, modelpolicy.ErrAssignment
+			}
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return r, err
 			}

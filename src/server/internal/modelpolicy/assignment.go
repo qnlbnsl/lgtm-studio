@@ -92,6 +92,12 @@ func (s *Service) TaskRequest(ctx context.Context, q Querier, task string) (Reso
 	}
 	req.ProjectID = project
 	req.ReviewedSubjectID = subject
+	if r == v1.AgentRole_AGENT_ROLE_BUILDER {
+		req.PreferredBuilderVendor, err = s.importBuilderVendor(ctx, q, project, task)
+		if err != nil {
+			return ResolveRequest{}, err
+		}
+	}
 	// A read-only boundary cannot contain writable files or production permissions.
 	req.ReadOnly = readOnly && r == v1.AgentRole_AGENT_ROLE_BUILDER && len(files) == 0 && slices.Contains(required, v1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) && !slices.Contains(required, v1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE)
 	if r == v1.AgentRole_AGENT_ROLE_TEST_WRITER {

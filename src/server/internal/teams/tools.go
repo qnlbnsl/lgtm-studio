@@ -205,11 +205,11 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 					return nil, err
 				}
 				// Only a commit that start_worker uses is promised.
-				from := " A new builder may take over without asking the owner. It starts from the commit of your checkout."
+				from := " A new builder may take over without asking the owner. Its new branch starts from the source checkout on the selected machine."
 				if commit != "" {
 					from = " A new builder may take over from the last commit " + commit + " without asking the owner."
 				}
-				sentence += from + " Uncommitted changes of the old builder do not reach it. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch to get a new branch."
+				sentence += from + " Uncommitted changes of the old builder do not reach it. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch and in_lead_checkout to get a new branch."
 			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil

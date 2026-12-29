@@ -22,6 +22,25 @@ func TestRunnerUpdateUsesHeldAssignment(t *testing.T) {
 	}
 }
 
+func TestRestartRejectsSelectionOfAnotherStart(t *testing.T) {
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		w := f.builder(t)
+		f.started(t, w)
+		f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE id='build'", w.ID)
+		f.exec(t, "UPDATE agents SET start_id=$2 WHERE id=$1", w.ID, recordsID(t))
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			saved, err := f.service.modelPolicy.Selection(ctx, tx, w.ID, w.StartID)
+			if err != nil {
+				return err
+			}
+			if _, err = f.service.resumeRequest(ctx, tx, f.machine, w.ID, modeACP, saved, false); err != modelpolicy.ErrAssignment {
+				t.Fatalf("A different start borrowed the original task: %v", err)
+			}
+			return nil
+		})
+	})
+}
+
 func testTaskResume(t *testing.T, f *stoppedStartFixture, state string) {
 	s := f.service
 	p := s.modelPolicy
