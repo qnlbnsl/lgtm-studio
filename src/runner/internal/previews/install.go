@@ -109,6 +109,29 @@ func (i *installation) claim(ctx context.Context, dir, folder, app string) bool 
 	return true
 }
 
+// installedModules reports whether any part of the checkout has installed packages.
+func installedModules(ctx context.Context, dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			return fs.SkipDir
+		case entry.Name() == ".git" && entry.IsDir():
+			return fs.SkipDir
+		case entry.Name() != "node_modules":
+			return nil
+		}
+		if rel, err := filepath.Rel(dir, name); err == nil && entry.IsDir() && trackedModules(ctx, dir, rel) {
+			return fs.SkipDir
+		}
+		found = true
+		return fs.SkipAll
+	})
+	return found
+}
+
 func trackedModules(ctx context.Context, dir, name string) bool {
 	cmd := exec.CommandContext(ctx, folders.FindGit(), "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
 	cmd.Dir = dir

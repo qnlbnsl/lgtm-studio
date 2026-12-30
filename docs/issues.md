@@ -4743,3 +4743,41 @@ Found on 2026-12-30 by a review. State: open.
 The runner disables package scripts during installation.
 The setting also reaches the product command on that start.
 A product that needs its `predev` script can fail on the first start and work on the next one.
+
+## 2895. A crash of the runner during an installation leaves a preview without its packages
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio creates the package folders before it installs into them, and removes them when the installation fails.
+A killed runner or a power loss leaves them behind, partly filled or empty.
+Studio then treats them as an installation of the owner, so every later start skips the installation.
+What must hold: after a crash, the next start removes only the folders that Studio created and installs again.
+Where: `foundPackages` in `src/runner/internal/previews/find.go` and `finish` in `src/runner/internal/previews/install.go`.
+
+## 2896. A failed installation can remove packages that a person installs at the same time
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A person can install packages by hand in the folder that Studio created for its own installation.
+When Studio's installation then fails, Studio removes that folder with everything in it.
+What must hold: Studio removes only what its own installation wrote.
+Where: `finish` in `src/runner/internal/previews/install.go`.
+
+## 2897. The Previews page has no Stop while a preview starts
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+An installation of packages can take ten minutes, and the page only shows that the preview starts.
+The owner can end it only by removing the preview in Settings.
+What must hold: a preview that starts can be stopped on the page.
+Where: `PreviewView` in `src/client/ui/src/screens/browser.tsx`.
+
+## 2898. A preview does not say that installed packages are out of date
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio never changes packages that are already installed.
+After new dependencies arrive, a preview can therefore fail with a missing module.
+An unreadable folder in the workspace also makes Studio skip the installation without a message.
+What must hold: the failure names the missing installation as its cause.
+Where: `src/runner/internal/previews/run.go` and `src/runner/internal/previews/install.go`.

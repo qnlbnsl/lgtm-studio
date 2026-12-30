@@ -27,7 +27,7 @@ func preparePreview(ctx context.Context, cmd *exec.Cmd, state string, manifests,
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("Use an isolated Linux runner or prepare this preview manually on Windows.")
 	}
-	plan, err := packageSteps(cmd.Dir, manifests, approved)
+	plan, err := packageSteps(cmd.Dir, manifests, approved, install != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +211,8 @@ func shellWord(s string) string {
 // Resolve every approved manifest before starting any installation. Group
 // members of one workspace into a single invocation, since npm ci clears
 // the previous installation.
-func packageSteps(dir string, manifests, approved []string) ([]string, error) {
+// packageSteps installs only what the named apps need, or with whole the entire workspace of each lockfile.
+func packageSteps(dir string, manifests, approved []string, whole bool) ([]string, error) {
 	type install struct {
 		folder, kind string
 		files        previewpackages.Files
@@ -279,7 +280,7 @@ func packageSteps(dir string, manifests, approved []string) ([]string, error) {
 		case "node_modules":
 			steps = append(steps, `test -d node_modules`, `test ! -L node_modules`, `printf '%s\n' 'Using existing packages in node_modules.'`)
 		case "package.json":
-			command, err := nodeInstall(step.files, step.folder, step.apps)
+			command, err := nodeInstall(step.files, step.folder, step.apps, whole)
 			if err != nil {
 				return nil, err
 			}
@@ -324,7 +325,7 @@ func packageSteps(dir string, manifests, approved []string) ([]string, error) {
 	return append(steps, `cd -P "$checkout"`), nil
 }
 
-func nodeInstall(files previewpackages.Files, dir string, apps []string) (string, error) {
+func nodeInstall(files previewpackages.Files, dir string, apps []string, whole bool) (string, error) {
 	var locks []string
 	for _, name := range previewpackages.NodeLocks {
 		if files.Has(path.Join(dir, name)) {
@@ -339,6 +340,26 @@ func nodeInstall(files previewpackages.Files, dir string, apps []string) (string
 			if files.Has(path.Join(folder, file)) {
 				return "", errors.New("The preview has custom package manager configuration.")
 			}
+		}
+	}
+	if whole {
+		// The owner's next product shares this installation, and Studio never installs over it.
+		switch locks[0] {
+		case "pnpm-lock.yaml":
+			step := "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
+			if files.Has(path.Join(dir, "pnpm-workspace.yaml")) {
+				return step + " --recursive", nil
+			}
+			return step + " --ignore-workspace", nil
+		case "package-lock.json":
+			return "npm ci --ignore-scripts --no-audit --no-fund --prefix .", nil
+		case "yarn.lock":
+			if strings.Contains(string(files[path.Join(dir, "yarn.lock")]), "__metadata:") {
+				return "YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn install", nil
+			}
+			return "yarn install --frozen-lockfile --ignore-scripts", nil
+		default:
+			return "bun install --frozen-lockfile --ignore-scripts", nil
 		}
 	}
 	var filters []string
