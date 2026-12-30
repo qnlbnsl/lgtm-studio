@@ -1,7 +1,7 @@
 // Acceptance is independent of the task outcome. One agreed check can cover several assignments.
 import { useState } from 'preact/hooks';
 import type { AcceptanceCheck } from '@lgtm/api/work';
-import { agentOf, answerableRequests, resultRoute, routeForRequest } from '../data';
+import { agentOf, answerableRequests, HARNESSES, machineOf, projectOf, resultRoute, routeForRequest } from '../data';
 import { href } from '../lib';
 import { projectBoardLoaded, projectStage, sprintsOfProject, tasksOfProject, type WireSprint, type WireTask } from '../server/work-records';
 import { t } from '../texts';
@@ -17,6 +17,9 @@ const labels = {
   legacy: t('acceptance.legacy'), verified: t('acceptance.verified'),
 };
 const tones = { blocked: 'error', repairing: 'warn', pending: '', verifying: 'info', legacy: '', verified: 'success' };
+const methods: Record<string, string> = {
+  test: t('acceptance.test'), picture: t('acceptance.picture'), preview: t('acceptance.preview'), reading: t('acceptance.reading'),
+};
 const statusOf = (check: AcceptanceCheck): Status => states.find(x => check.state === x) ?? 'pending';
 const path = (item: Assignment) => 'sprintId' in item
   ? `/p/${item.projectId}/sprint/${item.sprintId}/tasks/${item.id}`
@@ -60,9 +63,28 @@ function StatusWord({ status }: { status: Status }) {
   return <span class={`badge ${tones[status]}`}>{labels[status]}</span>;
 }
 
+/** What Studio recorded about the verdict, next to what the reviewer says. */
+function Observation({ s, check, projectId }: { s: State; check: AcceptanceCheck; projectId: string }) {
+  const o = check.observation;
+  if (!o) return null;
+  const repo = projectOf(s, projectId)?.repo;
+  const environment = [machineOf(s, o.machineId)?.name || o.machineId, HARNESSES[o.harness]?.name || o.harness, o.modelId].filter(Boolean);
+  return <>
+    {o.method && <><dt>{t('acceptance.method')}</dt><dd>{methods[o.method] ?? o.method}</dd></>}
+    <dt>{t('acceptance.environment')}</dt><dd>{environment.join(' · ')}</dd>
+    {o.commit && o.commit !== check.candidate && <><dt>{t('acceptance.commit')}</dt><dd class="mono">{o.commit}</dd></>}
+    {o.runId && <><dt>{t('acceptance.run')}</dt><dd>
+      <span class={`badge ${o.runResult === 'passed' ? 'success' : 'error'}`}>{o.runResult === 'passed' ? t('acceptance.passed') : t('acceptance.failed')}</span>
+      {' '}{repo ? <a class="link mono" href={href(`/r/${repo}/tests?run=${o.runId}`)}>{o.runId}</a> : <span class="mono">{o.runId}</span>}
+    </dd></>}
+    {o.previewConfirmed && <><dt>{t('acceptance.preview')}</dt><dd>{t('acceptance.recorded')}</dd></>}
+  </>;
+}
+
 function Proof({ s, result, linked }: { s: State; result: Result; linked?: boolean }) {
   const { item, check, requests } = result;
-  const { expectedResult, verifierAgentId, candidate, evidence } = check;
+  const { expectedResult, verifierAgentId, candidate, evidence, observation } = check;
+  const agentOnly = observation?.method && !observation.runId && !observation.previewConfirmed;
   return <div class="acceptance-proof">
     {linked && <div class="acceptance-line">
       <WorkLabel number={item.label} title={'sprintId' in item ? item.title : item.name} to={path(item)} />
@@ -72,7 +94,10 @@ function Proof({ s, result, linked }: { s: State; result: Result; linked?: boole
       {expectedResult && <><dt>{t('acceptance.expected')}</dt><dd>{expectedResult}</dd></>}
       {verifierAgentId && <><dt>{t('acceptance.verifier')}</dt><dd>{agentOf(s, verifierAgentId)?.name || verifierAgentId}</dd></>}
       {candidate && <><dt>{t('acceptance.candidate')}</dt><dd class="mono">{candidate}</dd></>}
-      {evidence && <><dt>{t('acceptance.evidence')}</dt><dd>{evidence}</dd></>}
+      {evidence && <><dt>{observation?.method ? t('acceptance.observed') : t('acceptance.evidence')}</dt><dd>
+        {evidence}{agentOnly && <> <span class="badge warn">{t('acceptance.agent_only')}</span></>}
+      </dd></>}
+      <Observation s={s} check={check} projectId={item.projectId} />
     </dl>
     {requests.map(r => <a key={r.id} class="link" href={href(routeForRequest(s, r))}>{r.title}</a>)}
   </div>;

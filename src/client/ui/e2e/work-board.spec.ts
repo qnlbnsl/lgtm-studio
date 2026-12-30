@@ -393,6 +393,40 @@ boardTest('acceptance opens from a board count even with no tasks and follows ne
   await expect(page.getByText('No tasks', exact)).toBeVisible();
 });
 
+boardTest('a check shows whether a Studio record or only the reviewer supports it', async ({ page, rig }, info) => {
+  test.skip(info.project.name === 'phone', 'The lines are the same on a phone.');
+  const place = { machineId: machine.id, harness: 'claude', modelId: 'claude-opus-5-6', commit: ran.candidate };
+  const runId = '019b6c1e-5d5f-7a41-9f0e-3c1f7d2a9b10';
+  const checks = [
+    { ...ran, evidence: 'Every suite ran.', observation: { ...place, method: 'test', runId, runResult: 'passed' } },
+    { ...ran, id: 'known', label: 'Report known failures', evidence: 'One test fails.', observation: { ...place, method: 'test', runId, runResult: 'failed' } },
+    { ...ran, id: 'dialog', label: 'Open the dialog', evidence: 'The dialog fits.', observation: { ...place, commit: 'b'.repeat(40), method: 'preview' } },
+    { ...ran, id: 'home', label: 'Open Home', evidence: 'Home shows its cards.', observation: { ...place, method: 'preview', previewConfirmed: true } },
+    { ...ran, id: 'repair', label: 'Save the value', state: 'repairing', evidence: 'The value is lost.', observation: place },
+    { ...ran, id: 'older', label: 'An older check', evidence: 'Seen before this record.' },
+  ];
+  await open(page, rig, `/p/${project.id}/board`, [{ ...second, acceptance: checks }]);
+  await page.locator('.sprint-card .acceptance-link').click();
+  const row = (id: string) => page.locator(`[data-check-id="${id}"]`);
+  const tested = row(ran.id);
+  await expect(tested).toContainText('MethodTest run');
+  await expect(tested).toContainText(`${machine.name} · Claude Code · claude-opus-5-6`);
+  await expect(tested).toContainText('Studio test resultPassed');
+  await expect(tested.getByRole('link', { name: runId, ...exact })).toHaveAttribute('href', `#/r/${repository.id}/tests?run=${runId}`);
+  await expect(tested).not.toContainText('Agent report only');
+  await expect(tested.getByText('Commit', exact)).toHaveCount(0);
+  await expect(row('known')).toContainText('Studio test resultFailed');
+  await expect(row('dialog')).toContainText('The dialog fits. Agent report only');
+  await expect(row('dialog')).toContainText('MethodBrowser preview');
+  await expect(row('dialog')).toContainText('Commit' + 'b'.repeat(40));
+  await expect(row('home')).toContainText('Browser previewRecorded by Studio');
+  await expect(row('home')).not.toContainText('Agent report only');
+  await expect(row('repair')).toContainText('EvidenceThe value is lost.');
+  await expect(row('repair')).toContainText('Reviewer environment');
+  for (const id of ['repair', 'older']) await expect(row(id)).not.toContainText('Agent report only');
+  await expect(row('older')).not.toContainText('Reviewer environment');
+});
+
 boardTest('project acceptance counts a shared outcome once and filters decisions by assignment', async ({ page, rig }) => {
   const repair = { ...ran, state: 'repairing', evidence: 'Run 17 used a different checkout.' };
   await open(page, rig, `/p/${project.id}/center`, [{ ...first, acceptance: [
