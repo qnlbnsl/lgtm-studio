@@ -48,7 +48,7 @@ func checkRunnerDesign(t *testing.T, ctx context.Context, tx *store.Tx, s *Servi
 		case c.GetPrepareDesign() != nil:
 			prepares++
 			p := c.GetPrepareDesign()
-			if c.Changes || p.Actor != "team" || p.Path != "design/archive.fig" || p.ArgumentsJson != "{}" {
+			if c.Changes || p.Actor != "team" || p.ActorName != "Team" || p.Path != "design/archive.fig" || (!p.Save && p.ArgumentsJson != "{}") {
 				t.Fatalf("Unexpected preparation: %v", c)
 			}
 			if refusal != 0 {
@@ -56,7 +56,12 @@ func checkRunnerDesign(t *testing.T, ctx context.Context, tx *store.Tx, s *Servi
 				break
 			}
 			prepared := &linkv1.PreparedDesign{ResultJson: `{"ok":true}`, BaseSha256: before[:]}
-			if toolError != "" {
+			if p.Save {
+				if p.Tool != "" || p.ArgumentsJson != "" || len(p.BaseSha256) != 0 {
+					t.Fatal("invalid save", p)
+				}
+				prepared.ResultJson = ""
+			} else if toolError != "" && !stale {
 				prepared.ResultJson, prepared.ToolError = "", toolError
 			} else if p.Tool == "create_page" {
 				if !bytes.Equal(p.BaseSha256, before[:]) {
@@ -101,7 +106,7 @@ func checkRunnerDesign(t *testing.T, ctx context.Context, tx *store.Tx, s *Servi
 			}
 			reply.Result = &linkv1.CallReply_CommitDesign{CommitDesign: &linkv1.WriteFileReply{Sha256: digest}}
 			if stale {
-				reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
+				reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, Detail: toolError}}
 			}
 		default:
 			t.Fatalf("Unexpected file call %v", c)
@@ -166,7 +171,7 @@ func checkRunnerDesign(t *testing.T, ctx context.Context, tx *store.Tx, s *Servi
 		t.Fatal("Wrong commit digest accepted", got)
 	}
 	wrongDigest = false
-	if got := call("team", base).GetOpenpencil(); !got.GetSaved() || got.GetSha256() != hex.EncodeToString(after[:]) || got.ResultJson != `{"ok":true}` || prepares != 10 || commits != 3 || downloads != 1 || discards != 2 {
+	if got := call("team", base).GetOpenpencil(); got.GetSaved() || got.GetSha256() != hex.EncodeToString(after[:]) || got.ResultJson != `{"ok":true}` || prepares != 10 || commits != 3 || downloads != 1 || discards != 2 {
 		t.Fatal("Runner edit failed", got, prepares, commits, downloads, discards)
 	}
 	busy = true
@@ -177,6 +182,39 @@ func checkRunnerDesign(t *testing.T, ctx context.Context, tx *store.Tx, s *Servi
 	busy, lost = false, true
 	if got := call("team", base); got.GetRefusal() == nil || discards != 3 || commits != 5 || downloads != 1 {
 		t.Fatal("Unconfirmed commit raced a discard or was replayed", got)
+	}
+	lost, stale, toolError = false, true, "Layer 12:4 or its page was removed."
+	if got := call("team", base); got.GetRefusal().GetSentence() != toolError {
+		t.Fatal("missing layer", got)
+	}
+	toolError = "unexpected diagnostic"
+	if got := call("team", base); got.GetRefusal().GetSentence() != errPencilChanged.Error() {
+		t.Fatal("diagnostic exposed", got)
+	}
+	save := func() *linkv1.CallToolResponse {
+		t.Helper()
+		reply, err := fixtureTool(ctx, tx, s, &linkv1.CallToolRequest{AgentId: "team", CallId: "save", Tool: &linkv1.CallToolRequest_Openpencil{Openpencil: &linkv1.OpenPencilRequest{Operation: "save"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	if got := save().GetOpenpencil(); !got.GetSaved() || got.GetSha256() != base || got.ResultJson != "" {
+		t.Fatal("save", got)
+	}
+	refusal = linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED
+	if got := save(); got.GetRefusal() == nil || downloads != 1 {
+		t.Fatal("save fell through", got)
+	}
+	count := prepares
+	if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level=2 WHERE id='team'"); err != nil {
+		t.Fatal(err)
+	}
+	if got := save(); !strings.Contains(got.GetRefusal().GetSentence(), "permission") || prepares != count {
+		t.Fatal("save without permission", got)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level=3 WHERE id='team'"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -207,7 +245,7 @@ func TestRunnerDesignRejectsMalformedProposals(t *testing.T) {
 			s := New(Options{Machines: designRunner(func(context.Context, string, machinecalls.Request) (machinecalls.Result, error) {
 				return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_PrepareDesign{PrepareDesign: test.reply}}}, nil
 			})})
-			result, err := s.prepareDesign(t.Context(), place{machine: "machine", checkout: "/checkout", agent: "agent"}, "design.fig", openPencilInput{CanSave: !test.read}, hex.EncodeToString(digest[:]))
+			result, err := s.prepareDesign(t.Context(), caller{place: place{machine: "machine", checkout: "/checkout", agent: "agent"}}, "design.fig", openPencilInput{CanSave: !test.read}, hex.EncodeToString(digest[:]))
 			if result != nil || !errors.Is(err, errMachineReply) {
 				t.Fatal(result, err)
 			}

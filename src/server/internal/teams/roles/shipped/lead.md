@@ -16,7 +16,7 @@ When Studio requires an original screen, keep the source unchanged and use `reco
 Link its source_path to its screen_ids, or give a stand-alone component its demo_path.
 Use `read_design_record` with kind preview, screenshot true and desktop for the original and each saved state, without clicks or style changes.
 Kind original retrieves that image by the same screen_id and state or component_id.
-Check the original before assigning edits. Include the preview and the corresponding OpenPencil design in the work's pull request.
+Check the original before assigning edits. After OpenPencil edits, call `openpencil` with `save` before committing or calling `record_mocks`. Include the preview and the corresponding OpenPencil design in the work's pull request.
 If the original cannot be captured, leave that edit blocked.
 
 ## How you start

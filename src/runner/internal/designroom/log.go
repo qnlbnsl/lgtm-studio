@@ -10,8 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
 )
@@ -22,6 +25,7 @@ import (
 type record struct {
 	Generation string   `json:",omitempty"`
 	Snapshot   []byte   `json:",omitempty"`
+	Head       []byte   `json:",omitempty"`
 	Versions   [][]byte `json:",omitempty"`
 	Update     []byte   `json:",omitempty"`
 	Version    []byte   `json:",omitempty"`
@@ -32,12 +36,12 @@ type record struct {
 }
 
 type journal struct {
-	dir             string
-	generation      string
-	disk, head      []byte
-	versions        map[[32]byte]bool
-	revision, saved uint64
-	records, growth int
+	dir, filename          string
+	generation             string
+	disk, head             []byte
+	versions               map[[32]byte]bool
+	revision, saved        uint64
+	checkpointSize, growth int
 }
 
 func generationID() string {
@@ -76,32 +80,48 @@ func nextRecord(f io.Reader) (record, error) {
 	return r, nil
 }
 
-func (j *journal) apply(r record) {
+func (j *journal) needsCheckpoint() bool {
+	return j.growth >= max(1<<20, j.checkpointSize)
+}
+
+func (j *journal) apply(r record, size int) {
 	if len(r.Snapshot) > 0 {
+		j.checkpointSize, j.growth = size, 0
 		j.generation = r.Generation
 		j.versions = make(map[[32]byte]bool)
-		j.revision = r.Revision
-		for _, v := range r.Versions {
-			j.versions[[32]byte(v)] = true
-		}
+		j.revision, j.head = r.Revision, r.Head
+	} else {
+		j.growth += size
+	}
+	for _, v := range r.Versions {
+		j.versions[[32]byte(v)] = true
 	}
 	if len(r.Update) > 0 {
 		j.revision++
-		j.growth += len(r.Update)
 	}
 	if len(r.Version) > 0 {
 		j.versions[[32]byte(r.Version)] = true
 		j.head = r.Version
+	} else if len(r.Update) > 0 {
+		// A person's edit needs a current digest, but no history until an agent reads it.
+		h := sha256.New()
+		h.Write(j.head)
+		h.Write(r.Update)
+		j.head = h.Sum(nil)
 	}
 	if len(r.Disk) > 0 {
-		j.disk = r.Disk
-		j.saved = r.Saved
-		j.versions[[32]byte(j.disk)] = true
+		j.disk, j.saved = r.Disk, r.Saved
 		if j.revision == j.saved || j.head == nil {
 			j.head = j.disk
 		}
 	}
-	j.records++
+}
+
+func (j *journal) remember(digest []byte) error {
+	if j.versions[[32]byte(digest)] {
+		return nil
+	}
+	return j.append(record{Versions: [][]byte{digest}})
 }
 
 func (j *journal) append(r record) error {
@@ -110,26 +130,27 @@ func (j *journal) append(r record) error {
 		return err
 	}
 	defer f.Close()
-	if _, err = f.Write(encoded(r)); err != nil {
+	data := encoded(r)
+	if _, err = f.Write(data); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	j.apply(r)
+	j.apply(r, len(data))
 	return nil
 }
 
 func (j *journal) checkpoint(snapshot []byte) error {
-	r := record{Generation: j.generation, Disk: j.disk, Revision: j.revision, Saved: j.saved, Snapshot: snapshot, Version: j.head}
+	r := record{Generation: j.generation, Disk: j.disk, Revision: j.revision, Saved: j.saved, Snapshot: snapshot, Head: j.head}
 	for key := range j.versions {
 		r.Versions = append(r.Versions, key[:])
 	}
-	if err := state.WriteAtomic(j.dir, "current", encoded(r)); err != nil {
+	data := encoded(r)
+	if err := state.WriteAtomic(j.dir, "current", data); err != nil {
 		return err
 	}
-	j.records, j.growth = 0, 0
-	j.apply(r)
+	j.apply(r, len(data))
 	return nil
 }
 
@@ -144,11 +165,8 @@ func (j *journal) recover(disk []byte) ([][]byte, error) {
 	defer f.Close()
 	var updates [][]byte
 	var intent record
+	var offset int64
 	for {
-		offset, err := f.Seek(0, io.SeekCurrent)
-		if err != nil {
-			return nil, err
-		}
 		r, err := nextRecord(f)
 		if err != nil {
 			if offset == 0 || (!errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF)) {
@@ -159,7 +177,12 @@ func (j *journal) recover(disk []byte) ([][]byte, error) {
 			}
 			break
 		}
-		j.apply(r)
+		end, err := f.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return nil, err
+		}
+		j.apply(r, int(end-offset))
+		offset = end
 		if r.Snapshot != nil {
 			updates = append(updates, r.Snapshot)
 		}
@@ -188,7 +211,12 @@ func (j *journal) setAside() error {
 	current := filepath.Join(j.dir, "current")
 	var err error
 	if j.revision > j.saved {
-		err = os.Rename(current, filepath.Join(j.dir, "unsaved-"+j.generation))
+		kept := "unsaved-" + j.generation
+		err = os.Rename(current, filepath.Join(j.dir, kept))
+		if err == nil {
+			slog.Warn("design_unsaved_edits_kept", "file", filepath.Base(j.filename), "journal", kept)
+			err = j.prune()
+		}
 	} else {
 		err = os.Remove(current)
 	}
@@ -196,6 +224,31 @@ func (j *journal) setAside() error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(j.dir, "dirty"))
-	*j = journal{dir: j.dir}
+	*j = journal{dir: j.dir, filename: j.filename}
 	return state.SyncDir(j.dir)
+}
+
+func (j *journal) prune() error {
+	entries, err := os.ReadDir(j.dir)
+	if err != nil {
+		return err
+	}
+	var kept []os.FileInfo
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "unsaved-") || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		kept = append(kept, info)
+	}
+	slices.SortFunc(kept, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	for _, entry := range kept[min(len(kept), 5):] {
+		if err := os.Remove(filepath.Join(j.dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }

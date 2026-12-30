@@ -4958,22 +4958,3 @@ A standalone browser and a separate tab still use the server's display port.
 A person on another computer may therefore see the product inside Studio and lose it after choosing “Open in a new tab”.
 Both viewers need a way to reach the product at its own origin without exposing the Studio session.
 See `src/client/ui/src/server/preview-tabs.ts` and `src/client/ui/src/screens/browser.tsx`.
-
-## 2915. A layer deleted during permission review loses its name in the agent's refusal
-
-Priority: P2. Area: design tools.
-Found on 2026-12-30 while testing the shared drawing. State: open.
-When a layer disappears before preparation, the server passes the runner's explanation to the agent.
-When it disappears between preparation and commit, the runner returns the affected layer in the refusal.
-The server converts every such conflict into the same message about a changed file.
-The agent needs the screened layer identifier in both cases.
-See `designSaveResult` in `src/server/internal/mockups/frames.go` and `callOpenPencil` in `src/server/internal/mockups/openpencil.go`.
-
-## 2916. The runner receives only the agent identifier for drawing presence
-
-Priority: P2. Area: design tools.
-Found on 2026-12-30 while connecting the shared drawing. State: open.
-The server sets the actor of a drawing tool call to the authenticated agent identifier.
-The runner can display that value while the agent works, but it has no separate display name.
-The editor needs a way to resolve that identifier to the agent's name without changing who can spend the proposal.
-See `prepareDesign` in `src/server/internal/mockups/design_session.go` and `PrepareDesign` in `src/contracts/proto/lgtm/link/v1/serve.proto`.

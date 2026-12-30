@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -338,5 +339,204 @@ func TestRealHelperSaveBoundaries(t *testing.T) {
 				t.Fatal(step, after, pages)
 			}
 		})
+	}
+}
+
+func TestTeamSavesShareOneExport(t *testing.T) {
+	f := start(t)
+	p, _, _ := f.join(1)
+	base, _ := f.tool("list_pages", nil)
+	f.tool("create_page", base)
+	save := func() saveResult {
+		b, result, proposal, err := f.Prepare(t.Context(), f.opened, &linkv1.PrepareDesign{Path: "shop.fig", Actor: "team", Save: true})
+		if len(result) != 0 || proposal != nil {
+			t.Error("unexpected tool result")
+		}
+		return saveResult{b, err}
+	}
+	replies := make(chan saveResult, 8)
+	for range cap(replies) {
+		go func() { replies <- save() }()
+	}
+	for range cap(replies) {
+		reply := <-replies
+		data, err := os.ReadFile(f.file)
+		sum := sha256.Sum256(data)
+		if err != nil || reply.err != nil || bytes.Equal(data, f.seed) || !bytes.Equal(sum[:], reply.digest) {
+			t.Fatal(reply, err)
+		}
+	}
+	clean := save()
+	if clean.err != nil {
+		t.Fatal(clean.err)
+	}
+	d := p.drawing
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.log.versions[[32]byte(clean.digest)] || !bytes.Equal(clean.digest, d.log.disk) {
+		t.Fatal("unusable save digest")
+	}
+	file, err := os.Open(filepath.Join(d.log.dir, "current"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	exports := 0
+	for {
+		r, err := nextRecord(file)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Saving != nil {
+			exports++
+		}
+	}
+	if exports != 1 {
+		t.Fatalf("got %d exports", exports)
+	}
+}
+
+func TestSaveWaitsForItsOwnRevision(t *testing.T) {
+	first, second := make(chan saveResult, 1), make(chan saveResult, 1)
+	d := drawing{waiters: map[chan saveResult]uint64{first: 1, second: 2}, log: journal{revision: 2, saved: 1, disk: []byte("first")}}
+	d.completeSaves(nil)
+	if len(first) != 1 || len(second) != 0 || string((<-first).digest) != "first" {
+		t.Fatal("completed the wrong save")
+	}
+	d.stop()
+	if len(second) != 1 || (<-second).err == nil {
+		t.Fatal("helper failure stranded a caller")
+	}
+}
+
+func TestMemberGetsOnlyCorrectionsToOwnEdits(t *testing.T) {
+	f := start(t)
+	sender, _, _ := f.join(1)
+	peer, _, _ := f.join(2)
+	if err := sender.Send(t.Context(), edit()); err != nil {
+		t.Fatal(err)
+	}
+	if receive(t, sender).GetAccepted() != 1 || receive(t, peer).GetEdit() == nil {
+		t.Fatal("unexpected echo or missing edit")
+	}
+	d := sender.drawing
+	d.mu.Lock()
+	err := d.accept(response{Update: edit().GetEdit().Data, Corrected: true}, nil, sender)
+	d.mu.Unlock()
+	if err != nil || receive(t, sender).GetEdit() == nil || receive(t, peer).GetEdit() == nil {
+		t.Fatal("missing correction", err)
+	}
+}
+
+func TestInspectUsesFileMetadata(t *testing.T) {
+	f := start(t)
+	p, _, _ := f.join(1)
+	d := p.drawing
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	original := d.fileInfo
+	d.inspect()
+	if original == nil || d.fileInfo != original || d.worker == nil {
+		t.Fatal("unchanged file was read again")
+	}
+	when := original.ModifiedAt.AsTime().Add(time.Minute)
+	if err := os.Chtimes(f.file, when, when); err != nil {
+		t.Fatal(err)
+	}
+	d.inspect()
+	if d.fileInfo == original || d.worker == nil {
+		t.Fatal("missed time change")
+	}
+	if err := os.WriteFile(f.file, append(f.seed, 0), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(f.file, when, when); err != nil {
+		t.Fatal(err)
+	}
+	d.inspect()
+	if d.worker != nil {
+		t.Fatal("missed size change")
+	}
+}
+
+func TestDrawingCapacityWaitsForAnIdleDrawing(t *testing.T) {
+	f := start(t)
+	p, _, _ := f.join(1)
+	for i := 2; i <= 5; i++ {
+		name := fmt.Sprintf("%d.fig", i)
+		if err := os.WriteFile(filepath.Join(f.opened.Path, name), f.seed, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if i < 5 {
+			if _, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: name, MemberId: "member"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	started := time.Now()
+	if _, err := f.acquire(t.Context(), f.opened, "5.fig", false); err != busy || time.Since(started) < ProposalWait {
+		t.Fatal("expected a bounded wait", err, time.Since(started))
+	}
+	time.AfterFunc(100*time.Millisecond, p.Close)
+	next, err := f.acquire(t.Context(), f.opened, "5.fig", false)
+	if err != nil {
+		t.Fatal("could not reclaim idle editor", err)
+	}
+	next.mu.Unlock()
+}
+
+func TestPressureWakesOnlyAnUnoccupiedDrawing(t *testing.T) {
+	m := Manager{active: make(map[key]*drawing)}
+	d := &drawing{first: time.Now(), last: time.Now(), members: map[string]*Member{"person": {}}, wake: make(chan struct{}, 1)}
+	m.active[key{}] = d
+	if m.evictIdle() || len(d.wake) != 0 {
+		t.Fatal("requested a save with a member present")
+	}
+	delete(d.members, "person")
+	if m.evictIdle() || len(d.wake) != 1 {
+		t.Fatal("idle save was not expedited")
+	}
+}
+
+func TestAcquireRetriesRetiringDrawing(t *testing.T) {
+	f := start(t)
+	k := key{f.opened.Path, "shop.fig"}
+	retiring := &drawing{closed: true}
+	f.mu.Lock()
+	f.active[k] = retiring
+	f.mu.Unlock()
+	// Hold the retiring entry visible through lookup, then complete removal.
+	time.AfterFunc(time.Millisecond, func() {
+		f.mu.Lock()
+		delete(f.active, k)
+		f.mu.Unlock()
+	})
+	p, _, _ := f.join(1)
+	if p.drawing == retiring {
+		t.Fatal("reused a retired editor")
+	}
+}
+
+func TestSaveDoesNotConfirmAnExternalReplacement(t *testing.T) {
+	f := start(t)
+	p, gen, _ := f.join(1)
+	base, _ := f.tool("list_pages", nil)
+	f.tool("create_page", base)
+	external := append(bytes.Clone(f.seed), 0)
+	if err := os.WriteFile(f.file, external, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := f.Prepare(t.Context(), f.opened, &linkv1.PrepareDesign{Path: "shop.fig", Actor: "team", Save: true})
+	if err == nil {
+		t.Fatal("confirmed someone else's file")
+	}
+	if data, err := os.ReadFile(f.file); err != nil || !bytes.Equal(data, external) {
+		t.Fatal("external file changed", err)
+	}
+	if _, err := os.Stat(filepath.Join(p.drawing.log.dir, "unsaved-"+gen)); err != nil {
+		t.Fatal(err)
 	}
 }

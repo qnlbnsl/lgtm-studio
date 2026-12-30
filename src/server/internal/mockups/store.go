@@ -40,6 +40,7 @@ type caller struct {
 	target
 	place
 	kind         string
+	actorName    string
 	mainCheckout bool
 	reviewing    bool
 }
@@ -47,7 +48,7 @@ type caller struct {
 func toolCaller(ctx context.Context, q querier, machine, agent string) (caller, error) {
 	c := caller{place: place{machine: machine, agent: agent}}
 	err := q.QueryRow(ctx, `
-SELECT p.id, p.repository_id, coalesce(p.kind, ''),
+SELECT p.id, p.repository_id, coalesce(p.kind, ''), a.name,
        coalesce(a.worktree_path,
            CASE WHEN a.branch IS NULL AND lead.machine_id = a.machine_id THEN lead.worktree_path END,
            CASE WHEN a.branch IS NULL AND f.machine_id = a.machine_id THEN f.resolved_path END, ''),
@@ -56,7 +57,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id
 LEFT JOIN agents lead ON lead.id = p.lead_agent_id
 LEFT JOIN repository_folders f ON f.id = p.folder_id
 WHERE a.id = $1 AND a.machine_id = $2 AND NOT p.archived`, agent, machine).
-		Scan(&c.projectID, &c.repositoryID, &c.kind, &c.checkout, &c.mainCheckout)
+		Scan(&c.projectID, &c.repositoryID, &c.kind, &c.actorName, &c.checkout, &c.mainCheckout)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && c.checkout == "") {
 		return caller{}, errNoCheckout
 	}

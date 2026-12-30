@@ -62,8 +62,10 @@ The website and operations outside the helper's supported set still need that se
 The [worker](../../deploy/openpencil-tools/session.mjs) supports listing pages, inspecting layers and bounds, creating pages and shapes, editing properties, setting fill, stroke or corner radius, and deleting layers.
 Text creation, direct text edits, imports and rendering stay on the existing path.
 The helper uses its bundled fonts and HarfBuzz when resizing frames can rewrap text.
-Each change is guarded by the version of the file that the agent read.
-A stale edit requires reading the current drawing and issuing a new operation.
+An agent supplies the version it read in the current drawing.
+An accepted edit reaches the shared drawing immediately and reports `saved: false` while the checkout is behind.
+After editing, call `openpencil` with `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
+The operation requires edit permission and returns the file digest once the checkout includes the accepted edits.
 
 Run the two-actor test from the repository root against the exported helper.
 

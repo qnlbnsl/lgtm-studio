@@ -8,18 +8,22 @@ This first step covers part of [design procedures 3 and 11](2026-12-29-design-pr
 The server still checks access and routes calls. It does not run the editor or transfer the drawing for supported calls.
 The proposed desktop connection still needs a decision about direct transport.
 
-## What the first runner implementation does
+## How agents edit and save a shared drawing
 
 An operator can [install the optional helper](../../third_party/open-pencil/README.md#running-the-headless-editor-on-a-runner).
 When the runner advertises it, the server sends a tool call, the agent identity and the recorded path.
 The runner reads the current drawing and keeps a warm editor for that checkout and file.
 Each call has its own selection.
-The runner allows two editors across the machine and one operation per document at a time.
+On 2026-12-30, the runner limit changed to four open drawings per machine in every deployment mode.
+A fifth drawing waits up to three seconds for a slot.
+The runner saves an unoccupied drawing immediately when another drawing needs its slot.
 An idle editor closes after two minutes.
 These limits apply to processes and calls. The scheduler still decides how many designers to launch.
 
 A write requires the version the agent inspected.
-The runner prepares a new snapshot locally.
+The runner accepts a version an agent received during the current generation of the drawing.
+The runner prepares a proposed change locally.
+It shows the agent’s display name on the affected layers when the edit takes effect.
 The server rechecks permission, checkout and revision before it asks the runner to commit.
 The runner checks the file again at save time.
 A repeated commit with the same call identifier receives its original receipt.
@@ -29,16 +33,27 @@ If both slots remain occupied, Studio asks the agent to retry later.
 The server releases an unused proposal if the permission check fails or the request is cancelled.
 A lost commit response cannot trigger a second save through the other editor.
 Unclaimed proposals expire after two minutes.
-A restart drops these proposals. An accepted save is already on disk.
+A restart drops these proposals.
+The runner records each accepted edit in its private log before acknowledging it.
+It exports the drawing after edits settle or after ten seconds of continuous edits.
+
+An `openpencil` edit appears in the shared drawing immediately.
+The reply carries a drawing version and reports `saved: false` while the checkout is behind.
+After editing, the agent calls `openpencil` with only `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
+The call requires permission to edit.
+It waits for the file to include every edit accepted before the call.
+Calls waiting for the same edits share one export.
+The reply reports `saved: true` and gives the file digest in `sha256`.
+If another program replaces the file, the runner logs `design_unsaved_edits_kept` with the filename and the retained journal name.
+It keeps the five newest journals of unsaved changes for each drawing.
 
 The [runner test](../../src/runner/internal/serve/design_test.go) puts two edits against the same version through an in-memory service stream.
 It uses two actor identifiers and the actual OpenPencil helper.
-The first commit succeeds. The second participant reads the new version and retries after a conflict.
+Both edits succeed before the agents request a save.
 A cold editor reopens both pages.
-The test performs that retry explicitly. Studio does not automatically replay an agent's intent.
 
 Supported calls exchange results and digests instead of transferring the drawing to the server.
-The runner still reads a whole file for each call and exports a whole file for each mutation.
+The runner checks the file size and modification time before reading the file during periodic inspections.
 Before an edit that can reflow text, the helper initializes its offline font and layout support.
 The runner returns bounded, screened messages for tool refusals.
 A refusal before any mutation keeps the editor warm.

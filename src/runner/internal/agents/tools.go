@@ -454,7 +454,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = fields
 	case *linkv1.CallToolResponse_Openpencil:
 		answer := result.Openpencil
-		fields := map[string]any{"result": json.RawMessage(answer.GetResultJson())}
+		fields := map[string]any{}
+		if answer.GetResultJson() != "" {
+			fields["result"] = json.RawMessage(answer.GetResultJson())
+		}
 		if answer.GetSha256() != "" {
 			fields["sha256"] = answer.GetSha256()
 			fields["saved"] = answer.GetSaved()
@@ -1414,10 +1417,10 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
 		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. During import use the worktree that registered the current drawing. "+
-			"With Ask before every change, inspect .fig and .pen files without base_sha256. Pause blocked edits for an owner decision. OpenPencil saves only .fig files and checks permission to edit without a prompt on every save. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
-			"Commit and record the saved design to publish a new revision.", map[string]any{
-			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},
-				"description": "The operation to perform on OpenPencil's tool list or a native tool."},
+			"With Ask before every change, inspect .fig and .pen files without base_sha256. Pause blocked edits for an owner decision. OpenPencil saves only .fig files and checks permission to edit without a prompt on every save. Read the file first and pass the returned sha256 as base_sha256 for an edit. Edits reach the shared drawing at once. saved is false while the checkout is behind. "+
+			"After edits, call save with no other arguments before committing and before record_design or record_mocks. It returns the file sha256.", map[string]any{
+			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call", "save"},
+				"description": "List, describe or call a native tool, or save the shared drawing to the checkout."},
 			"tool":           str("The name of the native OpenPencil tool for describe or call."),
 			"arguments_json": str("A JSON object encoded as a string, with the native arguments for call."),
 			"base_sha256":    str("The lowercase SHA-256 digest of the version you inspected, required for an edit."),

@@ -29,7 +29,7 @@ type DesignEditor interface {
 
 const (
 	designResultLimit  = 48 << 10
-	designProposalWait = 3 * time.Second
+	designProposalWait = designroom.ProposalWait
 )
 
 // A running slot bounds simultaneous reads and tool calls. An edit slot
@@ -126,19 +126,33 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	}
 	invalid := &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "OpenPencil could not prepare this edit."}
 	canSave := len(req.GetBaseSha256()) != 0
-	if !strings.EqualFold(path.Ext(req.GetPath()), ".fig") || req.GetActor() == "" || len(req.Actor) > 128 || len(req.Tool) == 0 || len(req.Tool) > 64 ||
+	if !strings.EqualFold(path.Ext(req.GetPath()), ".fig") || req.GetActor() == "" || len(req.Actor) > 128 || len(req.ActorName) > 128 || len(req.Tool) > 64 ||
 		len(req.ArgumentsJson) > designResultLimit || (canSave && len(req.BaseSha256) != sha256.Size) {
 		return nil, invalid
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if req.Save {
+		if canSave || req.Tool != "" || req.ArgumentsJson != "" {
+			return nil, invalid
+		}
+		// A save waits for the shared exporter, without taking an edit or tool slot.
+		digest, _, _, err := s.opts.Designs.Prepare(ctx, opened, req)
+		if err != nil {
+			return nil, err
+		}
+		if len(digest) != sha256.Size {
+			return nil, invalid
+		}
+		return &linkv1.PreparedDesign{BaseSha256: digest}, nil
+	}
 	args := json.RawMessage(req.ArgumentsJson)
 	var object map[string]json.RawMessage
-	if json.Unmarshal(args, &object) != nil || object == nil {
+	if req.Tool == "" || json.Unmarshal(args, &object) != nil || object == nil {
 		return nil, invalid
 	}
 
 	// Acquire before reading the file so a queue cannot hold dozens of 64 MiB copies.
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
 	d := &s.designs
 	if err := d.acquire(ctx, canSave); err != nil {
 		return nil, err

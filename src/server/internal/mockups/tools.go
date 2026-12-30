@@ -271,7 +271,7 @@ func checkImportWork(ctx context.Context, tx *store.Tx, caller caller, req *link
 	if refusal, err := checkImportPreview(ctx, tx, caller, req); err != nil || refusal != nil {
 		return refusal, err
 	}
-	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetOpenpencil().GetOperation() == "save" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
 		allowed, err := projects.ImportWorkApproved(ctx, tx, caller.projectID, false)
 		if err != nil {
 			return nil, err

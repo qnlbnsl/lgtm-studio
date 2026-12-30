@@ -49,8 +49,8 @@ type openPencilInput struct {
 func pencilInput(req *linkv1.OpenPencilRequest) (openPencilInput, error) {
 	in := openPencilInput{Operation: req.GetOperation(), Tool: req.GetTool()}
 	switch in.Operation {
-	case "list", "describe":
-		if (in.Operation == "list" && in.Tool != "") ||
+	case "list", "describe", "save":
+		if (in.Operation != "describe" && in.Tool != "") ||
 			(in.Operation == "describe" && !pencilToolName.MatchString(in.Tool)) ||
 			req.GetArgumentsJson() != "" || req.GetBaseSha256() != "" {
 			return in, errInvalid
@@ -94,10 +94,11 @@ type pencilDesign struct {
 }
 
 type pencilOutput struct {
-	answer  *linkv1.OpenPencilResult
-	base    [sha256.Size]byte
-	updated []byte
-	commit  *linkv1.CommitDesign
+	answer       *linkv1.OpenPencilResult
+	base         [sha256.Size]byte
+	updated      []byte
+	commit       *linkv1.CommitDesign
+	removedLayer error
 }
 
 func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designWork, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
@@ -108,7 +109,8 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 	c := work.c
 	var design pencilDesign
 	var extension, lockFile string
-	if in.Operation == "call" {
+	save := in.Operation == "save"
+	if in.Operation == "call" || save {
 		design, err = pencilDesignPath(ctx, tx, c)
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, errNoDesign) {
 			return pencilRefusal(errors.New("There is no design file recorded in this checkout."))
@@ -120,7 +122,10 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		if !validPath(design.name) || (extension != ".fig" && extension != ".pen") {
 			return pencilRefusal(errors.New("OpenPencil can read a recorded .fig or .pen file."))
 		}
-		if req.GetBaseSha256() != "" {
+		if save && extension != ".fig" {
+			return pencilRefusal(errors.New("OpenPencil can save only a .fig file."))
+		}
+		if req.GetBaseSha256() != "" || save {
 			if design.writer.checkout == "" {
 				return pencilRefusal(errors.New("The drawing was kept on the import branch and is read-only."))
 			}
@@ -132,7 +137,11 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 				return pencilRefusal(errors.New("OpenPencil cannot save at the current permission level. Pause drawing edits until the owner allows edits without a prompt."))
 			}
 			in.CanSave = true
-			lockFile = design.name
+			// A save only waits for already authorized edits. Let teammates
+			// share that export and keep editing while it runs.
+			if !save {
+				lockFile = design.name
+			}
 		}
 	}
 	out, err := outsideDesignWithCleanup(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
@@ -140,13 +149,16 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		// Runner sessions address working files. A kept drawing is only
 		// available at the verified commit, just as in the visual editor.
 		if extension == ".fig" && design.writer.checkout != "" {
-			prepared, err := s.prepareDesign(ctx, c.place, design.name, in, req.GetBaseSha256())
+			prepared, err := s.prepareDesign(ctx, c, design.name, in, req.GetBaseSha256())
 			if err != nil {
 				return output, err
 			}
 			if prepared != nil {
 				return *prepared, nil
 			}
+		}
+		if save {
+			return output, errPencilUnavailable
 		}
 		var document []byte
 		answer := new(linkv1.OpenPencilResult)
@@ -188,6 +200,9 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		return &linkv1.CallToolResponse{}, nil
 	}
 	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}
+	if save {
+		return reply, publishDesignSave(tx, target{repositoryID: c.repositoryID})
+	}
 	if out.updated == nil && out.commit == nil {
 		return reply, nil
 	}
@@ -207,9 +222,12 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		return func(tx *store.Tx) (*linkv1.CallToolResponse, error) {
 			switch status {
 			case http.StatusNoContent:
-				out.answer.Sha256, out.answer.Saved = hex.EncodeToString(digest), true
+				out.answer.Sha256, out.answer.Saved = hex.EncodeToString(digest), out.updated != nil
 				return reply, publishDesignSave(tx, target{repositoryID: c.repositoryID})
 			case http.StatusPreconditionFailed:
+				if out.removedLayer != nil {
+					return pencilRefusal(out.removedLayer)
+				}
 				return pencilRefusal(errPencilChanged)
 			case http.StatusTooManyRequests:
 				return pencilRefusal(errDesignBusy)

@@ -23,9 +23,11 @@ import (
 )
 
 const (
-	idle     = 2 * time.Minute
-	settle   = 750 * time.Millisecond
-	maxDelay = 10 * time.Second
+	ProposalWait = 3 * time.Second
+	maxDrawings  = 4
+	idle         = 2 * time.Minute
+	settle       = 750 * time.Millisecond
+	maxDelay     = 10 * time.Second
 )
 
 var (
@@ -61,11 +63,15 @@ type drawing struct {
 	focus, gone              []byte
 	focused                  time.Time
 	closed                   bool
+	fileInfo                 *linkv1.FileInfo
+	wake                     chan struct{}
+	waiters                  map[chan saveResult]uint64
 }
 
 type response struct {
 	Result                               json.RawMessage
 	Error                                string
+	Corrected                            bool
 	Snapshot, Update, Proposal, Document []byte
 	Vector, Presence, Gone, Sync         []byte
 	Refused                              v1.DesignRoomRefusalReason
@@ -92,37 +98,20 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 }
 
-func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name string) (*drawing, error) {
+func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name string, save bool) (*drawing, error) {
 	if checkout.ValidPath(name) != nil || !strings.EqualFold(path.Ext(name), ".fig") || !filepath.IsAbs(m.root) {
 		return nil, changed
 	}
 	k := key{opened.Path, name}
-	m.mu.Lock()
-	select {
-	case <-m.done:
-		m.mu.Unlock()
-		return nil, errHelper
-	default:
+	d, err := m.lockDrawing(ctx, k)
+	if err != nil {
+		return nil, err
 	}
-	d := m.active[k]
-	if d == nil {
-		// Keep the existing machine limit on warm editors. A clean idle editor
-		// can be reopened from its checkpoint, even with an outstanding proposal.
-		if len(m.active) >= 2 && !m.evictIdle() {
-			m.mu.Unlock()
-			return nil, busy
-		}
-		d = &drawing{key: k, owner: m, log: journal{dir: filepath.Join(m.root, k.folder())}, members: make(map[string]*Member)}
-		m.active[k] = d
-		m.wg.Add(1)
-		go d.maintain()
-	}
-	m.mu.Unlock()
-	d.mu.Lock()
 	d.used = time.Now()
-	if d.closed || ctx.Err() != nil {
-		d.mu.Unlock()
-		return nil, changed
+	// The guarded write will check the disk. A save must never discard the
+	// waiting edits and confirm an external replacement as their export.
+	if save && d.worker != nil && !d.first.IsZero() {
+		return d, nil
 	}
 	file, err := opened.ReadDesign(name)
 	if err == nil && d.worker != nil && !bytes.Equal(d.log.disk, file.Info.Sha256) {
@@ -137,14 +126,65 @@ func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name s
 		d.mu.Unlock()
 		return nil, err
 	}
+	d.fileInfo = file.Info
 	return d, nil
+}
+
+func (m *Manager) lockDrawing(ctx context.Context, k key) (*drawing, error) {
+	deadline := time.Now().Add(ProposalWait)
+	for {
+		m.mu.Lock()
+		select {
+		case <-m.done:
+			m.mu.Unlock()
+			return nil, errHelper
+		default:
+		}
+		d := m.active[k]
+		if d == nil {
+			if len(m.active) >= maxDrawings && !m.evictIdle() {
+				m.mu.Unlock()
+				if time.Now().After(deadline) {
+					return nil, busy
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-m.done:
+					return nil, errHelper
+				case <-time.After(25 * time.Millisecond):
+					continue
+				}
+			}
+			d = &drawing{key: k, owner: m, log: journal{dir: filepath.Join(m.root, k.folder())},
+				members: make(map[string]*Member), wake: make(chan struct{}, 1), waiters: make(map[chan saveResult]uint64)}
+			m.active[k] = d
+			m.wg.Add(1)
+			go d.maintain()
+		}
+		m.mu.Unlock()
+		d.mu.Lock()
+		if ctx.Err() != nil {
+			d.mu.Unlock()
+			return nil, ctx.Err()
+		}
+		if !d.closed {
+			return d, nil
+		}
+		// Maintenance retired this instance while we waited for its lock.
+		d.mu.Unlock()
+	}
 }
 
 // Called under the manager lock. Never wait for an active editor here.
 func (m *Manager) evictIdle() bool {
+	var dirty *drawing
 	for k, d := range m.active {
 		if !d.mu.TryLock() {
 			continue
+		}
+		if len(d.members) == 0 && !d.first.IsZero() && !d.last.After(time.Now()) && (dirty == nil || k.Path < dirty.Path) {
+			dirty = d
 		}
 		if len(d.members) == 0 && d.first.IsZero() && d.worker != nil {
 			d.closed = true
@@ -154,6 +194,9 @@ func (m *Manager) evictIdle() bool {
 			return true
 		}
 		d.mu.Unlock()
+	}
+	if dirty != nil {
+		dirty.requestSave()
 	}
 	return false
 }
@@ -173,7 +216,7 @@ func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
 	if err := state.WriteAtomic(dir, "owner", owner); err != nil {
 		return err
 	}
-	d.log = journal{dir: dir}
+	d.log = journal{dir: dir, filename: path.Base(d.Path)}
 	d.check = time.Now()
 	updates, err := d.log.recover(file.Info.Sha256)
 	if err != nil {
@@ -210,6 +253,7 @@ func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
 }
 
 func (d *drawing) stop() {
+	d.completeSaves(errHelper)
 	for _, member := range d.members {
 		member.disconnect()
 	}
@@ -245,11 +289,15 @@ type Proposal struct {
 }
 
 func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *linkv1.PrepareDesign) ([]byte, json.RawMessage, *Proposal, error) {
-	d, err := m.acquire(ctx, opened, req.Path)
+	d, err := m.acquire(ctx, opened, req.Path, req.Save)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	defer d.mu.Unlock()
+	if req.Save {
+		digest, err := d.flush(ctx)
+		return digest, nil, nil, err
+	}
 	base := d.log.head
 	if len(req.BaseSha256) != 0 {
 		if len(req.BaseSha256) != 32 || !d.log.versions[[32]byte(req.BaseSha256)] {
@@ -257,7 +305,7 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 		}
 		base = req.BaseSha256
 	}
-	r, err := d.call(ctx, command{"op": "prepare", "actor": req.Actor, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
+	r, err := d.call(ctx, command{"op": "prepare", "actor": req.Actor, "actorName": req.ActorName, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -268,13 +316,17 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 		return base, nil, nil, designsession.ToolError(r.Error)
 	}
 	if len(r.Proposal) == 0 {
+		if err := d.log.remember(base); err != nil {
+			d.stop()
+			return nil, nil, nil, err
+		}
 		return base, r.Result, nil, nil
 	}
 	return base, r.Result, &Proposal{Generation: d.log.generation, Data: r.Proposal}, nil
 }
 
 func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *linkv1.CommitDesign, proposal *Proposal) error {
-	d, err := m.acquire(ctx, opened, req.Path)
+	d, err := m.acquire(ctx, opened, req.Path, false)
 	if err != nil {
 		return err
 	}
@@ -289,10 +341,10 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 	if r.Error != "" {
 		return designsession.ToolError(r.Error)
 	}
-	return d.accept(r, req.UpdatedSha256)
+	return d.accept(r, req.UpdatedSha256, nil)
 }
 
-func (d *drawing) accept(r response, version []byte) error {
+func (d *drawing) accept(r response, version []byte, sender *Member) error {
 	if len(r.Update) == 0 && len(version) == 0 {
 		return nil
 	}
@@ -302,12 +354,6 @@ func (d *drawing) accept(r response, version []byte) error {
 			return err
 		}
 		d.first = time.Now()
-	}
-	if len(version) == 0 {
-		h := sha256.New()
-		h.Write(d.log.head)
-		h.Write(r.Update)
-		version = h.Sum(nil)
 	}
 	if err := d.log.append(record{Update: r.Update, Version: version}); err != nil {
 		d.stop()
@@ -324,7 +370,12 @@ func (d *drawing) accept(r response, version []byte) error {
 		d.focused = time.Now()
 		d.presence(d.focus)
 	}
-	d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Edit{Edit: &v1.DesignRoomEdit{Data: r.Update}}})
+	frame := &v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Edit{Edit: &v1.DesignRoomEdit{Data: r.Update}}}
+	for _, p := range d.members {
+		if p != sender || r.Corrected {
+			p.offer(frame)
+		}
+	}
 	return nil
 }
 
@@ -362,7 +413,7 @@ func (m *Manager) sweep() {
 				continue
 			}
 			if _, err = os.Stat(filepath.Join(dir, "dirty")); err == nil {
-				if d, err := m.acquire(context.Background(), opened, k.Path); err == nil {
+				if d, err := m.acquire(context.Background(), opened, k.Path, false); err == nil {
 					d.mu.Unlock()
 				}
 			}
@@ -390,10 +441,12 @@ func (d *drawing) maintain() {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		shutdown := false
+		shutdown, urgent := false, false
 		select {
 		case <-d.owner.done:
 			shutdown = true
+		case <-d.wake:
+			urgent = true
 		case <-ticker.C:
 		}
 		d.mu.Lock()
@@ -402,7 +455,8 @@ func (d *drawing) maintain() {
 				d.presence(d.gone)
 				d.focus, d.gone = nil, nil
 			}
-			if !d.first.IsZero() && (shutdown || time.Since(d.last) >= settle || time.Since(d.first) >= maxDelay) {
+			requested := urgent && (len(d.waiters) > 0 || len(d.members) == 0)
+			if !d.first.IsZero() && (shutdown || requested || time.Since(d.last) >= settle || time.Since(d.first) >= maxDelay) {
 				d.save()
 			}
 			if d.worker != nil && time.Since(d.check) >= 3*time.Second {
@@ -410,7 +464,7 @@ func (d *drawing) maintain() {
 				d.inspect()
 			}
 		}
-		if d.worker != nil && (d.log.records >= 128 || d.log.growth >= MaxFrame) {
+		if d.worker != nil && d.log.needsCheckpoint() {
 			r, err := d.call(context.Background(), command{"op": "snapshot"})
 			if err != nil || len(r.Snapshot) == 0 || d.log.checkpoint(r.Snapshot) != nil {
 				d.stop()
@@ -441,17 +495,67 @@ func (d *drawing) inspect() {
 		return
 	}
 	defer opened.Close()
-	file, err := opened.ReadDesign(d.Path)
-	if err != nil {
-		d.stop()
-		return
-	}
-	if !bytes.Equal(file.Info.Sha256, d.log.disk) {
-		d.stop()
-		_ = d.log.setAside()
-		return
+	info, err := os.Lstat(filepath.Join(opened.Path, filepath.FromSlash(d.Path)))
+	if err != nil || !info.Mode().IsRegular() || d.fileInfo == nil || uint64(info.Size()) != d.fileInfo.Size || !info.ModTime().Equal(d.fileInfo.ModifiedAt.AsTime()) {
+		file, err := opened.ReadDesign(d.Path)
+		if err != nil {
+			d.stop()
+			return
+		}
+		if !bytes.Equal(file.Info.Sha256, d.log.disk) {
+			d.stop()
+			_ = d.log.setAside()
+			return
+		}
+		d.fileInfo = file.Info
 	}
 	_, _ = d.call(context.Background(), command{"op": "ping"})
+}
+
+type saveResult struct {
+	digest []byte
+	err    error
+}
+
+func (d *drawing) requestSave() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Only maintenance exports. Wait for the revision at entry, even if more
+// edits arrive while the exporter runs.
+func (d *drawing) flush(ctx context.Context) ([]byte, error) {
+	if d.log.saved == d.log.revision {
+		if err := d.log.remember(d.log.disk); err != nil {
+			d.stop()
+			return nil, err
+		}
+		return d.log.disk, nil
+	}
+	reply := make(chan saveResult, 1)
+	d.waiters[reply] = d.log.revision
+	d.requestSave()
+	d.mu.Unlock()
+	var result saveResult
+	select {
+	case result = <-reply:
+	case <-ctx.Done():
+		result.err = ctx.Err()
+	}
+	d.mu.Lock()
+	delete(d.waiters, reply)
+	return result.digest, result.err
+}
+
+func (d *drawing) completeSaves(err error) {
+	for reply, target := range d.waiters {
+		if err != nil || target <= d.log.saved {
+			reply <- saveResult{d.log.disk, err}
+			delete(d.waiters, reply)
+		}
+	}
 }
 
 // Only encoding the Yjs checkpoint needs the live helper. A separate process
@@ -483,7 +587,7 @@ func (d *drawing) save() {
 		err = d.write(ctx, result.Document, revision)
 	}
 	if err != nil {
-		slog.Warn("design_save_failed", "error", err)
+		d.completeSaves(err)
 		if d.worker == nil {
 			return
 		}
@@ -492,11 +596,13 @@ func (d *drawing) save() {
 			_ = d.log.setAside()
 			return
 		}
+		slog.Warn("design_save_failed", "file", path.Base(d.Path), "kind", checkout.AsCallError(err).Kind)
 		d.first = time.Now()
 		d.last = d.first.Add(3 * time.Second)
 		d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_SaveFailed{SaveFailed: &v1.DesignRoomSaveFailed{}}})
 		return
 	}
+	d.completeSaves(nil)
 	if revision == d.log.revision {
 		d.first = time.Time{}
 		_ = os.Remove(filepath.Join(d.log.dir, "dirty"))
@@ -519,7 +625,15 @@ func (d *drawing) write(ctx context.Context, document []byte, revision uint64) e
 	if err != nil {
 		return err
 	}
-	if err = d.log.append(record{Disk: digest[:], Saved: revision}); err != nil {
+	d.fileInfo = nil // Refresh from a verified read after the guarded replacement.
+	saved := record{Disk: digest[:], Saved: revision}
+	for _, target := range d.waiters {
+		if target <= revision {
+			saved.Versions = [][]byte{digest[:]}
+			break
+		}
+	}
+	if err = d.log.append(saved); err != nil {
 		d.stop()
 	}
 	return err

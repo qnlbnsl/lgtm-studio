@@ -3,9 +3,13 @@ package designroom
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestLogCutsOnlyAnIncompleteOrDamagedTail(t *testing.T) {
@@ -56,6 +60,7 @@ func TestInterruptedSaveAndCompaction(t *testing.T) {
 				}
 			}
 			must(j.checkpoint([]byte("base")))
+			must(j.remember(old[:]))
 			disk := old
 			if step != "open" {
 				must(j.append(record{Update: []byte("edit"), Version: version[:]}))
@@ -75,11 +80,84 @@ func TestInterruptedSaveAndCompaction(t *testing.T) {
 			after := journal{dir: j.dir}
 			updates, err := after.recover(disk[:])
 			must(err)
-			if !after.versions[old] || !after.versions[disk] || after.versions[version] != (step != "open") ||
+			if !after.versions[old] || after.versions[fresh] || after.versions[version] != (step != "open") ||
 				after.generation != j.generation || after.revision != j.revision || (after.saved == 1) != (disk == fresh) ||
 				(len(updates) == 2) != (step != "compact" && step != "open") {
 				t.Fatal(after)
 			}
 		})
+	}
+}
+
+func TestCheckpointUsesLogBytesAndKeepsOnlyIssuedVersions(t *testing.T) {
+	disk := sha256.Sum256([]byte("file"))
+	j := journal{dir: t.TempDir(), generation: generationID(), disk: disk[:]}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(j.checkpoint([]byte("small")))
+	for range 256 {
+		must(j.append(record{Update: []byte("drag")}))
+	}
+	if j.needsCheckpoint() || len(j.versions) != 0 {
+		t.Fatal("small edits filled the journal")
+	}
+	issued := j.head
+	must(j.remember(issued))
+	must(j.append(record{Update: make([]byte, 1<<20)}))
+	if !j.needsCheckpoint() {
+		t.Fatal("missed the floor")
+	}
+	must(j.checkpoint(make([]byte, 2<<20)))
+	must(j.append(record{Update: make([]byte, 1<<20)}))
+	recovered := journal{dir: j.dir}
+	_, err := recovered.recover(disk[:])
+	must(err)
+	if recovered.needsCheckpoint() || recovered.growth != j.growth || recovered.checkpointSize != j.checkpointSize ||
+		len(recovered.versions) != 1 || !recovered.versions[[32]byte(issued)] || !bytes.Equal(recovered.head, j.head) {
+		t.Fatal("checkpoint lost a read or kept a drag", recovered)
+	}
+	must(recovered.append(record{Update: make([]byte, 2<<20)}))
+	if !recovered.needsCheckpoint() {
+		t.Fatal("log exceeded its checkpoint")
+	}
+}
+
+func TestSetAsideWarnsOnceAndKeepsNewestFive(t *testing.T) {
+	var messages bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&messages, nil)))
+	defer slog.SetDefault(old)
+	dir := t.TempDir()
+	j := journal{dir: dir, filename: filepath.Join(dir, "shop.fig")}
+	for n := 0; n < 7; n++ {
+		j.generation = fmt.Sprint(7 - n)
+		j.revision = 1
+		current := filepath.Join(dir, "current")
+		if err := os.WriteFile(current, []byte("edit"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Unix(int64(n), 0)
+		if err := os.Chtimes(current, when, when); err != nil {
+			t.Fatal(err)
+		}
+		if err := j.setAside(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Count(messages.String(), "design_unsaved_edits_kept") != 7 || strings.Count(messages.String(), "shop.fig") != 7 || strings.Contains(messages.String(), dir) {
+		t.Fatal(messages.String())
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 5 {
+		t.Fatal(files, err)
+	}
+	for i, file := range files {
+		if file.Name() != fmt.Sprint("unsaved-", i+1) {
+			t.Fatal(file.Name())
+		}
 	}
 }

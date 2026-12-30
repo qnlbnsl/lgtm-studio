@@ -394,6 +394,22 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 	if !strings.Contains(current.GetResultJson(), "Orders") || !strings.Contains(current.GetResultJson(), "Billing") {
 		t.Fatal(current)
 	}
+	for i, req := range []*linkv1.PrepareDesign{
+		{Save: true, Tool: "create_page"}, {Save: true, ArgumentsJson: "{}"}, {Save: true, BaseSha256: sha(seed)}, {Save: true, ActorName: strings.Repeat("x", 129)}, {Save: true},
+	} {
+		req.Path, req.Actor = "team.fig", "A"
+		reply := s.call(8+i, &linkv1.MachineCall{Kind: &linkv1.MachineCall_PrepareDesign{PrepareDesign: req}})
+		if i < 4 {
+			if reply.GetError() == nil {
+				t.Fatal("invalid save", reply)
+			}
+			continue
+		}
+		p := reply.GetPrepareDesign()
+		if !bytes.Equal(p.GetBaseSha256(), sha(s.bytes())) || bytes.Equal(p.BaseSha256, sha(seed)) || p.ResultJson != "" || p.Token != "" || len(p.UpdatedSha256) > 0 {
+			t.Fatal("save did not confirm the checkout", reply)
+		}
+	}
 	rooms.Close()
 	if err := editor.Close(); err != nil {
 		t.Fatal(err)

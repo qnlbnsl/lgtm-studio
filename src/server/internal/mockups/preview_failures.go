@@ -37,7 +37,7 @@ func checkImportPreview(ctx context.Context, q querier, c caller, req *linkv1.Ca
 		*linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_CaptureUiPage,
 		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
 	case *linkv1.CallToolRequest_Openpencil:
-		if req.GetOpenpencil().GetOperation() != "call" {
+		if req.GetOpenpencil().GetOperation() != "call" && req.GetOpenpencil().GetOperation() != "save" {
 			return nil, nil
 		}
 	default:

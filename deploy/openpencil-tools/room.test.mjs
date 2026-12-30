@@ -73,9 +73,9 @@ async function drawing(t, screens = 1) {
     peer.rejoin()
     return peer
   }
-  function broadcast({ update, presence, gone } = {}) {
+  function broadcast({ update, presence, gone } = {}, skipPeer) {
     for (const [key, data] of [['awareness', presence], ['yjsUpdate', update], ['awareness', gone]]) {
-      if (data) for (const p of peers) if (p.online) p.deliver(key, data)
+      if (data) for (const p of peers) if (p.online && p !== skipPeer) p.deliver(key, data)
     }
   }
   let size = 0
@@ -92,13 +92,13 @@ async function drawing(t, screens = 1) {
         else {
           const change = server.receive(data, kind === A.syncReply, false)
           assert.equal(change.refused, undefined)
-          broadcast(change)
+          broadcast(change, change.corrected ? undefined : p)
         }
       }
     }
     assert.fail('The editors did not settle.')
   }
-  const prepare = (actor, fields) => server.prepare({ actor, tool: 'update_node', arguments: { id: ids[0], ...fields }, canSave: true })
+  const prepare = (actor, fields) => server.prepare({ actor, actorName: 'Designer ' + actor, tool: 'update_node', arguments: { id: ids[0], ...fields }, canSave: true })
   const commit = async p => {
     const reply = await server.commit(p.proposal)
     broadcast(reply)
@@ -127,6 +127,15 @@ test('Two agents and a person share edits, undo, deletions and offline changes',
   await settle()
   const change = await commit(first)
   assert.ok(change.presence && change.gone)
+  const decoder = await import('lib0/decoding')
+  const state = decoder.createDecoder(change.presence)
+  assert.equal(decoder.readVarUint(state), 1)
+  decoder.readVarUint(state) // client
+  decoder.readVarUint(state) // clock
+  const { user, agents } = JSON.parse(decoder.readVarString(state))
+  assert.equal(user.name, 'Designer A')
+  assert.equal(agents[0].name, 'Designer A')
+  assert.equal(agents[0].id, 'A')
   await commit(second)
   await settle()
   check(133, 66, 'Pay')

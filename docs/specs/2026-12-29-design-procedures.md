@@ -76,8 +76,9 @@ The file of the first import needed about 80 seconds to open.
 
 **It is done** when the changed screens and all their states are drawn, and the file still follows the rules.
 
-**Today** each call of an agent loads the whole file and saves it again.
-A second agent gets a refusal when the file changed since it read it.
+**On 2026-12-30** the runner shares edits immediately in every deployment mode.
+After editing, an agent calls `openpencil` with `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
+The reply confirms the file digest in the checkout.
 
 ## Procedure 4: A person changes a design
 
@@ -107,7 +108,8 @@ The message does not say what changed, and other agents get no message.
 
 **It is done** when one result stands, both authors know it, and the other version can still be seen.
 
-**Today** the later save is refused, and its author must open the file again and repeat the work.
+**On 2026-12-30** the last accepted edit to a property wins in the shared drawing.
+An edit to a deleted layer is refused with its identifier.
 
 ## Procedure 6: A change breaks the design
 

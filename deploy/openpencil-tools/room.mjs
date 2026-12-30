@@ -150,7 +150,7 @@ function checkedUpdate(doc, bytes, root) {
   nodes.unobserveDeep(observe)
   doc.off('updateV2', record)
   validate(doc, root, touched)
-  return changes.length ? Y.mergeUpdatesV2(changes) : null
+  return { update: changes.length ? Y.mergeUpdatesV2(changes) : null, corrected: fixes.length > 0 }
 }
 
 function targets(args) {
@@ -190,7 +190,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     if (readOnly) return { refused: 1 }
     if (!data.length) return invalid
     if (data.length > limit) return tooLarge
-    let update
+    let update, corrected
     try {
       let bytes = data
       if (compressed) {
@@ -198,7 +198,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
         if (result.engine.bytesWritten !== data.length) return invalid
         bytes = result.buffer
       }
-      update = checkedUpdate(shadow, bytes, root)
+      ;({ update, corrected } = checkedUpdate(shadow, bytes, root))
       if (!update) return {}
       size += update.length
       if (size > limit) size = Y.encodeStateAsUpdateV2(shadow).length
@@ -215,7 +215,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       return error.code === 'ERR_BUFFER_TOO_LARGE' ? tooLarge : invalid
     }
     Y.applyUpdateV2(ydoc, update, 'remote')
-    return { update }
+    return { update, corrected }
   }
 
   async function prepare(req) {
@@ -239,18 +239,18 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       const required = new Set([...ids, ...change.deleted.map(x => x.id), ...change.updated.map(x => x.id)])
       for (const page of change.pageIds) if (editor.graph.getNode(page)) required.add(page)
       for (const { parentId } of change.created) if (editor.graph.getNode(parentId)) required.add(parentId)
-      const proposal = serialize({ actor: req.actor, change, added, required: [...required] })
+      const proposal = serialize({ actor: req.actor, actorName: req.actorName, change, added, required: [...required] })
       if (proposal.length > limit) return { error: 'The edit is too large.' }
       return { result: reply.result, proposal }
     } finally { live.suppress(false) }
   }
 
   async function commit(proposal) {
-    const { actor, change, added, required } = deserialize(proposal)
+    const { actor, actorName, change, added, required } = deserialize(proposal)
     const absent = missing(editor.graph, required)
     if (absent) return absent
     const selection = [...change.created, ...change.updated, ...change.deleted].map(x => x.id).slice(0, 256)
-    const agent = { name: actor.slice(0, 40), id: actor.slice(0, 64), kind: 'harness', status: 'editing',
+    const agent = { name: actorName || actor, id: actor.slice(0, 64), kind: 'harness', status: 'editing',
       pageId: change.pageIds[0] ?? change.pageId, selection }
     people.setLocalState({ user: { name: agent.name }, selection, agents: [agent], treeFormat: TREE_FORMAT })
     const presence = states([people.clientID])

@@ -26,7 +26,7 @@ type Member struct {
 }
 
 func (m *Manager) Join(ctx context.Context, opened *checkout.Checkout, req *linkv1.JoinDesignRoom) (*Member, error) {
-	d, err := m.acquire(ctx, opened, req.Path)
+	d, err := m.acquire(ctx, opened, req.Path, false)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (p *Member) edit(ctx context.Context, e *v1.DesignRoomEdit, compressed bool
 		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Refused{Refused: &v1.DesignRoomRefusal{Number: p.next, Reason: r.Refused}}})
 		return nil
 	}
-	if err = p.drawing.accept(r, nil); err != nil {
+	if err = p.drawing.accept(r, nil, p); err != nil {
 		return err
 	}
 	p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Accepted{Accepted: p.next}})
