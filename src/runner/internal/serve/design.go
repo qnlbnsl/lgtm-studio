@@ -21,7 +21,7 @@ import (
 
 // DesignEditor has no checkout access. A worker receives a snapshot and returns a proposal.
 type DesignEditor interface {
-	Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, canSave bool) (json.RawMessage, []byte, error)
+	Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, base []byte) (json.RawMessage, []byte, error)
 }
 
 const (
@@ -48,7 +48,7 @@ func newDesignProposals() designProposals {
 
 type designProposal struct {
 	checkout, path, actor string
-	base, updated         []byte
+	base, disk, updated   []byte
 	document              []byte
 	expires               time.Time
 	timer                 *time.Timer
@@ -154,12 +154,18 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	if err != nil {
 		return nil, err
 	}
-	if canSave && !bytes.Equal(req.BaseSha256, file.Info.Sha256) {
-		return nil, designChanged()
-	}
-	result, updated, err := s.opts.Designs.Call(ctx, opened.Path+"\x00"+req.Path, file.Data, req.Actor, req.Tool, args, canSave)
+	result, updated, err := s.opts.Designs.Call(ctx, opened.Path+"\x00"+req.Path, file.Data, req.Actor, req.Tool, args, req.BaseSha256)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if errors.Is(err, designsession.ErrChanged) {
+		return nil, designChanged()
+	}
+	// The token binds the digest the agent inspected. The checkout guard
+	// separately binds the exact bytes on which the worker applied this edit.
+	base := file.Info.Sha256
+	if canSave {
+		base = req.BaseSha256
 	}
 	if errors.Is(err, designsession.ErrUnsupported) {
 		return nil, unsupported
@@ -182,7 +188,7 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 		if detail == "" || strings.ContainsRune(detail, 0) {
 			return nil, invalid
 		}
-		return &linkv1.PreparedDesign{BaseSha256: file.Info.Sha256, ToolError: detail}, nil
+		return &linkv1.PreparedDesign{BaseSha256: base, ToolError: detail}, nil
 	}
 	if err != nil || len(result) > designResultLimit {
 		return nil, invalid
@@ -191,7 +197,7 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	if err != nil || len(masked) > designResultLimit || !json.Valid(masked) {
 		return nil, invalid
 	}
-	reply := &linkv1.PreparedDesign{BaseSha256: file.Info.Sha256, ResultJson: string(masked)}
+	reply := &linkv1.PreparedDesign{BaseSha256: base, ResultJson: string(masked)}
 	if updated == nil {
 		return reply, nil
 	}
@@ -200,7 +206,7 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	}
 
 	digest := sha256.Sum256(updated)
-	p := &designProposal{checkout: opened.Path, path: req.Path, actor: req.Actor, base: file.Info.Sha256, updated: digest[:], document: updated, expires: s.opts.Now().Add(changeLimit)}
+	p := &designProposal{checkout: opened.Path, path: req.Path, actor: req.Actor, base: base, disk: file.Info.Sha256, updated: digest[:], document: updated, expires: s.opts.Now().Add(changeLimit)}
 	reply.Token = d.stage(p)
 	reserved = false
 	reply.UpdatedSha256 = digest[:]
@@ -234,6 +240,6 @@ func (s *Server) commitDesign(opened *checkout.Checkout, req *linkv1.CommitDesig
 		return nil, designChanged()
 	}
 	return opened.WriteFile(&linkv1.WriteFile{
-		Path: p.path, BaseSha256: p.base, Size: uint64(len(p.document)), DesignFile: true,
+		Path: p.path, BaseSha256: p.disk, Size: uint64(len(p.document)), DesignFile: true,
 	}, p.document)
 }

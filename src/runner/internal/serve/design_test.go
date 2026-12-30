@@ -19,7 +19,10 @@ import (
 
 type testEditor struct{}
 
-func (testEditor) Call(_ context.Context, key string, data []byte, actor, tool string, args json.RawMessage, save bool) (json.RawMessage, []byte, error) {
+func (testEditor) Call(_ context.Context, key string, data []byte, actor, tool string, args json.RawMessage, base []byte) (json.RawMessage, []byte, error) {
+	if len(base) > 0 && !bytes.Equal(base, sha(data)) {
+		return nil, nil, designsession.ErrChanged
+	}
 	switch tool {
 	case "invalid":
 		return nil, nil, designsession.ToolError("Unknown layer: private" + strings.Repeat("界", 340))
@@ -165,11 +168,11 @@ func TestDesignProposalDiscard(t *testing.T) {
 // Delay both workers longer than the grace period for a pending save.
 type delayedDesignEditor struct{ testEditor }
 
-func (e delayedDesignEditor) Call(ctx context.Context, key string, data []byte, actor, tool string, args json.RawMessage, save bool) (json.RawMessage, []byte, error) {
+func (e delayedDesignEditor) Call(ctx context.Context, key string, data []byte, actor, tool string, args json.RawMessage, base []byte) (json.RawMessage, []byte, error) {
 	if actor == "A" || actor == "B" {
 		time.Sleep(2 * designProposalWait)
 	}
-	return e.testEditor.Call(ctx, key, data, actor, tool, args, save)
+	return e.testEditor.Call(ctx, key, data, actor, tool, args, base)
 }
 
 func TestDesignProposalQueue(t *testing.T) {
@@ -377,7 +380,7 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 	}
 	cold := designsession.New([]string{worker})
 	defer cold.Close()
-	data, _, err := cold.Call(t.Context(), "cold", s.bytes(), "reader", "list_pages", json.RawMessage("{}"), false)
+	data, _, err := cold.Call(t.Context(), "cold", s.bytes(), "reader", "list_pages", json.RawMessage("{}"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

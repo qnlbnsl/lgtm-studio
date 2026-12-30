@@ -307,17 +307,9 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		serviceOptions.StageChatPromotion = agents.StageChatPromotion
 	}
-	// Accept a single installed executable, never a shell command supplied by a checkout.
-	if worker := opts.Getenv("LGTM_OPENPENCIL_WORKER"); worker != "" {
-		if !filepath.IsAbs(worker) {
-			logger.Error("runner_start_failed", "message", "LGTM_OPENPENCIL_WORKER must name an absolute executable path.")
-			return 1
-		}
-		if info, err := os.Stat(worker); err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
-			logger.Error("runner_start_failed", "message", "The OpenPencil worker executable is unavailable.")
-			return 1
-		}
-		editor := designsession.New([]string{worker})
+	if editor, err := designsession.Open(ctx, paths.Dir, opts.Getenv); err != nil {
+		logger.Warn("design_session_unavailable", "message", err.Error())
+	} else if editor != nil {
 		defer editor.Close()
 		serviceOptions.Designs = editor
 	}

@@ -216,6 +216,7 @@ print(value)
         exit 0
         ;;
     docker)
+        if [[ $1 == buildx ]]; then exit 0; fi
         # Added for issue 1650: the folder that Compose runs in, on request.
         [[ -z ${SHIM_LOG_PWD:-} ]] || printf 'docker pwd %s\n' "$PWD" >>"$CALLS_LOG"
         if [[ -n ${SHIM_DOCKER_FAIL:-} ]]; then
@@ -555,7 +556,7 @@ test_installs_linux_user_service() {
     check 'go builds with the version flag' has_re '^go build .*-X main\.version=0\.0\.0-'
     check 'capture installs the pinned Playwright package' has_re '^npm install .*@playwright/test@1.64.1'
     check 'capture installs Chromium with the pinned command' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install chromium'
-    check 'go builds the runner command' has_re '^go build .*\./src/runner/cmd/lgtm-runner'
+    check 'go embeds the design worker' has_re '^go build -tags openpencil -overlay .*\./src/runner/cmd/lgtm-runner'
     check 'the output says what was built' out_has 'built lgtm-runner 0.0.0-'
     check 'the output ends with the service sentence' out_has 'lgtm-runner runs as the user service lgtm-runner.service'
     end

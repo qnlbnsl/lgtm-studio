@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -38,7 +39,7 @@ func newRestAFixture(t *testing.T, withAgents bool) *restAFixture {
 	return newRestAWithOptions(t, withAgents, servertest.Options{})
 }
 
-func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options) *restAFixture {
+func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options, configure ...func(*runnertest.Options)) *restAFixture {
 	t.Helper()
 	requirePostgres(t)
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
@@ -81,6 +82,9 @@ func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options)
 	}
 	if withAgents {
 		life.db = openObserver(t, life.server)
+	}
+	for _, setup := range configure {
+		setup(&life.opts)
 	}
 	approve(t, life.page, life.id, "Files and Git machine")
 	life.run = startRunner(t, life.opts)
