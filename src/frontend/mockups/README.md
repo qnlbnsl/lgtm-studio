@@ -12,10 +12,11 @@ The authorized frozen package installation must have completed in this worktree 
 The output is committed under `site/`, without source maps or content hashes.
 Run `node src/frontend/mockups/serve.mjs --port 4311` to serve it on the loopback interface.
 The static server uses only Node's built-in modules.
-The address form is `/?page=<name>#<product route>`.
+The root address `/` opens the shared app shell.
+To select a page, use `/?page=<name>#<product route>`.
 The `page` parameter is a selector of the preview, not a route of the product.
 The name contains only lowercase letters, digits and hyphens.
-The server returns 404 for an unknown, malformed, repeated or missing name.
+The server returns 404 for an unknown, malformed, repeated or empty name.
 The existing `/<name>.html` addresses and asset addresses still work.
 The `page` parameter selects a page only at `/`.
 The theme can accompany the selector, as in `/?page=design-screens&theme=dark#/p/console/design`.

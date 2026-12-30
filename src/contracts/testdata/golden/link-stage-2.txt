@@ -109,6 +109,9 @@ rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest
 rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
 rpc lgtm.link.v1.LinkService.PutTestSource stream lgtm.link.v1.PutTestSourceRequest lgtm.link.v1.PutTestSourceResponse
 rpc lgtm.link.v1.LinkService.GetTestSource lgtm.link.v1.GetTestSourceRequest stream lgtm.link.v1.GetTestSourceResponse
+message lgtm.link.v1.MockPreviewSite
+  1 command string
+  2 port uint32
 message lgtm.link.v1.RecordMocksRequest
   1 commit string
   2 screens lgtm.link.v1.MockScreenRecord repeated
@@ -118,6 +121,7 @@ message lgtm.link.v1.RecordMocksRequest
   6 design_file string
   280 add_to_record bool
   286 omitted_states lgtm.link.v1.MockOmittedState repeated
+  289 preview_site lgtm.link.v1.MockPreviewSite
 message lgtm.link.v1.MockOmittedState
   1 screen_id string
   2 name string

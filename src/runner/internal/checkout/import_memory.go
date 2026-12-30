@@ -153,6 +153,21 @@ type portableAssets struct {
 	Mockups  *link.RecordMocksRequest  `json:"mockups,omitempty"`
 }
 
+// PreviewSite reads the sample site's declaration without running Git or opening any assets.
+func PreviewSite(data []byte) *link.MockPreviewSite {
+	var setup setupDocument
+	var index portableAssets
+	if !utf8.Valid(data) || json.Unmarshal(data, &setup) != nil || !validSetup(setup) ||
+		json.Unmarshal(setup.Index, &index) != nil || index.Version != 1 {
+		return nil
+	}
+	site := index.Mockups.GetPreviewSite()
+	if !importlimits.ValidPreviewSite(site.GetCommand(), site.GetPort()) {
+		return nil
+	}
+	return site
+}
+
 // A preview and the design are independent records. A changed component
 // invalidates only the screens that use it. Keep the portable metadata in
 // sync with the paths so the receiving server can validate it as usual.

@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -50,6 +51,9 @@ func validCommit(commit string) bool {
 // mockPaths checks a whole record and returns the paths that it names.
 func mockPaths(req *linkv1.RecordMocksRequest) ([]string, error) {
 	if req == nil || !validCommit(req.GetCommit()) || len(req.Note) > 4096 {
+		return nil, errInvalid
+	}
+	if site := req.PreviewSite; site != nil && !importlimits.ValidPreviewSite(site.Command, site.Port) {
 		return nil, errInvalid
 	}
 	var paths []string

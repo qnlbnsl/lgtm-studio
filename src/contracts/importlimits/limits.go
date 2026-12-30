@@ -2,6 +2,17 @@
 // the parts of a record, and the runner keeps the combined record in the committed setup.
 package importlimits
 
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// ValidPreviewSite checks the portable command both at registration and in a checkout.
+func ValidPreviewSite(command string, port uint32) bool {
+	return port > 0 && port <= 65535 && len(command) <= 1024 && utf8.ValidString(command) &&
+		strings.TrimSpace(command) != "" && !strings.ContainsAny(command, "\x00\r\n")
+}
+
 const (
 	// Screens, Components and Fields bound a combined record.
 	Screens    = 512

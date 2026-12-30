@@ -47,8 +47,9 @@ func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
 	}
 	_, failure, mocks := listAndCall(t, tool, "record_mocks", map[string]any{
 		"commit": commit, "design_file": "design/app.fig",
-		"screens":    []map[string]any{{"id": "home", "name": "Home", "kind": "phone", "path": "home.html"}},
-		"components": []map[string]any{{"id": "button", "name": "Button", "screen_ids": []string{"home"}}},
+		"preview_site": map[string]any{"command": "node serve.mjs", "port": 4311},
+		"screens":      []map[string]any{{"id": "home", "name": "Home", "kind": "phone", "path": "home.html"}},
+		"components":   []map[string]any{{"id": "button", "name": "Button", "screen_ids": []string{"home"}}},
 	})
 	if failure != "" || mocks != `{"changed_screens":[],"revision":1}` {
 		t.Fatalf("record_mocks returned %q with list error %q", mocks, failure)
@@ -64,7 +65,8 @@ func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
 		t.Fatalf("reply_on_mockup reached the link as %v", calls[0])
 	}
 	mock := calls[1].GetRecordMocks()
-	if mock.GetDesignFile() != "design/app.fig" || len(mock.GetComponents()) != 1 || len(mock.GetComponents()[0].GetScreenIds()) != 1 {
+	if mock.GetPreviewSite().GetCommand() != "node serve.mjs" || mock.GetPreviewSite().GetPort() != 4311 ||
+		mock.GetDesignFile() != "design/app.fig" || len(mock.GetComponents()) != 1 || len(mock.GetComponents()[0].GetScreenIds()) != 1 {
 		t.Fatalf("record_mocks reached the link as %v", calls[1])
 	}
 	codex := codexCalls{open: map[string]string{"reply": "reply_on_mockup"}}

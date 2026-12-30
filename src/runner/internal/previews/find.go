@@ -18,13 +18,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/architecture/langs"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previewpackages"
 )
 
 type product struct {
 	candidate    *web.PreviewCandidate
-	folder       string
+	folder       string // Empty for the recorded site, which needs no package preparation.
 	dependencies map[string]bool
 }
 
@@ -74,12 +75,26 @@ func discover(ctx context.Context, dir string) []product {
 		return nil
 	}
 	d := discovery{root: root, files: 1024, bytes: 8 << 20}
+	var products []product
+	if info, err := root.Lstat(".lgtm"); err == nil && info.IsDir() {
+		if site := checkout.PreviewSite(d.read(".lgtm/studio.json")); site != nil {
+			digest := sha256.Sum256([]byte(fmt.Sprintf("site %d %s", site.Port, site.Command)))
+			products = append(products, product{candidate: &web.PreviewCandidate{
+				Name: "Preview site", Command: site.Command, Port: site.Port, ScriptDigest: fmt.Sprintf("%x", digest),
+			}})
+		}
+	}
+	products = append(products, d.packages(ctx)...)
+	return products[:min(len(products), 64)]
+}
+
+func (d *discovery) packages(ctx context.Context) []product {
 	files := previewpackages.Files{"package.json": d.read("package.json"), "pnpm-workspace.yaml": d.read("pnpm-workspace.yaml")}
 	pkg := langs.ReadNodePackage(files["package.json"])
 	manager, _, _ := strings.Cut(pkg.Manager, "@")
 	if manager == "" {
 		for _, name := range previewpackages.NodeLocks {
-			if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() {
+			if info, err := d.root.Lstat(name); err == nil && info.Mode().IsRegular() {
 				manager = lockManager(name)
 				break
 			}
@@ -131,7 +146,7 @@ func discover(ctx context.Context, dir string) []product {
 	slices.SortFunc(products, func(a, b product) int {
 		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.folder, b.folder))
 	})
-	return products[:min(len(products), 64)]
+	return products
 }
 
 func lockManager(lock string) string {
@@ -346,7 +361,13 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 			continue
 		}
 		if run.GetFoundScript() != "" && run.GetFoundScript() != p.candidate.ScriptDigest {
-			return nil, nil, errInputs
+			continue
+		}
+		if p.folder == "" {
+			if run.GetFoundScript() != "" && run.Port != p.candidate.Port {
+				return nil, nil, errInputs
+			}
+			return nil, nil, nil
 		}
 		manifest := path.Join(p.folder, "package.json")
 		files, err := packageInputs(dir, p.folder, "package.json")

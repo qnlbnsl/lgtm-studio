@@ -36,6 +36,28 @@ func TestPortableInteractiveImport(t *testing.T) {
 	}
 }
 
+func TestInvalidPreviewSite(t *testing.T) {
+	t.Parallel()
+	for _, site := range []*link.MockPreviewSite{
+		{Command: "node serve.mjs"}, {Command: "node serve.mjs", Port: 65536}, {Port: 4311},
+		{Command: "  ", Port: 4311}, {Command: "node\rsecond", Port: 4311}, {Command: "node\nsecond", Port: 4311},
+		{Command: "node\x00second", Port: 4311}, {Command: strings.Repeat("é", 513), Port: 4311},
+	} {
+		mock := partScreens(strings.Repeat("a", 40), 0, 1)
+		mock.PreviewSite = site
+		if _, err := mockPaths(mock); err == nil {
+			t.Errorf("accepted %v", site)
+		}
+		data, err := portableIndex(nil, mock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readPortable(data, mock.Commit, "", []string{mock.Screens[0].Path}); err == nil {
+			t.Errorf("restored %v", site)
+		}
+	}
+}
+
 type portableMachine struct{ designMachineFunc }
 
 func (portableMachine) Online(string) bool { return true }

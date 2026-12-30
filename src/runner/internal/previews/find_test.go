@@ -154,3 +154,65 @@ func TestFoundPreviewReusesHoistedPackages(t *testing.T) {
 		t.Fatal(manifests, err)
 	}
 }
+
+const siteSetup = `{"version":1,"summary":"Imported","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "assets":{"version":1,"mockups":{"preview_site":{"command":"node serve.mjs","port":4311}}}}`
+
+func TestFindPreviewSiteFirst(t *testing.T) {
+	t.Parallel()
+	dir := packageFixture(t, map[string]string{
+		".lgtm/studio.json": siteSetup,
+		"package.json":      `{"name":"web","scripts":{"dev":"vite"},"dependencies":{"vite":"1"}}`,
+		"package-lock.json": "{}",
+	})
+	got := Find(t.Context(), dir)
+	if len(got) != 2 || got[0].Name != "Preview site" || got[0].Command != "node serve.mjs" || got[0].Port != 4311 || len(got[0].ScriptDigest) != 64 || got[1].Name != "web" {
+		t.Fatal(got)
+	}
+	run := &link.RunPreview{Command: got[0].Command, Port: got[0].Port, FoundScript: &got[0].ScriptDigest}
+	if manifests, locks, err := foundPackages(t.Context(), dir, run); err != nil || len(manifests)+len(locks) != 0 {
+		t.Fatal(manifests, locks, err)
+	}
+	for old, next := range map[string]string{"node serve.mjs": "npm run dev", "4311": "4312"} {
+		data := strings.Replace(siteSetup, old, next, 1)
+		if err := os.WriteFile(filepath.Join(dir, ".lgtm/studio.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if changed := Find(t.Context(), dir); len(changed) != 2 || changed[0].ScriptDigest == got[0].ScriptDigest {
+			t.Fatal(changed)
+		}
+		if _, _, err := foundPackages(t.Context(), dir, run); err != errInputs {
+			t.Fatalf("changed %s: %v", old, err)
+		}
+	}
+}
+
+func TestFindSkipsDamagedSite(t *testing.T) {
+	t.Parallel()
+	const pkg = `{"scripts":{"dev":"vite"}}`
+	check := func(dir string) {
+		t.Helper()
+		if got := Find(t.Context(), dir); len(got) != 1 || got[0].Command != "npm run dev" {
+			t.Fatal(got)
+		}
+	}
+	for _, data := range []string{siteSetup[:len(siteSetup)-1], strings.Repeat(" ", 256<<10) + siteSetup,
+		strings.Replace(siteSetup, "4311", "65536", 1), strings.Replace(siteSetup, "node", `node\nsecond`, 1),
+		strings.Replace(siteSetup, "node", strings.Repeat("a", 1024), 1)} {
+		check(packageFixture(t, map[string]string{".lgtm/studio.json": data, "package.json": pkg}))
+	}
+	for _, name := range []string{".lgtm", ".lgtm/studio.json"} {
+		dir := packageFixture(t, map[string]string{"other/studio.json": siteSetup, "package.json": pkg})
+		target := filepath.Join(dir, "other")
+		if name != ".lgtm" {
+			if err := os.Mkdir(filepath.Join(dir, ".lgtm"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			target = filepath.Join(target, "studio.json")
+		}
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		check(dir)
+	}
+}

@@ -5276,7 +5276,11 @@
             "design-architecture-plan"
           ]
         }
-      ]
+      ],
+      "preview_site": {
+        "command": "node src/frontend/mockups/serve.mjs --port 4311",
+        "port": 4311
+      }
     }
   },
   "version": 1,

@@ -92,6 +92,9 @@ func addPart(saved, added *linkv1.RecordMocksRequest) *linkv1.RecordMocksRequest
 	if added.DesignFile != "" {
 		record.DesignFile = added.DesignFile
 	}
+	if added.PreviewSite != nil {
+		record.PreviewSite = added.PreviewSite
+	}
 	record.Screens = addEntries(record.Screens, added.Screens, (*linkv1.MockScreenRecord).GetId, nil)
 	record.Components = addEntries(record.Components, added.Components, (*linkv1.MockComponentRecord).GetId, func(old, new *linkv1.MockComponentRecord) {
 		new.ScreenIds = allScreens(old.ScreenIds, new.ScreenIds)

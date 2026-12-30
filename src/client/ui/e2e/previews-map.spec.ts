@@ -81,7 +81,14 @@ type Display = Awaited<ReturnType<typeof displayPort>>;
 
 function fixture(display: Display) {
   const calls: Call[] = [];
-  const state = { offered: true, frames: 0 };
+  const state = {
+    offered: true, frames: 0, offline: false, refusal: '',
+    finding: Promise.resolve(), starting: Promise.resolve(),
+    candidates: [
+      { name: 'Website', command: 'pnpm --filter website dev', port: 5173, runnerId: machine.id, scriptDigest: 'a'.repeat(64) },
+      { name: 'Docs', command: 'pnpm --filter docs dev', port: 4321, runnerId: machine.id, scriptDigest: 'b'.repeat(64) },
+    ],
+  };
   const previews = new Map<string, Preview[]>();
   const startReceipts = new Set<string>();
   const listeners = new Set<() => void>();
@@ -163,7 +170,8 @@ function fixture(display: Display) {
           if (!previous) {
             yield { change: { case: 'all', value: { previews: current } } };
           } else {
-            for (const p of current) {
+            // The server publishes the stopped products before the one it launches.
+            for (const p of current.toSorted((a, b) => Number(a.state === PreviewState.STARTING) - Number(b.state === PreviewState.STARTING))) {
               const old = previous.find((old) => old.id === p.id);
               if (!old || !equals(PreviewSchema, old, p)) yield { change: { case: 'saved', value: p } };
             }
@@ -176,20 +184,21 @@ function fixture(display: Display) {
         // A watch that the server ends, as it ends one whose caller fell behind.
         if (ended.signal.aborted && !context.signal.aborted) throw new ConnectError('The watch fell behind.', Code.Aborted);
       },
-      findPreviews: (request, context) => {
+      findPreviews: async (request, context) => {
         record('findPreviews', context, { projectId: request.projectId, repositoryId: request.repositoryId });
+        await state.finding;
+        if (state.offline) throw new ConnectError('Machine offline.', Code.Unavailable);
         if (previews.get(placeOf(request))?.length) return {};
         const saved = request.projectId ? previews.get('r:' + repository.id) : undefined;
         if (saved?.length) return { candidates: saved.map(({ name, command, port, runnerId, useRunningSite }) =>
           ({ name, command, port, runnerId: useRunningSite ? runnerId : machine.id, useRunningSite })) };
-        return { candidates: [
-          { name: 'Website', command: 'pnpm dev', port: 5173, runnerId: machine.id, scriptDigest: 'a'.repeat(64) },
-          { name: 'Docs', command: 'pnpm --filter docs dev', port: 4321, runnerId: machine.id, scriptDigest: 'b'.repeat(64) },
-        ] };
+        return { candidates: state.candidates };
       },
-      startFoundPreviews: (request, context) => {
+      startFoundPreviews: async (request, context) => {
         const key = record('startFoundPreviews', context, { projectId: request.projectId, repositoryId: request.repositoryId, candidates: request.candidates });
         const place = placeOf(request);
+        await state.starting;
+        if (state.refusal) throw new ConnectError(state.refusal, Code.FailedPrecondition);
         if (key && startReceipts.has(key)) return {};
         if (key) startReceipts.add(key);
         if (previews.get(place)?.length) return {};
@@ -341,27 +350,87 @@ designTest('the website Design view shows Previews and Architecture when the ser
   await expect(page.locator('.bw-pick')).toHaveCount(0);
 });
 
-designTest('the preview fixture offers commands without saving and starts only the first through the existing watch', async ({ page, site }) => {
-  site.server.previews.clear();
-  await page.goto(`${site.origin}/#${root}/design/previews`);
-  await expect.poll(() => site.server.callsOf('watchPreviews').length).toBeGreaterThan(0);
-  const origin = await page.evaluate(() => localStorage.getItem('lgtm:server'));
-  const service = `${origin}/${PreviewService.typeName}`;
-  const data = { projectId: project.id };
-  const headers = { 'Connect-Protocol-Version': '1' };
-  const offer = await page.request.post(`${service}/FindPreviews`, { data, headers });
-  expect(offer.ok()).toBe(true);
-  const { candidates } = await offer.json();
-  expect(candidates).toMatchObject([{ command: 'pnpm dev' }, { command: 'pnpm --filter docs dev' }]);
-  expect(site.server.previews.size).toBe(0);
-  const start = await page.request.post(`${service}/StartFoundPreviews`, {
-    data: { ...data, candidates }, headers: { ...headers, 'Lgtm-Request-Key': 'c'.repeat(32) },
-  });
-  expect(start.ok()).toBe(true);
-  const list = site.server.previews.get('p:' + project.id)!;
-  expect(list.map(item => item.state)).toEqual([PreviewState.STARTING, PreviewState.STOPPED]);
-  site.server.setPreview(list[0]!.id, { state: PreviewState.RUNNING });
-  await expect(page.frameLocator('iframe.bw-frame').getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
+designTest.describe('Previews without saved products', () => {
+  designTest.describe.configure({ mode: 'parallel' });
+  for (const [place, base] of [['project', root], ['repository', '/r/' + repository.id]] as const) {
+    const target = place === 'project' ? { projectId: project.id, repositoryId: '' } : { projectId: '', repositoryId: repository.id };
+    const key = place === 'project' ? 'p:' + project.id : 'r:' + repository.id;
+
+    designTest(`${place} starts only the first product once and offers the rest in the menu`, async ({ page, site }) => {
+      const { server } = site;
+      server.previews.clear();
+      const finding = Promise.withResolvers<void>();
+      const starting = Promise.withResolvers<void>();
+      server.state.finding = finding.promise;
+      server.state.starting = starting.promise;
+      await page.goto(`${site.origin}/#${base}/design/previews`);
+      await expect.poll(() => server.callsOf('findPreviews').map(c => c.body)).toEqual([target]);
+      await expect(page.locator('.bw[aria-busy=true]')).toBeEmpty();
+      finding.resolve();
+
+      const start = page.getByRole('button', { name: 'Start previews', ...exact });
+      await expect(start).toBeVisible();
+      await expect(page.locator('.bw-none .mono.muted')).toHaveText('pnpm --filter website dev');
+      await expect(page.getByText('No previews', exact)).toHaveCount(0);
+      expect(server.previews.size).toBe(0);
+      await start.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+      await expect(start).toBeDisabled();
+      await expect.poll(() => server.callsOf('startFoundPreviews').length).toBe(1);
+      starting.resolve();
+      await expect(page.getByText('Starting Website', exact)).toBeVisible();
+      const calls = server.callsOf('startFoundPreviews');
+      expect(calls).toHaveLength(1);
+      keyed(calls[0]);
+      expect(calls[0]!.body).toMatchObject({ ...target, candidates: server.state.candidates });
+      const list = server.previews.get(key)!;
+      expect(list.map(item => item.state)).toEqual([PreviewState.STARTING, PreviewState.STOPPED]);
+      server.setPreview(list[0]!.id, { state: PreviewState.RUNNING });
+      await expect(page.frameLocator('iframe.bw-frame').getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
+      await page.locator('button.bw-pick').click();
+      await page.getByRole('menuitemradio', { name: /Docs/ }).click();
+      await expect(page.getByText('Docs is not running', exact)).toBeVisible();
+    });
+
+    designTest(`${place} shows a refused start as a toast and lets the owner retry`, async ({ page, site }) => {
+      const { server } = site;
+      server.previews.clear();
+      server.state.candidates = [{ name: 'Preview site', command: 'node serve.mjs', port: 4311, runnerId: machine.id, scriptDigest: 'e'.repeat(64) }];
+      server.state.refusal = 'The machine is no longer connected.';
+      await page.goto(`${site.origin}/#${base}/design/previews`);
+      await expect(page.locator('.bw-none .mono')).toHaveText('node serve.mjs');
+      const start = page.getByRole('button', { name: 'Start previews', ...exact });
+      await start.click();
+      await expect(page.locator('.toasts')).toContainText(server.state.refusal);
+      await expect(start).toBeEnabled();
+      expect(server.previews.size).toBe(0);
+      server.state.refusal = '';
+      await start.click();
+      await expect(page.getByText('Starting Preview site', exact)).toBeVisible();
+      await expect(page.locator('button.bw-pick')).toHaveCount(0);
+      server.setPreview(server.previews.get(key)![0]!.id, { state: PreviewState.FAILED, error: 'Cannot open port.' });
+      await expect(page.getByText('Cannot open port.', exact)).toBeVisible();
+    });
+
+    for (const offline of [false, true]) {
+      designTest(`${place} links to its preview settings when ${offline ? 'offline' : 'nothing was found'}`, async ({ page, site }) => {
+        site.server.previews.clear();
+        site.server.state.offline = offline;
+        site.server.state.candidates = [];
+        await page.goto(`${site.origin}/#${base}/design/previews`);
+        await expect(page.getByText('No previews', exact)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Start previews' })).toHaveCount(0);
+        await page.getByRole('link', { name: 'Add preview', ...exact }).click();
+        await expect(page).toHaveURL(`${site.origin}/#${base}/settings/previews`);
+        await expect(page.getByRole('textbox', { name: 'Command of the new preview', ...exact })).toBeVisible();
+        expect(site.server.callsOf('startFoundPreviews')).toEqual([]);
+        await page.getByRole('textbox', { name: 'Name of the new preview', ...exact }).fill('Local');
+        await page.getByRole('textbox', { name: 'Command of the new preview', ...exact }).fill('make preview');
+        await page.getByRole('textbox', { name: 'Port of the new preview', ...exact }).fill('4010');
+        await page.getByRole('button', { name: 'Add preview', ...exact }).click();
+        await expect.poll(() => site.server.callsOf('savePreview')[0]?.body).toMatchObject({ ...target, command: 'make preview' });
+      });
+    }
+  }
 });
 
 designTest('a site that is already running saves without a launch command', async ({ page, site }) => {
