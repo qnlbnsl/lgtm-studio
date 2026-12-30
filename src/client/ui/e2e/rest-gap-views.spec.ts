@@ -29,7 +29,7 @@ const checkouts = [lead, worker].map((agent) => ({
   kind: agent.id === lead.id ? CheckoutKind.PROJECT : CheckoutKind.WORKER,
 }));
 const root = '/p/' + project.id;
-const design = '/r/' + repository.id + '/design/file';
+const design = '/r/' + repository.id + '/design/screens';
 const display = 'https://127.0.0.1:18446';
 const at = timestampFromMs(Date.now());
 const oldHash = 'a'.repeat(40);
@@ -125,6 +125,10 @@ function fixture() {
       periodTotal: { tokens: 90000n },
       parentTotal: { tokens: filters.some((f) => f.dimension === UsageDimension.PROJECT && f.key === project.id) ? 12345n : 0n },
     }));
+    router.rpc(MockupService.method.watchMockups, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { states: [] } } };
+      await untilAbort(signal);
+    });
     router.rpc(MockupService.method.watchDesignFile, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { files: [{ exists: true, path: 'design/main.pen', commit: oldHash, flows: [
         { screen: 'Inbox', state: 'Empty', path: 'design/empty.html' },
@@ -185,7 +189,7 @@ check('the agent checkout and the last handoff open their real files and commits
 
 check('the design flow displays only the selected recorded state', async ({ page, live }) => {
   await page.goto(`${live.origin}/#${design}`);
-  const canvas = page.locator('.dz-flow');
+  const canvas = page.getByRole('region', { name: 'Recorded flows', ...exact });
   await canvas.getByRole('button', { name: 'Inbox / Empty', ...exact }).click();
   const empty = canvas.locator('iframe[title="Inbox / Empty"]');
   await expect(empty).toHaveAttribute('sandbox', 'allow-scripts allow-popups');

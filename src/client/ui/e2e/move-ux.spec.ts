@@ -187,11 +187,12 @@ test('first run opens the repository agent pane without starting a project', asy
   }
 });
 
-test('Design file lists the unavailable families before the editor opens', async ({ page, website }) => {
+test('Design details list unavailable font families alongside OpenPencil', async ({ page, website }) => {
   const site = await open(page, website, 'design');
   try {
+    await page.locator('summary').filter({ hasText: 'Design details' }).click();
     await expect(page.getByText('Missing font families: Example Display, Example Sans.', exact)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open in OpenPencil', ...exact })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'OpenPencil', ...exact })).toHaveAttribute('aria-current', 'page');
   } finally {
     await site.stop();
   }

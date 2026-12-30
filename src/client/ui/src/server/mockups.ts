@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { MockupService, type DesignFile, type DesignFlow, type MockupFrame, type MockupState } from '@lgtm/api/mockups';
 import { t } from '../texts';
@@ -172,32 +173,72 @@ export function useMockAction() {
 
 export type MockPage = { screenId: string; rev?: number; state?: string } | { componentId: string };
 
+async function releaseFrame(scope: SessionScope, id: string) {
+  if (scope.signal.aborted) return;
+  try { await scope.clients.mockups.releaseMockFrame({ id }, { signal: scope.signal, timeoutMs: 6000 }); }
+  catch { /* The address also expires on the server. */ }
+}
+
+type MountedEditor = { place: MockupPlace; onDisconnected?: () => void };
+
+// A mounted editor needs its original file URL for saves. Never replace it
+// during renewal, even after a disconnect, so the owner can recover edits.
+async function renewEditor(scope: SessionScope, editor: MountedEditor, initial: MockupFrame, signal: AbortSignal) {
+  const interval = 5 * 60_000;
+  const expiry = (frame: MockupFrame) => frame.expiresAt ? timestampMs(frame.expiresAt) : Date.now() + 10 * 60_000;
+  let deadline = expiry(initial);
+  let delay = interval;
+  while (!signal.aborted) {
+    await retryAfter(signal, Math.min(delay, deadline - Date.now()));
+    if (signal.aborted || !scope.isCurrent()) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    try {
+      const { frame } = await scope.clients.mockups.openDesignEditor(
+        { ...editor.place, renewFrameId: initial.id }, { signal, timeoutMs: Math.min(30_000, remaining) });
+      if (frame?.id !== initial.id) {
+        if (frame?.id) void releaseFrame(scope, frame.id);
+        break;
+      }
+      deadline = expiry(frame);
+      delay = interval;
+    } catch (e) {
+      if (signal.aborted || expireSession(scope, e)) return;
+      const code = ConnectError.from(e).code;
+      if (Date.now() >= deadline || (code !== Code.Unavailable && code !== Code.DeadlineExceeded && code !== Code.Unknown)) break;
+      delay = 30_000;
+    }
+  }
+  if (!signal.aborted && scope.isCurrent()) editor.onDisconnected?.();
+}
+
 /**
  * Opens a frame and returns its address. A recorded page is at a path of the server and shows in a
  * sandbox without an origin. The server's address is the one that the calls use, so the browser
  * reaches it. The design editor keeps its own origin, which must differ from the website's.
  */
-async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MockupFrame }>, recorded = true) {
+async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MockupFrame }>, editor?: MountedEditor) {
   let frame: MockupFrame | undefined;
+  const renewal = editor && new AbortController();
   const release = async () => {
-    if (!frame?.id || scope.signal.aborted) return;
-    try { await scope.clients.mockups.releaseMockFrame({ id: frame.id }, { signal: scope.signal, timeoutMs: 6000 }); }
-    catch { /* The address also expires on the server. */ }
+    renewal?.abort();
+    if (frame?.id) await releaseFrame(scope, frame.id);
   };
   try {
     ({ frame } = await call({ signal: scope.signal, timeoutMs: 30_000 }));
     scope.signal.throwIfAborted();
     let url: URL | undefined;
-    const ownPath = recorded && !!frame?.url.startsWith('/frames/');
+    const ownPath = !editor && !!frame?.url.startsWith('/frames/');
     try { if (frame?.url) url = new URL(ownPath ? scope.url.replace(/\/+$/, '') + frame.url : frame.url, scope.url); } catch { /* The reply has an invalid URL. */ }
     if (!frame?.id || !url || (url.protocol !== 'http:' && url.protocol !== 'https:') ||
         !ownPath && (url.origin === location.origin || url.origin === new URL(scope.url).origin) || url.username || url.password) {
       throw new ConnectError(t('mocks.server.frame_unavailable'), Code.FailedPrecondition);
     }
-    if (!recorded && !await displayAnswers(url.href, scope.signal)) {
+    if (editor && !await displayAnswers(url.href, scope.signal)) {
       scope.signal.throwIfAborted();
       throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
     }
+    if (editor && renewal) void renewEditor(scope, editor, frame, AbortSignal.any([scope.signal, renewal.signal]));
     return { url: url.href, release };
   } catch (e) {
     expireSession(scope, e);
@@ -211,9 +252,9 @@ export function openMockFrame(place: MockupPlace, page: MockPage) {
   return openFrame(scope, (options) => scope.clients.mockups.openMockFrame({ ...place, ...page }, options));
 }
 
-export function openDesignEditor(place: MockupPlace) {
+export function openDesignEditor(place: MockupPlace, onDisconnected?: () => void) {
   const scope = session();
-  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options), false);
+  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options), { place, onDisconnected });
 }
 
 export function openDesignFlowFrame(repositoryId: string, commit: string, flow: Pick<DesignFlow, 'screen' | 'state' | 'path'>) {

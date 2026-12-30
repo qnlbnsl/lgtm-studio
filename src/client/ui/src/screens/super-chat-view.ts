@@ -21,7 +21,7 @@ function currentView(s: State) {
   // The deliverables of an import are its end result.
   const page = name === 'deliverables' ? 'end-result' : pages.has(name) ? name : 'other';
   // File names and agent IDs may themselves happen to be valid section names.
-  const sub = page === 'design' ? designPage(route) || 'screens'
+  const sub = page === 'design' ? designPage(route) || 'file'
     : ['settings', 'status', 'board', 'agents', 'machines'].includes(page) ? (scoped ? section : id) : undefined;
   return { page, subpage: sub && sections.has(sub) ? sub : '', projectId: project?.id ?? '', repositoryId: repo?.id ?? '',
     width: window.innerWidth, height: window.innerHeight };

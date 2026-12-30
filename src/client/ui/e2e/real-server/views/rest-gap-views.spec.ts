@@ -44,8 +44,8 @@ test('a proxy with one port and another host name shows the recorded screens', a
     await page.screenshot({ path: test.info().outputPath('repository-design.png') });
 
     const nav = page.getByRole('navigation', { name: 'Design views' });
-    await expect(nav.getByRole('link', { name: /^Components/ })).toHaveText('Components1');
-    await nav.getByRole('link', { name: /^Components/ }).click();
+    await expect(nav.getByRole('link', { name: 'Previews', ...exact })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('combobox', { name: 'Preview source' }).selectOption({ label: 'Components' });
     await page.getByRole('button', { name: 'Button preview', ...exact }).click();
     await expect(page.locator('iframe[title="Button preview"]').contentFrame().getByRole('button', { name: 'Recorded button' })).toBeVisible();
 
@@ -93,8 +93,8 @@ test('the website shows checkout work, a recorded flow and Command center eviden
   await page.reload();
   await expect(commit).toBeVisible();
 
-  await page.goto(`/#/r/${repository}/design/file`);
-  const flow = page.locator('.dz-flow');
+  await page.goto(`/#/r/${repository}/design/screens`);
+  const flow = page.getByRole('region', { name: 'Recorded flows', ...exact });
   await flow.getByRole('button', { name: 'Inbox / Empty', ...exact }).click();
   await expect(flow.locator('iframe').contentFrame().getByRole('heading', { name: 'Recorded empty state' })).toBeVisible();
   await flow.getByRole('button', { name: 'Inbox / Filled', ...exact }).click();

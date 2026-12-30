@@ -466,31 +466,31 @@ The older counts and their history are in Git.
 ## Design, mockups, and previews
 
 - [x] See mockup thumbnails, revisions, approval status, and unseen changes.
-      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Recorded mockups. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] See which projects are changing a screen in the repository’s main design.
-      Where: Repository → Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Repository → Design → Previews → Recorded mockups. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Open a mockup, step through screens, and compare phone and desktop views.
-      Where: Design → Screens → Screen. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Recorded mockups → Screen. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Pan, zoom, or fit a mockup, flow, or design sheet on the canvas.
-      Where: Design → Screens, Design file. When: works in the browser, needs no server.
+      Where: Design → Previews → Recorded mockups, or Design → OpenPencil.
 - [x] Read comments and send feedback on a mockup or the whole design.
-      Where: Design → Comments, Request changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Recorded mockups → Comments, Request changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Approve a screen or approve the whole design and advance to planning.
-      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Since 2026-12-06, the shipped workflow requires the lead to record whether screens change before planning a sprint (issue 2030). If screens change, planning waits for the owner's approval of the design.
+      Where: Design → Previews → Recorded mockups. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Since 2026-12-06, the shipped workflow requires the lead to record whether screens change before planning a sprint (issue 2030). If screens change, planning waits for the owner's approval of the design.
 - [x] Open a mockup or the repository design file in OpenPencil.
-      Where: Design → Screen, Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. A project’s editor needs a design file in the recorded mockups.
+      Where: Design → OpenPencil. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. A project’s editor needs a design file in the recorded mockups.
 - [x] Compare previous and revised mockups and mark changes as seen.
-      Where: Design → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] See mockup components, their visual examples, and the screens that use them.
-      Where: Design → Components. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Components. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Filter mockup fields by schema match and see example values and usage.
-      Where: Design → Data. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Previews → Data. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Create a repository design file and see its path and last change.
-      Where: Design → Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. The button asks the repository agent to create, commit and record the file.
+      Where: Design → OpenPencil. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. The button asks the repository agent to create, commit and record the file.
 - [x] Browse screen flows and inspect frames for different product states.
-      Where: Design → Design file → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
+      Where: Design → Previews → Recorded mockups → Recorded flows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons.
-      Where: Design → Design file → Components, Palette. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → OpenPencil → Design details → Components, Palette. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Choose a preview and see its state, command, branch, machine, port, or error.
       Where: Design → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Start or stop a product preview.

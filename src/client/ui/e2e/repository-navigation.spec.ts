@@ -50,7 +50,7 @@ const widget = (page: Page, name: string) => content(page).getByRole('region', {
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
 const noTerminal = '.term, .term-none, [aria-label="Terminal sessions"], [aria-label="Open a terminal in"]';
 // A repository with a folder always has Settings, which holds its removal (issue 1936).
-const tabLabels = ['Command center', 'Board', 'Design', 'Files', 'Git', 'Settings'];
+const tabLabels = ['Design', 'Command center', 'Board', 'Files', 'Git', 'Settings'];
 
 const routeFamilies = [
   { tab: 'Design', child: 'design', subject: 'This page', shows: '.wf-body, .mk-detail, .dz, .bw, .map, iframe' },
@@ -58,11 +58,14 @@ const routeFamilies = [
   { tab: 'Git', child: 'git', subject: 'This page', shows: '.git, .git-log, .git-commit, [aria-label$="the list"]' },
 ];
 const designChildren = [
-  ['design/screens', 'Screens'],
-  ['design/screen/example', 'Screens'],
-  ['design/file', 'Design file'],
-  ['design/file/palette/colors', 'Design file'],
-  ['design/palette/colors', 'Design file'],
+  ['design/screens', 'Previews'],
+  ['design/screen/example', 'Previews'],
+  ['design/components', 'Previews'],
+  ['design/components/controls', 'OpenPencil'],
+  ['design/file', 'OpenPencil'],
+  ['design/file/palette/colors', 'OpenPencil'],
+  ['design/palette/colors', 'OpenPencil'],
+  ['design/previews', 'Previews'],
   ['design/browser', 'Browser'],
   ['design/architecture', 'Architecture'],
 ] as const;
@@ -175,7 +178,8 @@ async function expectNoTerminal(page: Page, label: string) {
 async function expectRepositoryTabs(page: Page, repository: Repository, active: string) {
   await expect(tabs(page)).toBeVisible();
   await expect(tabs(page).locator('a.tab')).toHaveCount(tabLabels.length);
-  for (const [index, child] of ['center', 'board', 'design', 'files', 'git', 'settings'].entries()) {
+  await expect(tabs(page).locator('a.tab').first()).toHaveAccessibleName('Design');
+  for (const [index, child] of ['design', 'center', 'board', 'files', 'git', 'settings'].entries()) {
     await expect(tabs(page).getByRole('link', { name: tabLabels[index], ...exact }))
       .toHaveAttribute('href', '#' + repoPath(repository, child));
   }
@@ -184,7 +188,8 @@ async function expectRepositoryTabs(page: Page, repository: Repository, active: 
 
 async function expectDesignNav(page: Page, active: string) {
   await expect(designNav(page)).toBeVisible();
-  await expect(designNav(page).getByRole('link')).toHaveText(['Screens', 'Design file', 'Browser', 'Architecture']);
+  await expect(designNav(page).getByRole('link')).toHaveText(['OpenPencil', 'Previews', 'Architecture', 'Browser']);
+  await expect(designNav(page).locator('[aria-current=page]')).toHaveCount(1);
   await expect(designNav(page).getByRole('link', { name: active, ...exact })).toHaveAttribute('aria-current', 'page');
 }
 
@@ -364,7 +369,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
       await tabs(page).getByRole('link', { name: tab, ...exact }).click();
       expect(new URL(page.url()).hash).toBe('#' + repoPath(present, child));
       await expectRepositoryTabs(page, present, tab);
-      if (child === 'design') await expectDesignNav(page, 'Screens');
+      if (child === 'design') await expectDesignNav(page, 'OpenPencil');
       await expectUnavailable(content(page), subject, child);
       await expect.soft(content(page).locator(shows), child + ' mounts no controls or content.').toHaveCount(0, quick);
       await expectNoTerminal(page, child);
@@ -372,7 +377,7 @@ navigationTest.describe('saved repositories open from tree and search', () => {
 
     const design = routeFamilies[0]!;
     for (const [child, active] of designChildren) {
-      if (active === 'Browser' || active === 'Architecture' || child === 'design/file') {
+      if (active === 'Browser' || active === 'Architecture' || child === 'design/previews') {
         await designNav(page).getByRole('link', { name: active, ...exact }).click();
       } else if (child === 'design/screen/example') {
         await reloadAt(page, rig, repoPath(present, child), [present], []);

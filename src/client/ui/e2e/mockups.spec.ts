@@ -2,10 +2,13 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ArchitectureService } from '@lgtm/api/architecture';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
+import { PreviewService } from '@lgtm/api/preview';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { TerminalService } from '@lgtm/api/terminals';
 import { PhaseScope, WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -117,6 +120,15 @@ function fixture(services: string[], importing: boolean) {
       yield { change: { case: 'all', value: { stages: [{ id: project.id, phaseId: designPhase.id, phaseEnteredAt: at }] } } };
       await ended(signal);
     });
+    router.rpc(TerminalService.method.watchTerminals, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { terminals: [] } } };
+      await ended(signal);
+    });
+    router.rpc(PreviewService.method.watchPreviews, async function* (r, ctx) {
+      record('watchPreviews', ctx, r);
+      yield { change: { case: 'all', value: { previews: [] } } };
+      await ended(ctx.signal);
+    });
     router.service(MockupService, {
       watchMockups: (r, ctx) => {
         record('watchMockups', ctx, r);
@@ -191,10 +203,13 @@ const check = test.extend<{ services: string[]; importing: boolean; site: { orig
 });
 check.use({ ignoreHTTPSErrors: true });
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Design views' });
+const source = (page: Page) => page.getByRole('combobox', { name: 'Preview source', ...exact });
+const active = (page: Page) => nav(page).locator('a[aria-current="page"]');
+const editorFrame = (page: Page) => page.locator('iframe[title="OpenPencil"]');
 const keyed = (call: { key: string | null } | undefined) => expect(call?.key).toMatch(/^[0-9a-f]{32}$/);
 
 check('mockups open on demand with states, revisions, components and field filters', async ({ page, site }) => {
-  await page.goto(site.origin + '/#' + projectDesign);
+  await page.goto(site.origin + '/#' + projectDesign + '/screens');
   const inbox = page.getByRole('row').filter({ hasText: 'Inbox' });
   await expect(inbox).toContainText('Changed');
   await expect(inbox).toContainText('2');
@@ -214,7 +229,10 @@ check('mockups open on demand with states, revisions, components and field filte
   await page.getByRole('link', { name: 'Next screen', ...exact }).click();
   await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', site.server + pages + 'settings/latest-2/default');
 
-  await nav(page).getByRole('link', { name: /^Changes/ }).click();
+  await expect(active(page)).toHaveText('Previews');
+  await source(page).selectOption({ label: 'Changes' });
+  await expect(page).toHaveURL(site.origin + '/#' + projectDesign + '/changes');
+  await expect(active(page)).toHaveText('Previews');
   await page.getByRole('button', { name: 'Compare', ...exact }).click();
   await expect(page.locator('iframe[src="' + site.server + pages + 'inbox/1/default"]')).toBeVisible();
   await expect(page.locator('iframe[src="' + site.server + pages + 'inbox/2/default"]')).toBeVisible();
@@ -224,7 +242,7 @@ check('mockups open on demand with states, revisions, components and field filte
   expect(seen?.body).toMatchObject({ projectId: project.id, changeIds: ['inbox-change'] });
   keyed(seen);
 
-  await nav(page).getByRole('link', { name: /^Components/ }).click();
+  await source(page).selectOption({ label: 'Components' });
   const component = page.getByRole('row').filter({ hasText: 'Filter button' });
   await expect(component).toContainText('Inbox');
   await expect(component.getByRole('link', { name: 'src/Filter.tsx' })).toBeVisible();
@@ -233,7 +251,7 @@ check('mockups open on demand with states, revisions, components and field filte
   const demo = page.frameLocator('iframe[title="Filter button preview"]');
   await demo.getByRole('button', { name: 'Try' }).click();
   await expect(demo.getByRole('button')).toHaveText('42');
-  await nav(page).getByRole('link', { name: /^Data/ }).click();
+  await source(page).selectOption({ label: 'Data' });
   await page.getByRole('button', { name: /^Differs/ }).click();
   await expect(page.getByRole('row').filter({ hasText: 'request.group' })).toContainText('Account settings');
   await expect(page.getByText('request.title', exact)).toHaveCount(0);
@@ -241,7 +259,7 @@ check('mockups open on demand with states, revisions, components and field filte
 });
 
 check('open screen previews follow a new design with unchanged screen revisions', async ({ page, site }) => {
-  await page.goto(site.origin + '/#' + projectDesign);
+  await page.goto(site.origin + '/#' + projectDesign + '/screens');
   const inbox = page.getByRole('row').filter({ hasText: 'Inbox' });
   const preview = page.locator('iframe[title="Inbox preview"]');
   await inbox.getByRole('button', { name: 'Inbox preview', ...exact }).click();
@@ -259,7 +277,7 @@ check('open screen previews follow a new design with unchanged screen revisions'
 
 check('the owner can approve a recorded design with no screens', async ({ page, site }) => {
   site.peer.setDesign({ revision: 0, screens: [], changes: [], components: [], fields: [], comments: [] });
-  await page.goto(site.origin + '/#' + projectDesign);
+  await page.goto(site.origin + '/#' + projectDesign + '/screens');
   const approve = page.getByRole('button', { name: 'Approve design', ...exact });
   await expect(approve).toBeDisabled();
   site.peer.setDesign({ revision: 3 });
@@ -293,12 +311,12 @@ check('feedback and approval use the project and reflect server updates', async 
   keyed(site.peer.callsOf('approveScreen')[0]);
   expect(site.peer.callsOf('approveScreen')[0]?.body).toMatchObject({ projectId: project.id, screenId: 'inbox', rev: 2 });
 
-  await page.getByRole('button', { name: 'Edit design', ...exact }).click();
-  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
+  await page.getByRole('link', { name: 'Edit design', ...exact }).click();
+  await expect(page).toHaveURL(site.origin + '/#' + projectDesign);
+  await expect(editorFrame(page)).toHaveAttribute('src', display + '/editor');
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ projectId: project.id, repositoryId: '' });
-  await page.getByRole('dialog').getByRole('button', { name: 'Close', ...exact }).click();
 
-  await page.goto(site.origin + '/#' + projectDesign);
+  await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
   await page.getByRole('button', { name: 'Request changes', ...exact }).click();
   await page.getByRole('textbox', { name: 'Requested change', ...exact }).fill('Review the whole design.');
   await page.getByRole('dialog').getByRole('button', { name: 'Send', ...exact }).click();
@@ -334,7 +352,10 @@ for (const { button, notice, importExisting } of [
     await expect(page.getByText('design/main.pen', exact)).toHaveCount(0);
     await expect(request).toBeEnabled();
 
+    expect(site.peer.callsOf('openDesignEditor')).toHaveLength(0);
     await request.click();
+    await expect(editorFrame(page)).toBeVisible();
+    await page.locator('summary').filter({ hasText: 'Design details' }).click();
     await expect(page.getByText('design/main.pen', exact)).toBeVisible();
     const calls = site.peer.callsOf('createDesignFile');
     expect(calls).toHaveLength(2);
@@ -378,7 +399,7 @@ check.describe('on a server that offers mockups without previews or maps', () =>
   check.use({ services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MockupService.typeName] });
 
   check('the project Design opens, and replies show under the comments they answer', async ({ page, site }) => {
-    await page.goto(site.origin + '/#' + projectDesign);
+    await page.goto(site.origin + '/#' + projectDesign + '/screens');
     const design = page.locator('.mk-comments');
     await expect(design.getByText('Keep the whole design calm.', exact)).toBeVisible();
     const designReply = design.locator('li.mk-reply');
@@ -396,15 +417,16 @@ check.describe('on a server that offers mockups without previews or maps', () =>
 });
 
 check('the repository shows projects changing a screen and the recorded design file', async ({ page, site }) => {
-  await page.goto(site.origin + '/#' + repositoryDesign);
+  await page.goto(site.origin + '/#' + repositoryDesign + '/screens');
   const projectLink = page.getByRole('row').filter({ hasText: 'Inbox' }).getByRole('link', { name: project.name, ...exact });
   await expect(projectLink).toHaveAttribute('href', '#' + projectDesign + '/screen/inbox');
   expect(site.peer.callsOf('watchMockups')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
-  await nav(page).getByRole('link', { name: 'Design file', ...exact }).click();
+  await nav(page).getByRole('link', { name: 'OpenPencil', ...exact }).click();
   await page.getByRole('button', { name: 'Create design file', ...exact }).click();
-  await expect(page.getByText('design/main.pen', exact)).toBeVisible();
+  await expect(editorFrame(page)).toBeVisible();
   keyed(site.peer.callsOf('createDesignFile')[0]);
-  await expect(page.getByText('Inbox / Empty', exact).first()).toBeVisible();
+  await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
+  await expect(page.getByRole('button', { name: 'Inbox / Empty', ...exact })).toBeVisible();
   await page.goto(site.origin + '/#' + repositoryDesign + '/file/components/controls');
   await expect(page.getByText('Filter button', exact)).toBeVisible();
   await expect(page.getByText('Pressed', exact)).toBeVisible();
@@ -412,10 +434,9 @@ check('the repository shows projects changing a screen and the recorded design f
   const accent = page.getByRole('row').filter({ hasText: 'Accent' });
   await expect(accent).toContainText('#123456');
   await expect(accent).toContainText('#654321');
-  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
-  const editor = page.getByRole('dialog').locator('iframe');
-  await expect(editor).toHaveAttribute('src', display + '/editor');
-  await expect(editor).toHaveAttribute('sandbox', /allow-same-origin/);
+  await expect(active(page)).toHaveText('OpenPencil');
+  await expect(editorFrame(page)).toHaveAttribute('src', display + '/editor');
+  await expect(editorFrame(page)).toHaveAttribute('sandbox', /allow-same-origin/);
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
 });
 
@@ -423,8 +444,8 @@ check('the design editor shows itself while one of its files is still on its way
   await page.route(display + '/**', (route) => route.request().url().endsWith('/never.png') ? new Promise<void>(() => {})
     : route.fulfill({ contentType: 'text/html', body: '<h1>Editor</h1><img src="/never.png">' }));
   await page.goto(site.origin + '/#' + projectDesign + '/screen/inbox');
-  await page.getByRole('button', { name: 'Edit design', ...exact }).click();
-  const editor = page.getByRole('dialog').locator('.dz-live');
+  await page.getByRole('link', { name: 'Edit design', ...exact }).click();
+  const editor = page.locator('.dz-live');
   await expect(editor.frameLocator('iframe').getByRole('heading', { name: 'Editor' })).toBeVisible();
   await expect(editor.getByRole('status')).toHaveCount(0);
 });
@@ -457,19 +478,18 @@ check('the place of a screen shows Loading until its page has loaded, also after
 });
 
 check('the repository lists the recorded components with their previews', async ({ page, site }) => {
-  await page.goto(site.origin + '/#' + repositoryDesign);
-  const components = nav(page).getByRole('link', { name: /^Components/ });
-  await expect(components).toHaveText('Components1');
-  await expect(nav(page).getByRole('link', { name: /^(Changes|Data)/ })).toHaveCount(0);
-  await components.click();
+  await page.goto(site.origin + '/#' + repositoryDesign + '/screens');
+  await expect(nav(page).getByRole('link')).toHaveText(['OpenPencil', 'Previews']);
+  await expect(source(page).locator('option')).toHaveText(['Recorded mockups', 'Components']);
+  await source(page).selectOption({ label: 'Components' });
   await expect(page).toHaveURL(new RegExp(repositoryDesign + '/components$'));
-  await expect(components).toHaveAttribute('aria-current', 'page');
+  await expect(active(page)).toHaveText('Previews');
   await expect(page.getByRole('row').filter({ hasText: 'Filter button' })).toContainText('Inbox');
   await page.getByRole('button', { name: 'Filter button preview', ...exact }).click();
   await expect(page.frameLocator('iframe[title="Filter button preview"]').getByRole('heading')).toHaveText('Recorded frame');
   // The components of the design file keep their own address.
   await page.goto(site.origin + '/#' + repositoryDesign + '/components/controls');
-  await expect(nav(page).getByRole('link', { name: 'Design file', ...exact })).toHaveAttribute('aria-current', 'page');
+  await expect(active(page)).toHaveText('OpenPencil');
 });
 
 check('a design editor whose display port is out of reach says so and can be tried again', async ({ page, site }) => {
@@ -477,14 +497,13 @@ check('a design editor whose display port is out of reach says so and can be tri
   await page.route(display + '/**', (route) => reachable ? route.fallback() : route.abort('connectionrefused'));
   await page.goto(site.origin + '/#' + repositoryDesign + '/file');
   await page.getByRole('button', { name: 'Create design file', ...exact }).click();
-  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('alert')).toContainText('The frame is unavailable.');
-  await expect(dialog.locator('iframe')).toHaveCount(0);
+  const warning = page.getByRole('alert').filter({ hasText: 'The frame is unavailable.' });
+  await expect(warning).toBeVisible();
+  await expect(editorFrame(page)).toHaveCount(0);
   await expect.poll(() => site.peer.callsOf('releaseMockFrame').length).toBe(1);
   reachable = true;
-  await dialog.getByRole('alert').getByRole('button').click();
-  await expect(dialog.locator('iframe')).toHaveAttribute('src', display + '/editor');
+  await warning.getByRole('button').click();
+  await expect(editorFrame(page)).toHaveAttribute('src', display + '/editor');
 });
 
 check.describe('an import project', () => {
@@ -500,6 +519,9 @@ check.describe('an import project', () => {
     site.peer.setDesign({ revision: 3, screens: [{ id: 'inbox', name: 'Inbox', kind: ScreenKind.PHONE, rev: 2, status: MockStatus.DRAFT, states: ['Empty'], updatedAt: timestampFromMs(Date.now()), comments: [] }] });
     await design.click();
     await expect(design).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Project views' }).getByRole('link').first()).toHaveAccessibleName('Design');
+    await expect(active(page)).toHaveText('OpenPencil');
+    await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
     await page.getByRole('button', { name: 'Inbox preview', ...exact }).click();
     await expect(page.frameLocator('iframe[title="Inbox preview"]').getByRole('heading')).toHaveText('Recorded frame');
     await page.getByRole('navigation', { name: 'Project views' }).getByRole('link', { name: 'Map', ...exact }).click();
@@ -507,15 +529,133 @@ check.describe('an import project', () => {
   });
 });
 
-check('the design editor closes on a change of address, and the bell takes the next click', async ({ page, site }) => {
-  await page.goto(site.origin + '/#' + repositoryDesign);
-  await nav(page).getByRole('link', { name: 'Design file', ...exact }).click();
-  await page.getByRole('button', { name: 'Create design file', ...exact }).click();
-  await page.getByRole('button', { name: 'Open in OpenPencil', ...exact }).click();
-  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
+check.describe('Design with the desktop browser and architecture available', () => {
+  check.use({ services: [...allServices, ArchitectureService.typeName, PreviewService.typeName] });
+
+  check('the project opens OpenPencil inline, preserves edits across previews and releases on exit', async ({ page, site }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'studioBrowser', { value: { listen: () => () => {}, command: () => {} } });
+    });
+    await page.goto(site.origin + '/#' + projectDesign);
+    const top = page.getByRole('navigation', { name: 'Project views', ...exact });
+    await expect(top.getByRole('link').first()).toHaveAccessibleName('Design');
+    await expect(top.getByRole('link').first()).toHaveAttribute('aria-current', 'page');
+    await expect(nav(page).getByRole('link')).toHaveText(['OpenPencil', 'Previews', 'Architecture', 'Browser']);
+    await expect(active(page)).toHaveText('OpenPencil');
+    const editor = editorFrame(page);
+    await expect(editor).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(editor).toHaveAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads');
+    await expect(editor).toHaveAttribute('referrerpolicy', 'no-referrer');
+    const edit = editor.contentFrame().getByRole('button');
+    await edit.click();
+    await expect(edit).toHaveText('42');
+
+    await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
+    await expect(page).toHaveURL(site.origin + '/#' + projectDesign + '/previews');
+    await expect(active(page)).toHaveText('Previews');
+    await expect(editor).toBeHidden();
+    await expect.poll(() => site.peer.callsOf('watchPreviews').length).toBe(1);
+    await expect(source(page).locator('option')).toHaveText(['Running product', 'Recorded mockups', 'Components', 'Changes', 'Data']);
+    await source(page).selectOption({ label: 'Recorded mockups' });
+    await expect(page).toHaveURL(site.origin + '/#' + projectDesign + '/screens');
+    await expect(page.getByRole('link', { name: 'Inbox', ...exact })).toBeVisible();
+    await expect(active(page)).toHaveText('Previews');
+    await nav(page).getByRole('link', { name: 'OpenPencil', ...exact }).click();
+    await expect(editor).toBeVisible();
+    await expect(edit).toHaveText('42');
+    expect(site.peer.callsOf('openDesignEditor')).toHaveLength(1);
+    expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ projectId: project.id, repositoryId: '' });
+    expect(site.peer.callsOf('releaseMockFrame')).toHaveLength(0);
+
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await expect(editor).toHaveCount(0);
+    await expect.poll(() => site.peer.callsOf('releaseMockFrame').map(({ body }) => body.id)).toEqual(['editor']);
+    await page.locator('.topbar .bell').click();
+    await expect(page.getByRole('menu')).toBeVisible();
+  });
+});
+
+for (const offered of [true, false]) {
+  check.describe(offered ? 'With the terminal panel' : 'With the terminal unavailable', () => {
+    check.use({ services: offered ? [...allServices, TerminalService.typeName] : allServices });
+
+    for (const [scope, path] of [['project', projectDesign], ['repository', repositoryDesign]] as const) {
+      check(`toggling the terminal preserves unsaved edits in the ${scope} drawing`, async ({ page, site }) => {
+        await page.goto(site.origin + '/#' + path);
+        if (path === repositoryDesign) await page.getByRole('button', { name: 'Create design file', ...exact }).click();
+        const editor = editorFrame(page);
+        const edit = editor.contentFrame().getByRole('button');
+        await edit.click();
+        await edit.evaluate(() => window.parent.postMessage({ type: 'lgtm-design-dirty', dirty: true }, '*'));
+
+        // The shortcut belongs to Studio, so move focus out of the editor first.
+        await nav(page).getByRole('link', { name: 'OpenPencil', ...exact }).focus();
+        await page.keyboard.press('Control+Backquote');
+        const panel = offered ? page.getByRole('region', { name: 'Terminal', ...exact })
+          : page.getByText('The terminal is not connected yet', exact);
+        await expect(panel).toBeVisible();
+        await expect(edit).toHaveText('42');
+        if (offered) await panel.getByRole('button', { name: 'Close the terminal', ...exact }).click();
+        else await page.keyboard.press('Control+Backquote');
+        await expect(panel).toHaveCount(0);
+        await expect(editor).toBeVisible();
+        await expect(edit).toHaveText('42');
+        expect(site.peer.callsOf('openDesignEditor')).toHaveLength(1);
+        expect(site.peer.callsOf('releaseMockFrame')).toHaveLength(0);
+      });
+    }
+  });
+}
+
+check('only leaving Design asks to discard changes reported by OpenPencil', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + projectDesign);
+  const editor = editorFrame(page);
+  const edit = editor.contentFrame().getByRole('button');
+  await edit.click();
+  const prompts: string[] = [];
+  let leave = false;
+  page.on('dialog', async (dialog) => {
+    prompts.push(dialog.type());
+    if (leave) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await edit.evaluate(() => window.parent.postMessage({ type: 'lgtm-design-dirty', dirty: true }, '*'));
+  await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
+  await expect(active(page)).toHaveText('Previews');
+  await expect(editor).toBeHidden();
+  expect(prompts).toEqual([]);
+
+  // The parent page cannot clear the editor's dirty state.
+  await page.evaluate(() => window.postMessage({ type: 'lgtm-design-dirty', dirty: false }, '*'));
   await page.evaluate(() => { location.hash = '#/home'; });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect.poll(() => site.peer.callsOf('releaseMockFrame').some(({ body }) => body.id === 'editor')).toBe(true);
-  await page.locator('.topbar .bell').click();
-  await expect(page.getByRole('menu')).toBeVisible();
+  await expect.poll(() => prompts).toEqual(['confirm']);
+  await expect(page).toHaveURL(site.origin + '/#' + projectDesign + '/screens');
+  await nav(page).getByRole('link', { name: 'OpenPencil', ...exact }).click();
+  await expect(edit).toHaveText('42');
+  expect(site.peer.callsOf('releaseMockFrame')).toHaveLength(0);
+  expect(site.peer.callsOf('openDesignEditor')).toHaveLength(1);
+
+  leave = true;
+  await page.evaluate(() => { location.hash = '#/home'; });
+  await expect(editor).toHaveCount(0);
+  expect(prompts).toEqual(['confirm', 'confirm']);
+  await expect.poll(() => site.peer.callsOf('releaseMockFrame').map(({ body }) => body.id)).toEqual(['editor']);
+});
+
+check('the OpenPencil tab returns to the same repository drawing from project previews', async ({ page, site }) => {
+  const drawing = projectDesign + '/file';
+  await page.goto(site.origin + '/#' + drawing);
+  await page.getByRole('button', { name: 'Create design file', ...exact }).click();
+  const edit = editorFrame(page).contentFrame().getByRole('button');
+  await edit.click();
+  await edit.evaluate(() => window.parent.postMessage({ type: 'lgtm-design-dirty', dirty: true }, '*'));
+  await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
+  await expect(active(page)).toHaveText('Previews');
+  const editor = nav(page).getByRole('link', { name: 'OpenPencil', ...exact });
+  await expect(editor).toHaveAttribute('href', '#' + drawing);
+  await editor.click();
+  await expect(edit).toHaveText('42');
+  expect(site.peer.callsOf('openDesignEditor')).toHaveLength(1);
+  expect(site.peer.callsOf('releaseMockFrame')).toHaveLength(0);
 });

@@ -22,7 +22,7 @@ import { useLeadSignIn } from '../signins';
 import { StandingNotice, standingWord, useHarnessesInNeed } from '../sign-in-notice';
 import { useStanding } from '../server/sign-in-standing';
 import { TalkToggle } from './mission';
-import { browserAvailable, browserTabs, designPage } from './browser';
+import { browserAvailable, designPage } from './browser';
 import { mapsOffered } from './map';
 import { mockupsOffered } from '../server/mockups';
 import { ServerFilesTab } from './files';
@@ -59,13 +59,6 @@ export type AgentShell = ComponentType<{
 }>;
 
 const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title'), actions: t('workflow.runs.actions') };
-const REPO_TABS: TabItem[] = [
-  { id: 'center', label: t('repo.navigation.command_center'), icon: 'layout-dashboard', short: true },
-  { id: 'board', label: t('repo.navigation.board') },
-  { id: 'design', label: t('repo.navigation.design') },
-  { id: 'files', label: t('repo.navigation.files') },
-  { id: 'git', label: t('repo.navigation.git') },
-];
 
 function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean {
   switch (child) {
@@ -121,22 +114,30 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
   const agentFiles = agentFilesOffered();
   const actionsTab = actionsOffered();
   const chats = chatsOffered() && repositoryAgentOf(s, repoId);
-  const repoTabs = [REPO_TABS[0]!, ...(chats ? [{ id: 'chats', label: t('chats.tab') }] : []), ...REPO_TABS.slice(1), ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...([{ id: 'settings', label: t('agent_files.settings_tab') }])];
+  const repoTabs: TabItem[] = [
+    { id: 'design', label: t('repo.navigation.design') },
+    { id: 'center', label: t('repo.navigation.command_center'), icon: 'layout-dashboard', short: true },
+    ...(chats ? [{ id: 'chats', label: t('chats.tab') }] : []),
+    { id: 'board', label: t('repo.navigation.board') },
+    { id: 'files', label: t('repo.navigation.files') },
+    { id: 'git', label: t('repo.navigation.git') },
+    ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []),
+    ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []),
+    { id: 'settings', label: t('agent_files.settings_tab') },
+  ];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = tab === 'chats' ? t('chats.tab') : terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r.name]);
   const row = useRef<HTMLElement>(null);
-  // The Design view of a repository: its design file, its running product, and the map of its code.
-  // An older address named a part of the design file straight after "design".
-  // Screens is the first page. It lists every drawn screen of the main checkout, where a project
-  // lists only the screens it draws or changes.
-  // A repository-only server keeps the existing disconnected page links.
-  const pages: [string, string][] = [['screens', t('repo.navigation.screens')], ['file', t('repo.pages.design_file')],
-    ...(browserAvailable() ? browserTabs() : [['browser', t('repo.navigation.browser')] as [string, string]]),
-    ['architecture', t('repo.navigation.architecture')]];
-  const p3 = designPage(route); const page = p3 === 'screen' || !p3 ? 'screens' : pages.some(([id]) => id === p3) ? p3 : 'file';
-  const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
-    {pages.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
+  // Keep the same destinations visible in the disconnected repository shell.
+  const p3 = designPage(route);
+  const pages = [['file', t('design.openpencil')], ['previews', t('browser.preview_settings.previews')],
+    ['architecture', t('repo.navigation.architecture')], ['browser', t('repo.navigation.browser')]];
+  const page = p3 === 'screens' || p3 === 'screen' || p3 === 'components' && !route.parts[4] ? 'previews'
+    : pages.some(([id]) => id === p3) ? p3 : 'file';
+  const designNav = () => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
+    {pages.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined}
+      href={href(`/r/${r.id}/design${id === 'file' ? '' : '/' + id}`)}>{label}</a>)}
   </nav>;
   const start = useStartState(s, r, tab === 'center' || terminal ? 'center' : tab === 'settings' && p3 === 'import' ? 'setup' : 'other', tab);
   const center = <RepoCenter s={s} repo={r} start={start} />;
@@ -151,8 +152,13 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
 
   // On a server that answers terminals, the panel under the view holds the repository's terminals, and the old address
   // of the terminal shows the command center with the panel.
-  const serverTerm = terminalsOffered() && (!!s.prefs.termOpen || terminal);
-  const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
+  // Keep the Design iframe mounted while the terminal opens and closes.
+  const hasTerminals = terminalsOffered();
+  const serverTerm = hasTerminals && (!!s.prefs.termOpen || terminal);
+  const withTerm = (view: ComponentChildren) => hasTerminals && (serverTerm || tab === 'design') ? <div class="with-term">
+    <div class="wt-view fill">{view}</div>
+    {serverTerm && <ServerTerminalPanel s={s} place={{ repositoryId: r.id }} />}
+  </div> : view;
   const unavailable = terminal && terminalsOffered() ? center : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
   const settingsBody = tab === 'settings' ? <div class="wf" data-main>
     <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>

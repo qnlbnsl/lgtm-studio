@@ -580,7 +580,7 @@ designTest('Architecture opens for a project and for a repository with one watch
   expect(site.sent('AgentService').filter((method) => !method.startsWith('Watch'))).toEqual([]);
 });
 
-designTest('desktop projects and repositories put Previews beside Browser and retain older preview links', async ({ page, site }) => {
+designTest('desktop projects and repositories put Browser last and retain older preview links', async ({ page, site }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'studioBrowser', { value: {
       listen() { return () => {}; },
@@ -593,7 +593,9 @@ designTest('desktop projects and repositories put Previews beside Browser and re
     const browser = row.getByRole('link', { name: 'Browser', ...exact });
     const previews = row.getByRole('link', { name: 'Previews', ...exact });
     const address = page.getByRole('textbox', { name: 'Website address' });
-    await expect(row.getByRole('link')).toHaveText(['Browser', 'Previews', 'Architecture']);
+    await expect(row.getByRole('link')).toHaveText(['Previews', 'Architecture', 'Browser']);
+    await expect(previews).toHaveAttribute('aria-current', 'page');
+    await browser.click();
     await expect(browser).toHaveAttribute('aria-current', 'page');
     await expect(address).toBeVisible();
     await expect(page.getByRole('button', { name: /^(Address|Project previews)$/ })).toHaveCount(0);

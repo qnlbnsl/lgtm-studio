@@ -134,6 +134,10 @@ VALUES ($1,$2,$3,'.github/workflows/full.yml','Browser full run',$4,$5,$6,$7,2,'
     recorded_at, price_version, has_counts, tokens, priced_tokens)
 VALUES ($1,'views-start',1,$2,'claude',$3,$4,'views-usage',clock_timestamp(),'fixture',true,12345,0)`,
 		worker, s.machineID, project, repository)
+	// The Command center shows Full runs only after the import panel has cleared.
+	seed(`INSERT INTO repository_imports (repository_id, folder_id, state)
+SELECT repository_id, folder_id, 'ready' FROM projects WHERE id=$1
+ON CONFLICT (repository_id) DO UPDATE SET state='ready'`, project)
 	seed(`INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record)
 VALUES ($1,1,$2,$3,$4,$5)`, repository, lead, s.machineID, main, record)
 	mocks, err := proto.Marshal(&linkv1.RecordMocksRequest{Commit: designHash,

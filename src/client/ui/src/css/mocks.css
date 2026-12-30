@@ -76,12 +76,10 @@
 .mk-note { min-width: 200px; }
 .mk-note .mk-small { font-size: var(--text-sm); line-height: 1.4; }
 
-/* Pages of the Design view that fill the pane: the design file, the browser and the architecture. */
-.wf.mk-full > .map, .wf.mk-full > .dz, .wf.mk-full > .bw { flex: 1; min-height: 0; height: auto; }
-.dz-bar.dz-in { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 44px; padding: 4px var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--color-line); min-width: 0; }
+/* Pages of the Design view that fill the pane: Previews, Architecture and Browser. */
+.wf.mk-full > .map, .wf.mk-full > .bw { flex: 1; min-height: 0; height: auto; }
 .mk-nav { container-type: inline-size; }
 @container (max-width: 800px) { .mk-nav .wf-back { margin-right: 0; padding-inline: 5px; } .mk-nav .wf-back > span { display: none; } }
-.mk-sep { flex: none; align-self: center; width: 1px; height: 14px; margin: 0 6px; background: var(--color-line-strong); }
 
 .mk-frame.flat { pointer-events: auto; }
 .mk-source { display: block; max-width: 32ch; overflow-wrap: anywhere; white-space: normal; font-size: var(--text-sm); }

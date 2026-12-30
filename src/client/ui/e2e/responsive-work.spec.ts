@@ -17,6 +17,7 @@ function workspaceWithTools() {
       rounds: [{ number: 1, mode: ReviewRoundMode.FULL, openedAt: at, findings: [] }] }])
     .set(ActionService.method.watchActionRuns, [{ id: 'run', path: '.github/workflows/check.yml', name: 'Check', state: RunState.FAILED, role: ActionRole.CHECK,
       branch: 'feature/console', runnerId: 'studio', createdAt: at, endedAt: at }])
+    .set(MockupService.method.watchDesignFile, [{ exists: false }])
     .set(MockupService.method.watchMockups, [{ revision: 1, screens: [{ id: 'request', name: 'Request', kind: ScreenKind.PHONE, rev: 1, status: MockStatus.DRAFT, updatedAt: at }],
       fields: [{ entity: 'request', name: 'title', match: FieldMatch.MATCHES, sample: 'Review this change', screenIds: ['request'] }] }])
     .answer(ActionService.method.listActions, () => ({ actions: [{ path: '.github/workflows/check.yml', name: 'Check' }] }))
@@ -60,7 +61,7 @@ test('project tools fit a phone or a narrow pane beside the conversation', async
   await visit('p/console/status/review', '.wf-rounds');
   await visit('p/console/actions', '.wf-runlist', '.wf-runhead');
   await visit('p/console/design/data', '.wf-bar');
-  await visit('p/console/design/file', '.dz-bar');
+  await visit('p/console/design/file', '.page .row');
   await visit('p/console/design/screen/request', '.mk-stagebar');
   await visit('p/console/git', '.git-bar', '.git-pick', '.git-commit');
   await visit('p/console/files?f=README.md', '.fx-head');
