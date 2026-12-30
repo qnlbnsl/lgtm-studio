@@ -121,8 +121,11 @@ func TestFoundPreviewInstallsLocalPackageOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "npm_config_offline=true"}
-	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, true); err != nil {
+	home := t.TempDir()
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "npm_config_offline=true"}
+	install := &installation{done: filepath.Join(home, "packages-ready")}
+	defer install.finish()
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, install); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.HasSuffix(string(out), "prepared\n") {
@@ -259,7 +262,8 @@ func TestFoundNpmWorkspace(t *testing.T) {
 			if err := os.Chmod(filepath.Join(dir, "vendor/vite/vite.js"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			env := []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "npm_config_audit=false", "npm_config_fund=false", "npm_config_ignore_scripts=true"}
+			home := t.TempDir()
+			env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "npm_config_audit=false", "npm_config_fund=false", "npm_config_ignore_scripts=true"}
 			npm := func(args ...string) {
 				t.Helper()
 				cmd := exec.CommandContext(t.Context(), "npm", args...)
@@ -305,14 +309,6 @@ func TestFoundNpmWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd.Dir, cmd.Env = dir, env
-			if len(manifests) > 0 {
-				if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, true); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if kind == "installed after discovery" {
-				install()
-			}
 			if kind == "sibling only" {
 				sibling := filepath.Join(dir, "apps/admin/node_modules")
 				if err := os.Mkdir(sibling, 0700); err != nil {
@@ -322,6 +318,18 @@ func TestFoundNpmWorkspace(t *testing.T) {
 				if err := os.WriteFile(marker, nil, 0600); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if len(manifests) > 0 {
+				installing := &installation{done: filepath.Join(home, "packages-ready")}
+				defer installing.finish()
+				if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, installing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "installed after discovery" {
+				install()
+			}
+			if kind == "sibling only" {
 				// The missing binary is the product's own error. No install may run.
 				out, _ := cmd.CombinedOutput()
 				if _, err := os.Stat(marker); err != nil || strings.Contains(string(out), "web-ready") {

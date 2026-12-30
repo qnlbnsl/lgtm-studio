@@ -646,6 +646,8 @@ The optional `RunPreview.found_script` distinguishes an adopted command from a m
 An empty value denotes a copied repository command.
 A nonempty value identifies the package script or the sample site that the runner must verify for the first launch.
 Later starts use the saved command without this field.
+On any start by the owner outside an import, the runner can prepare missing packages for a matching product.
+The installation has ten minutes of its own before the product’s readiness check starts.
 
 On 2026-12-30, link revision 9 also gained the optional `RecordMocksRequest.preview_site` at field 289.
 Its `MockPreviewSite` message holds the command to run from the repository root and the listening port.

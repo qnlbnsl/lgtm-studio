@@ -121,6 +121,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
 
   const empty = list?.length === 0;
   const [candidates, setCandidates] = useState<PreviewCandidate[] | null>(null);
+  const pressed = useRef<PreviewCandidate[] | null>(null);
   const [requested, setRequested] = useState('');
   const online = s.machines.some((m) => m.id === project.machine && m.status === 'online');
   const [refresh, setRefresh] = useState(0);
@@ -132,8 +133,10 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
     let closed = false;
     // A new look keeps the button in place, because the click that brings the window back can be on it.
     if (looked.current !== project.id) { looked.current = project.id; setCandidates(null); }
-    void findPreviews(scope, project.id).catch(() => []).then((found) => {
+    void findPreviews(scope, project.id).then((found) => {
       if (!closed && current()) setCandidates(found);
+    }, () => {
+      if (!closed && current()) setCandidates(shown => shown ?? []);
     });
     const returned = () => { if (document.visibilityState === 'visible') setRefresh(n => n + 1); };
     document.addEventListener('visibilitychange', returned);
@@ -146,10 +149,13 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   }, [empty, online, refresh, requested, project.id, scope]);
 
   const startFound = (button: HTMLButtonElement) => {
-    if (button.disabled || !candidates?.[0]) return;
+    // A focus refresh can replace the displayed command between press and release.
+    const offer = pressed.current ?? candidates;
+    pressed.current = null;
+    if (button.disabled || !offer?.[0]) return;
     button.disabled = true;
-    setRequested(candidates[0].name);
-    void startFoundPreviews(scope, project.id, candidates).catch((e) => {
+    setRequested(offer[0].name);
+    void startFoundPreviews(scope, project.id, offer).catch((e) => {
       if (current()) { setRequested(''); act.toast(server.reason(e), 'error'); }
     });
   };
@@ -218,7 +224,12 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
     <div class="bw-none" data-empty>
       <Icon name="monitor" size={20} class="faint" />
       {candidates?.[0] ? <>
-        <button type="button" class="btn primary" disabled={!!requested} onClick={(e) => startFound(e.currentTarget)}><Icon name="play" size={13} />{t('browser.browser_page.start_previews')}</button>
+        <button type="button" class="btn primary" disabled={!!requested}
+          onPointerDown={() => { pressed.current = candidates; }}
+          onKeyDown={(e) => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) pressed.current = candidates; }}
+          onPointerCancel={() => { pressed.current = null; }}
+          onBlur={() => { pressed.current = null; }}
+          onClick={(e) => startFound(e.currentTarget)}><Icon name="play" size={13} />{t('browser.browser_page.start_previews')}</button>
         <span class="mono muted" style="font-size:var(--text-sm);white-space:pre-wrap;overflow-wrap:anywhere">{candidates[0].command}</span>
       </> : <>
         <strong>{t('browser.browser_page.no_previews')}</strong>

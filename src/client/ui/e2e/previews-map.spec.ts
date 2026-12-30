@@ -420,6 +420,45 @@ designTest.describe('Previews without saved products', () => {
       expect(server.callsOf('startFoundPreviews')).toHaveLength(1);
     });
 
+    designTest(`${place} starts the offer shown at press time even if focus refreshes it`, async ({ page, site }) => {
+      const { server } = site;
+      server.previews.clear();
+      const shown = structuredClone(server.state.candidates);
+      server.state.refusal = 'The preview command changed since it was shown.';
+      await page.goto(`${site.origin}/#${base}/design/previews`);
+      const start = page.getByRole('button', { name: 'Start previews', ...exact });
+      const command = page.locator('.bw-none .mono');
+      await expect(command).toHaveText(shown[0]!.command);
+      if (place === 'project') {
+        await start.hover();
+        await page.mouse.down();
+      } else {
+        await start.focus();
+        await page.keyboard.down('Space');
+      }
+      server.state.candidates[0]!.command = 'pnpm --filter website start';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(command).toHaveText(server.state.candidates[0]!.command);
+      if (place === 'project') await page.mouse.up();
+      else await page.keyboard.up('Space');
+      await expect(page.locator('.toasts')).toContainText(server.state.refusal);
+      expect(server.callsOf('startFoundPreviews')[0]!.body).toMatchObject({ ...target, candidates: shown });
+      await expect(command).toHaveText(server.state.candidates[0]!.command);
+    });
+
+    designTest(`${place} keeps the offer if the machine cannot answer on focus`, async ({ page, site }) => {
+      site.server.previews.clear();
+      await page.goto(`${site.origin}/#${base}/design/previews`);
+      const command = page.locator('.bw-none .mono');
+      await expect(command).toHaveText('pnpm --filter website dev');
+      site.server.state.offline = true;
+      const failed = page.waitForResponse(r => r.url().endsWith('/FindPreviews'));
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await (await failed).finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(command).toHaveText('pnpm --filter website dev');
+    });
+
     designTest(`${place} shows a refused start as a toast and lets the owner retry`, async ({ page, site }) => {
       const { server } = site;
       server.previews.clear();

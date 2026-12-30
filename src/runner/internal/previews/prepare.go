@@ -23,7 +23,7 @@ var errInputs = errors.New("The preview package folder or its inputs are missing
 
 // Keep the checkout as the sandbox boundary and restore it before starting
 // the original command. Only the package managers change working directory.
-func preparePreview(ctx context.Context, cmd *exec.Cmd, state string, manifests, approved []string, found bool) ([]string, error) {
+func preparePreview(ctx context.Context, cmd *exec.Cmd, state string, manifests, approved []string, install *installation) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("Use an isolated Linux runner or prepare this preview manually on Windows.")
 	}
@@ -46,23 +46,23 @@ func preparePreview(ctx context.Context, cmd *exec.Cmd, state string, manifests,
 		cmd.Env = selection.Apply(cmd.Env)
 		tools = append(tools, selection.ReadOnly...)
 	}
-	// Another start or the owner can install after discovery. Claim the
-	// empty destination once, inside the sandbox, before running npm ci.
-	if found {
+	if install != nil {
 		folder := path.Dir(manifests[0])
 		if len(approved) > 0 {
 			folder = path.Dir(approved[0])
 		}
-		modules := shellWord("./" + path.Join(folder, "node_modules"))
-		// npm ci clears every workspace's node_modules, including unselected
-		// siblings. Skip preparation if any installation is already present.
-		var checks []string
-		if len(approved) > 0 {
-			workspace := shellWord("./" + folder)
-			checks = append(checks, `if ! installed=$(find `+workspace+` -name .git -prune -o -name node_modules -print -quit) || test -n "$installed"; then exec "$@"; fi`)
+		if !install.claim(ctx, cmd.Dir, folder, path.Dir(manifests[0])) {
+			return tools, nil
 		}
-		checks = append(checks, `if ! mkdir `+modules+` 2>/dev/null; then test -d `+modules+`; exec "$@"; fi`)
-		plan = append(checks, plan...)
+		// Recheck immediately before invoking a package manager that clears
+		// its destinations. A concurrent installation belongs to the owner.
+		var targets []string
+		for name := range install.created {
+			targets = append(targets, shellWord("./"+path.Join(folder, name)))
+		}
+		guard := `if ! existing=$(find ` + strings.Join(targets, " ") + ` \( ! -type d -o ! -empty \) -print -quit) || test -n "$existing"; then touch "$HOME/packages-ready"; exec "$@"; fi`
+		plan = append([]string{guard}, plan...)
+		plan = append(plan, `touch "$HOME/packages-ready"`)
 	}
 	prelude := "set -eu\nexport npm_config_ignore_scripts=true YARN_ENABLE_SCRIPTS=false YARN_IGNORE_PATH=1 PIP_DISABLE_PIP_VERSION_CHECK=1\n" + strings.Join(plan, "\n") + "\nexec \"$@\""
 	cmd.Args = append([]string{"/bin/sh", "-c", prelude, "studio-prepare"}, cmd.Args...)

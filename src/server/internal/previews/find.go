@@ -94,21 +94,32 @@ func (s *Service) FindPreviews(ctx context.Context, req *connect.Request[web.Fin
 	}
 	if call != nil {
 		result, err := s.machines.Call(ctx, machine, machinecalls.Request{Call: call})
-		if err == nil {
-			seen := map[string]bool{}
-			for _, c := range result.Reply.GetFindPreviews().GetCandidates() {
-				if c == nil || c.UseRunningSite || c.ScriptDigest == "" || seen[c.Name] {
-					continue
-				}
-				c.RunnerId = machine
-				if !validCandidate(c) {
-					continue
-				}
-				seen[c.Name] = true
-				reply.Msg.Candidates = append(reply.Msg.Candidates, c)
-				if len(reply.Msg.Candidates) == maxCandidates {
-					break
-				}
+		if err != nil {
+			return nil, err
+		}
+		if failure := result.Reply.GetError(); failure != nil {
+			switch failure.Kind {
+			case link.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
+				return reply, nil
+			case link.CallErrorKind_CALL_ERROR_KIND_BUSY:
+				return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("The machine is busy."))
+			default:
+				return nil, machinecalls.NotConnected()
+			}
+		}
+		seen := map[string]bool{}
+		for _, c := range result.Reply.GetFindPreviews().GetCandidates() {
+			if c == nil || c.UseRunningSite || c.ScriptDigest == "" || seen[c.Name] {
+				continue
+			}
+			c.RunnerId = machine
+			if !validCandidate(c) {
+				continue
+			}
+			seen[c.Name] = true
+			reply.Msg.Candidates = append(reply.Msg.Candidates, c)
+			if len(reply.Msg.Candidates) == maxCandidates {
+				break
 			}
 		}
 	}

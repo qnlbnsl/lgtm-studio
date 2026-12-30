@@ -4735,3 +4735,11 @@ Found on 2026-12-30 by a review. State: open.
 Add preview opens the Previews page in repository Settings while the list is empty.
 After a preview is saved, that button disappears.
 Repository Settings has no link back to the page for editing the saved preview.
+
+## 2894. A preview that installs packages skips the predev script
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+The runner disables package scripts during installation.
+The setting also reaches the product command on that start.
+A product that needs its `predev` script can fail on the first start and work on the next one.
