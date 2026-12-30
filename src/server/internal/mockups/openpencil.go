@@ -33,6 +33,7 @@ const pencilResultLimit = 48 << 10
 var (
 	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	errEditorWait        = errors.New("The call timed out waiting for a free OpenPencil slot. The editor did not run it.")
+	errDesignBusy        = errors.New("The runner is busy. No changes were saved. Read the drawing again and retry shortly.")
 	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
 	errPencilChanged     = store.NewDomainError("The design file changed since you read it.")
 )
@@ -77,13 +78,17 @@ func pencilInput(req *linkv1.OpenPencilRequest) (openPencilInput, error) {
 }
 
 func pencilRefusal(err error) (*linkv1.CallToolResponse, error) {
+	kind := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST
+	if errors.Is(err, errDesignBusy) {
+		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER
+	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-		Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error(),
+		Kind: kind, Sentence: err.Error(),
 	}}}, nil
 }
 
 type pencilDesign struct {
-	name     string
+	editorFile
 	revision uint64
 	mock     bool
 }
@@ -92,6 +97,7 @@ type pencilOutput struct {
 	answer  *linkv1.OpenPencilResult
 	base    [sha256.Size]byte
 	updated []byte
+	commit  *linkv1.CommitDesign
 }
 
 func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designWork, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
@@ -115,6 +121,9 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 			return pencilRefusal(errors.New("OpenPencil can read a recorded .fig or .pen file."))
 		}
 		if req.GetBaseSha256() != "" {
+			if design.writer.checkout == "" {
+				return pencilRefusal(errors.New("The drawing was kept on the import branch and is read-only."))
+			}
 			level, err := agents.EffectiveLevel(ctx, tx, c.agent)
 			if err != nil {
 				return nil, err
@@ -126,12 +135,23 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 			lockFile = design.name
 		}
 	}
-	out, err := outsideDesign(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
+	out, err := outsideDesignWithCleanup(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
 		var output pencilOutput
+		// Runner sessions address working files. A kept drawing is only
+		// available at the verified commit, just as in the visual editor.
+		if extension == ".fig" && design.writer.checkout != "" {
+			prepared, err := s.prepareDesign(ctx, c.place, design.name, in, req.GetBaseSha256())
+			if err != nil {
+				return output, err
+			}
+			if prepared != nil {
+				return *prepared, nil
+			}
+		}
 		var document []byte
 		answer := new(linkv1.OpenPencilResult)
 		if in.Operation == "call" {
-			data, err := s.readDesignBytes(ctx, c.place, nil, design.name)
+			data, err := s.readEditorFile(ctx, design.editorFile)
 			if err != nil {
 				return output, publicError(err)
 			}
@@ -152,7 +172,11 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		answer.ResultJson = string(result)
 		output.answer, output.updated = answer, updated
 		return output, nil
-	}, lockFile)
+	}, lockFile, func(out *pencilOutput) {
+		if out.commit != nil {
+			s.discardDesign(ctx, c.place, out.commit)
+		}
+	})
 	if err != nil {
 		var rpc *connect.Error
 		if errors.As(err, &rpc) {
@@ -164,7 +188,7 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 		return &linkv1.CallToolResponse{}, nil
 	}
 	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}
-	if out.updated == nil {
+	if out.updated == nil && out.commit == nil {
 		return reply, nil
 	}
 
@@ -173,7 +197,13 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 	return link.FinalToolStep(ctx, func(ctx context.Context) link.ToolCompletion {
 		ctx, cancel := s.designContext(ctx, work)
 		defer cancel()
-		digest, status := s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
+		var digest []byte
+		var status int
+		if out.commit != nil {
+			digest, status = s.commitDesign(ctx, c.place, id, out)
+		} else {
+			digest, status = s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
+		}
 		return func(tx *store.Tx) (*linkv1.CallToolResponse, error) {
 			switch status {
 			case http.StatusNoContent:
@@ -181,6 +211,8 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 				return reply, publishDesignSave(tx, target{repositoryID: c.repositoryID})
 			case http.StatusPreconditionFailed:
 				return pencilRefusal(errPencilChanged)
+			case http.StatusTooManyRequests:
+				return pencilRefusal(errDesignBusy)
 			case http.StatusForbidden:
 				return pencilRefusal(errors.New("The design file is read-only."))
 			default:
@@ -193,7 +225,11 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 func pencilDesignPath(ctx context.Context, q querier, c caller) (pencilDesign, error) {
 	if c.kind == "repository" {
 		record, err := selectDesign(ctx, q, c.repositoryID)
-		return pencilDesign{name: record.record.GetFile(), revision: record.number}, err
+		file := editorFile{name: record.record.GetFile(), writer: c.place}
+		if record.kept {
+			file = editorFile{name: record.record.GetFile(), commit: record.record.GetCommit(), read: record.place}
+		}
+		return pencilDesign{editorFile: file, revision: record.number}, err
 	}
 	if c.kind == "import" {
 		// A repository revision can precede the first sample page. Its durable
@@ -210,7 +246,7 @@ func pencilDesignPath(ctx context.Context, q querier, c caller) (pencilDesign, e
 				return pencilDesign{}, err
 			}
 			if bound {
-				return pencilDesign{name: record.record.GetFile(), revision: record.number}, nil
+				return pencilDesign{editorFile: editorFile{name: record.record.GetFile(), writer: c.place}, revision: record.number}, nil
 			}
 		}
 	}
@@ -221,7 +257,7 @@ func pencilDesignPath(ctx context.Context, q querier, c caller) (pencilDesign, e
 	if record.machine != c.machine || record.checkout != c.checkout || record.record.GetDesignFile() == "" {
 		return pencilDesign{}, errNoDesign
 	}
-	return pencilDesign{name: record.record.GetDesignFile(), revision: uint64(record.number), mock: true}, nil
+	return pencilDesign{editorFile: editorFile{name: record.record.GetDesignFile(), writer: c.place}, revision: uint64(record.number), mock: true}, nil
 }
 
 func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {

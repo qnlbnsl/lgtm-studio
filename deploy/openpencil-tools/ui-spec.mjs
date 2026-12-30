@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
+import { beforeOrganization, importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
 
 const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
 
@@ -199,7 +200,7 @@ export function renderSpec(job, masters) {
   valid(!defaults.size, 'The text property "' + defaults.keys().next().value + '" has no text on the page.');
   valid(!lost, 'The component at "' + lost?.selector + '" is in the list of the page, but the page does not show it.');
   if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
-  Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
+  Object.assign(root,{ name: importName(job), x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
   return { jsx, images, gradients, placements, measurements, root };
@@ -216,15 +217,13 @@ export function backdropProblem(job) {
 // A nested layer or a different kind of node cannot stand in for the item.
 export function importedRoot(graph, job) {
   const recorded = graph.getNode(job.Node);
-  if (job.Action !== 'capture') return recorded;
-  // A new file may reuse the old numeric ID for another imported item.
-  const otherKey = recorded?.name?.match(/ \[([0-9a-f]{12})\]$/)?.[1];
-  if (recorded && (otherKey===job.Key.slice(0,12) ||
-      (!otherKey && graph.getNode(recorded.parentId)?.type === 'CANVAS'))) return recorded;
   const type = job.Kind === 'component' ? 'COMPONENT' : 'FRAME';
-  const name = job.Name + ' [' + job.Key.slice(0,12) + ']';
-  const matches = [...graph.nodes.values()].filter(n => n.type === type && n.name === name &&
-    graph.getNode(n.parentId)?.type === 'CANVAS');
+  // A recorded layer stays protected even when the owner moved or renamed it.
+  // Another file can reuse the same numeric ID for an unrelated import.
+  if (recorded?.type===type && (matchesImport(recorded,job.Key) ||
+      (!importKey(recorded) && !/ \[[a-f0-9]{12}\]$/i.test(recorded.name) && onBoard(graph,recorded)))) return recorded;
+  if (job.Action!=='capture') return;
+  const matches = [...graph.nodes.values()].filter(n => n.type===type && onBoard(graph,n) && matchesImport(n,job.Key));
   if (matches.length > 1) throw Error('Several top-level layers have this import key.');
   return matches[0];
 }
@@ -236,40 +235,109 @@ export function snapshot(graph, root) {
 // Every value that proves that nobody edited the drawing. Screens saved before
 // 2026-12-28 kept the note about the default direction in theirs.
 export function snapshots(graph, root) {
-  return [snapshot(graph,root),layerHash(graph,root,false,true,true)];
+  const current = snapshotVariants(graph,root);
+  const old = beforeOrganization(root);
+  return old ? [...current,...snapshotVariants(graph,old.root,old)] : current;
+}
+
+// The offline organizer must prove that every previous snapshot can still
+// be recognized after saving and reparsing the grouped file.
+export function previousSnapshots(graph,node) {
+  const old=beforeOrganization(node);
+  return old && snapshotVariants(graph,old.root,old);
+}
+
+function snapshotVariants(graph,node,placement) {
+  // Only instance overrides vary across guard encodings. Serialize large text
+  // and vector properties once, and release the cache after each root.
+  const shared=new Map();
+  return ['','noted','legacy'].map(mode=>layerHash(graph,node,false,true,mode,placement,shared));
+}
+
+// The old fig reader also recorded each assigned text property as a layer
+// override. Recreate that representation only when comparing a saved hash.
+function legacyLayers(graph, instance, entries) {
+  const layers = new Map(entries);
+  const assignments = instance.componentPropertyAssignments;
+  function visit(id) {
+    for (const child of graph.getChildren(id)) {
+      if (child.type==='INSTANCE') continue;
+      for (const {field,propertyId} of child.componentPropertyReferences ?? []) {
+        if (field!=='TEXT' || !Object.hasOwn(assignments,propertyId)) continue;
+        // Keep real overrides, including manual text edits, in preference to defaults.
+        layers.set(child.id,new Map([['text',assignments[propertyId]],['styleRuns',[]],
+          ['textParagraphs',[]],...layers.get(child.id) ?? []]));
+      }
+      if (child.childIds?.length) visit(child.id);
+    }
+  }
+  if (instance.componentId && assignments && Object.keys(assignments).length) visit(instance.componentId);
+  return [...layers].map(([id,fields])=>[id,new Map([...fields,['sourceComponentId',id]])]);
+}
+
+// Opening a 0.17 drawing in 0.19 adds these defaults to every layer. Keep
+// the saved hash until the owner actually changes one of the new fields.
+function omitNewDefaults(props) {
+  if (props.skew===0) delete props.skew;
+  if (props.shrinksPastPadding===false) delete props.shrinksPastPadding;
+  for (const field of ['relativeWidth','relativeHeight','slide','animation','timeline']) {
+    if (props[field]===null) delete props[field];
+  }
+  if (props.keyframeTracks && !Object.keys(props.keyframeTracks).length) delete props.keyframeTracks;
+  if (props.motionPresets?.length===0) delete props.motionPresets;
+  if (props.deletedFrom?.length===0) delete props.deletedFrom;
+  // The empty override state is present even on frames, shapes and text.
+  if (props.type!=='INSTANCE' && props.instanceOverrides?.layers) {
+    const {layers,...state} = props.instanceOverrides;
+    props.instanceOverrides = {...state,descendants:layers};
+  }
 }
 
 // The persistent edit guard must keep its original encoding. Only the
 // short-lived proof hashes binary fields directly, framed by type and size.
-function layerHash(graph,root,proof,deep=true,noted=false) {
+function layerHash(graph,root,proof,deep=true,legacy='',organized,shared) {
   const hash = createHash('sha256');
   let fields = 0;
   function visit(node) {
+    if (shared?.has(node.id)) {
+      hash.update(shared.get(node.id));
+      graph.getChildren(node.id).forEach(visit);
+      return;
+    }
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
+    if (!proof) omitNewDefaults(props);
+    if (organized?.auto.has(node.id)) {
+      props.pluginData=props.pluginData.filter(p=>p.pluginId!=='open-pencil' || p.key!=='textDirection' || p.value!=='AUTO');
+    }
     // A reopened instance expands the current master. Only its own
     // properties, overrides and prototype actions belong to this screen.
     if (node.type === 'INSTANCE') {
       delete props.childIds;
+      // OpenPencil copies Studio's markers from a grouped component onto
+      // its instances. The markers describe the master, never the instance.
+      if (organized) props.pluginData=props.pluginData.filter(p=>p.pluginId!=='lgtm-studio' || !['item','organized'].includes(p.key));
       // OpenPencil notes the default direction of a placed component, and drops
       // the note when the component is drawn again.
-      if (!proof && !noted) props.pluginData = props.pluginData?.filter(n => n.pluginId!=='open-pencil' || n.key!=='layoutDirection' || n.value!=='AUTO');
+      if (!proof && legacy!=='noted') props.pluginData = props.pluginData?.filter(n => n.pluginId!=='open-pencil' || n.key!=='layoutDirection' || n.value!=='AUTO');
       const state = node.instanceOverrides;
       if (state) {
-        // The reader links every expanded child to its master layer, even
-        // without edits. Use that link to identify real overrides across
-        // reopens, where the expanded child IDs can change.
-        const descendants = [];
-        for (const [id,fields] of state.descendants) {
-          if (!fields.size || (fields.size === 1 && fields.has('sourceComponentId'))) continue;
-          const layer = fields.get('sourceComponentId') ?? graph.getNode(id)?.componentId ?? id;
-          descendants.push([layer,fields]);
+        // In 0.19 an override names its layer by the path of component IDs.
+        // Preserve nested paths and ignore empty entries left by inherited layers.
+        const entries = [...state.layers].filter(([,fields])=>fields.size);
+        const descendants = legacy ? legacyLayers(graph,node,entries) : entries;
+        descendants.sort(([a],[b])=>a.localeCompare(b));
+        let self=state.self;
+        // Renaming the master makes a previously inherited name explicit.
+        // Keep every owner override, including any different instance name.
+        if (organized?.inherited.has(node.id) && self?.get('name')===node.name) {
+          self=new Map(self);
+          self.delete('name');
         }
-        descendants.sort(([a],[b])=>String(a).localeCompare(String(b)));
-        props.instanceOverrides = { self:state.self, descendants };
+        props.instanceOverrides = { self, descendants };
       }
     }
-    hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+    const encoded=JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
       if (proof && ArrayBuffer.isView(value)) {
         const bytes = new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
         return {binaryField:++fields,type:value.constructor.name,digest:createHash('sha256').update(bytes).digest('hex')};
@@ -277,7 +345,9 @@ function layerHash(graph,root,proof,deep=true,noted=false) {
       if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
-    }));
+    });
+    hash.update(encoded);
+    if (node.type!=='INSTANCE') shared?.set(node.id,encoded);
     if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
@@ -305,7 +375,7 @@ export function flowSource(graph,root,job) {
 
 // Reuse the existing root and matching instance identities so other frames
 // can still point to them. A changed linked placement needs an explicit edit.
-export function replaceTree(graph, old, fresh, links) {
+export function replaceTree(graph, old, fresh, links, addresses) {
   const pairs = new Map();
   const children = n => graph.getChildren(n.id);
   const compatible = (a,b) => a.type === b.type && a.componentId === b.componentId;
@@ -368,11 +438,8 @@ export function replaceTree(graph, old, fresh, links) {
       properties.componentPropertyReferences = n.componentPropertyReferences.map(ref =>
         ({...ref,propertyId:propertyIds.get(ref.propertyId) ?? ref.propertyId}));
     }
-    if (properties.instanceOverrides) {
-      const state = properties.instanceOverrides;
-      properties.instanceOverrides = { ...state,
-        descendants:new Map([...state.descendants].map(([key,fields])=>[remap(key),fields])) };
-    }
+    // Overrides use the referenced component's paths, independent of the
+    // instance ID that we retain when replacing this screen.
     graph.updateNode(id,{ ...properties, childIds, parentId });
     return id;
   }
@@ -386,10 +453,8 @@ export function replaceTree(graph, old, fresh, links) {
   if (lost.size) for (const n of graph.nodes.values()) {
     if (discard.has(n.id)) continue;
     if (lost.has(n.componentId)) copies.add(n);
-    // A placement inside a placement names its own component. The outer one records which layer it copies.
-    if (n.type==='INSTANCE') for (const [id,fields] of n.instanceOverrides.descendants) {
-      if (lost.has(fields.get('sourceComponentId')) && graph.getNode(id)) copies.add(graph.getNode(id));
-    }
+    // Even an unmodified copy names the component layer in its path.
+    if (addresses.parseInstanceLayerId(n.id)?.path.some(id=>lost.has(id))) copies.add(n);
   }
   function drop(n) {
     lost.add(n.id);
@@ -397,9 +462,11 @@ export function replaceTree(graph, old, fresh, links) {
   }
   copies.forEach(drop);
   for (const n of copies) graph.deleteNode(n.id);
-  if (copies.size) for (const n of graph.nodes.values()) {
-    const kept = n.type==='INSTANCE' && !discard.has(n.id) && [...n.instanceOverrides.descendants].filter(([id]) => !lost.has(id));
-    if (kept && kept.length<n.instanceOverrides.descendants.size) graph.updateNode(n.id,{ instanceOverrides:{...n.instanceOverrides,descendants:new Map(kept)} });
+  if (lost.size) for (const n of graph.nodes.values()) {
+    if (n.type!=='INSTANCE' || discard.has(n.id)) continue;
+    const state = n.instanceOverrides;
+    const kept = [...state.layers].filter(([key]) => !addresses.parseOverridePathKey(key).some(id=>lost.has(id)));
+    if (kept.length<state.layers.size) graph.updateNode(n.id,{ instanceOverrides:{...state,layers:new Map(kept)} });
   }
   // Only detached nodes remain. Never recursively delete a subtree that
   // now includes live children moved to the retained parent.
@@ -762,7 +829,7 @@ export function placingRoots(graph, jobs) {
   for (const node of graph.nodes.values()) {
     if (node.type!=='INSTANCE' || !drawn.has(node.componentId)) continue;
     let root = node;
-    while (graph.getNode(root.parentId) && graph.getNode(root.parentId).type!=='CANVAS') root = graph.getNode(root.parentId);
+    while (graph.getNode(root.parentId) && !onBoard(graph,root)) root = graph.getNode(root.parentId);
     if (!drawn.has(root.id) && !roots.has(root.id)) roots.set(root.id,snapshots(graph,root));
   }
   return roots;
@@ -798,7 +865,7 @@ export function checkedRoots(graph, jobs = []) {
     if (known) roots.set(root.id,hash.digest('hex'));
   }
   for (const node of graph.nodes.values()) {
-    if (graph.getNode(node.parentId)?.type!=='CANVAS') continue;
+    if (!onBoard(graph,node)) continue;
     if (node.type==='COMPONENT') proof(node);
     if (node.type==='FRAME') frames.push(node);
   }

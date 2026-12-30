@@ -22,6 +22,7 @@ await writeFile(checkout, original)
 
 const reads = []
 const writes = []
+let committed = false
 async function design(request, response, address) {
   if (address.searchParams.get('lgtm_frame') !== secret) {
     response.writeHead(404).end()
@@ -32,6 +33,7 @@ async function design(request, response, address) {
     response.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Lgtm-Design-File': '1',
+      ...(committed ? { 'Lgtm-Design-Read-Only': '1' } : {}),
       ETag: tag(original)
     }).end(original)
     return
@@ -101,11 +103,12 @@ try {
     )
   }), 'http')
   browser = await chromium.launch()
-  const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
-  await page.context().addCookies([{ name: 'test_cookie', value: 'must-not-send', url: frame.origin }])
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
+  const page = await context.newPage()
+  await context.addCookies([{ name: 'test_cookie', value: 'must-not-send', url: frame.origin }])
   // Every request of the page and its frame must stay on the two origins of the stack. A request
   // anywhere else is refused here and listed, so that the smoke fails on it.
-  await page.context().route('**/*', (route) => {
+  await context.route('**/*', (route) => {
     const address = new URL(route.request().url())
     if ([website.origin, frame.origin].includes(address.origin)) return route.continue()
     outside.push(address.origin + address.pathname)
@@ -151,8 +154,17 @@ try {
   await save(412)
   await expect(editor.getByText('The file changed since you opened it.', { exact: true })).toBeVisible()
   assert.deepEqual(await readFile(checkout), original)
+  // A kept revision should explain how to keep edits before the first Save.
+  committed = true
+  const preview = await context.newPage()
+  await preview.goto(website.origin)
+  const notice = preview.frameLocator('iframe[title="Design editor"]').getByText(
+    'This revision is read-only. Use Save As to keep your edits in a copy.', { exact: true })
+  await expect(notice.first()).toBeVisible({ timeout: 60_000 })
+  assert.equal(writes.length, 3)
+  await preview.close()
   assert.deepEqual(outside, [], 'The editor made requests outside the stack.')
-  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, showed the stale save refusal, and made no request outside the stack.\n')
+  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, showed the stale save refusal and the read-only notice, and made no request outside the stack.\n')
 } finally {
   if (outside.length > 0) console.error('Requests outside the stack:', [...new Set(outside)].join(' '))
   await browser?.close()

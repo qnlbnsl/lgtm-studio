@@ -299,7 +299,7 @@ services:
       dockerfile: ../../deploy/editor.Dockerfile
       target: runtime
       additional_contexts:
-        openpencil: https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf
+        openpencil: https://github.com/open-pencil/open-pencil.git#67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294
         integration: ./editor
         openpencil_adapter: ./openpencil-tools
     image: lgtm-editor:${LGTM_IMAGE_TAG:-local}

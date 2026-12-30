@@ -44,10 +44,10 @@ replace('src/views/WorkspaceView.vue',
   "import { localMCPAvailable, startMCPRuntime, stopMCPRuntime } from '@/app/automation/mcp/runtime'")
 replace('src/views/WorkspaceView.vue', '  await startMCPRuntime(getActiveStore)\n',
   '  if (localMCPAvailable()) await startMCPRuntime(getActiveStore)\n')
-replace('src/app/automation/mcp/spawn.ts', `): Promise<AutomationHealth | null> {
+replace('src/app/automation/mcp/health.ts', `): Promise<AutomationHealth | null> {
   try {
     const headers = authToken`, `): Promise<AutomationHealth | null> {
-  if (!import.meta.env.DEV && !isTauri()) return null
+  if (!import.meta.env.DEV && !canRunHostProcesses()) return null
   try {
     const headers = authToken`)
 // Fonts come from the image only: the bundled faces and the stand-ins. Online font providers start
@@ -66,9 +66,13 @@ replace('src/app/editor/fonts/browser-fetch.ts', `const ALLOWED_WEB_FONT_HOSTS =
 
 insertAfter(files, "import { notificationMessages } from '@/app/i18n/notifications'",
   `import { designFiles, frameDesignFile } from '${binding}'`)
-replace(files, '  await openFileInNewTab(file, undefined, url.href)', `  const design = frameDesignFile(url, response, window.location.origin)
-  const tab = await openFileInNewTab(file, undefined, url.href)
-  if (design && !designFiles.has(tab.state)) designFiles.set(tab.state, design)`)
+replace(files, '  return openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })', `  const design = frameDesignFile(url, response, window.location.origin)
+  const tab = await openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })
+  if (design && !designFiles.has(tab.state)) {
+    designFiles.set(tab.state, design)
+    if (design.notice) toast.info(design.notice)
+  }
+  return tab`)
 
 insertAfter(source, "import { createDocumentChanges } from '@/app/document/io/changes'",
   `import { designFiles } from '${binding}'`)
@@ -78,9 +82,9 @@ replace(source, '    const isFig = sourceFormat', '    designFiles.delete(state)
 replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigFileAs: () => saveAndTrack(saveFigFileAs),', `    saveFigFile: () => saveAndTrack(async () => {
       const design = designFiles.get(state)
       if (!design) return saveFigFile()
-      const version = changes.capture()
+      const version = changes.revision()
       try {
-        if (!(await design.save(version, buildFigFile))) return false
+        if (!(await design.save(version, () => exportFigFile(editor.graph, figExportOptions())))) return false
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'The design file could not be saved.')
         return false
@@ -97,73 +101,8 @@ replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigF
       return saved
     }),`)
 
-// The archive writer compares each instance with its state before the first edit.
-// Notify it before the text editor mutates the override map in place, just as
-// the scene graph's recordInstanceOverride does for other edits.
-const textOverride = "    setInstanceOverride(instance.instanceOverrides, instance.id, nodeId, 'text', text)"
-replace('packages/core/src/editor/text.ts', textOverride,
-  `    ctx.graph.willChangeNode(instance)\n${textOverride}`)
-
-// The archive writer names a shape by its place in a table of bytes. It compared a layer with its
-// saved state by that place alone, so a new outline in the old one's place was not saved when the
-// layer kept its size. Both sides now name the same bytes by the same place, and other bytes by
-// another. OpenPencil's later versions do the same with one table for both.
-const patchFields = 'packages/core/src/io/formats/fig/export/patch/fields.ts'
-replace(patchFields, 'interface PathEntry {', `/**
- * Renames the shapes of records by their bytes: \`places\` holds the place of each shape so far. The
- * first \`archived\` places belong to the archive, which both sides name alike.
- */
-function nameShapesByBytes(
-  records: Iterable<NodeChange>,
-  blobs: readonly Uint8Array[],
-  archived: number,
-  places: Map<string, number>,
-  unknown: (place: number) => number
-): void {
-  const text = new TextDecoder('latin1')
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) return
-    if (Array.isArray(value)) return value.forEach(visit)
-    for (const [key, child] of Object.entries(value)) {
-      if (typeof child !== 'number') visit(child)
-      else if ((key === 'commandsBlob' || key === 'vectorNetworkBlob') && child >= archived) {
-        const bytes = text.decode(blobs[child])
-        if (!places.has(bytes)) places.set(bytes, unknown(child))
-        Reflect.set(value, key, places.get(bytes))
-      }
-    }
-  }
-  for (const record of records) visit(record)
-}
-
-interface PathEntry {`)
-replace(patchFields, `  write: RecordWriter
-): Promise<Map<string, NodeChange> | null> {`, `  write: RecordWriter,
-  places: Map<string, number>
-): Promise<Map<string, NodeChange> | null> {`)
-replace(patchFields, `  if (!records) return null
-  return new Map(`, `  if (!records) return null
-  nameShapesByBytes(records, setup.blobs, info.blobCount, places, (place) => -1 - place)
-  return new Map(`)
-replace(patchFields, `  written: readonly NodeChange[],
-  write: RecordWriter
-)`, `  written: readonly NodeChange[],
-  write: RecordWriter,
-  blobs: readonly Uint8Array[]
-)`)
-replace(patchFields, `  const baseline =
-    guids.size > 0 ? await baselineRecords(source, runtime, info, recordOwners, guids, write) : null`, `  const places = new Map<string, number>()
-  nameShapesByBytes(written, blobs, info.blobCount, places, (place) => place)
-  const baseline =
-    guids.size > 0
-      ? await baselineRecords(source, runtime, info, recordOwners, guids, write, places)
-      : null`)
-replace('packages/core/src/io/formats/fig/export/patch/index.ts', `    records,
-    baselineWriter(info)
-  )`, `    records,
-    baselineWriter(info),
-    setup.blobs
-  )`)
+// OpenPencil 0.19 clones text overrides before updating the instance and compares both
+// export passes with one FigBlobTable, replacing the two former archive patches.
 
 // Skia rounds the height of a line of text to a whole pixel. The archive kept the rounded height,
 // and the reader takes a first line below the text's line height for the real one, so each save
@@ -192,6 +131,11 @@ replace('packages/scene-graph/src/index.ts', "export { generateId, setIdSession 
 // Both checkpoint restorers put back the map and node properties directly.
 const scene = 'packages/scene-graph/src'
 const graph = `${scene}/graph.ts`
+// A restored checkpoint can share one cloned, unfrozen empty list between childIds
+// and styleRuns. Always allocate the first child's list before later appends mutate it.
+replace(graph, "import { CONTAINER_TYPES, createDefaultNode, isSharedEmpty } from './node-defaults'",
+  "import { CONTAINER_TYPES, createDefaultNode } from './node-defaults'")
+replace(graph, 'if (isSharedEmpty(parent.childIds))', 'if (parent.childIds.length === 0)')
 insertAfter(graph, '  nodes = new Map<string, SceneNode>()', '  prototypeOwners: Map<string, string> | undefined')
 replace(graph, '    this.nodes.set(node.id, node)',
   `    if (node.source.id || this.nodes.get(node.id)?.source.id) this.prototypeOwners = undefined
@@ -204,33 +148,40 @@ for (const anchor of [
   '    restoreObjects(graph.nodes, snapshot.nodes, nodeRefs)',
   '    const { removed, readded } = restoreNodeMap()'
 ]) insertAfter(`${scene}/checkpoint.ts`, anchor, '    graph.prototypeOwners = undefined')
-insertAfter('packages/fig/src/document/load-transaction.ts', '      state.sources = sources',
+insertAfter('packages/fig/src/document/load-transaction.ts', '      for (const recorder of recorders) recorder.undo()',
   '      graph.prototypeOwners = undefined')
 
 // Retain the record identity and actions of components, instance roots and owned slot content.
 // A generated instance child only draws its component layer. It cannot own that layer's GUID.
 const materialize = 'packages/fig/src/instance-overrides/materialize-instance.ts'
-replace(materialize, '  const create = (current: InstanceOccurrence, parent: string, owner?: SceneNode): SceneNode => {',
-  '  const create = (current: InstanceOccurrence, parent: string, owner?: SceneNode, hasRecord = true): SceneNode => {')
 replace(materialize, '    const metadata = occurrenceMetadata(current, converted)',
   `    const metadata = occurrenceMetadata(current, converted)
-    if (hasRecord) {
+    if (!container || inContent) {
       metadata.id = current.sourceId
       const record: Record<string, unknown> = current.properties
       for (const field of ['prototypeInteractions', 'prototypeStartingPoint']) {
-        if (record[field] !== undefined) metadata.fig.rawNodeFields[field] = structuredClone(record[field])
+        if (record[field] !== undefined) {
+          metadata.fig.rawNodeFields = { ...metadata.fig.rawNodeFields, [field]: structuredClone(record[field]) }
+        }
       }
     }`)
-replace(materialize, "      (child) => create(child, node.id, node.type === 'INSTANCE' ? node : owner).id",
-  `      (child) => create(
-        child, node.id, node.type === 'INSTANCE' ? node : owner,
-        !!current.slotContentId || (hasRecord && node.type !== 'INSTANCE')
-      ).id`)
+
+// A nested instance can write its assigned slot through both the property and its
+// override. Both assignments refer to the same records, which must be emitted once.
+const slots = 'packages/fig/src/node-change/export/slots.ts'
+insertAfter(slots, "import type { KiwiNodeChange, SceneNodeToKiwiContext } from './context'",
+  'const writtenSlots = new WeakMap<KiwiNodeChange[], Map<string, GUID>>()')
+insertAfter(slots, '  if (!sink || !frame) return null',
+  `  let written = writtenSlots.get(sink)
+  if (!written) writtenSlots.set(sink, written = new Map<string, GUID>())
+  const prior = written.get(frame.id)
+  if (prior) return { defID, varValue: slotContentValue(prior) }`)
+insertAfter(slots, '  markSlotContent(root)', '  written.set(frame.id, root.guid)')
 
 // Collect every cloned subtree before resolving links across selected roots. Other references
 // keep the editor's per-tree semantics, including duplication of a component as an instance.
 const copied = `${scene}/transfer/copied.ts`
-insertAfter(copied, "import { remapInstanceOverrideState } from '../instances/overrides'",
+insertAfter(copied, "import type { SceneGraph } from '../graph'",
   "import { remapCopiedPrototypeLinks } from '../prototype'")
 insertAfter(copied, '  followTextLinks?: boolean', '  prototypeIds?: Map<string, string>')
 replace(copied,
@@ -243,14 +194,14 @@ replace(copied,
 }`)
 replace(graph, `    overrides: Partial<SceneNode> = {}
   ): SceneNode | null {
-    const ids = new Map<string, string>()`, `    overrides: Partial<SceneNode> = {},
+    const source = this.nodes.get(sourceId)`, `    overrides: Partial<SceneNode> = {},
     prototypeIds?: Map<string, string>
   ): SceneNode | null {
-    const ids = new Map<string, string>()`)
+    const source = this.nodes.get(sourceId)`)
 replace(graph, '    remapCopiedReferences(this, ids)', '    remapCopiedReferences(this, ids, { prototypeIds })')
 
 const clipboard = `${core}/editor/clipboard.ts`
-insertAfter(clipboard, "import { uniq } from 'es-toolkit'",
+insertAfter(clipboard, "import { isEqual, uniq } from 'es-toolkit'",
   "import { remapCopiedPrototypeLinks } from '@open-pencil/scene-graph'")
 replace(clipboard, '  position: Vector\n): SceneNode | null {',
   '  position: Vector,\n  prototypeIds?: Map<string, string>\n): SceneNode | null {')
@@ -265,34 +216,28 @@ replace(clipboard, '  return ctx.graph.cloneTree(node.id, parentId, { name: node
 insertAfter(clipboard, '    const newRootIds: string[] = []', '    const prototypeIds = new Map<string, string>()')
 replace(clipboard, '      const clone = duplicateNode(ctx, node, parentId, position)',
   '      const clone = duplicateNode(ctx, node, parentId, position, prototypeIds)')
-replace(clipboard, '      const subtree = snapshotSubtree(ctx.graph, clone.id)',
-  `      prototypeIds.set(node.id, clone.id)
+replace(clipboard, `      newRootIds.push(clone.id)
+    }`, `      newRootIds.push(clone.id)
+      prototypeIds.set(node.id, clone.id)
     }
-    remapCopiedPrototypeLinks(ctx.graph, prototypeIds)
-    for (const rootId of newRootIds) {
-      const subtree = snapshotSubtree(ctx.graph, rootId)`)
+    remapCopiedPrototypeLinks(ctx.graph, prototypeIds)`)
 
 // Both clipboard formats start with references resolved against the live document.
 const snapshot = `${core}/editor/clipboard/snapshot.ts`
 insertAfter(snapshot, "import { copyImages } from '@open-pencil/scene-graph/images'",
   "import { capturePrototypeLinks } from '@open-pencil/scene-graph'")
-replace(snapshot, '    return { ...structuredClone(node), children: graph.getChildren(node.id).map(capture) }',
-  `    const copy = structuredClone(node)
-    copies.push(copy)
-    return Object.assign(copy, { children: graph.getChildren(node.id).map(capture) })`)
+replace(snapshot, '    return tree', '    copies.push(tree)\n    return tree')
 insertAfter(snapshot, '  const capturedNodes: SceneNode[] = []', '  const copies: SceneNode[] = []')
 insertAfter(snapshot, '  for (const node of nodes) visitReferences(node)', '  capturePrototypeLinks(graph, copies)')
-replace(clipboard, `      const node = ctx.graph.createNode(source.type, parentId, {
-        ...structuredClone(rest),
-        childIds: []`,
+replace(clipboard, `      ctx.graph.createNodeWithId(id, source.type, parentId, {
+        ...structuredClone(rest),`,
   `      const props = structuredClone(rest)
       props.source.id = null
       props.source.orderKey = null
-      const node = ctx.graph.createNode(source.type, parentId, {
-        ...props,
-        childIds: []`)
-replace(clipboard, '    if (dependencyRootIds.length > 0) {',
-  '    remapCopiedPrototypeLinks(ctx.graph, copiedIds, true)\n    if (dependencyRootIds.length > 0) {')
+      ctx.graph.createNodeWithId(id, source.type, parentId, {
+        ...props,`)
+replace(clipboard, '      keepPastedBoundPaints(ctx.graph, copiedIds, applied)',
+  '      remapCopiedPrototypeLinks(ctx.graph, copiedIds, true)\n      keepPastedBoundPaints(ctx.graph, copiedIds, applied)')
 
 const transfer = `${scene}/transfer/plan.ts`
 insertAfter(transfer, "import { prepareNodeTransfer } from './nodes'",
@@ -301,9 +246,17 @@ replace(transfer, `    nodes: ordered.map((node) => ({
       id: mapped(node.id),
       type: node.type,
       parentId: destinationParent(node),
-      props: withStyleId(node, prepareNodeTransfer(node, references), styles)
+      props: withStyleId(
+        node,
+        prepareNodeTransfer(node, references, { releaseUncarriedVariables: true }),
+        styles
+      )
     })),`, `    nodes: ordered.map((node) => {
-      const props = withStyleId(node, prepareNodeTransfer(node, references), styles)
+      const props = withStyleId(
+        node,
+        prepareNodeTransfer(node, references, { releaseUncarriedVariables: true }),
+        styles
+      )
       transferPrototypeLinks(source, target, node, props, nodes)
       return { id: mapped(node.id), type: node.type, parentId: destinationParent(node), props }
     }),`)
@@ -335,8 +288,8 @@ replace(overlayPass,
 const exportNode = 'packages/fig/src/node-change/export/node.ts'
 replace(exportNode, "import { generatedFrameRecord, writesGeneratedFrame } from './generated'",
   "import { generatedFrameRecord, writesGeneratedFrame } from './generated'\nimport { remapPrototypeInteractions } from './prototype'")
-replace(exportNode, '  applyRawFigmaNodeFields(context, node, nc)\n  applyVariableModes(context, node, nc)\n',
-  '  applyRawFigmaNodeFields(context, node, nc)\n  remapPrototypeInteractions(context, node, nc, localIdCounter)\n  applyVariableModes(context, node, nc)\n')
+insertAfter(exportNode, '  applySavedFields(context, node, nc, saved, localIdCounter)',
+  '  remapPrototypeInteractions(context, node, nc, localIdCounter)')
 
 // A frame's flow starting point is kept with the layer's other raw fields, as its links are.
 replace('packages/fig/src/node-change/convert.ts', "  'prototypeInteractions',\n",

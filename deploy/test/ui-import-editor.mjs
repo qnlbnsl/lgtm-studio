@@ -6,6 +6,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { readFigFile } from '@open-pencil/core/io/formats/fig'
 import { TextEditor } from '@open-pencil/core/text'
 import { listPrototypeLinks } from '@open-pencil/scene-graph'
+import { getLayerOverride } from '@open-pencil/scene-graph/instances'
 import { UndoManager } from '@open-pencil/scene-graph/undo'
 
 const { mode, master, home, instance, receipt } = JSON.parse(process.env.UI_CHECK)
@@ -15,7 +16,15 @@ const save = async graph => (await new IORegistry(BUILTIN_IO_FORMATS)
 const graph = await load(await Bun.stdin.arrayBuffer())
 const layers = (g, id) => g.getChildren(id).flatMap(n => [n, ...layers(g, n.id)])
 const texts = (g, id) => layers(g, id).filter(n => n.type === 'TEXT')
+function screenPage(g) {
+  const section = g.getNode(g.getNode(home).parentId)
+  assert.equal(section.type, 'SECTION')
+  const page = g.getNode(section.parentId)
+  assert.equal(page.type, 'CANVAS')
+  return page
+}
 function inspect(g, label, hint) {
+  screenPage(g)
   const button = g.getNode(master)
   assert.equal(button.type, 'COMPONENT')
   assert.equal(g.getNode(instance).componentId, master)
@@ -25,8 +34,7 @@ function inspect(g, label, hint) {
   const placed = texts(g, instance)
   assert.deepEqual(placed.map(n => n.text), ['', hint])
   if (hint === 'Mine') {
-    const overrides = g.getNode(instance).instanceOverrides.descendants
-    assert.equal(overrides.get(placed[1].id).get('text'), hint)
+    assert.equal(getLayerOverride(g, placed[1], 'text'), hint)
   }
   assert.ok(layers(g, receipt).some(n => n.type === 'VECTOR'))
   assert.ok(layers(g, receipt).some(n => n.fills?.some(f => f.type === 'IMAGE')))
@@ -45,9 +53,9 @@ if (mode === 'initial') {
   const layer = texts(graph, instance)[1]
   const input = new TextEditor({})
   const actions = createTextActions({
-    graph, undo: new UndoManager(), state: {},
+    graph, undo: new UndoManager({ apply() { assert.fail("Unexpected undo during a text edit.") } }), state: {},
     getTextEditor: () => input, getRenderer: () => null, getRenderers: () => [],
-    requestRender() {}, runLayoutForNode() {},
+    requestRender() {}, runLayoutForNode() {}, emitEditorEvent() {},
   })
   actions.startTextEditing(layer.id)
   input.selectAll()
@@ -57,7 +65,7 @@ if (mode === 'initial') {
   const reopened = await load(await save(graph))
   inspect(reopened, '1', 'Mine')
   // A separate, unrelated save on the canvas must survive too.
-  const canvas = reopened.getNode(reopened.getNode(home).parentId)
+  const canvas = screenPage(reopened)
   reopened.updateNode(canvas.id, { name: 'Orders by the owner' })
   const data = await save(reopened)
   inspect(await load(data), '1', 'Mine')
@@ -65,5 +73,5 @@ if (mode === 'initial') {
   await new Promise((done, failed) => process.stdout.write(data, error => error ? failed(error) : done()))
 } else {
   inspect(graph, '2', 'Mine')
-  assert.equal(graph.getNode(graph.getNode(home).parentId).name, 'Orders by the owner')
+  assert.equal(screenPage(graph).name, 'Orders by the owner')
 }

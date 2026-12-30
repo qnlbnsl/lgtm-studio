@@ -3983,16 +3983,20 @@ A runner that is too old for this fetch does not get it, and the delivery waits 
 
 ## The design editor as a part of the desktop app
 
-This is a direction of the owner from 2026-12-29, and it is not approved for building.
-The OpenPencil editor becomes a small bundled part of the desktop app, and the server has no part in it.
-The runner holds the agent that changes the design file, and the agent can use OpenPencil's tools.
-The file is synchronized to the app, which shows each change.
-The app also handles the changes of a person.
-When both changed the same part, the app tells the agent what the person changed, and the agent tries again.
-The screens for a wrong or breaking change of a person, such as a deleted screen, are still to be designed.
-The deployment modes differ only in where the runner is: in personal mode it is on the same computer.
+The [live design editing proposal](specs/2026-12-29-live-design-editing.md) records the direction discussed on 2026-12-29.
+The desktop would draw the canvas locally. The runner would keep the shared document alive after the desktop closes.
+The design lead would coordinate agents through the board and ask about unresolved changes that break the design.
+The proposed trial starts with two editing agents per document.
+An optional OpenPencil helper runs on the runner with the desktop closed.
+It can serve two agent identities working in the same authorized checkout.
+The runner prepares the edit and saves it after Studio rechecks permission.
+The live desktop connection and the scheduling limit remain planned.
 
-What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the version in Studio.
+The [import layout](specs/2026-12-29-tidy-design-files.md#what-the-importer-and-the-organizer-now-do) groups screen states in named sections on area pages.
+The offline organizer exports smaller drawings and a searchable list of connections between files.
+The registered drawing remains the editable source in Studio.
+
+What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 986 commits newer than the previous Studio pin.
 
 - `@open-pencil/embed` opens a file in a framed editor and hands each save to the page around it, so a bundled editor needs no server.
 - Pages, named sections and the `arrange` tool can keep a file tidy, and an agent can use them without additions by Studio.
@@ -4000,7 +4004,7 @@ What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 
 - One file can publish its components as a library, and other files can use it.
 - The 599 components of the first import were refused as a library, because they pass its size limit.
 - The command line cannot place a library component in a file; the open editor can.
-- The size of a file decides how fast it opens: version 0.19.0 needs as long as the present one for the file of the first import.
+- The size of a file decides how fast it opens: the study reported similar read times for 0.19.0 and the previous version on the first import.
 - OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
 - OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
 - A draft proposal (number 3061) would compare and merge two versions of a design file by layer.

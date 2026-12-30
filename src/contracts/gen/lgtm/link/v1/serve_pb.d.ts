@@ -103,6 +103,13 @@ export declare type ServeOpen = Message<"lgtm.link.v1.ServeOpen"> & {
    * @generated from field: bool git_remote = 1;
    */
   gitRemote: boolean;
+
+  /**
+   * The runner can prepare an edit in OpenPencil and commit it after permission is rechecked.
+   *
+   * @generated from field: bool design_session = 2;
+   */
+  designSession: boolean;
 };
 
 /**
@@ -531,7 +538,28 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "terminalView";
   } | {
     /**
-     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 51
+     * @generated from field: lgtm.link.v1.PrepareDesign prepare_design = 51;
+     */
+    value: PrepareDesign;
+    case: "prepareDesign";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.CommitDesign commit_design = 52;
+     */
+    value: CommitDesign;
+    case: "commitDesign";
+  } | {
+    /**
+     * Release this exact proposal without touching the file. A separate call keeps
+     * a runner that lacks this operation from treating a discard as a save.
+     *
+     * @generated from field: lgtm.link.v1.CommitDesign discard_design = 53;
+     */
+    value: CommitDesign;
+    case: "discardDesign";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
      * to 59 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
@@ -877,6 +905,26 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: ReportTerminalViewResponse;
     case: "terminalView";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.PreparedDesign prepare_design = 51;
+     */
+    value: PreparedDesign;
+    case: "prepareDesign";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.WriteFileReply commit_design = 52;
+     */
+    value: WriteFileReply;
+    case: "commitDesign";
+  } | {
+    /**
+     * The proposal was discarded or already gone.
+     *
+     * @generated from field: lgtm.link.v1.EntryDone discard_design = 53;
+     */
+    value: EntryDone;
+    case: "discardDesign";
   } | {
     /**
      * The result of the Architecture call.
@@ -4121,6 +4169,128 @@ export declare type UiText = Message<"lgtm.link.v1.UiText"> & {
  * Use `create(UiTextSchema)` to create a new message.
  */
 export declare const UiTextSchema: GenMessage<UiText>;
+
+/**
+ * PrepareDesign runs one tool against a recorded drawing. It never writes the checkout.
+ * The server supplies the actor from the authenticated agent and the path from the design record.
+ *
+ * @generated from message lgtm.link.v1.PrepareDesign
+ */
+export declare type PrepareDesign = Message<"lgtm.link.v1.PrepareDesign"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string actor = 2;
+   */
+  actor: string;
+
+  /**
+   * @generated from field: string tool = 3;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: string arguments_json = 4;
+   */
+  argumentsJson: string;
+
+  /**
+   * Empty for reads. Changes require the 32-byte digest of the file the agent inspected.
+   *
+   * @generated from field: bytes base_sha256 = 5;
+   */
+  baseSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PrepareDesign.
+ * Use `create(PrepareDesignSchema)` to create a new message.
+ */
+export declare const PrepareDesignSchema: GenMessage<PrepareDesign>;
+
+/**
+ * PreparedDesign keeps the file on the runner. A read has no token or updated digest.
+ *
+ * @generated from message lgtm.link.v1.PreparedDesign
+ */
+export declare type PreparedDesign = Message<"lgtm.link.v1.PreparedDesign"> & {
+  /**
+   * @generated from field: string result_json = 1;
+   */
+  resultJson: string;
+
+  /**
+   * @generated from field: bytes base_sha256 = 2;
+   */
+  baseSha256: Uint8Array;
+
+  /**
+   * A short-lived, single-use reference to the proposed snapshot.
+   *
+   * @generated from field: string token = 3;
+   */
+  token: string;
+
+  /**
+   * @generated from field: bytes updated_sha256 = 4;
+   */
+  updatedSha256: Uint8Array;
+
+  /**
+   * A screened tool refusal of at most 1024 bytes. It accompanies only the base digest.
+   *
+   * @generated from field: string tool_error = 5;
+   */
+  toolError: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PreparedDesign.
+ * Use `create(PreparedDesignSchema)` to create a new message.
+ */
+export declare const PreparedDesignSchema: GenMessage<PreparedDesign>;
+
+/**
+ * CommitDesign is a changing call. The server rechecks authority before sending it.
+ * The runner verifies all fields against the proposal and the checkout against the base.
+ *
+ * @generated from message lgtm.link.v1.CommitDesign
+ */
+export declare type CommitDesign = Message<"lgtm.link.v1.CommitDesign"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string actor = 2;
+   */
+  actor: string;
+
+  /**
+   * @generated from field: string token = 3;
+   */
+  token: string;
+
+  /**
+   * @generated from field: bytes base_sha256 = 4;
+   */
+  baseSha256: Uint8Array;
+
+  /**
+   * @generated from field: bytes updated_sha256 = 5;
+   */
+  updatedSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CommitDesign.
+ * Use `create(CommitDesignSchema)` to create a new message.
+ */
+export declare const CommitDesignSchema: GenMessage<CommitDesign>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

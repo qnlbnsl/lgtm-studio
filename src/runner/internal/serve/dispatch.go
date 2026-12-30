@@ -35,7 +35,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 		return true
 	}
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
+	case *linkv1.MachineCall_CommitDesign, *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
 		*linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef, *linkv1.MachineCall_GitResolve,
 		*linkv1.MachineCall_GitFinishMerge, *linkv1.MachineCall_CreateEntry, *linkv1.MachineCall_MoveEntry,
 		*linkv1.MachineCall_DeleteEntry, *linkv1.MachineCall_RestoreArchived:
@@ -47,7 +47,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 // sprintA says whether the runner of sprint A answers a call's kind.
 func sprintA(machineCall *linkv1.MachineCall) bool {
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
+	case *linkv1.MachineCall_DiscardDesign, *linkv1.MachineCall_PrepareDesign, *linkv1.MachineCall_CommitDesign, *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
 		*linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStatus, *linkv1.MachineCall_GitDiff,
 		*linkv1.MachineCall_GitLog, *linkv1.MachineCall_GitShowCommit, *linkv1.MachineCall_GitStage,
 		*linkv1.MachineCall_GitDiscard, *linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef,
@@ -379,6 +379,12 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 	done := &linkv1.GitDone{}
 	entryDone := &linkv1.EntryDone{}
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_CommitDesign:
+		written, err := s.commitDesign(opened, kind.CommitDesign)
+		if err != nil {
+			return failed(err)
+		}
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_CommitDesign{CommitDesign: written}}
 	case *linkv1.MachineCall_CommitSetup:
 		x, err := opened.CommitSetup(ctx, kind.CommitSetup)
 		if err != nil {
@@ -470,6 +476,19 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	defer opened.Close()
 	ctx := c.ctx
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_DiscardDesign:
+		if _, err := s.designs.take(opened.Path, kind.DiscardDesign); err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_DiscardDesign{DiscardDesign: &linkv1.EntryDone{}}})
+	case *linkv1.MachineCall_PrepareDesign:
+		prepared, err := s.prepareDesign(ctx, opened, kind.PrepareDesign)
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_PrepareDesign{PrepareDesign: prepared}})
 	case *linkv1.MachineCall_RepositoryScan:
 		scan := opened.RepositoryScan
 		if r := kind.RepositoryScan; r.GetTriggerBranch() != "" || r.GetTriggerCommit() != "" {

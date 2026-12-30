@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
@@ -305,6 +306,20 @@ func Run(ctx context.Context, opts Options) (status int) {
 	// Only a worker that owns the chat ledger can stage a promotion.
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		serviceOptions.StageChatPromotion = agents.StageChatPromotion
+	}
+	// Accept a single installed executable, never a shell command supplied by a checkout.
+	if worker := opts.Getenv("LGTM_OPENPENCIL_WORKER"); worker != "" {
+		if !filepath.IsAbs(worker) {
+			logger.Error("runner_start_failed", "message", "LGTM_OPENPENCIL_WORKER must name an absolute executable path.")
+			return 1
+		}
+		if info, err := os.Stat(worker); err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
+			logger.Error("runner_start_failed", "message", "The OpenPencil worker executable is unavailable.")
+			return 1
+		}
+		editor := designsession.New([]string{worker})
+		defer editor.Close()
+		serviceOptions.Designs = editor
 	}
 	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }

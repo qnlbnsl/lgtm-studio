@@ -91,12 +91,13 @@ func NewHub(limits Limits) *Hub {
 
 // conn is one service stream of a machine.
 type conn struct {
-	machineID    string
-	ctx          context.Context
-	cancel       context.CancelCauseFunc
-	stream       Stream
-	linkStreamID string
-	gitRemote    bool
+	machineID     string
+	ctx           context.Context
+	cancel        context.CancelCauseFunc
+	stream        Stream
+	linkStreamID  string
+	gitRemote     bool
+	designSession bool
 	// ready closes after ServeReady went out. No call is sent on the stream before it.
 	ready chan struct{}
 
@@ -133,6 +134,12 @@ func (h *Hub) Online(machineID string) bool {
 func (h *Hub) SupportsGitRemote(machineID, linkStreamID string) bool {
 	c := h.current(machineID)
 	return c != nil && c.gitRemote && (linkStreamID == "" || linkStreamID == c.linkStreamID)
+}
+
+// SupportsDesignSession reports whether the current runner can prepare edits locally.
+func (h *Hub) SupportsDesignSession(machineID string) bool {
+	c := h.current(machineID)
+	return c != nil && c.designSession
 }
 
 func (c *conn) isReady() bool {
@@ -210,7 +217,7 @@ func (h *Hub) ServeForLink(ctx context.Context, machineID, linkStreamID string, 
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	c := &conn{machineID: machineID, ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{}),
-		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote()}
+		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote(), designSession: first.GetOpen().GetDesignSession()}
 
 	h.mu.Lock()
 	older := h.conns[machineID]
@@ -335,6 +342,9 @@ func (h *Hub) Call(ctx context.Context, machineID string, req Request) (Result, 
 	if call.GetGitRemote() != nil && !c.gitRemote {
 		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support Git remote operations."))
 	}
+	if (call.GetPrepareDesign() != nil || call.GetCommitDesign() != nil || call.GetDiscardDesign() != nil) && !c.designSession {
+		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support design sessions."))
+	}
 	if call.GetCallId() == "" {
 		id, err := store.NewID()
 		if err != nil {
@@ -401,6 +411,10 @@ func (w waiter) run(req Request) (Result, error) {
 	// checks out the whole tree before copying edits and the session.
 	if req.Call.GetStageChatPromotion() != nil {
 		limit = max(limit, PromotionReplyLimit)
+	}
+	if req.Call.GetPrepareDesign() != nil {
+		// Leave time for the runner to return its answer after a two-minute tool call.
+		limit = max(limit, 2*time.Minute+10*time.Second)
 	}
 	if exchange := req.Call.GetHttpExchange(); exchange.GetCapture() != nil || exchange.GetCompareUi() {
 		limit = max(limit, captureReplyLimit)

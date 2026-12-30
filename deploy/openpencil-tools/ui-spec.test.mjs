@@ -282,7 +282,7 @@ test('Replacing a master keeps existing screen assignments bound to the new laye
   const screen=add('home','page','FRAME','Home');
   const instance=add('copy','home','INSTANCE','Button',{
     componentId:master.id,componentPropertyAssignments:{[label.id]:''},
-    instanceOverrides:{self:new Map(),descendants:new Map()}
+    instanceOverrides:{self:new Map(),layers:new Map()}
   });
   const initial=snapshot(graph,screen);
   const fresh=add('new','page','COMPONENT','Button',{componentPropertyDefinitions:[
@@ -401,26 +401,67 @@ test('An inherited master edit is independent of instance overrides and placemen
   assert.notEqual(hash(),initial);
 });
 
-test('A new inherited layer adds a source link but only its explicit overrides change the screen',()=>{
-  const label = new Map([['sourceComponentId','master-label']]);
-  const descendants = new Map([['generated-label',label]]);
-  const instance = {id:'i',type:'INSTANCE',componentId:'button',
-    instanceOverrides:{self:new Map(),descendants}};
+test('Only nonempty overrides at the same component path count as identical edits',()=>{
+  const layers = new Map([['label',new Map()]]);
+  const instance = {id:'i',type:'INSTANCE',componentId:'button',instanceOverrides:{self:new Map(),layers}};
   const hash = ()=>snapshot({},instance);
   const original = hash();
-  const hint = new Map([['sourceComponentId','master-hint']]);
-  descendants.set('generated-hint',hint);
+  const hint = new Map();
+  layers.set('panel;hint',hint);
   assert.equal(hash(),original);
   hint.set('text','Owner label');
   const edited = hash();
   assert.notEqual(edited,original);
-  descendants.delete('generated-hint');
-  descendants.set('reopened-hint',hint);
-  assert.equal(hash(),edited);
-  hint.delete('text');
-  label.set('text','Owner label');
+  layers.delete('panel;hint');
+  layers.set('other;hint',hint);
   assert.notEqual(hash(),edited);
-  assert.equal(hint.get('sourceComponentId'),'master-hint');
+  hint.delete('text');
+  assert.equal(hash(),original);
+});
+
+test('Deleting a nested component layer drops its copies and only the matching override paths',()=>{
+  const {graph,nodes,add} = drawing();
+  const master=add('card','page','COMPONENT','Card');
+  add('old','card','INSTANCE','Button',{componentId:'button'});
+  const fresh=add('new','page','COMPONENT','Card');
+  const fields = new Map([['text','Owner label']]);
+  const layers = new Map([['old;label',fields],['retained;label',fields]]);
+  const copy=add('copy','page','INSTANCE','Card',{componentId:master.id,instanceOverrides:{self:new Map(),layers}});
+  add('Icopy;old','copy','INSTANCE','Button',{componentId:'button'});
+  graph.deleteNode=id=>nodes.delete(id);
+  const addresses={
+    parseInstanceLayerId:id=>id.startsWith('I') ? {path:id.split(';').slice(1)} : null,
+    parseOverridePathKey:key=>key.split(';')
+  };
+  replaceTree(graph,master,fresh,{},addresses);
+  assert.ok(!graph.getNode('Icopy;old'));
+  assert.deepEqual([...copy.instanceOverrides.layers],[['retained;label',fields]]);
+});
+
+test('Opening an older frame preserves its saved hash until a new 0.19 field changes',()=>{
+  const graph={getChildren:()=>[]};
+  const frame={id:'1',type:'FRAME',instanceOverrides:{self:new Map(),layers:new Map()},
+    skew:0,relativeWidth:null,relativeHeight:null,shrinksPastPadding:false,slide:null,
+    animation:null,keyframeTracks:{},timeline:null,motionPresets:[],deletedFrom:[]};
+  // Studio's 0.17 adapter hashed this frame before the new fields existed.
+  const saved='34e7243234807c399c448588cae4eb67ade26fa4d7d3a8223122323fb87b04d4';
+  assert.equal(snapshot(graph,frame),saved);
+  for (const change of [{skew:0.5},{relativeWidth:0},{keyframeTracks:{x:[]}},{deletedFrom:['card']}]) {
+    assert.ok(!snapshots(graph,{...frame,...change}).includes(saved));
+  }
+});
+
+test('A 0.17 text assignment matches after reopening until the owner edits a layer',()=>{
+  const label={id:'label',type:'TEXT',componentPropertyReferences:[{field:'TEXT',propertyId:'prop'}]};
+  const graph={getChildren:id=>id==='master' ? [label] : []};
+  const layers=new Map([['hint',new Map([['width',40]])]]);
+  const instance={id:'i',type:'INSTANCE',componentId:'master',componentPropertyAssignments:{prop:''},
+    instanceOverrides:{self:new Map(),layers}};
+  const saved='6782efeb14e521749546736b6e24ac7b462754c31e9f6a6b814e6d16a5987ae9';
+  assert.ok(snapshots(graph,instance).includes(saved));
+  assert.equal(layers.size,1);
+  layers.set('label',new Map([['text','Mine']]));
+  assert.ok(!snapshots(graph,instance).includes(saved));
 });
 
 test('A dropped note about the default direction is no edit, and another direction is one',()=>{
@@ -435,17 +476,17 @@ test('A dropped note about the default direction is no edit, and another directi
   assert.ok(!snapshots(graph,screen).includes(saved));
 });
 
-test('Reopened override maps protect edits independently of generated child IDs',()=>{
+test('Reopened override maps protect edits independently of insertion order',()=>{
   const fields = new Map([['text',''],['fills',[]]]);
+  const width = new Map([['width',100]]);
   const instance = {id:'i',type:'INSTANCE',componentId:'button',
-    instanceOverrides:{self:new Map(),descendants:new Map([['generated',fields]])}};
-  const graph = {getNode:()=>({componentId:'master-label'})};
-  const hash = ()=>snapshot(graph,instance);
+    instanceOverrides:{self:new Map(),layers:new Map([['title',fields],['button',width]])}};
+  const hash = ()=>snapshot({},instance);
   const original = hash();
   fields.set('text','Owner label');
   assert.notEqual(hash(),original);
   fields.set('text','');
-  instance.instanceOverrides.descendants = new Map([['reopened',fields]]);
+  instance.instanceOverrides.layers = new Map([['button',width],['title',fields]]);
   assert.equal(hash(),original);
   fields.set('fills',[{color:'red'}]);
   assert.notEqual(hash(),original);
@@ -549,7 +590,7 @@ test('A gradient on the component itself keeps its name and requires a complete 
   const draw = gradient => renderSpec({...job,Capture:{script:{},spec:{...frame,gradients:[gradient]}}},new Map());
   const {root,jsx} = draw(paint);
   assert.deepEqual(root.gradients,[paint]);
-  assert.equal(root.name,'button [1234]');
+  assert.equal(root.name,'button');
   assert.match(jsx,/^<Component /);
   assert.throws(()=>draw({color:'#2255bb'}),/background gradient/);
   assert.throws(()=>draw({...paint,points:[[0,0],[1],[2,3]]}),/gradient that cannot be drawn/);
@@ -558,4 +599,36 @@ test('A gradient on the component itself keeps its name and requires a complete 
     spec:{...frame,children:[{...frame,t:'instance',of:'k',...fields}]}}},button);
   assert.throws(()=>placed({gradients:[{...paint,points:[]}]}),/gradient that cannot be drawn/);
   assert.throws(()=>placed({boxes:[{...frame,gradients:[{...paint,stops:[]}]}]}),/gradient that cannot be drawn/);
+});
+
+test('Grouping keeps all three edit guards through inherited tags and implicit text direction',async()=>{
+  const {originalPlacement,rememberPlacement}=await import('./ui-layout.mjs');
+  const root={id:'screen',type:'FRAME',name:'Screen · busy [abcdef123457]',parentId:'page',x:0,y:0,pluginData:[]};
+  const text={id:'text',type:'TEXT',text:'Original',pluginData:[]};
+  const note={pluginId:'open-pencil',key:'layoutDirection',value:'AUTO'};
+  const instance={id:'copy',type:'INSTANCE',name:'Card',pluginData:[note],
+    instanceOverrides:{self:new Map(),layers:new Map()}};
+  const graph={
+    getChildren:id=>id===root.id ? [text,instance] : [],
+    updateNode:(id,props)=>{assert.equal(id,root.id); Object.assign(root,props);},
+  };
+  const old=snapshots(graph,root);
+  const placement=originalPlacement(graph,root);
+  Object.assign(root,{name:'Busy',parentId:'section',x:80,y:80,
+    pluginData:[{pluginId:'lgtm-studio',key:'item',value:'abcdef123457'}]});
+  rememberPlacement(graph,root,placement);
+  text.pluginData=[{pluginId:'open-pencil',key:'textDirection',value:'AUTO'}];
+  instance.pluginData.push({pluginId:'lgtm-studio',key:'item',value:'123456abcdef'},
+    {pluginId:'lgtm-studio',key:'organized',value:'from master'});
+  instance.instanceOverrides.self.set('name','Card');
+  assert.deepEqual(snapshots(graph,root).slice(3),old);
+  const edited=()=>assert.ok(!snapshots(graph,root).some(value=>old.includes(value)));
+  text.pluginData[0].value='RTL';
+  edited();
+  text.pluginData[0].value='AUTO';
+  text.text='Changed';
+  edited();
+  text.text='Original';
+  instance.instanceOverrides.self.set('name','Owner title');
+  edited();
 });

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -33,6 +34,66 @@ func TestSQLiteImportOpenPencil(t *testing.T) {
 	t.Parallel()
 	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
 	checkImportOpenPencil(t, db)
+}
+
+func TestSQLiteKeptOpenPencil(t *testing.T) {
+	t.Parallel()
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
+	head := strings.Repeat("a", 40)
+	data := []byte("kept drawing")
+	digest := sha256.Sum256(data)
+	adapter := &importPencilMachine{guardedDesignMachine: guardedDesignMachine{t: t, data: data}}
+	reads := 0
+	runner := designRunner(func(ctx context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+		read := r.Call.GetReadFile()
+		if machine != "machine" || r.Call.CheckoutPath != "/main" || read.GetPath() != "main.fig" || read.GetCommit() != head {
+			t.Fatalf("Kept drawing accessed a working file: %v", r.Call)
+		}
+		reads++
+		return machinecalls.Result{Data: data, Reply: &link.CallReply{Result: &link.CallReply_ReadFile{ReadFile: &link.FileInfo{Size: uint64(len(data))}}}}, nil
+	})
+	s := New(Options{Machines: runner, EditorTransport: adapter, EditorToolsURL: "http://editor"})
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if err := setupUIImport(ctx, tx, head); err != nil {
+			return err
+		}
+		c := caller{target: target{repositoryID: "repo"}, place: place{machine: "machine", agent: "lead", checkout: "/main"}, kind: "repository", mainCheckout: true}
+		saved, err := saveDesign(ctx, tx, c, &link.RecordDesignRequest{Commit: head, File: "main.fig"}, digest[:], false)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES ('folder','repo','machine','/main');
+UPDATE agents SET permission_level=3 WHERE id='lead'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO verified_import_results(repository_id,project_id,commit_id,applied) VALUES ('repo','import',$1,true)`, head); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,setup_design) VALUES('repo','folder','ready',$1)`, saved.Revision); err != nil {
+			return err
+		}
+		call := func(tool, base string) *link.CallToolResponse {
+			t.Helper()
+			reply, err := fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) {
+				return s.callOpenPencil(ctx, tx, designWork{c: c, role: "lead"}, tool, &link.OpenPencilRequest{Operation: "call", Tool: tool, BaseSha256: base})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply
+		}
+		base := hex.EncodeToString(digest[:])
+		if got := call("list_pages", "").GetOpenpencil(); got.GetSha256() != base || got.GetSaved() || reads != 1 {
+			t.Fatal("Expected a committed read", got)
+		}
+		if got := call("create_page", base); !strings.Contains(got.GetRefusal().GetSentence(), "read-only") || reads != 1 {
+			t.Fatal("Allowed a working edit of a kept drawing", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 type importPencilMachine struct {
@@ -237,6 +298,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=true"); err != nil {
 			return err
 		}
+		checkRunnerDesign(t, ctx, tx, s, machine, call, base)
 		edit := call("team", base)
 		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {
 			t.Fatal("Edit failed", edit)

@@ -321,6 +321,7 @@ message lgtm.link.v1.ServeRequest
   6 terminal_context lgtm.link.v1.TerminalContextReport oneof=up
 message lgtm.link.v1.ServeOpen
   1 git_remote bool
+  2 design_session bool
 message lgtm.link.v1.ServeResponse
   1 ready lgtm.link.v1.ServeReady oneof=down
   2 call lgtm.link.v1.MachineCall oneof=down
@@ -372,6 +373,9 @@ message lgtm.link.v1.MachineCall
   48 commit_setup lgtm.link.v1.CommitSetup oneof=kind
   49 terminal_image lgtm.link.v1.TerminalImage oneof=kind
   50 terminal_view lgtm.link.v1.TerminalView oneof=kind
+  51 prepare_design lgtm.link.v1.PrepareDesign oneof=kind
+  52 commit_design lgtm.link.v1.CommitDesign oneof=kind
+  53 discard_design lgtm.link.v1.CommitDesign oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   reserved 34-34
   reserved stat_map
@@ -417,6 +421,9 @@ message lgtm.link.v1.CallReply
   48 commit_setup lgtm.link.v1.GitCommitReply oneof=result
   49 terminal_image lgtm.link.v1.TerminalImageReply oneof=result
   50 terminal_view lgtm.v1.ReportTerminalViewResponse oneof=result
+  51 prepare_design lgtm.link.v1.PreparedDesign oneof=result
+  52 commit_design lgtm.link.v1.WriteFileReply oneof=result
+  53 discard_design lgtm.link.v1.EntryDone oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   reserved 34-34
   reserved stat_map
@@ -1215,3 +1222,21 @@ message lgtm.link.v1.DecideStepRequest
   2 reason string
 message lgtm.link.v1.DecideStepResult
   1 step_id string
+message lgtm.link.v1.PrepareDesign
+  1 path string
+  2 actor string
+  3 tool string
+  4 arguments_json string
+  5 base_sha256 bytes
+message lgtm.link.v1.PreparedDesign
+  1 result_json string
+  2 base_sha256 bytes
+  3 token string
+  4 updated_sha256 bytes
+  5 tool_error string
+message lgtm.link.v1.CommitDesign
+  1 path string
+  2 actor string
+  3 token string
+  4 base_sha256 bytes
+  5 updated_sha256 bytes

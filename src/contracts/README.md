@@ -537,6 +537,16 @@ The server saves each screen’s entire list together and returns the source and
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
 
+On 2026-12-29, an amendment to link revision 9 added the optional design session capability in every deployment mode.
+A runner with the Agents role and an installed OpenPencil helper sets field 2 of `ServeOpen`.
+Call 51 prepares a tool result against the current drawing and keeps any proposed edit on the runner.
+A refused tool returns its screened explanation without a proposal.
+The server rechecks permission, checkout and revision before sending changing call 52.
+The runner checks the actor, path, base and proposed digests before saving and records the reply for a retry.
+When the server abandons a proposal before saving, call 53 releases it using the same identity checks.
+The runner also expires unanswered proposals if either side disconnects.
+A runner without the capability continues using the existing editor service.
+
 ### Stalls, waits and pauses
 
 On 2026-12-29, an amendment to link revision 9 added two tool calls for the leads.

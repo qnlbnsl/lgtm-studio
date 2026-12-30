@@ -18,7 +18,7 @@ type designWork struct {
 type designStepResult[K comparable, T any] struct {
 	scope designWork
 	key   K
-	value T
+	value *T
 	err   error
 }
 
@@ -32,10 +32,16 @@ func (s *Service) designContext(ctx context.Context, work designWork) (context.C
 }
 
 func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work designWork, step string, key K, run func(context.Context) (T, error), lockFile string) (*T, error) {
+	return outsideDesignWithCleanup(ctx, s, work, step, key, run, lockFile, nil)
+}
+
+// Cleanup sees the same result as the permission recheck, even if that pass
+// refuses the request or the client leaves before it runs.
+func outsideDesignWithCleanup[K comparable, T any](ctx context.Context, s *Service, work designWork, step string, key K, run func(context.Context) (T, error), lockFile string, cleanup func(*T)) (*T, error) {
 	answer, err := link.ToolStep(ctx, step, func(ctx context.Context) (designStepResult[K, T], func()) {
 		ctx, cancel := s.designContext(ctx, work)
 		defer cancel()
-		a := designStepResult[K, T]{scope: work, key: key}
+		a := designStepResult[K, T]{scope: work, key: key, value: new(T)}
 		var release func()
 		if lockFile != "" {
 			release, a.err = s.lockUI(ctx, &uiJob{owner: work.c.place, Path: lockFile})
@@ -46,7 +52,7 @@ func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work de
 				return a, nil
 			}
 		}
-		a.value, a.err = run(ctx)
+		*a.value, a.err = run(ctx)
 		// Wait for any owner upload before Link rechecks CanSaveDrawing.
 		// Nothing queues between that decision and the guarded write.
 		if lockFile != "" && a.err == nil {
@@ -60,6 +66,15 @@ func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work de
 		if ctx.Err() != nil {
 			a.err = context.Cause(ctx)
 		}
+		if cleanup != nil {
+			leave := release
+			release = func() {
+				if leave != nil {
+					leave()
+				}
+				cleanup(a.value)
+			}
+		}
 		return a, release
 	})
 	if err != nil || answer == nil {
@@ -71,5 +86,5 @@ func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work de
 	if lockFile != "" && errors.Is(answer.err, context.DeadlineExceeded) {
 		return nil, errors.New("The edit timed out before Studio could save the drawing. Wait for any running drawing job to finish, then try again.")
 	}
-	return &answer.value, answer.err
+	return answer.value, answer.err
 }

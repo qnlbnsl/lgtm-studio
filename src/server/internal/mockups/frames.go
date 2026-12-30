@@ -343,6 +343,16 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Committed revisions have no writable checkout. Tell the editor
+		// before the owner edits and reject saves without reading the body.
+		if file.writer.checkout == "" {
+			w.Header().Set("Lgtm-Design-Read-Only", "1")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
 			data, err := s.readEditorFile(r.Context(), file)
@@ -475,6 +485,11 @@ func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, ba
 		}}},
 		Upload: content,
 	})
+	expected := sha256.Sum256(content)
+	return designSaveResult(result, err, result.Reply.GetWriteFile().GetSha256(), expected[:])
+}
+
+func designSaveResult(result machinecalls.Result, err error, digest, expected []byte) ([]byte, int) {
 	if err != nil {
 		return nil, http.StatusBadGateway
 	}
@@ -484,9 +499,7 @@ func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, ba
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
 		return nil, http.StatusForbidden
 	}
-	digest := result.Reply.GetWriteFile().GetSha256()
-	expected := sha256.Sum256(content)
-	if result.EndError != nil || !bytes.Equal(digest, expected[:]) {
+	if result.EndError != nil || len(digest) != sha256.Size || !bytes.Equal(digest, expected) {
 		return nil, http.StatusBadGateway
 	}
 	return digest, http.StatusNoContent

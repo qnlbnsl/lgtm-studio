@@ -10,8 +10,9 @@ import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@o
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
-import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
+import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
 import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -65,7 +66,7 @@ async function prepareCheck(graph,job) {
   const ignored = {...job.Deferred,...job.Retired};
   const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
     !(Object.hasOwn(ignored,l.nodeId) && (!l.destinationId || ignored[l.nodeId]===l.destinationId)));
-  const interaction = root.name === job.Name + ' [' + job.Key.slice(0,12) + ']' &&
+  const interaction = matchesImport(root,job.Key) &&
     links.length === Object.keys(job.Links).length && links.every(l => !!l.destinationId && job.Links[l.nodeId]===l.destinationId);
   const copy = job.Kind==='component' && root.type === 'COMPONENT' && graph.createInstance(root.id,root.parentId);
 
@@ -102,7 +103,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     let x = box.x;
     if (box.hidden) {
       graph.updateNode(node.id,{ visible:false });
-      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,'visible',false);
+      setLayerOverride(graph,node,'visible',false);
       continue;
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
@@ -142,7 +143,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     }
     graph.updateNode(node.id,{x,y:box.y,...fields});
     for (const [field,value] of Object.entries(fields)) {
-      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,field,value);
+      setLayerOverride(graph,node,field,value);
     }
   }
   graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
@@ -199,7 +200,7 @@ function flowEdits(graph,root,job) {
     seen.add(source);
     // NAVIGATE requires a top-level frame. Refuse it before changing any links.
     const destination = job.Targets?.[flow.destination_key], target = graph.getNode(destination);
-    if (!flow.remove && (target?.type!=='FRAME' || graph.getNode(target.parentId)?.type!=='CANVAS')) {
+    if (!flow.remove && (target?.type!=='FRAME' || !onBoard(graph,target))) {
       throw new TreeProblem('Name a destination_key for a captured screen in this drawing.');
     }
     return {source,destination,remove:flow.remove};
@@ -253,7 +254,7 @@ async function edit(graph,job,begin) {
     // even when a person's layer elsewhere has the same image marker.
     const fresh = graph.getNode(result.id);
     if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
-        fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
+        fresh.name!==importName(job)) throw Error('Missing new frame.');
     const labels = [], copies = [], markers = new Map(), scaledWidths = new Map();
     function collect(n,placed,s) {
       // A component inside a placed one has no measurements of its own.
@@ -311,10 +312,10 @@ async function edit(graph,job,begin) {
       if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
     }
     const old = graph.getNode(id);
-    const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);
-    const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);
-    graph.updateNode(fresh.id,{x:old?.x ?? right,y:old?.y ?? 0});
+    const placed = importKey(old) && matchesImport(old,job.Key);
+    const previous = placed && {x:old.x,y:old.y,width:old.width,height:old.height};
     if (old) {
+      graph.updateNode(fresh.id,{x:old.x,y:old.y});
       const onPage = new Set(instances(graph,old,job.Masters).map(p=>p.node_id));
       const linked = [];
       if (Object.keys(retained).length || job.Retired || missingDestinations.length) {
@@ -332,7 +333,7 @@ async function edit(graph,job,begin) {
       for (const id of [...Object.keys(job.Retired ?? {}),...missingDestinations]) {
         if (onPage.has(id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
       }
-      replaceTree(graph,old,fresh,retained);
+      replaceTree(graph,old,fresh,retained,{ parseInstanceLayerId, parseOverridePathKey });
       // replaceTree may reuse an ID for a renamed sibling. Never silently
       // transfer its click. Refuse the save while the old link can be removed.
       if (linked.length) {
@@ -357,6 +358,11 @@ async function edit(graph,job,begin) {
       }
     }
     else id = fresh.id;
+    try { placeImport(graph,graph.getNode(id),job,{retained:placed,previous}); }
+    catch (error) {
+      if (error instanceof LayoutProblem) throw new TreeProblem(error.message);
+      throw error;
+    }
   }
   return { id,recreated,missingDestinations };
 }

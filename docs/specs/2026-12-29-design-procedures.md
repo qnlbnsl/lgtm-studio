@@ -4,7 +4,7 @@ This document was written on 2026-12-29.
 It describes how people and agents must be able to work with a design after the refactor of OpenPencil in Studio.
 It does not say how the refactor is built.
 [The document about tidy design files](2026-12-29-tidy-design-files.md) covers the form of the files.
-The proposal for live editing covers the technical build.
+The [proposal for live editing](2026-12-29-live-design-editing.md) covers the technical build.
 
 A step in this document is a requirement for the refactor, unless the text calls it open.
 The section "What is decided and what is open" says which requirements rest on a decision of the owner.
@@ -43,7 +43,8 @@ Every requirement that this section does not name is a proposal of this document
 
 **It is done** when every agreed screen, state and component is in the files, every path works, and a person finds a screen by its name.
 
-**Today** steps 1 to 5 and step 7 work, and step 6 does not exist.
+**Today** the importer groups the drawings and the leads have instructions for step 6.
+A separate automatic check before review remains open.
 The first import put everything in one row of one file, which is issue 2829.
 
 ## Procedure 2: A person opens a design

@@ -76,6 +76,15 @@ type uiDeclaration struct {
 	problem string
 }
 
+// A component follows its file and symbol. A route follows its product even
+// when the source file that defines it moves.
+func uiIdentity(cell, source, name, route string) string {
+	if route != "" {
+		return "\x00" + cell + "\x00" + route
+	}
+	return source + "\x00" + name
+}
+
 func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) uiDeclaration {
 	selected := false
 	for _, cell := range extras.GetCells() {
@@ -92,12 +101,7 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 		return len(s) > 0 && len(s) <= 160 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
 	}
 	add := func(source, name, route string, states []string) bool {
-		// File and symbol identify a component across scans. Two independent
-		// products may both serve "/" so screen routes are relative to a cell.
-		identity := source + "\x00" + name
-		if route != "" {
-			identity = "\x00" + req.Cell + "\x00" + route
-		}
+		identity := uiIdentity(req.Cell, source, name, route)
 		if seen[identity] {
 			return false
 		}

@@ -33,7 +33,12 @@ func TestEditorReadIdentifiesItsCommittedDesignAndVersion(t *testing.T) {
 	reply := httptest.NewRecorder()
 	handler.ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/files/example.fig", nil))
 	if reply.Code != http.StatusOK || reply.Body.String() != "Recorded design" ||
-		reply.Header().Get("Lgtm-Design-File") != "1" || reply.Header().Get("ETag") == "" {
+		reply.Header().Get("Lgtm-Design-File") != "1" || reply.Header().Get("Lgtm-Design-Read-Only") != "1" || reply.Header().Get("ETag") == "" {
 		t.Fatalf("The editor read returned %d with headers %v.", reply.Code, reply.Header())
+	}
+	reply = httptest.NewRecorder()
+	handler.ServeHTTP(reply, httptest.NewRequest(http.MethodPut, "/files/example.fig", nil))
+	if reply.Code != http.StatusMethodNotAllowed || reply.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("The committed revision accepted a write or advertised an invalid method: %d, %v", reply.Code, reply.Header())
 	}
 }

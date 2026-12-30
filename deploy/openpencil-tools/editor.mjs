@@ -1,7 +1,6 @@
-import { ALL_TOOLS } from '@open-pencil/core/tools';
+import { ALL_TOOLS, toolJSONSchema } from '@open-pencil/core/tools';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { SceneGraph } from '@open-pencil/scene-graph';
-import { toJsonSchema } from '@valibot/to-json-schema';
 import { createToolDescriptors } from './dist/tools.mjs';
 import { makePencilHandler, maxDocument, maxImport, runUIImport, runFontInspection, runPinnedTool } from './adapter.mjs';
 
@@ -9,7 +8,7 @@ const core = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 const definitions = createToolDescriptors(false).flatMap((descriptor) => {
   const tool = core.get(descriptor.name);
   if (!tool || tool.execution.mutation === 'view') return [];
-  return [{ ...descriptor, inputSchema: toJsonSchema(tool.input, { errorMode: 'ignore' }) }];
+  return [{ ...descriptor, inputSchema: toolJSONSchema(tool.input, { errorMode: 'ignore' }) }];
 });
 const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection, runUIImport);
 

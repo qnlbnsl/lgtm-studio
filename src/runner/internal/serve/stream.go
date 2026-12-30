@@ -57,6 +57,8 @@ type Screen func(text []byte) ([]byte, error)
 
 // Options configure a Server.
 type Options struct {
+	// Designs prepares edits in a local, headless editor. Nil disables the capability.
+	Designs DesignEditor
 	// StageChatPromotion copies the proven edits without releasing the source.
 	StageChatPromotion func(context.Context, string, string, string, *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError)
 	// GenerationStateDir holds private, durable governed generation receipts.
@@ -95,6 +97,7 @@ type Options struct {
 // Server answers machine calls. One Server serves every service stream of the process, so that its
 // receipts outlive a stream.
 type Server struct {
+	designs     designProposals
 	opts        Options
 	receipts    *receipts
 	gitReceipts *receipts
@@ -113,7 +116,7 @@ func New(opts Options) *Server {
 	if opts.Idle <= 0 {
 		opts.Idle = bytesIdle
 	}
-	return &Server{opts: opts, receipts: newReceipts(opts.Now), gitReceipts: newReceipts(opts.Now)}
+	return &Server{designs: newDesignProposals(), opts: opts, receipts: newReceipts(opts.Now), gitReceipts: newReceipts(opts.Now)}
 }
 
 // Serve runs one service stream until it ends or ctx ends. It opens the stream with ServeOpen and
@@ -135,7 +138,7 @@ func (s *Server) Serve(ctx context.Context, stream Stream) error {
 		_ = stream.CloseResponse()
 	}()
 	agents, _ := stream.Roles()
-	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: agents && s.opts.RemoteCredentials != nil}}}); err != nil {
+	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: agents && s.opts.RemoteCredentials != nil, DesignSession: agents && s.opts.Designs != nil}}}); err != nil {
 		return err
 	}
 	first, err := stream.Receive()
