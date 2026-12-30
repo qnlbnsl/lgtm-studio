@@ -4948,3 +4948,13 @@ The connection ends when the agent gives its process back.
 The next start of the same session has a different identifier.
 Studio should keep the site available to the same authorized browser across a release.
 See `src/server/internal/api/browser_forward.go`.
+
+## 2904. A browser or a separate preview tab still needs a reachable display port
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 while checking remote previews. State: open.
+When a proxy forwards only the secure website address, the desktop can show the running product inside the Previews page.
+A standalone browser and a separate tab still use the server's display port.
+A person on another computer may therefore see the product inside Studio and lose it after choosing “Open in a new tab”.
+Both viewers need a way to reach the product at its own origin without exposing the Studio session.
+See `src/client/ui/src/server/preview-tabs.ts` and `src/client/ui/src/screens/browser.tsx`.

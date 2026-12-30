@@ -401,10 +401,13 @@ func (x *Preview) GetImportFailure() *ImportPreviewFailure {
 // One address at which a running product can be read. `url` is a full address on a display port
 // of the server.
 type PreviewFrame struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Url       string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// The desktop can forward this path through the server's main listener when
+	// the display port is unreachable. It must give the frame its own origin.
+	RelayPath     *string `protobuf:"bytes,4,opt,name=relay_path,json=relayPath,proto3,oneof" json:"relay_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -458,6 +461,13 @@ func (x *PreviewFrame) GetExpiresAt() *timestamppb.Timestamp {
 		return x.ExpiresAt
 	}
 	return nil
+}
+
+func (x *PreviewFrame) GetRelayPath() string {
+	if x != nil && x.RelayPath != nil {
+		return *x.RelayPath
+	}
+	return ""
 }
 
 type WatchPreviewsRequest struct {
@@ -1555,12 +1565,15 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12#\n" +
 	"\rrepository_id\x18\f \x01(\tR\frepositoryId\x12D\n" +
-	"\x0eimport_failure\x18\r \x01(\v2\x1d.lgtm.v1.ImportPreviewFailureR\rimportFailure\"k\n" +
+	"\x0eimport_failure\x18\r \x01(\v2\x1d.lgtm.v1.ImportPreviewFailureR\rimportFailure\"\x9e\x01\n" +
 	"\fPreviewFrame\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x129\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"Z\n" +
+	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\"\n" +
+	"\n" +
+	"relay_path\x18\x04 \x01(\tH\x00R\trelayPath\x88\x01\x01B\r\n" +
+	"\v_relay_path\"Z\n" +
 	"\x14WatchPreviewsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
@@ -1752,6 +1765,7 @@ func file_lgtm_v1_preview_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_preview_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_v1_preview_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchPreviewsResponse_All)(nil),
 		(*WatchPreviewsResponse_Saved)(nil),

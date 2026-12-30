@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createHash, randomUUID } from 'node:crypto';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import * as tls from 'node:tls';
@@ -24,8 +25,8 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 // address in Host, Origin and Referer.
 //
 // With a root, the packaged interface answers at the website's port, and only the routes of the
-// service reach the server. A server over HTTPS gets the one port of its website: its preview frames
-// carry cookies that work from another site, so they load at their own addresses.
+// service reach the server. A secure server can also lend a frame its own local origin when
+// the display port is out of reach. Both listeners use the same verified connection pool.
 export function openLoopback(target, { root, trust } = {}) {
   const secure = target.protocol === 'https:', usualPort = secure ? 443 : 80;
   const website = Number(target.port) || usualPort;
@@ -38,6 +39,7 @@ export function openLoopback(target, { root, trust } = {}) {
   const agent = new Agent(secure ? { keepAlive: true, timeout: 30000 } : {});
   // The agent keeps a verified connection for the next call. It takes the socket from the callback only.
   if (secure) agent.createConnection = ({ port }, done) => { dial(port, done); return undefined; };
+  const relays = new Map();
   const ports = new Map(), real = new Map(), tunnels = new Set();
   let closed = false;
   const realOrigin = port => new URL(`${target.protocol}//${target.hostname}:${port}`).origin;
@@ -87,14 +89,22 @@ export function openLoopback(target, { root, trust } = {}) {
     return origin + (inside ? url.pathname.slice(folder.length) || '/' : url.pathname) + url.search + url.hash;
   }
 
-  function toServer(req, port, upgrade) {
+  function toServer(req, port, upgrade, frame) {
     const out = [];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const name = req.rawHeaders[i], lower = name.toLowerCase();
       let value = req.rawHeaders[i + 1];
-      if (!upgrade && HOP.has(lower)) continue;
+      if (lower === 'x-lgtm-frame' || (!upgrade && HOP.has(lower))) continue;
+      if (frame) {
+        if (lower === 'authorization' || lower === 'proxy-authorization' || lower === 'referer' ||
+            lower === 'forwarded' || lower.startsWith('x-forwarded-')) continue;
+        if (lower === 'cookie') {
+          value = value.split(';').filter(part => !/^\s*(?:(?:__Host-)?lgtm_(?:cross_site_)?session\s*=|lgtm_frame_)/.test(part)).join(';').trim();
+          if (!value) continue;
+        }
+      }
       if (lower === 'host') value = new URL(realOrigin(port)).host;
-      else if (lower === 'origin') value = real.get(value) ?? value;
+      else if (lower === 'origin') value = frame ? target.origin : real.get(value) ?? value;
       else if (lower === 'referer') {
         try {
           const from = new URL(value);
@@ -103,11 +113,20 @@ export function openLoopback(target, { root, trust } = {}) {
       }
       out.push(name, value);
     }
+    if (frame) out.push('X-Lgtm-Frame', frame.key);
     return out;
   }
 
   // Only this window's pages call a forwarder by its own loopback address.
-  const own = req => req.headers.host === '127.0.0.1:' + req.socket.localPort;
+  function own(req, frame) {
+    if (!frame) return req.headers.host === '127.0.0.1:' + req.socket.localPort;
+    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== frame.host ||
+        (req.headers.origin && req.headers.origin !== frame.origin)) return false;
+    // Keep the request inside the fixed prefix even through a path-normalizing proxy.
+    const path = req.url.split('?', 1)[0].replace(/%2f/ig, '/');
+    return path.startsWith('/') && !path.startsWith('//') && !/[\\#]/.test(path) &&
+      !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|%5c/i.test(path);
+  }
 
   // A connection carries nothing before the server's certificate is accepted.
   function dial(port, done) {
@@ -129,15 +148,15 @@ export function openLoopback(target, { root, trust } = {}) {
     return socket;
   }
 
-  function forward(port, req, res) {
-    if (port === website) isolateFrame(req, res);
-    if (!own(req)) { res.writeHead(421).end(); return; }
+  function forward(port, req, res, frame = undefined) {
+    if (!frame && port === website) isolateFrame(req, res);
+    if (!own(req, frame)) { res.writeHead(421).end(); return; }
     const path = req.url.split('?', 1)[0];
-    if (root && port === website && !servicePath(path)) {
+    if (!frame && root && port === website && !servicePath(path)) {
       serveInterface(root, path, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
       return;
     }
-    const out = request({ host, port, method: req.method, path: serverPath(port, req.url), headers: toServer(req, port, false), agent });
+    const out = request({ host, port, method: req.method, path: frame ? frame.prefix + req.url : serverPath(port, req.url), headers: toServer(req, port, false, frame), agent });
     out.on('response', async answer => {
       const head = [];
       for (let i = 0; i < answer.rawHeaders.length; i += 2) {
@@ -145,7 +164,17 @@ export function openLoopback(target, { root, trust } = {}) {
         let value = answer.rawHeaders[i + 1];
         // The page's connection to the forwarder is not the forwarder's connection to the server.
         if (lower === 'connection' || lower === 'keep-alive') continue;
-        if (lower === 'location' && /^https?:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
+        if (frame && lower === 'content-security-policy') {
+          // A proxy can combine its sandbox and the server's into one header.
+          value = value.split(',').filter(policy => policy.trim() !== 'sandbox allow-scripts allow-popups allow-forms').join(',');
+          if (!value) continue;
+        }
+        if (frame && lower === 'cache-control' && answer.headers['x-lgtm-frame-cache']) continue;
+        if (frame && (lower === 'x-lgtm-frame-policy' || lower === 'x-lgtm-frame-cache')) {
+          head.push(lower === 'x-lgtm-frame-policy' ? 'Content-Security-Policy' : 'Cache-Control', value);
+          continue;
+        }
+        if (!frame && lower === 'location' && /^https?:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
         head.push(name, value);
       }
       res.writeHead(answer.statusCode, answer.statusMessage, head);
@@ -161,8 +190,10 @@ export function openLoopback(target, { root, trust } = {}) {
     req.pipe(out);
   }
 
-  function tunnel(port, req, socket, head) {
-    if (!own(req) || (root && port === website && !servicePath(req.url))) { socket.destroy(); return; }
+  function tunnel(port, req, socket, head, frame = undefined) {
+    if (!own(req, frame) || (frame
+      ? req.headersDistinct.origin?.length !== 1 || req.headers.origin !== frame.origin || req.headers.upgrade?.toLowerCase() !== 'websocket'
+      : root && port === website && !servicePath(req.url))) { socket.destroy(); return; }
     const end = () => { tunnels.delete(end); up?.destroy(); socket.destroy(); };
     let up;
     tunnels.add(end);
@@ -170,8 +201,8 @@ export function openLoopback(target, { root, trust } = {}) {
     up = dial(port, error => {
       if (error || socket.destroyed) return end();
       up.on('error', end).on('close', end);
-      const sent = toServer(req, port, true);
-      let text = `${req.method} ${serverPath(port, req.url)} HTTP/1.1\r\n`;
+      const sent = toServer(req, port, true, frame);
+      let text = `${req.method} ${frame ? frame.prefix + req.url : serverPath(port, req.url)} HTTP/1.1\r\n`;
       for (let i = 0; i < sent.length; i += 2) text += `${sent[i]}: ${sent[i + 1]}\r\n`;
       up.write(text + '\r\n');
       if (head.length) up.write(head);
@@ -180,12 +211,69 @@ export function openLoopback(target, { root, trust } = {}) {
     });
   }
 
+  // The random hostname is checked on every request. It also keeps the product's cookies
+  // and browser storage apart from Studio and from a later frame that reuses the port.
+  async function openFrame(path) {
+    const key = typeof path === 'string' && /^\/frames\/([a-z2-7]{52})\/$/.exec(path)?.[1];
+    if (!secure || closed || !key) return;
+    const server = createServer();
+    server.requestTimeout = 0;
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    if (closed) { server.close(); return; }
+    const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+    const host = randomUUID() + '.localhost:' + port;
+    const origin = 'http://' + host;
+    const prefix = target.pathname.replace(/\/+$/, '') + path.slice(0, -1);
+    const frame = { host, origin, prefix, key };
+    const sockets = new Set();
+    server.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    server.on('request', (req, res) => forward(website, req, res, frame));
+    server.on('upgrade', (req, socket, head) => tunnel(website, req, socket, head, frame));
+    function close() {
+      if (!relays.delete(origin)) return;
+      server.close();
+      // Upgraded connections are no longer included in closeAllConnections.
+      for (const socket of sockets) socket.destroy();
+    }
+    relays.set(origin, close);
+    return { url: origin + '/', close };
+  }
+
+  // Only the trusted main document may request a frame. A late open or release must
+  // never take over a newer frame, including across a document reload.
+  function attachFrames(contents, owns) {
+    let current, generation = 0;
+    function reset() {
+      generation++;
+      current?.close();
+      current = undefined;
+    }
+    contents.on('did-navigate', reset);
+    contents.on('render-process-gone', reset);
+    contents.once('destroyed', reset);
+    contents.ipc.handle('studio:frame', async (event, action, value) => {
+      if (closed || !event.senderFrame || event.senderFrame !== contents.mainFrame || !owns(event.senderFrame.url)) return;
+      if (action === 'close' && current?.url === value) reset();
+      if (action !== 'open') return;
+      reset();
+      const turn = generation;
+      const opened = await openFrame(value);
+      if (turn !== generation || closed) return opened?.close();
+      current = opened;
+      return opened?.url;
+    });
+  }
+
   return {
-    local,
+    local, openFrame, attachFrames,
     /** The server's own address for one of this window's loopback origins, or the origin as given. */
     shown: origin => real.get(origin) ?? origin,
     /** True for an address at one of this window's loopback origins. */
-    owns: address => { try { return real.has(new URL(address).origin); } catch { return false; } },
+    owns: address => { try { const { origin } = new URL(address); return real.has(origin) || relays.has(origin); } catch { return false; } },
     /** Sends a session's other requests for the server's host to its loopback ports. */
     route(session) {
       session.webRequest.onBeforeRequest({ urls: [target.protocol + '//*/*'] }, (details, answer) => {
@@ -207,6 +295,7 @@ export function openLoopback(target, { root, trust } = {}) {
     /** Closes every loopback port. It resolves once the ports are free again. */
     close() {
       closed = true;
+      for (const close of relays.values()) close();
       for (const end of [...tunnels]) end();
       agent.destroy();
       return Promise.all([...ports.values()].map(entry => entry.then(({ server }) => new Promise(done => {

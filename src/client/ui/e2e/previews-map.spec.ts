@@ -114,7 +114,7 @@ function fixture(display: Display) {
   const frame = (path: string) => {
     const key = `key${++state.frames}`;
     display.keys.add(key);
-    return { id: `frame-${state.frames}`, url: `${display.origin}${path}?lgtm_frame=${key}`, expiresAt: timestampFromMs(Date.now() + 600_000) };
+    return { id: `frame-${state.frames}`, relayPath: '/frames/' + 'k'.repeat(52) + '/', url: `${display.origin}${path}?lgtm_frame=${key}`, expiresAt: timestampFromMs(Date.now() + 600_000) };
   };
   const previewsByFrame = new Map<string, ReturnType<typeof frame>>();
   async function* watch<T>(signal: AbortSignal, read: () => T) {
@@ -585,6 +585,34 @@ designTest('a previews watch that opens again shows the previews as they are now
   site.server.setPreview('pv-story', { name: 'Stories' });
   await expect(page.getByRole('textbox', { name: 'Name of Stories', ...exact })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
+});
+
+designTest('the desktop uses a separate origin only while the display port is unreachable', async ({ page, site }) => {
+  const local = 'http://product.localhost:41375/';
+  const events: string[] = [];
+  await page.exposeFunction('frameEvent', (event: string) => events.push(event));
+  await page.addInitScript((url) => {
+    if (window !== top) return;
+    const report = (window as unknown as { frameEvent(event: string): Promise<void> }).frameEvent;
+    window.studioFrames = {
+      async open(path) { await report(path); return url; },
+      async close(address) { await report(address); },
+    };
+  }, local);
+  let reachable = false;
+  await page.route(site.display.origin + '/**', route => reachable ? route.fallback() : route.abort('connectionrefused'));
+  await page.route(local + '**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Local product</h1>' }));
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING, startedAt: timestampFromMs(Date.now()) });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const frame = page.frameLocator('iframe.bw-frame');
+  await expect(frame.getByText('Local product')).toBeVisible();
+  await expect(page.getByText('The frame is unavailable.')).toHaveCount(0);
+  expect(events).toEqual(['/frames/' + 'k'.repeat(52) + '/']);
+  reachable = true;
+  await page.getByRole('button', { name: 'Reload', ...exact }).click();
+  await expect(frame.getByText('The script ran.')).toBeVisible();
+  expect(events).toEqual(['/frames/' + 'k'.repeat(52) + '/', local]);
+  await expect.poll(() => site.server.callsOf('releasePreview').at(-1)?.body.id).toBe('frame-1');
 });
 
 designTest('a preview whose display port is out of reach says so until Reload reaches it', async ({ page, site }) => {

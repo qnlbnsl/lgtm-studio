@@ -113,6 +113,9 @@ message PreviewFrame {
   string id = 1;
   string url = 2;
   google.protobuf.Timestamp expires_at = 3;
+  // The desktop can forward this path through the server's main listener when
+  // the display port is unreachable. It must give the frame its own origin.
+  optional string relay_path = 4;
 }
 
 message WatchPreviewsRequest {

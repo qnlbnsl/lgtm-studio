@@ -369,3 +369,38 @@ test('a GitHub App is created in a window of its own and its answer reaches the 
   assert.deepEqual(callbacks, [['/github/app/created?code=c&state=s', '__Host-lgtm_session=s']]);
   assert.equal(desktop.windows().length, 1);
 });
+
+test('the packaged desktop gives a relayed frame its own origin and no Studio bridge or session', async t => {
+  const key = 'p'.repeat(52), path = '/frames/' + key + '/';
+  const sandbox = 'sandbox allow-scripts allow-popups allow-forms';
+  const seen = [];
+  const { launch, desktop } = await start(t, (req, res) => {
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+    if (!req.url.startsWith(path)) return res.writeHead(404).end();
+    seen.push([req.url, req.headers['x-lgtm-frame'], req.headers.cookie, req.headers.authorization]);
+    if (req.url === path + 'assets/app.js') {
+      return res.writeHead(200, { 'content-type': 'text/javascript' }).end(`
+        try { parent.document.title; } catch {
+          if (!window.studioFrames && !window.studioDesktop && !window.studioBrowser && location.origin === self.origin) {
+            document.body.textContent = 'Isolated product';
+          }
+        }
+      `);
+    }
+    res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': sandbox + ', ' + sandbox,
+      'x-lgtm-frame-policy': "script-src 'self'" }).end('<body><script src="/assets/app.js"></script>');
+  }, false, '127.0.0.1', '<main id="app"><h1>Studio</h1></main>');
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  const url = await site.evaluate(async path => {
+    document.cookie = 'lgtm_session=test; Path=/';
+    const iframe = document.createElement('iframe');
+    iframe.sandbox = 'allow-scripts allow-same-origin allow-popups allow-forms';
+    iframe.src = await window.studioFrames.open(path);
+    document.body.append(iframe);
+    return iframe.src;
+  }, path);
+  await site.frameLocator('iframe').getByText('Isolated product').waitFor({ timeout: 6000 });
+  assert.deepEqual(seen, [[path, key, undefined, undefined], [path + 'assets/app.js', key, undefined, undefined]]);
+  await site.evaluate(url => window.studioFrames.close(url), url);
+});

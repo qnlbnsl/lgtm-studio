@@ -54,7 +54,9 @@ func takePathKey(r *http.Request, prefix string) (string, bool) {
 	if key == "" {
 		return "", false
 	}
-	r.URL.Path, r.URL.RawPath = "/"+tail, ""
+	// An escaped slash can be data in a preview route. Keep its original spelling.
+	raw, _ := strings.CutPrefix(r.URL.EscapedPath(), prefix+key)
+	r.URL.Path, r.URL.RawPath = "/"+tail, raw
 	r.RequestURI = r.URL.RequestURI()
 	return key, true
 }
@@ -148,18 +150,24 @@ func ForbiddenSetCookie(header http.Header) bool {
 type guard struct {
 	w       http.ResponseWriter
 	own     *http.Cookie
+	product http.Header
 	wrote   bool
 	refused bool
 }
 
-func (g *guard) Header() http.Header { return g.w.Header() }
+func (g *guard) Header() http.Header {
+	if g.product != nil {
+		return g.product
+	}
+	return g.w.Header()
+}
 
 func (g *guard) WriteHeader(status int) {
 	if g.wrote {
 		return
 	}
 	g.wrote = true
-	if ForbiddenSetCookie(g.w.Header()) {
+	if ForbiddenSetCookie(g.Header()) {
 		g.refused = true
 		header := g.w.Header()
 		for name := range header {
@@ -171,6 +179,18 @@ func (g *guard) WriteHeader(status int) {
 		g.w.WriteHeader(http.StatusBadGateway)
 		_, _ = g.w.Write([]byte(sentenceForbiddenCookie + "\n"))
 		return
+	}
+	if g.product != nil {
+		// Carry the product's policy separately even when it equals Studio's sandbox.
+		// A shared cache must never serve an answer after the frame has ended.
+		for name, values := range g.product {
+			g.w.Header()[name] = values
+		}
+		header := g.w.Header()
+		header["X-Lgtm-Frame-Policy"] = g.product.Values("Content-Security-Policy")
+		header["X-Lgtm-Frame-Cache"] = g.product.Values("Cache-Control")
+		header.Set("Content-Security-Policy", pageSandbox)
+		header.Set("Cache-Control", "no-store")
 	}
 	if g.own != nil {
 		http.SetCookie(g.w, g.own)

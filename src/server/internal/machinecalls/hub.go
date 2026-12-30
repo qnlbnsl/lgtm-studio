@@ -43,6 +43,9 @@ type Request struct {
 	// Download is the most bytes that the reply's call sends after its reply. Zero means that the
 	// reply alone ends the call.
 	Download int
+	// Stream receives a successful reply before its bytes arrive. When set, each
+	// checked chunk goes to its writer instead of accumulating in Result.Data.
+	Stream func(*linkv1.CallReply) io.Writer
 }
 
 // SetupRequest makes the call that commits a setup. Paths and metadata that are too long for one
@@ -447,7 +450,7 @@ func (w waiter) run(req Request) (Result, error) {
 	}
 	if scan := result.Reply.GetRepositoryScan(); scan.GetAssetIndexSize() > 0 {
 		// The machine sends a long asset index after its reply.
-		result, err := w.download(result, importlimits.IndexBytes)
+		result, err := w.download(result, importlimits.IndexBytes, nil)
 		if err != nil {
 			return Result{}, err
 		}
@@ -460,7 +463,11 @@ func (w waiter) run(req Request) (Result, error) {
 	if req.Download == 0 || result.Reply.GetError() != nil {
 		return result, nil
 	}
-	return w.download(result, req.Download)
+	var dst io.Writer
+	if req.Stream != nil {
+		dst = req.Stream(result.Reply)
+	}
+	return w.download(result, req.Download, dst)
 }
 
 // next waits for the call's next frame until the timer fires.
@@ -523,10 +530,10 @@ func (w waiter) upload(data []byte) (*linkv1.CallReply, error) {
 // download gathers the bytes after the reply until the call's end, and credits them in batches.
 // A piece's offset is the offset of its first byte in what the call reads, so a read from an offset
 // starts there; each later piece follows the one before it.
-func (w waiter) download(result Result, limit int) (Result, error) {
+func (w waiter) download(result Result, limit int, dst io.Writer) (Result, error) {
 	timer := time.NewTimer(w.h.limits.Idle)
 	defer timer.Stop()
-	uncredited := 0
+	uncredited, received := 0, 0
 	var base uint64
 	for {
 		frame, err := w.next(timer)
@@ -537,14 +544,19 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 		switch up := frame.GetUp().(type) {
 		case *linkv1.ServeRequest_Bytes:
 			data := up.Bytes.GetData()
-			if len(result.Data) == 0 {
+			if received == 0 {
 				base = up.Bytes.GetOffset()
 			}
-			if len(data) < 1 || len(data) > ChunkBytes || up.Bytes.GetOffset()-base != uint64(len(result.Data)) ||
-				len(result.Data)+len(data) > limit {
+			if len(data) < 1 || len(data) > ChunkBytes || up.Bytes.GetOffset()-base != uint64(received) ||
+				received+len(data) > limit {
 				return Result{}, broken()
 			}
-			result.Data = append(result.Data, data...)
+			if dst == nil {
+				result.Data = append(result.Data, data...)
+			} else if _, err := dst.Write(data); err != nil {
+				return Result{}, err
+			}
+			received += len(data)
 			uncredited++
 			if uncredited >= creditBatch {
 				if err := w.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Credit{Credit: &linkv1.CallCredit{

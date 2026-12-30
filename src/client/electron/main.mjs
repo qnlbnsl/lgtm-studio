@@ -137,6 +137,9 @@ function createWindow(show, launch, previous) {
   const blocked = url => destination(url) || !!loopback?.owns(url);
   const browser = { WebContentsView, session, clipboard, access, connected: guest };
   loopback?.frames(win.webContents);
+  if ((current.server ?? current.url).protocol === 'https:') {
+    loopback?.attachFrames(win.webContents, address => !stopping.signal.aborted && site === current && current.owns(address));
+  }
   if (desktop) {
     const host = win.webContents;
     host.ipc.handle('studio:desktop', (event, action, value) => {
@@ -411,7 +414,7 @@ function configuredSite(ses) {
   const attachMicrophone = limitPermissions(ses, () => primary, owns, dialog, true, macMedia, origin => loopback?.shown(origin) ?? origin);
   limitLocalCookie(ses.webRequest, url);
   // The server names its own host in what it hands the page. Those requests go to its loopback ports.
-  loopback?.route(ses);
+  if (server) loopback?.route(ses);
   return { key: PERSONAL, name: 'Personal', profile, url, server, session: ses, loopback, owns, attachMicrophone };
 }
 
@@ -462,7 +465,10 @@ function prepareDesktop() {
 let loopback;
 async function openInterface(trust) {
   root = await packagedInterface(settings.resources, app.isPackaged || settings.profile === 'compose');
-  if (!root && !needsLoopback(settings.url)) return;
+  if (!root && !needsLoopback(settings.url)) {
+    if (settings.url.protocol === 'https:') loopback = openLoopback(settings.url, { trust });
+    return;
+  }
   loopback = openLoopback(settings.url, { root, trust });
   Object.assign(settings, { server: settings.url, url: new URL(await loopback.local(settings.url.href)) });
 }
