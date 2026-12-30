@@ -156,11 +156,11 @@ func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (ht
 // once. The address names the page's file. The suffix is part of what they share,
 // because a flow and a preview of one page serve its folder at different paths.
 func (s *Service) openPage(ctx context.Context, t target, handler http.Handler, p place, commit, entry, suffix string) (*webv1.MockupFrame, error) {
-	spec := display.Spec{Handler: handler, KeyInPath: true}
+	spec := display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true}
 	if fullCommit(commit) {
 		spec.Share = strings.Join([]string{t.key(), p.machine, p.checkout, commit, path.Dir(entry), suffix}, "\x00")
 	}
-	frame, err := s.openFrame(ctx, t, spec)
+	frame, err := s.openFrame(ctx, spec, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -172,26 +172,35 @@ func (s *Service) openPage(ctx context.Context, t target, handler http.Handler, 
 	return frame, nil
 }
 
-func (s *Service) openFrame(ctx context.Context, t target, spec display.Spec) (*webv1.MockupFrame, error) {
+func (s *Service) openFrame(ctx context.Context, spec display.Spec, renewEditor *string) (*webv1.MockupFrame, error) {
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	spec.Kind, spec.Owner = display.KindPage, frameOwner+t.key()
-	f, err := s.options.Display.Open(ctx, spec)
-	if err != nil {
-		return nil, publicError(err)
+	var f display.Frame
+	if renewEditor != nil {
+		var ok bool
+		f, ok = s.options.Display.RenewEditor(ctx, *renewEditor, spec.Owner)
+		if !ok {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("The editor frame has ended."))
+		}
+	} else {
+		var err error
+		f, err = s.options.Display.Open(ctx, spec)
+		if err != nil {
+			return nil, publicError(err)
+		}
 	}
 	return &webv1.MockupFrame{Id: f.ID, Url: f.URL, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
 }
 
-func (s *Service) ReleaseMockFrame(_ context.Context, req *connect.Request[webv1.ReleaseMockFrameRequest]) (*connect.Response[webv1.ReleaseMockFrameResponse], error) {
+func (s *Service) ReleaseMockFrame(ctx context.Context, req *connect.Request[webv1.ReleaseMockFrameRequest]) (*connect.Response[webv1.ReleaseMockFrameResponse], error) {
 	id := req.Msg.GetId()
 	if !validID(id) {
 		return nil, publicError(errInvalid)
 	}
 	if s.options.Display != nil {
 		if owner, ok := s.options.Display.Owner(id); ok && strings.HasPrefix(owner, frameOwner) {
-			s.options.Display.Release(id)
+			s.options.Display.ReleasePage(ctx, id)
 		}
 	}
 	return connect.NewResponse(&webv1.ReleaseMockFrameResponse{}), nil
@@ -253,6 +262,9 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if req.Msg.RenewFrameId != nil && !validID(req.Msg.GetRenewFrameId()) {
+		return nil, publicError(errInvalid)
+	}
 	upstream, err := url.Parse(s.options.EditorURL)
 	if err != nil || upstream.Host == "" || upstream.User != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The design editor is not available."))
@@ -307,8 +319,11 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 	default:
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
 	}
-	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
-	frame, err := s.openFrame(ctx, t, display.Spec{Handler: handler})
+	spec := display.Spec{Kind: display.KindEditor, Owner: file.owner(t)}
+	if req.Msg.RenewFrameId == nil {
+		spec.Handler = display.EditorPage(upstream, filePath, s.editorFile(t, file))
+	}
+	frame, err := s.openFrame(ctx, spec, req.Msg.RenewFrameId)
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +345,17 @@ type editorFile struct {
 	name, commit string
 	read         place
 	writer       place
+}
+
+// The handler keeps its original file binding. A new checkout, a change
+// of write access or a different committed drawing needs a fresh frame.
+func (file editorFile) owner(t target) string {
+	p := file.writer
+	binding := []string{t.key(), file.name, p.machine, p.checkout, p.agent}
+	if p.checkout == "" {
+		binding = append(binding, file.read.machine, file.read.checkout, file.read.agent, file.commit)
+	}
+	return frameOwner + strings.Join(binding, "\x00")
 }
 
 func (s *Service) readEditorFile(ctx context.Context, file editorFile) ([]byte, error) {

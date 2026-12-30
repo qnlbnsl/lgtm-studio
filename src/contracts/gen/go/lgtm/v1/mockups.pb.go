@@ -2638,7 +2638,10 @@ type OpenDesignEditorRequest struct {
 	// The project. Empty when the repository is named.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The repository. Empty when the project is named.
-	RepositoryId  string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// When present, extend this editor frame in the same session and checkout.
+	// A missing or expired frame cannot be renewed and no new frame is opened.
+	RenewFrameId  *string `protobuf:"bytes,3,opt,name=renew_frame_id,json=renewFrameId,proto3,oneof" json:"renew_frame_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2683,6 +2686,13 @@ func (x *OpenDesignEditorRequest) GetProjectId() string {
 func (x *OpenDesignEditorRequest) GetRepositoryId() string {
 	if x != nil {
 		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *OpenDesignEditorRequest) GetRenewFrameId() string {
+	if x != nil && x.RenewFrameId != nil {
+		return *x.RenewFrameId
 	}
 	return ""
 }
@@ -2921,11 +2931,13 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x17CreateDesignFileRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12'\n" +
 	"\x0fimport_existing\x18\x02 \x01(\bR\x0eimportExisting\"\x1a\n" +
-	"\x18CreateDesignFileResponse\"]\n" +
+	"\x18CreateDesignFileResponse\"\x9b\x01\n" +
 	"\x17OpenDesignEditorRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
-	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\"F\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12)\n" +
+	"\x0erenew_frame_id\x18\x03 \x01(\tH\x00R\frenewFrameId\x88\x01\x01B\x11\n" +
+	"\x0f_renew_frame_id\"F\n" +
 	"\x18OpenDesignEditorResponse\x12*\n" +
 	"\x05frame\x18\x01 \x01(\v2\x14.lgtm.v1.MockupFrameR\x05frame*Y\n" +
 	"\n" +
@@ -3107,6 +3119,7 @@ func file_lgtm_v1_mockups_proto_init() {
 		(*WatchDesignFileResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_mockups_proto_msgTypes[28].OneofWrappers = []any{}
+	file_lgtm_v1_mockups_proto_msgTypes[34].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
