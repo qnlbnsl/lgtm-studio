@@ -64,6 +64,16 @@ A call writes its result to the file `START-` followed by the name in `result`.
 The action `{"end": true}` ends the turn.
 The type `action` in `src/server/integration/link/testdata/stand-in/main.go` lists every action.
 
+## What the tests prove
+
+Run `node --test deploy/test/candidate.test.mjs` to test the launcher.
+It builds and starts three installations with SQLite, needs a browser, and needs no container.
+Do not change the checkout while it runs, because the launcher refuses a build whose files changed.
+It checks two installations side by side, a restart of the server during a turn, the removal after a crash, and one agent that the caller plays.
+No automatic check runs this test.
+Run `python3 deploy/test/candidate_test.py` for the fast checks of the launcher, which the pull request also runs.
+Neither test covers `--postgres`, a candidate inside the sandbox of an agent, or a real agent that uses a candidate.
+
 ## Choose the database
 
 The local profile uses SQLite by default.

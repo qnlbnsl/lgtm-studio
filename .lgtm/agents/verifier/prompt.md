@@ -28,5 +28,5 @@ Use only this candidate. Never open, restart or change another Studio on the mac
 - Remove the candidate with `scripts/candidate remove` and its folder, also after a failure.
 - Finish the task with `finish_task`, the outcome `complete`, and the commit that you checked.
 - On a pass, write one line for each check of your task: its identifier, a colon, then the build, the window size and what you measured.
-- On a refusal, use the verdict `changes` and one finding for each broken statement. Name the build, the window size, what a person sees and what the statement says. Do not write the repair.
+- On a refusal, use the verdict `changes` and one finding for each broken statement. Its `statement` is the identifier, such as `E2`. Its `risk_score` is at least 150, because Studio counts a lower one as minor. Its `text` is one line of at most 384 bytes with the window size, what a person sees and what the statement says. Name the build in the summary. Do not write the repair.
 - When the candidate does not start, use the outcome `blocked` with its message. Never pass a statement that you did not see.

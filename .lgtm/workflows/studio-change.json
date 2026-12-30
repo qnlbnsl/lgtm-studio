@@ -10,7 +10,7 @@
       "starts": ["builder", "reviewer", "verifier"],
       "delegates_to": ["builder", "reviewer", "verifier"],
       "results_from": ["builder", "reviewer", "verifier"],
-      "approves": ["agree", "work", "build", "verify", "release"],
+      "approves": ["agree", "work", "build", "review", "handover"],
       "folder": "AGENT_FOLDER_OWN",
       "work": "AGENT_WORK_BUILD",
       "work_area": "MODEL_WORK_AREA_MOBILE_UI"
@@ -56,7 +56,7 @@
       "scope": "PHASE_SCOPE_PROJECT",
       "lane": "SPRINT_LANE_IN_PROGRESS",
       "agent": "lead",
-      "steps": "Plan one sprint that names every statement. Add one build task, and name in it the files with their tests. Start the builder on the task. Do not build anything yourself. When the sprint is done and the project is merged, move the project to Closed."
+      "steps": "Plan one sprint that names every statement. Add one build task with the work area mobile_ui, and name in it the files with their tests. With this work area the builder runs on your vendor, which leaves the other vendor for the verifier. Start the builder on the task. Do not build anything yourself. When the sprint is done and the project is merged, move the project to Closed."
     },
     {
       "id": "closed",
@@ -73,11 +73,11 @@
       "lane": "SPRINT_LANE_IN_PROGRESS",
       "first": true,
       "agent": "lead",
-      "steps": "The builder changes the code and its tests, runs the tests through Studio, commits and finishes the task with that commit. Start the place reviewer on the review task that Studio adds. After its pass, merge the builder's branch into your branch with a fast-forward, and move the sprint to Verify.\nAfter a refused verification, add one new build task for the repair. It names the refused statement and quotes the observation. Start a new builder on it, because Studio stops a builder whose task is done. Do not add a second task for the same observation.",
+      "steps": "The builder changes the code and its tests, runs the tests through Studio, commits and finishes the task with that commit. Start the place reviewer on the review task that Studio adds. After its pass, merge the builder's branch into your branch with a fast-forward, and move the sprint to Verify.\nAfter a refused verification, add one new build task for the repair, with the same work area. It names the refused statement and quotes the observation. Start a new builder on it, because Studio stops a builder whose task is done. Do not add a second task for the same observation.",
       "requires": [{ "action": "start_worker" }, { "action": "run_tests" }]
     },
     {
-      "id": "verify",
+      "id": "review",
       "name": "Verify",
       "scope": "PHASE_SCOPE_SPRINT",
       "lane": "SPRINT_LANE_REVIEW",
@@ -86,7 +86,7 @@
       "requires": [{ "action": "start_review_round" }]
     },
     {
-      "id": "release",
+      "id": "handover",
       "name": "Release",
       "scope": "PHASE_SCOPE_SPRINT",
       "lane": "SPRINT_LANE_REVIEW",
@@ -106,11 +106,11 @@
     { "from_phase_id": "agree", "to_phase_id": "work", "by": "MOVE_ACTOR_OWNER", "gate": "end_result_agreed", "label": "End result agreed" },
     { "from_phase_id": "work", "to_phase_id": "agree", "by": "MOVE_ACTOR_OWNER", "label": "Change the end result" },
     { "from_phase_id": "work", "to_phase_id": "closed", "by": "MOVE_ACTOR_LEAD", "label": "Merged" },
-    { "from_phase_id": "build", "to_phase_id": "verify", "by": "MOVE_ACTOR_LEAD", "gate": "tasks_done", "label": "Built and reviewed" },
-    { "from_phase_id": "verify", "to_phase_id": "build", "by": "MOVE_ACTOR_LEAD", "label": "Repair" },
-    { "from_phase_id": "verify", "to_phase_id": "release", "by": "MOVE_ACTOR_LEAD", "gate": "review_closed", "label": "Verified" },
-    { "from_phase_id": "release", "to_phase_id": "done", "by": "MOVE_ACTOR_OWNER", "label": "Release approved" },
-    { "from_phase_id": "release", "to_phase_id": "build", "by": "MOVE_ACTOR_OWNER", "label": "Change it" }
+    { "from_phase_id": "build", "to_phase_id": "review", "by": "MOVE_ACTOR_LEAD", "gate": "tasks_done", "label": "Built and reviewed" },
+    { "from_phase_id": "review", "to_phase_id": "build", "by": "MOVE_ACTOR_LEAD", "label": "Repair" },
+    { "from_phase_id": "review", "to_phase_id": "handover", "by": "MOVE_ACTOR_LEAD", "gate": "review_closed", "label": "Verified" },
+    { "from_phase_id": "handover", "to_phase_id": "done", "by": "MOVE_ACTOR_OWNER", "label": "Release approved" },
+    { "from_phase_id": "handover", "to_phase_id": "build", "by": "MOVE_ACTOR_OWNER", "label": "Change it" }
   ],
   "settings": {
     "tests": true,

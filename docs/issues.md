@@ -4702,3 +4702,14 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2855. A lead without a model assignment cannot open a review in a workflow without a team lead
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by reading the review gate for the workflow `studio-change`. State: open.
+The owner can start a project on the default of a harness, or on a model that the Models settings do not know. The lead then has no model assignment.
+Studio refuses a review round of such a lead and tells it to start a team lead.
+A workflow without a place for a team lead has no such way out, so its sprint cannot leave the phase that needs the review.
+What must hold: Studio refuses such a start for a workflow that needs the review, or lets that lead open the round.
+Where: `roundAuthorID` in `src/server/internal/reviews/reviews.go`.
+Until then, start the project on the model that the Models settings assign.
