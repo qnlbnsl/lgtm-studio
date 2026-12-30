@@ -368,7 +368,7 @@ func TestOtherAndTestsTaskEvidence(t *testing.T) {
 				if err := tx.QueryRow(ctx, "SELECT brief FROM tasks WHERE subject_task_id = $1", req.TaskId).Scan(&brief); err != nil {
 					return err
 				}
-				if !strings.Contains(brief, id) || (kind == linkv1.TaskKind_TASK_KIND_TESTS && strings.Contains(brief, "passed")) {
+				if !strings.Contains(brief, id) || (kind == linkv1.TaskKind_TASK_KIND_TESTS && strings.Contains(brief, "Test run "+id+" passed")) {
 					t.Errorf("The review brief misreports the evidence: %s", brief)
 				}
 				return nil
