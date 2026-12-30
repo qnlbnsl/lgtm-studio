@@ -4811,3 +4811,13 @@ Studio then keeps the chosen name on the agent, and the reported name stands onl
 The evidence of a check copies the name from the agent.
 What must hold: the evidence of a check names the model that the harness reported.
 Where: `recordEvidence` in `src/server/internal/board/review_evidence.go`, `src/server/internal/agents/reports.go` and `src/server/internal/agents/model_lead.go`.
+
+## 2884. Changing words in two refusals of an import review avoid the limit on repeated handoffs
+
+Priority: P3. Area: import.
+Found on 2026-12-30 by reading while the evidence of review checks was corrected. State: open.
+Studio stops handing the same refusal to the import lead after three times.
+It recognizes the same refusal by its text.
+The refusal of a check that is not assigned and the refusal of a missing capability contain words of the reviewer, so other words count as another refusal.
+What must hold: a refusal counts by the check and the kind of failure, as a refusal of evidence does.
+Where: `ApplyImportReview` in `src/server/internal/board/import_review.go`.
