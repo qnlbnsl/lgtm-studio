@@ -258,3 +258,45 @@ func TestSavedPreviewWithoutLockfile(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledModules(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{"nothing", nil, false},
+		{"a tracked fixture", []string{"fixtures/node_modules/a/data"}, false},
+		{"an installation beside a tracked file", []string{"node_modules/.gitkeep", "node_modules/.modules.yaml"}, true},
+		{"packages of a member", []string{"apps/web/node_modules/a/untracked"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{"package.json": "{}"}
+			for _, name := range tc.files {
+				files[name] = "x"
+			}
+			dir := packageFixture(t, files)
+			for _, args := range [][]string{{"init", "-q"}, {"add", "-f", "package.json"}} {
+				cmd := exec.CommandContext(t.Context(), "git", args...)
+				cmd.Dir, cmd.Env = dir, testgit.Env()
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			for _, name := range tc.files {
+				if base := filepath.Base(name); base == "data" || base == ".gitkeep" {
+					cmd := exec.CommandContext(t.Context(), "git", "add", "-f", name)
+					cmd.Dir, cmd.Env = dir, testgit.Env()
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("git add %s: %v %s", name, err, out)
+					}
+				}
+			}
+			if got := installedModules(t.Context(), dir); got != tc.want {
+				t.Fatalf("installed = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

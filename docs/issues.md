@@ -4781,3 +4781,13 @@ After new dependencies arrive, a preview can therefore fail with a missing modul
 An unreadable folder in the workspace also makes Studio skip the installation without a message.
 What must hold: the failure names the missing installation as its cause.
 Where: `src/runner/internal/previews/run.go` and `src/runner/internal/previews/install.go`.
+
+## 2899. One package that cannot be fetched stops the previews of the whole workspace
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio installs the whole workspace of a lockfile once, so that every product of it can start.
+A part of the workspace that needs a private registry without credentials makes that installation fail.
+The other products then do not start, although their own packages are public.
+What must hold: a product starts when its own packages can be installed.
+Where: `nodeInstall` in `src/runner/internal/previews/prepare.go`.

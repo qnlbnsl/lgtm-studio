@@ -123,13 +123,22 @@ func installedModules(ctx context.Context, dir string) bool {
 		case entry.Name() != "node_modules":
 			return nil
 		}
-		if rel, err := filepath.Rel(dir, name); err == nil && entry.IsDir() && trackedModules(ctx, dir, rel) {
+		if rel, err := filepath.Rel(dir, name); err == nil && entry.IsDir() && !packageManagerWrote(name) && trackedModules(ctx, dir, rel) {
 			return fs.SkipDir
 		}
 		found = true
 		return fs.SkipAll
 	})
 	return found
+}
+
+// packageManagerWrote tells an installation from a tracked fixture. A folder with one tracked file,
+// such as .gitkeep, can hold an installation too.
+func packageManagerWrote(modules string) bool {
+	return slices.ContainsFunc([]string{".bin", ".package-lock.json", ".modules.yaml", ".yarn-integrity", ".yarn-state.yml"}, func(name string) bool {
+		_, err := os.Lstat(filepath.Join(modules, name))
+		return err == nil
+	})
 }
 
 func trackedModules(ctx context.Context, dir, name string) bool {
