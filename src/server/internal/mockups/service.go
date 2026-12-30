@@ -74,6 +74,7 @@ type Options struct {
 }
 
 type Service struct {
+	joins        sync.Map // join ID to *designJoin
 	previewLoads previewFailures
 	options      Options
 	importGit    settings.GitReader

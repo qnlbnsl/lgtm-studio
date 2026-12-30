@@ -5,7 +5,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, swap, ago, useNow, clamp, beforeRouteChange, parseRoute } from '../lib';
 import * as act from '../actions';
 import { Menu } from '../ui';
-import { createDesignFile, openDesignEditor, openDesignFlowFrame, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
+import { bridgeDesignRoom, createDesignFile, openDesignEditor, openDesignFlowFrame, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
 import { reason } from '../server/sync';
 import type { ComponentChildren } from 'preact';
 import type { Id } from '../types';
@@ -100,6 +100,9 @@ export function ServerDesignFrame({ place, page, flow, title, fallback, onDirty,
   // in the child. Trust only this editor's own window and display origin.
   const editor = !flow && !page;
   const projectFile = !!place?.projectId;
+  useLayoutEffect(() => {
+    if (editor && place && url && frame.current) return bridgeDesignRoom(frame.current, place, url);
+  }, [editor, url, place?.projectId, place?.repositoryId]);
   useLayoutEffect(() => {
     if (!editor || !url) return;
     const origin = new URL(url).origin;

@@ -101,6 +101,7 @@ type conn struct {
 	linkStreamID  string
 	gitRemote     bool
 	designSession bool
+	designRoom    bool
 	// ready closes after ServeReady went out. No call is sent on the stream before it.
 	ready chan struct{}
 
@@ -220,7 +221,8 @@ func (h *Hub) ServeForLink(ctx context.Context, machineID, linkStreamID string, 
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	c := &conn{machineID: machineID, ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{}),
-		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote(), designSession: first.GetOpen().GetDesignSession()}
+		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote(), designSession: first.GetOpen().GetDesignSession(),
+		designRoom: first.GetOpen().GetDesignRoom()}
 
 	h.mu.Lock()
 	older := h.conns[machineID]
@@ -585,12 +587,12 @@ func (w waiter) download(result Result, limit int, dst io.Writer) (Result, error
 // takes a long call over only through a new call that its caller makes on it, such as
 // AttachTerminal. Stage 2, part 9, sprint C.
 type Long struct {
-	socket   bool
-	terminal bool
-	h        *Hub
-	c        *conn
-	id       string
-	call     *openCall
+	endOnClose bool
+	terminal   bool
+	h          *Hub
+	c          *conn
+	id         string
+	call       *openCall
 
 	// pieces holds the machine's bytes and its end, in order.
 	pieces chan Piece
@@ -645,6 +647,9 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	if c == nil {
 		return nil, nil, NotConnected()
 	}
+	if call.GetJoinDesignRoom() != nil && !c.designRoom {
+		return nil, nil, connect.NewError(connect.CodeUnimplemented, errors.New("Live drawing is unavailable."))
+	}
 	if call.GetCallId() == "" {
 		id, err := store.NewID()
 		if err != nil {
@@ -671,13 +676,13 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	l := &Long{
 		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
 		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
-		socket:   open.socket,
-		terminal: call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
+		endOnClose: open.socket || call.GetJoinDesignRoom() != nil,
+		terminal:   call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
 	}
 	reply, err := l.awaitReply(ctx, call)
 	if err != nil || reply.GetError() != nil {
 		l.forget()
-		if err != nil && (ctx.Err() != nil || l.socket) && c.ctx.Err() == nil {
+		if err != nil && (ctx.Err() != nil || l.endOnClose) && c.ctx.Err() == nil {
 			_ = c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id,
 				Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The page left the call."}}}})
 		}
@@ -896,6 +901,8 @@ func (l *Long) Write(ctx context.Context, data []byte) error {
 			}
 		}
 		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
 		case <-l.finished:
 			return l.endError()
 		default:
@@ -924,11 +931,17 @@ func (l *Long) endError() error {
 // Done closes when the call ended.
 func (l *Long) Done() <-chan struct{} { return l.finished }
 
-// Close ends the call. A preview socket belongs to this call. Terminals outlive it.
+// OnDisconnect interrupts a blocked page write when the service stream goes away.
+// A normal CallEnd still arrives in order, after any queued bytes.
+func (l *Long) OnDisconnect(end func()) func() bool {
+	return context.AfterFunc(l.c.ctx, end)
+}
+
+// Close ends the call. Preview sockets and drawing joins belong to the call. Terminals outlive it.
 func (l *Long) Close() {
 	l.stop.Do(func() {
 		close(l.closed)
-		if l.socket {
+		if l.endOnClose {
 			_ = l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: l.id}}})
 		}
 	})

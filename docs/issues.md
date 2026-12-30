@@ -4958,3 +4958,12 @@ A standalone browser and a separate tab still use the server's display port.
 A person on another computer may therefore see the product inside Studio and lose it after choosing “Open in a new tab”.
 Both viewers need a way to reach the product at its own origin without exposing the Studio session.
 See `src/client/ui/src/server/preview-tabs.ts` and `src/client/ui/src/screens/browser.tsx`.
+
+## 2922. The runner list can miss its first snapshot after a local restart
+
+Priority: P3. Area: server tests.
+Found on 2026-12-30 during the server package tests. State: open.
+The test approved the local runner and restarted the server.
+The watch for runners then reported that the change feed was unavailable.
+The original session should receive the list of durable runners before the machine reconnects.
+See `TestLocalHostEnrollmentSurvivesRestart` in `src/server/internal/app/local_enrollment_test.go`.
