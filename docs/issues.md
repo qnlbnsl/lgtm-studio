@@ -4959,26 +4959,6 @@ A person on another computer may therefore see the product inside Studio and los
 Both viewers need a way to reach the product at its own origin without exposing the Studio session.
 See `src/client/ui/src/server/preview-tabs.ts` and `src/client/ui/src/screens/browser.tsx`.
 
-## 2920. Four navigation tests expect Design to be the first tab
-
-Priority: P3. Area: website tests.
-Found on 2026-12-30 while testing live drawings. State: open.
-The repository, project and import pages put Command center before Design.
-Four tests still expect Design to come first.
-The tests should agree with the intended order of the tabs.
-See `src/client/ui/test/design-navigation.test.ts`, `src/client/ui/src/app.tsx` and `src/client/ui/src/screens/repo.tsx`.
-
-## 2921. A read-only drawing join cannot name the recorded commit
-
-Priority: P1. Area: live design editing.
-Found on 2026-12-30 while implementing the server relay. State: open.
-An editor without a writable checkout reads the recorded file at its commit.
-A live join names the checkout and path and sets the read-only flag.
-The contract has no field for the commit.
-If the checkout changes, the runner can show a different drawing or report a missing file.
-A read-only join should identify the exact revision that the file editor would open.
-See `src/server/internal/mockups/frames.go` and `JoinDesignRoom` in `src/contracts/proto/lgtm/link/v1/serve.proto`.
-
 ## 2922. The runner list can miss its first snapshot after a local restart
 
 Priority: P3. Area: server tests.

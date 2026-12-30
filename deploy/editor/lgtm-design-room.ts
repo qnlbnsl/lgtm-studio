@@ -46,6 +46,7 @@ function connect(port: MessagePort, openFile: () => Promise<void>) {
   let session: RoomSession | undefined
   let epoch = 0
   let number = 0n
+  let sentSync = false
   let readOnly = true
   let ready = false
   let refused = false
@@ -58,6 +59,7 @@ function connect(port: MessagePort, openFile: () => Promise<void>) {
     if (kind === actions.yjsUpdate || kind === actions.syncReply) {
       if (readOnly || refused) return
       port.postMessage({ epoch, kind: kind === actions.yjsUpdate ? 'edit' : 'sync', number: ++number, data })
+      if (kind === actions.syncReply) sentSync = true
     } else if (kind === actions.syncStep1 || kind === actions.awareness) {
       port.postMessage({ epoch, kind: kind === actions.syncStep1 ? 'stateVector' : 'presence', data })
     }
@@ -119,6 +121,7 @@ function connect(port: MessagePort, openFile: () => Promise<void>) {
     }
     if (ready) tab.store.setReadOnly(readOnly)
     number = 0n
+    sentSync = false
     epoch = next
     joined(server)
   }
@@ -146,7 +149,8 @@ function connect(port: MessagePort, openFile: () => Promise<void>) {
       case 'sync': registry.deliver(actions.syncReply, frame.value.data, server); break
       case 'edit': registry.deliver(actions.yjsUpdate, frame.value.data, server); break
       case 'accepted':
-        if (number > 0n && frame.value === number) pending.value = false
+        // Only the sync reply covers edits made while disconnected.
+        if (sentSync && frame.value === number) pending.value = false
         break
       case 'refused':
         refused = true

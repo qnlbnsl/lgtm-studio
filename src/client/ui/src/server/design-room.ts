@@ -59,28 +59,48 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
     let welcome = false;
     let sequence = 0n;
     let queued = 0;
-    let tail = Promise.resolve();
-    port.onmessage = ({ data: message }) => {
+    const queue: Uint8Array[] = [];
+    let presence: Uint8Array | undefined;
+    let sending = false;
+    port.onmessage = async ({ data: message }) => {
       if (message?.kind === 'close') { closed.abort(); return; }
       if (!welcome || message?.epoch !== epoch || active.aborted) return;
       const { kind, number, data } = message;
       if (!(data instanceof Uint8Array) || data.length > maxFrame) return;
       if (kind !== 'sync' && kind !== 'edit' && kind !== 'stateVector' && kind !== 'presence') return;
       if ((kind === 'sync' || kind === 'edit') && typeof number !== 'bigint') return;
-      // Back up only a bounded amount. State-vector sync will recover the rest.
-      queued += data.length + 64;
-      if (queued > maxFrame + maxPiece) { attempt.abort(); return; }
-      tail = tail.then(async () => {
-        if (active.aborted) return;
+      try {
         const bytes = roomBytes(kind === 'sync' || kind === 'edit'
           ? { case: kind, value: { data, number } } : { case: kind, value: data });
-        for (let at = 0; at < bytes.length; at += maxPiece) {
-          active.throwIfAborted();
-          await client.sendDesignRoom({ joinId, sequence: ++sequence, data: bytes.subarray(at, at + maxPiece) },
+        if (kind === 'presence') {
+          queued -= presence?.length ?? 0;
+          presence = bytes;
+        } else queue.push(bytes);
+        queued += bytes.length;
+        // Back up only a bounded amount. State-vector sync will recover the rest.
+        if (queued + queue.length * 64 > maxFrame + maxPiece) { attempt.abort(); return; }
+        if (sending) return;
+        sending = true;
+        while (queued && !active.aborted) {
+          const piece = new Uint8Array(Math.min(queued, maxPiece));
+          let at = 0;
+          while (at < piece.length) {
+            const next = queue.shift() ?? presence!;
+            if (next === presence) presence = undefined;
+            const count = Math.min(next.length, piece.length - at);
+            piece.set(next.subarray(0, count), at);
+            at += count;
+            // Once a frame starts, even a pointer update must finish in order.
+            if (count < next.length) queue.unshift(next.subarray(count));
+          }
+          queued -= piece.length;
+          await client.sendDesignRoom({ joinId, sequence: ++sequence, data: piece },
             { signal: active, timeoutMs: 30_000 });
         }
-        queued -= data.length + 64;
-      }).catch((e) => { if (!active.aborted) { expired(e); attempt.abort(); } });
+        sending = false;
+      } catch (e) {
+        if (!active.aborted) { expired(e); attempt.abort(); }
+      }
     };
     try {
       for await (const { change } of client.openDesignRoom(place, { signal: active })) {

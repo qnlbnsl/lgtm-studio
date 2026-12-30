@@ -130,23 +130,31 @@ INSERT INTO projects (id,repository_id,folder_id,machine_id,lead_agent_id,name,g
 		}
 		return client.OpenDesignRoom(ctx, req)
 	}
-	if st, err := open("", false); err == nil {
-		if st.Receive() || connect.CodeOf(st.Err()) != connect.CodeUnauthenticated {
-			t.Fatal(st.Err())
+	refused := func(who string, repo bool, want connect.Code) {
+		t.Helper()
+		st, err := open(who, repo)
+		if err == nil {
+			if st.Receive() {
+				t.Fatal("Unexpected drawing join.")
+			}
+			err = st.Err()
 		}
-	} else if connect.CodeOf(err) != connect.CodeUnauthenticated {
-		t.Fatal(err)
+		if connect.CodeOf(err) != want {
+			t.Fatalf("Wanted %v, got %v", want, err)
+		}
 	}
+	refused("", false, connect.CodeUnauthenticated)
+	refused(token, true, connect.CodeUnimplemented)
 	var id, call string
-	join := func(who string, repo bool) *connect.ServerStreamForClient[web.OpenDesignRoomResponse] {
+	join := func(who string) *connect.ServerStreamForClient[web.OpenDesignRoomResponse] {
 		var stream *connect.ServerStreamForClient[web.OpenDesignRoomResponse]
 		var err error
 		done := make(chan struct{})
-		go func() { stream, err = open(who, repo); close(done) }()
+		go func() { stream, err = open(who, false); close(done) }()
 		request := r.next(t).GetCall()
 		call = request.GetCallId()
 		room := request.GetJoinDesignRoom()
-		if room == nil || room.ReadOnly != repo || request.CheckoutPath != "/drawing" || room.Path != map[bool]string{true: "kept.fig", false: "design.fig"}[repo] {
+		if room == nil || room.ReadOnly || request.CheckoutPath != "/drawing" || room.Path != "design.fig" {
 			t.Fatal(request)
 		}
 		r.up <- &link.ServeRequest{Up: &link.ServeRequest_Reply{Reply: &link.CallReply{CallId: call, Result: &link.CallReply_JoinDesignRoom{JoinDesignRoom: &link.DesignRoomJoined{}}}}}
@@ -172,7 +180,7 @@ INSERT INTO projects (id,repository_id,folder_id,machine_id,lead_agent_id,name,g
 			t.Fatalf("Piece %d, wanted %v, got %v", seq, want, err)
 		}
 	}
-	stream := join(token, false)
+	stream := join(token)
 	payload := bytes.Repeat([]byte{0xfe}, 256<<10)
 	send(other, 1, payload, connect.CodeNotFound)
 	send(token, 2, payload, connect.CodeFailedPrecondition)
@@ -206,20 +214,25 @@ INSERT INTO projects (id,repository_id,folder_id,machine_id,lead_agent_id,name,g
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnauthenticated || r.next(t).GetEnd().GetCallId() != call {
 		t.Fatal("Revoked session stayed open.", stream.Err())
 	}
-	stream = join(other, false)
-	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE projects SET archived=true WHERE id='project'"); err != nil {
-			return err
+	stream = join(other)
+	archive := func(archived bool) {
+		t.Helper()
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET archived=$1 WHERE id='project'", archived); err != nil {
+				return err
+			}
+			return tx.Record(store.ChangeRef{Topic: "projects", Key: "project", Change: store.Saved})
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return tx.Record(store.ChangeRef{Topic: "projects", Key: "project", Change: store.Removed})
-	}); err != nil {
-		t.Fatal(err)
 	}
+	archive(true)
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeNotFound || r.next(t).GetEnd().GetCallId() != call {
 		t.Fatal("Archived project stayed open.", stream.Err())
 	}
 	send(other, 3, payload, connect.CodeNotFound)
-	stream = join(other, true)
+	archive(false)
+	stream = join(other)
 	role := func(agents bool) {
 		t.Helper()
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -234,7 +247,7 @@ INSERT INTO projects (id,repository_id,folder_id,machine_id,lead_agent_id,name,g
 		t.Fatal("The join survived loss of the runner role.", stream.Err())
 	}
 	role(true)
-	stream = join(other, true)
+	stream = join(other)
 	lose()
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
 		t.Fatal("Runner loss did not end the join.", stream.Err())

@@ -29,6 +29,8 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
   const layer = rooms[0].id;
   const clients = new Map<string, { send(bytes: Uint8Array): void; drop(): void }>();
   let paused = false;
+  let delayVector = false;
+  let releaseVector: () => void;
   let readOnly = false;
   const display = 'https://editor.test';
   const file = display + '/files/Storefront.fig?lgtm_frame=test';
@@ -54,9 +56,19 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
       const queue: Uint8Array[] = [];
       let wake = () => {};
       let dropped = false;
-      const member = rooms.at(-1).open(id, (bytes: Uint8Array) => {
+      const deliver = (bytes: Uint8Array) => {
         for (let i = 0; i < bytes.length; i += 32768) queue.push(bytes.subarray(i, i + 32768));
         wake();
+      };
+      const member = rooms.at(-1).open(id, (bytes: Uint8Array) => {
+        const kind = delayVector && roomDecoder()(bytes).next().value?.case;
+        if (kind === 'stateVector') {
+          releaseVector = () => { delayVector = false; deliver(bytes); };
+          return;
+        }
+        deliver(bytes);
+        // An ordered status frame proves the editor processed the early acceptance.
+        if (kind === 'accepted') deliver(roomBytes({ case: 'saveFailed', value: {} }));
       }, readOnly);
       clients.set(id, { send: member.receive, drop() { dropped = true; wake(); } });
       signal.addEventListener('abort', () => wake(), { once: true });
@@ -145,11 +157,18 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await expect.poll(a.state).toMatchObject({ width: 333, height: 160, selected: true, dirty: true });
     await expect(page.locator('body')).toHaveAttribute('data-dirty', 'true');
     const away = await a.state();
+    delayVector = true;
     paused = false;
     await expect(a.status).toHaveText('Live');
-    await expect.poll(a.state).toEqual({ ...away, height: 177, dirty: false });
+    await a.change({ width: 345 });
+    await expect(a.status).toHaveText('File save failed.');
+    expect((await a.state()).dirty).toBe(true);
+    releaseVector!();
+    await expect.poll(a.state).toEqual({ ...away, width: 345, height: 177, dirty: false });
     await expect(page.locator('body')).toHaveAttribute('data-dirty', 'false');
-    await expect.poll(b.state).toMatchObject({ width: 333, height: 177, dirty: false });
+    await expect.poll(b.state).toMatchObject({ width: 345, height: 177, dirty: false });
+    await a.undo();
+    await expect.poll(b.state).toMatchObject({ width: 333, height: 177 });
     await a.undo();
     await expect.poll(b.state).toMatchObject({ width: 320, height: 177 });
     paused = true;

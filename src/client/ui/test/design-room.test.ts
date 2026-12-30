@@ -48,6 +48,38 @@ it('rejoins on the same port, resets piece order and drops messages from an old 
   expect(port.postMessage.mock.calls.map(([m]) => m.kind)).toEqual(['welcome', 'lost', 'welcome']);
 });
 
+it('batches edits and keeps only the newest pointer while a request is in flight', async () => {
+  const life = new AbortController();
+  const port = { postMessage: vi.fn(), onmessage: null as any };
+  const pieces: Uint8Array[] = [];
+  const slow = Promise.withResolvers<void>();
+  const post = (kind: string, value: number) =>
+    port.onmessage({ data: { epoch: 1, kind, number: BigInt(value), data: Uint8Array.of(value) } });
+  const client = {
+    async *openDesignRoom() {
+      yield { change: { case: 'joinId', value: 'join' } };
+      yield { change: { case: 'data', value: welcome } };
+      post('stateVector', 0);
+      await vi.waitFor(() => expect(pieces).toHaveLength(1));
+      for (let i = 1; i <= 200; i++) {
+        post('presence', i);
+        if (i % 40 === 0) post('edit', i / 40);
+      }
+      slow.resolve();
+      await vi.waitFor(() => expect(pieces.length).toBeGreaterThan(1));
+      life.abort();
+    },
+    async sendDesignRoom({ data }: { data: Uint8Array }) {
+      pieces.push(data);
+      if (pieces.length === 1) await slow.promise;
+    },
+  } as unknown as Client<typeof DesignRoomService>;
+  await relayDrawing(client, place, port as unknown as MessagePort, life.signal, () => false);
+  expect(pieces).toHaveLength(2);
+  const frames = [...roomDecoder()(pieces[1]!)];
+  expect(frames.map(f => f.case === 'edit' ? f.value.number : f.value)).toEqual([1n, 2n, 3n, 4n, 5n, Uint8Array.of(200)]);
+});
+
 it('opens a file only when the first join is unsupported', async () => {
   const port = { postMessage: vi.fn() };
   const client = {

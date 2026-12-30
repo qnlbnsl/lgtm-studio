@@ -53,6 +53,10 @@ func (s *Service) watchDrawing(ctx context.Context, end context.CancelCauseFunc,
 		file, err = resolveEditorFile(ctx, tx, t)
 		return err
 	})
+	// Only the file editor can open the exact recorded revision without a writer.
+	if err == nil && (file.writer.checkout == "" || !strings.EqualFold(path.Ext(file.name), ".fig")) {
+		err = roomUnsupported
+	}
 	if err == nil {
 		err = sub.Start(head)
 	}
@@ -61,9 +65,6 @@ func (s *Service) watchDrawing(ctx context.Context, end context.CancelCauseFunc,
 		return file, err
 	}
 	machine := file.writer.machine
-	if file.writer.checkout == "" {
-		machine = file.read.machine
-	}
 	go func() {
 		defer sub.Close()
 		defer end(machinecalls.NotConnected())
@@ -92,7 +93,7 @@ func (s *Service) watchDrawing(ctx context.Context, end context.CancelCauseFunc,
 				if (row.Topic == mockTopic || row.Topic == designTopic) && row.Key != t.key() {
 					break
 				}
-				if row.Topic == "agents" && row.Key != file.writer.agent && row.Key != file.read.agent {
+				if row.Topic == "agents" && row.Key != file.writer.agent {
 					break
 				}
 				if err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -170,16 +171,9 @@ func (s *Service) OpenDesignRoom(ctx context.Context, req *connect.Request[web.O
 	if err != nil {
 		return publicError(err)
 	}
-	if !strings.EqualFold(path.Ext(file.name), ".fig") {
-		return roomUnsupported
-	}
 	p := file.writer
-	readOnly := p.checkout == ""
-	if readOnly {
-		p = file.read
-	}
 	hub, ok := s.options.Machines.(roomHub)
-	if !ok || p.checkout == "" {
+	if !ok {
 		return machinecalls.NotConnected()
 	}
 	id, err := store.NewID()
@@ -190,7 +184,7 @@ func (s *Service) OpenDesignRoom(ctx context.Context, req *connect.Request[web.O
 		return roomDenied
 	}
 	call, reply, err := hub.Open(ctx, p.machine, &link.MachineCall{CheckoutPath: p.checkout,
-		Kind: &link.MachineCall_JoinDesignRoom{JoinDesignRoom: &link.JoinDesignRoom{Path: file.name, MemberId: id, ReadOnly: readOnly}}})
+		Kind: &link.MachineCall_JoinDesignRoom{JoinDesignRoom: &link.JoinDesignRoom{Path: file.name, MemberId: id}}})
 	if err != nil {
 		return publicError(err)
 	}
