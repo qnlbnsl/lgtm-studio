@@ -102,6 +102,8 @@ export async function openServer(address, { session, dialog, macMedia, root, cur
     url = new URL(await loopback.local(target.href));
     // The server names its own host in what it hands the page. Those requests go to its loopback ports.
     loopback.route(ses);
+  } else if (target.protocol === 'https:') {
+    loopback = openLoopback(target);
   }
   const site = {
     key: address, profile: 'server', name: target.host, url, server: target, session: ses, loopback,

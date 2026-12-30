@@ -47,12 +47,17 @@
 		reverse_proxy h2c://server:8080
 	}
 
-	# The pages of mockups and recorded flows. The key in the path is their only pass, and the
+	# Recorded pages and desktop previews. The key in the path is their only pass, and the
 	# server gives each answer its sandbox. The header here isolates also an answer of Caddy itself,
 	# so that no page below this path gains the origin of the website.
 	handle /frames/* {
 		header Content-Security-Policy "sandbox allow-scripts allow-popups allow-forms"
-		reverse_proxy h2c://server:8080
+		# A preview socket needs an HTTP/1.1 upgrade all the way to the server.
+		@socket header Upgrade websocket
+		reverse_proxy @socket server:8080
+		reverse_proxy h2c://server:8080 {
+			flush_interval -1
+		}
 	}
 
 	handle {

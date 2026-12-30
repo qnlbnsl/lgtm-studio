@@ -702,7 +702,7 @@ export interface PreviewView {
   state: 'stopped' | 'starting' | 'running' | 'failed'; error: string; startedAt: number;
   importFailure?: ImportPreviewFailure;
 }
-export interface PreviewFrame { id: string; url: string; expiresAt: number }
+export interface PreviewFrame { id: string; url: string; relayPath?: string; expiresAt: number }
 const PREVIEW_STATES: Record<number, PreviewView['state']> = { [PreviewState.STARTING]: 'starting', [PreviewState.RUNNING]: 'running', [PreviewState.FAILED]: 'failed' };
 /** Follows one project's previews until the returned function is called. */
 export function watchPreviews(projectId: string, onChange: (list: PreviewView[]) => void, onError: (text: string) => void): () => void {
@@ -740,7 +740,7 @@ export async function openPreview(scope: SessionScope, id: string, frameId = '',
   const { frame } = await scope.clients.previews.openPreview({ id, frameId, ownTab }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address_for_the'));
-  return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
+  return { id: frame.id, url: onServer(frame.url, scope.url), relayPath: frame.relayPath, expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };
 }
 export async function releasePreview(scope: SessionScope, id: string): Promise<void> {
   if (!scope.isCurrent()) return;

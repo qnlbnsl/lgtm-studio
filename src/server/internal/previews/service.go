@@ -471,7 +471,7 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 		}
 	}
 	return connect.NewResponse(&lgtmv1.OpenPreviewResponse{Frame: &lgtmv1.PreviewFrame{
-		Id: frame.ID, Url: frame.URL, ExpiresAt: timestamppb.New(frame.ExpiresAt),
+		Id: frame.ID, Url: frame.URL, RelayPath: frame.RelayPath, ExpiresAt: timestamppb.New(frame.ExpiresAt),
 	}}), nil
 }
 

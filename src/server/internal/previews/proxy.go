@@ -130,13 +130,32 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 		if body == nil {
 			body = []byte{}
 		}
-		result, err := s.machines.Call(r.Context(), rec.machineID, machinecalls.Request{
+		request := machinecalls.Request{
 			Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{
 				PreviewId: id, Method: r.Method, Target: target, Headers: headers,
 			}}},
 			Upload:   body,
 			Download: maxResponseBody,
-		})
+		}
+		started := false
+		if display.Relayed(r) {
+			request.Stream = func(reply *linkv1.CallReply) io.Writer {
+				started = true
+				if !writeHead(w, reply.GetHttpExchange(), -1) {
+					return io.Discard
+				}
+				w.(http.Flusher).Flush()
+				return flushedBody{w}
+			}
+		}
+		result, err := s.machines.Call(r.Context(), rec.machineID, request)
+		if started {
+			if err != nil || result.EndError != nil {
+				// A partial answer must not look like a successful end of stream.
+				panic(http.ErrAbortHandler)
+			}
+			return
+		}
 		if err != nil {
 			status, sentence := http.StatusBadGateway, sentenceUnreachable
 			var ce *connect.Error
@@ -157,35 +176,55 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 			plain(w, http.StatusBadGateway, sentence)
 			return
 		}
-		head := result.Reply.GetHttpExchange()
-		if head == nil || result.EndError != nil || head.GetStatus() < 200 || head.GetStatus() > 999 ||
-			len(head.GetHeaders()) > maxHeaders {
+		if result.EndError != nil {
 			plain(w, http.StatusBadGateway, sentenceBadAnswer)
 			return
 		}
-		out := make(http.Header, len(head.GetHeaders()))
-		for _, h := range head.GetHeaders() {
-			name := h.GetName()
-			if name == "" || len(name)+len(h.GetValue()) > maxHeaderBytes || !validHeader(name, h.GetValue()) {
-				plain(w, http.StatusBadGateway, sentenceBadAnswer)
-				return
-			}
-			out.Add(name, h.GetValue())
+		if writeHead(w, result.Reply.GetHttpExchange(), len(result.Data)) {
+			_, _ = w.Write(result.Data)
 		}
-		removeHopHeaders(out)
-		out.Del("Content-Length")
-		if display.ForbiddenSetCookie(out) {
-			// The display listener refuses the same answer. The check here keeps its body unread.
-			plain(w, http.StatusBadGateway, "The page set a cookie of the website.")
-			return
-		}
-		for name, values := range out {
-			w.Header()[name] = values
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(result.Data)))
-		w.WriteHeader(int(head.GetStatus()))
-		_, _ = w.Write(result.Data)
 	})
+}
+
+type flushedBody struct{ http.ResponseWriter }
+
+func (w flushedBody) Write(data []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(data)
+	w.ResponseWriter.(http.Flusher).Flush()
+	return n, err
+}
+
+// writeHead checks a product's headers before committing either a buffered or a streamed reply.
+func writeHead(w http.ResponseWriter, head *linkv1.HttpResponseHead, length int) bool {
+	if head == nil || head.GetStatus() < 200 || head.GetStatus() > 999 ||
+		len(head.GetHeaders()) > maxHeaders {
+		plain(w, http.StatusBadGateway, sentenceBadAnswer)
+		return false
+	}
+	out := make(http.Header, len(head.GetHeaders()))
+	for _, h := range head.GetHeaders() {
+		name := h.GetName()
+		if name == "" || len(name)+len(h.GetValue()) > maxHeaderBytes || !validHeader(name, h.GetValue()) {
+			plain(w, http.StatusBadGateway, sentenceBadAnswer)
+			return false
+		}
+		out.Add(name, h.GetValue())
+	}
+	removeHopHeaders(out)
+	out.Del("Content-Length")
+	if display.ForbiddenSetCookie(out) {
+		// The display listener refuses the same answer. The check here keeps its body unread.
+		plain(w, http.StatusBadGateway, "The page set a cookie of the website.")
+		return false
+	}
+	for name, values := range out {
+		w.Header()[name] = values
+	}
+	if length >= 0 {
+		w.Header().Set("Content-Length", strconv.Itoa(length))
+	}
+	w.WriteHeader(int(head.GetStatus()))
+	return true
 }
 
 // linkHeaders turns a request's headers into the link's headers, at most 100 of at most 8 KiB.

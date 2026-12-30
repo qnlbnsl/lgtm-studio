@@ -165,6 +165,14 @@ export declare type PreviewFrame = Message<"lgtm.v1.PreviewFrame"> & {
    * @generated from field: google.protobuf.Timestamp expires_at = 3;
    */
   expiresAt?: Timestamp | undefined;
+
+  /**
+   * The desktop can forward this path through the server's main listener when
+   * the display port is unreachable. It must give the frame its own origin.
+   *
+   * @generated from field: optional string relay_path = 4;
+   */
+  relayPath?: string | undefined;
 };
 
 /**

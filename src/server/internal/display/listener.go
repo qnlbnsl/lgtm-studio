@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Only a preview can upgrade, from its own origin after establishing the frame cookie.
+// Both addresses of a preview share this socket limit.
 const maxFrameSockets = 4
 
 const sentenceNoUpgrade = "This frame refused the WebSocket connection."
@@ -56,7 +56,7 @@ func (l *Listener) serveFrame(f *frame) http.Handler {
 	})
 }
 
-// Pages serves the recorded pages below /frames/<key>/ in front of the server's other routes. The
+// Pages serves recorded pages and desktop relays below /frames/<key>/ in front of the server's other routes. The
 // website therefore reaches them wherever it reaches its calls, also behind a proxy that passes on
 // one port. The path shares the website's origin, so every answer below it, also a refusal, carries
 // the sandbox that takes that origin away.
@@ -71,7 +71,9 @@ func (l *Listener) Pages(next http.Handler) http.Handler {
 		key, _ := takePathKey(r, pagesPrefix)
 		now := l.options.Now()
 		f := l.page(key, now)
-		if f == nil {
+		// A navigation or a browser WebSocket cannot supply this second copy of the key.
+		// The desktop checks the socket origin before a proxy can rewrite it.
+		if f == nil || f.relay && (len(r.Header.Values("X-Lgtm-Frame")) != 1 || !sameKey(r.Header.Get("X-Lgtm-Frame"), key)) {
 			http.NotFound(w, r)
 			return
 		}
@@ -89,7 +91,7 @@ func (l *Listener) Pages(next http.Handler) http.Handler {
 			}
 			cancel()
 		}()
-		l.pass(w, r.WithContext(context.WithValue(ctx, onPagesKey{}, true)), f, now, nil)
+		l.pass(w, r.WithContext(context.WithValue(ctx, onPagesKey{}, f.relay)), f, now, nil)
 	})
 }
 
@@ -101,18 +103,33 @@ func (l *Listener) page(key string, now time.Time) *frame {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, f := range l.frames {
-		if f.onPages && sameKey(key, f.key) && !f.isEnded() && !f.expired(now) {
+		if (f.onPages || f.relay) && sameKey(key, f.key) && !f.isEnded() && !f.expired(now) {
 			return f
 		}
 	}
 	return nil
 }
 
+// Relayed reports whether this preview request came through the desktop's dedicated origin.
+func Relayed(r *http.Request) bool {
+	relay, _ := r.Context().Value(onPagesKey{}).(bool)
+	return relay
+}
+
 // pass hands an authorized request to the frame's handler, without the website's cookies.
 func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now time.Time, own *http.Cookie) {
 	stripCookies(r)
+	r.Header.Del("Authorization")
+	r.Header.Del("X-Lgtm-Frame")
+	relay := Relayed(r)
+	if relay {
+		r.Header.Del("Referer")
+		r.Header.Del("X-Original-Uri")
+		r.Header.Del("X-Forwarded-Uri")
+	}
 	if upgrade(r) {
-		if f.kind == KindPreview && own == nil && !f.keyInPath && len(r.Header.Values("Origin")) == 1 && strings.EqualFold(r.Header.Get("Origin"), f.origin) && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		ownOrigin := len(r.Header.Values("Origin")) == 1 && strings.EqualFold(r.Header.Get("Origin"), f.origin)
+		if f.kind == KindPreview && own == nil && !f.keyInPath && (relay || ownOrigin) && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			f.mu.Lock()
 			if f.ended {
 				f.mu.Unlock()
@@ -146,7 +163,12 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 		return
 	}
 	f.touch(now, l.options.PreviewIdle)
-	f.handler.ServeHTTP(&guard{w: w, own: own}, r)
+	answer := &guard{w: w, own: own}
+	if relay {
+		// Keep Studio's sandbox in place even when the product writes no response.
+		answer.product = make(http.Header)
+	}
+	f.handler.ServeHTTP(answer, r)
 }
 
 // upgrade reports whether a request asks to switch protocols, as a WebSocket does.

@@ -742,8 +742,15 @@ plain HTTP. The mockups open at the address of the server, below `/frames/`.
 The previews and the design editor open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
-server, so another computer reaches them too. A page over HTTPS keeps its
-frames on the HTTPS display ports, which stay on the loopback address.
+server, so another computer reaches them too.
+
+The HTTPS display ports stay on the loopback address. From another computer,
+the desktop can also show a running preview through the one HTTPS address of
+the server. It tries the display port first. If the port is unreachable, the
+desktop gives the preview a separate local address and forwards its requests
+through the server's `/frames/` path. The same frame still uses one display
+port on the server. Closing the viewer releases both addresses. The design
+editor and a preview opened in a separate tab still need a reachable display port.
 
 Without that setting, forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.
@@ -784,16 +791,21 @@ the other computers trust, and it forwards to one of the stack's loopback ports.
 
    ```text
    studio.example.net {
-   	reverse_proxy h2c://127.0.0.1:8790 {
-   		flush_interval -1
-   	}
+       @socket header Upgrade websocket
+       reverse_proxy @socket 127.0.0.1:8790
+       reverse_proxy h2c://127.0.0.1:8790 {
+           flush_interval -1
+       }
    }
    ```
 
    The proxy must pass every path of the server, also `/frames/*`, which holds
-   the pages of the mockups. A proxy that lists the paths and leaves this one
-   out shows no screen. The proxy must keep the `Content-Security-Policy` header
-   of these answers, because it keeps an agent's page out of the website.
+   both recorded pages and the requests of desktop previews. Keep the
+   `Content-Security-Policy` header on these answers. It keeps an agent's page
+   out of the website's origin. Pass the `X-Lgtm-Frame` request header and the
+   `X-Lgtm-Frame-Policy` and `X-Lgtm-Frame-Cache` response headers unchanged.
+   Use HTTP/1.1 for WebSocket upgrades so that hot reload reaches the preview.
+   Forward streamed responses as they arrive.
 
    A proxy that serves the stack under a path, such as
    `https://studio.example.net/lgtm`, removes that path before it forwards.
@@ -803,11 +815,13 @@ the other computers trust, and it forwards to one of the stack's loopback ports.
 
    ```text
    studio.example.net {
-   	handle_path /lgtm/* {
-   		reverse_proxy h2c://127.0.0.1:8790 {
-   			flush_interval -1
-   		}
-   	}
+       handle_path /lgtm/* {
+           @socket header Upgrade websocket
+           reverse_proxy @socket 127.0.0.1:8790
+           reverse_proxy h2c://127.0.0.1:8790 {
+               flush_interval -1
+           }
+       }
    }
    ```
 
@@ -847,30 +861,35 @@ because it carries the interface.
 4. Pass the paths of the service to the stack, and serve the folder for every
    other path. With Caddy, the site reads as follows. Voice has a line of its
    own because it is a WebSocket, which starts over HTTP/1.1. The path `/frames/*`
-   holds the pages of the mockups and must reach the stack as well.
+   carries mockups and desktop previews. It also accepts WebSocket upgrades.
 
    ```text
    studio.example.net {
-   	handle /lgtm.v1.Voice/Call {
-   		reverse_proxy 127.0.0.1:8790
-   	}
-   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/* /frames/*
-   	handle @service {
-   		reverse_proxy h2c://127.0.0.1:8790 {
-   			flush_interval -1
-   		}
-   	}
-   	handle {
-   		root * /srv/lgtm-studio
-   		file_server
-   	}
+       handle /lgtm.v1.Voice/Call {
+           reverse_proxy 127.0.0.1:8790
+       }
+       handle /frames/* {
+           reverse_proxy 127.0.0.1:8790 {
+               flush_interval -1
+           }
+       }
+       @service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
+       handle @service {
+           reverse_proxy h2c://127.0.0.1:8790 {
+               flush_interval -1
+           }
+       }
+       handle {
+           root * /srv/lgtm-studio
+           file_server
+       }
    }
    ```
 
 The addresses inside the interface follow a `#`, so the web server needs no
 rule for them. Build and copy the folder again after each update of the stack.
-A page over HTTPS shows a preview or the design editor only when the browser also
-reaches the HTTPS display ports of the stack. The mockups need no display port.
+In a browser without the desktop, a preview or the design editor still needs
+a reachable HTTPS display port. Mockups need no display port.
 
 ## Find the published ports from another tool
 

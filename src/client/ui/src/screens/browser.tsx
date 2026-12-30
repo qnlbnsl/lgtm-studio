@@ -9,7 +9,7 @@ import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
 import { openPreviewTab } from '../server/preview-tabs';
-import { displayAnswers } from '../server/display';
+import { displayAnswers, relayFrame } from '../server/display';
 import { machineRoles } from '../server/tests';
 import { offers, type Api } from '../server/api';
 import { actionOptions, requestKey } from '../server/agent-actions';
@@ -174,13 +174,18 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
     setFrame(null);
     if (!running || !scope?.isCurrent()) return undefined;
     let closed = false; let opened: server.PreviewFrame | null = null;
-    server.openPreview(scope, running).then((f) => {
+    const viewer = new AbortController();
+    const signal = AbortSignal.any([viewer.signal, scope.signal]);
+    server.openPreview(scope, running).then(async (f) => {
       if (closed || !current()) void server.releasePreview(scope, f.id);
       else {
-        opened = f; setFrame(f);
-        if (!f.url.startsWith('data:')) void displayAnswers(f.url, scope.signal).then((answers) => {
-          if (!answers && !closed && current()) setError(t('mocks.server.frame_unavailable'));
-        });
+        opened = f;
+        setFrame(f);
+        if (f.url.startsWith('data:') || await displayAnswers(f.url, signal) || closed || !current()) return;
+        const local = f.relayPath && await relayFrame(f.relayPath, signal);
+        if (closed || !current()) return;
+        if (local) setFrame({ ...f, url: local });
+        else setError(t('mocks.server.frame_unavailable'));
       }
     }, (e) => { if (!closed && current()) setError(server.reason(e)); });
     // A quiet page may have no socket. Renew it while visible, and recover
@@ -198,6 +203,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
     document.addEventListener('visibilitychange', renew);
     return () => {
       closed = true;
+      viewer.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', renew);
       if (opened) void server.releasePreview(scope, opened.id);

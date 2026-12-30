@@ -213,6 +213,13 @@ func (r *Runner) Exchange(ctx context.Context, request *linkv1.HttpExchange, bod
 		}()
 		return responseHead(response), site, nil
 	}
+	// A redirect back to this product must stay on the viewer's frame. Only the runner
+	// knows the product's actual origin. Leave redirects to other sites alone.
+	if response.StatusCode >= 300 && response.StatusCode < 400 {
+		if tail, ok := strings.CutPrefix(response.Header.Get("Location"), ep.origin+"/"); ok && !strings.HasPrefix(tail, "/") && !strings.HasPrefix(tail, "\\") {
+			response.Header.Set("Location", "/"+tail)
+		}
+	}
 	return responseHead(response), response.Body, nil
 }
 

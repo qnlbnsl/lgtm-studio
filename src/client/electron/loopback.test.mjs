@@ -344,3 +344,37 @@ test('a server at 127.0.0.1 is forwarded once', async t => {
   assert.notEqual(new URL(page).port, '8790');
   assert.equal(await bridge.local(page), undefined);
 });
+
+test('a frame belongs to one Studio document and only its main frame can replace or close it', async t => {
+  const { EventEmitter } = await import('node:events');
+  const bridge = openLoopback(new URL('https://localhost/lgtm/'));
+  t.after(() => bridge.close());
+  const host = new EventEmitter();
+  const senderFrame = host.mainFrame = { url: 'http://127.0.0.1:8800/' };
+  let invoke;
+  host.ipc = { handle(name, fn) { assert.equal(name, 'studio:frame'); invoke = fn; } };
+  bridge.attachFrames(host, url => url === senderFrame.url);
+  const path = '/frames/' + 'r'.repeat(52) + '/';
+  assert.equal(await invoke({ senderFrame: { ...senderFrame } }, 'open', path), undefined);
+  for (const bad of ['/healthz', path + '..', path + '?q', path + '%2f', '//elsewhere', null]) {
+    assert.equal(await invoke({ senderFrame }, 'open', bad), undefined);
+  }
+  const open = async () => new URL(await invoke({ senderFrame }, 'open', path));
+  const check = url => call('http://127.0.0.1:' + url.port + '/');
+  const first = await open();
+  assert.match(first.hostname, /^[a-f0-9-]+\.localhost$/);
+  assert.equal((await check(first)).status, 421);
+  const second = await open();
+  await assert.rejects(check(first));
+  await invoke({ senderFrame }, 'close', first.href);
+  assert.equal((await check(second)).status, 421);
+  await invoke({ senderFrame }, 'close', second.href);
+  await assert.rejects(check(second));
+  for (const event of ['did-navigate', 'render-process-gone', 'destroyed']) {
+    const frame = await open();
+    host.emit(event);
+    await assert.rejects(check(frame));
+  }
+  await bridge.close();
+  assert.equal(await invoke({ senderFrame }, 'open', path), undefined);
+});
