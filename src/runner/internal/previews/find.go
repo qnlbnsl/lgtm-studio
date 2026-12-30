@@ -26,9 +26,8 @@ import (
 )
 
 type product struct {
-	candidate    *web.PreviewCandidate
-	folder       string // Empty for the recorded site, which needs no package preparation.
-	dependencies map[string]bool
+	candidate *web.PreviewCandidate
+	folder    string // Empty for the recorded site, which needs no package preparation.
 }
 
 type discovery struct {
@@ -137,7 +136,7 @@ func (d *discovery) packages(ctx context.Context) []product {
 			scripts := []string{folder, command, pkg.Scripts["pre"+script], pkg.Scripts[script], pkg.Scripts["post"+script]}
 			digest := sha256.Sum256([]byte(fmt.Sprintf("%q", scripts)))
 			candidate := &web.PreviewCandidate{Name: name, Command: command, Port: port, ScriptDigest: fmt.Sprintf("%x", digest)}
-			products = append(products, product{candidate, folder, pkg.Dependencies})
+			products = append(products, product{candidate, folder})
 			break
 		}
 	}
@@ -373,13 +372,15 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 			return nil, nil, nil
 		}
 		manifest := path.Join(p.folder, "package.json")
-		files, err := packageInputs(dir, p.folder, "package.json")
-		if err != nil {
-			return nil, nil, err
-		}
 		// Even an incomplete installation belongs to the owner. In particular,
 		// npm ci removes packages before installing its selected workspaces.
 		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p.folder), "node_modules")); !os.IsNotExist(err) {
+			return nil, nil, nil
+		}
+		files, err := packageInputs(dir, p.folder, "package.json")
+		if err != nil {
+			// A saved command needs no permission to run as-is. In particular,
+			// an existing node_modules may be a link, even beside a shared lock.
 			return nil, nil, nil
 		}
 		if lock := files.SharedFor(manifest); lock != "" {
@@ -404,9 +405,6 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 				}
 				return []string{manifest}, nil, nil
 			}
-		}
-		if len(p.dependencies) > 0 {
-			return nil, nil, errInputs
 		}
 		return nil, nil, nil
 	}

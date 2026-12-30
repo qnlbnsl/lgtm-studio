@@ -95,6 +95,19 @@ func TestFoundPreviews(t *testing.T) {
 			if err := start("bad", []*web.PreviewCandidate{candidates[0], {Name: "Bad", Port: 0}}); err == nil || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
 				t.Fatal(err)
 			}
+			answer := f.link.answer
+			for _, busy := range []bool{true, false} {
+				f.link.answer = func(machinecalls.Request) (machinecalls.Result, error) {
+					if busy {
+						return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY}}}}, nil
+					}
+					return machinecalls.Result{}, connect.NewError(connect.CodeResourceExhausted, errInvalid)
+				}
+				if err := start("busy", candidates); connect.CodeOf(err) != connect.CodeResourceExhausted || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
+					t.Fatalf("busy machine: %v", err)
+				}
+			}
+			f.link.answer = answer
 			digest = strings.Repeat("b", 64)
 			if err := start("stale", candidates); err == nil || !strings.Contains(err.Error(), "changed since it was shown") || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
 				t.Fatalf("stale offer: %v", err)

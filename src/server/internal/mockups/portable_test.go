@@ -41,7 +41,7 @@ func TestInvalidPreviewSite(t *testing.T) {
 	for _, site := range []*link.MockPreviewSite{
 		{Command: "node serve.mjs"}, {Command: "node serve.mjs", Port: 65536}, {Port: 4311},
 		{Command: "  ", Port: 4311}, {Command: "node\rsecond", Port: 4311}, {Command: "node\nsecond", Port: 4311},
-		{Command: "node\tserve", Port: 4311}, {Command: "node\x1bsecond", Port: 4311}, {Command: "node\x00second", Port: 4311}, {Command: strings.Repeat("é", 513), Port: 4311},
+		{Command: "node\u202eserve", Port: 4311}, {Command: "node\tserve", Port: 4311}, {Command: "node\x1bsecond", Port: 4311}, {Command: "node\x00second", Port: 4311}, {Command: strings.Repeat("é", 513), Port: 4311},
 	} {
 		mock := partScreens(strings.Repeat("a", 40), 0, 1)
 		mock.PreviewSite = site
