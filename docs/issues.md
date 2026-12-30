@@ -4949,16 +4949,6 @@ The next start of the same session has a different identifier.
 Studio should keep the site available to the same authorized browser across a release.
 See `src/server/internal/api/browser_forward.go`.
 
-## 2903. The whole-import test helper writes its checkouts after the runner starts
-
-Priority: P3. Area: server tests.
-Found on 2026-12-30 in a run with the race detector. State: open.
-`startWholeImport` sets the checkouts of its test runner after the goroutine of that runner has started.
-The race detector can report the write.
-The product code is not affected.
-The helper should set the checkouts before it starts the runner.
-See `src/server/internal/app/import_whole_test.go`.
-
 ## 2904. A browser or a separate preview tab still needs a reachable display port
 
 Priority: P3. Area: previews.
