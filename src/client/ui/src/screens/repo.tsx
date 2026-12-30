@@ -116,10 +116,10 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
   const actionsTab = actionsOffered();
   const chats = chatsOffered() && repositoryAgentOf(s, repoId);
   const repoTabs: TabItem[] = [
-    { id: 'design', label: t('repo.navigation.design') },
     { id: 'center', label: t('repo.navigation.command_center'), icon: 'layout-dashboard', short: true },
     ...(chats ? [{ id: 'chats', label: t('chats.tab') }] : []),
     { id: 'board', label: t('repo.navigation.board') },
+    { id: 'design', label: t('repo.navigation.design') },
     { id: 'files', label: t('repo.navigation.files') },
     { id: 'git', label: t('repo.navigation.git') },
     ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []),

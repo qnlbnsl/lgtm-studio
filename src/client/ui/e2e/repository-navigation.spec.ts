@@ -50,7 +50,7 @@ const widget = (page: Page, name: string) => content(page).getByRole('region', {
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
 const noTerminal = '.term, .term-none, [aria-label="Terminal sessions"], [aria-label="Open a terminal in"]';
 // A repository with a folder always has Settings, which holds its removal (issue 1936).
-const tabLabels = ['Design', 'Command center', 'Board', 'Files', 'Git', 'Settings'];
+const tabLabels = ['Command center', 'Board', 'Design', 'Files', 'Git', 'Settings'];
 
 const routeFamilies = [
   { tab: 'Design', child: 'design', subject: 'This page', shows: '.wf-body, .mk-detail, .dz, .bw, .map, iframe' },
@@ -178,8 +178,8 @@ async function expectNoTerminal(page: Page, label: string) {
 async function expectRepositoryTabs(page: Page, repository: Repository, active: string) {
   await expect(tabs(page)).toBeVisible();
   await expect(tabs(page).locator('a.tab')).toHaveCount(tabLabels.length);
-  await expect(tabs(page).locator('a.tab').first()).toHaveAccessibleName('Design');
-  for (const [index, child] of ['design', 'center', 'board', 'files', 'git', 'settings'].entries()) {
+  await expect(tabs(page).locator('a.tab').first()).toHaveAccessibleName('Command center');
+  for (const [index, child] of ['center', 'board', 'design', 'files', 'git', 'settings'].entries()) {
     await expect(tabs(page).getByRole('link', { name: tabLabels[index], ...exact }))
       .toHaveAttribute('href', '#' + repoPath(repository, child));
   }

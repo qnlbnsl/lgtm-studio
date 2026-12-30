@@ -125,7 +125,7 @@ Outside a project:
 - The sidebar: its pages, its repositories, its projects, its teams and its agents.
 - The path in the top bar.
 - The sub-tabs of Status: Overview, Reviews, End result, Finished, Message board.
-- On 2026-12-30 the owner put Design first in the project and repository rows.
+- On 2026-12-30 the owner put Design back behind Board in the repository and import rows, and behind Actions in the project row.
   In every deployment mode, Design shows the available tabs in this order —
   OpenPencil, Previews, Architecture, Browser. Only the desktop has Browser.
   Switching tabs within Design keeps the open drawing and its unsaved edits.

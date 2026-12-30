@@ -519,7 +519,7 @@ check.describe('an import project', () => {
     site.peer.setDesign({ revision: 3, screens: [{ id: 'inbox', name: 'Inbox', kind: ScreenKind.PHONE, rev: 2, status: MockStatus.DRAFT, states: ['Empty'], updatedAt: timestampFromMs(Date.now()), comments: [] }] });
     await design.click();
     await expect(design).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation', { name: 'Project views' }).getByRole('link').first()).toHaveAccessibleName('Design');
+    await expect(page.getByRole('navigation', { name: 'Project views' }).getByRole('link').first()).toHaveAccessibleName('Import center');
     await expect(active(page)).toHaveText('OpenPencil');
     await nav(page).getByRole('link', { name: 'Previews', ...exact }).click();
     await page.getByRole('button', { name: 'Inbox preview', ...exact }).click();
@@ -538,7 +538,7 @@ check.describe('Design with the desktop browser and architecture available', () 
     });
     await page.goto(site.origin + '/#' + projectDesign);
     const top = page.getByRole('navigation', { name: 'Project views', ...exact });
-    await expect(top.getByRole('link').first()).toHaveAccessibleName('Design');
+    await expect(top.getByRole('link').first()).toHaveAccessibleName('Command center');
     await expect(top.getByRole('link').first()).toHaveAttribute('aria-current', 'page');
     await expect(nav(page).getByRole('link')).toHaveText(['OpenPencil', 'Previews', 'Architecture', 'Browser']);
     await expect(active(page)).toHaveText('OpenPencil');
