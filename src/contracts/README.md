@@ -632,3 +632,16 @@ The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and
 The reason says that the harness did not start or died during the account check, and it says nothing about the account.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+### Find previews and start the first product
+
+On 2026-12-30, an amendment to link revision 9 added the read-only machine call `FindPreviews` at field 54.
+The website contract stays at revision 4.
+In every deployment mode, `PreviewService.FindPreviews` offers definitions only for an empty project or repository.
+The website returns those candidates in order with `StartFoundPreviews` and a request key.
+The existing watch shows the saved definitions and the state of the first launch.
+The runner advertises `verifies_found_previews` in its greeting.
+A runner without this capability receives no launch that depends on checking a discovered script.
+The optional `RunPreview.found_script` distinguishes an adopted command from a manual command or an import.
+An empty value denotes a copied repository command.
+A nonempty value identifies the package script that the runner must verify.

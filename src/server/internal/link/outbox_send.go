@@ -210,6 +210,11 @@ FROM link_commands
 		if allowed && command.GetMergeBranch().GetGithubSync().GetFetchOnly() && !supports(func(h *Handle) bool { return h.fetchesMergeCommit }) {
 			allowed, runnerTooOld = false, true
 		}
+		// A runner that ignores found_script could start a changed script.
+		if run := command.GetRunPreview(); allowed && run != nil && run.FoundScript != nil {
+			runnerTooOld = !supports(func(h *Handle) bool { return h.verifiesFoundPreviews })
+			allowed = !runnerTooOld && commandrole.ValidPreviewScope(run)
+		}
 		// Never send an unscoped queued preparation or let a previous runner
 		// silently install at the checkout root, even after a reconnect.
 		if run := command.GetRunPreview(); allowed && run.GetPreparePackages() {

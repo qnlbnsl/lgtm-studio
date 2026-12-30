@@ -109,6 +109,9 @@ rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest
 rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
 rpc lgtm.link.v1.LinkService.PutTestSource stream lgtm.link.v1.PutTestSourceRequest lgtm.link.v1.PutTestSourceResponse
 rpc lgtm.link.v1.LinkService.GetTestSource lgtm.link.v1.GetTestSourceRequest stream lgtm.link.v1.GetTestSourceResponse
+message lgtm.link.v1.MockPreviewSite
+  1 command string
+  2 port uint32
 message lgtm.link.v1.RecordMocksRequest
   1 commit string
   2 screens lgtm.link.v1.MockScreenRecord repeated
@@ -118,6 +121,7 @@ message lgtm.link.v1.RecordMocksRequest
   6 design_file string
   280 add_to_record bool
   286 omitted_states lgtm.link.v1.MockOmittedState repeated
+  289 preview_site lgtm.link.v1.MockPreviewSite
 message lgtm.link.v1.MockOmittedState
   1 screen_id string
   2 name string
@@ -376,6 +380,7 @@ message lgtm.link.v1.MachineCall
   51 prepare_design lgtm.link.v1.PrepareDesign oneof=kind
   52 commit_design lgtm.link.v1.CommitDesign oneof=kind
   53 discard_design lgtm.link.v1.CommitDesign oneof=kind
+  54 find_previews lgtm.link.v1.FindPreviews oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   reserved 34-34
   reserved stat_map
@@ -424,6 +429,7 @@ message lgtm.link.v1.CallReply
   51 prepare_design lgtm.link.v1.PreparedDesign oneof=result
   52 commit_design lgtm.link.v1.WriteFileReply oneof=result
   53 discard_design lgtm.link.v1.EntryDone oneof=result
+  54 find_previews lgtm.v1.FindPreviewsResponse oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   reserved 34-34
   reserved stat_map
@@ -921,6 +927,7 @@ message lgtm.link.v1.RunPreview
   281 component_path string
   282 workspace_lockfiles string repeated
   283 package_manifests string repeated
+  284 found_script string optional
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -1240,3 +1247,5 @@ message lgtm.link.v1.CommitDesign
   3 token string
   4 base_sha256 bytes
   5 updated_sha256 bytes
+message lgtm.link.v1.FindPreviews
+  1 folder_target lgtm.link.v1.FolderTarget

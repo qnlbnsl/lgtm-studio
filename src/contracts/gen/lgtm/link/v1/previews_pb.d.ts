@@ -101,6 +101,15 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: repeated string package_manifests = 283;
    */
   packageManifests: string[];
+
+  /**
+   * Present only for a command the owner adopted from FindPreviews. An empty
+   * digest means the owner copied a saved repository command. A matching
+   * package may be prepared in isolation. Import grants never set this field.
+   *
+   * @generated from field: optional string found_script = 284;
+   */
+  foundScript?: string | undefined;
 };
 
 /**

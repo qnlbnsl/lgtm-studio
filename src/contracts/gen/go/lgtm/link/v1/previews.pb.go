@@ -114,8 +114,12 @@ type RunPreview struct {
 	WorkspaceLockfiles []string `protobuf:"bytes,282,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
 	// Only these packages may be prepared for the selected cell.
 	PackageManifests []string `protobuf:"bytes,283,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Present only for a command the owner adopted from FindPreviews. An empty
+	// digest means the owner copied a saved repository command. A matching
+	// package may be prepared in isolation. Import grants never set this field.
+	FoundScript   *string `protobuf:"bytes,284,opt,name=found_script,json=foundScript,proto3,oneof" json:"found_script,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunPreview) Reset() {
@@ -223,6 +227,13 @@ func (x *RunPreview) GetPackageManifests() []string {
 		return x.PackageManifests
 	}
 	return nil
+}
+
+func (x *RunPreview) GetFoundScript() string {
+	if x != nil && x.FoundScript != nil {
+		return *x.FoundScript
+	}
+	return ""
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.
@@ -348,7 +359,7 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xc2\x03\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xfc\x03\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -362,7 +373,9 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\rsource_commit\x18\x98\x02 \x01(\tR\fsourceCommit\x12&\n" +
 	"\x0ecomponent_path\x18\x99\x02 \x01(\tR\rcomponentPath\x120\n" +
 	"\x13workspace_lockfiles\x18\x9a\x02 \x03(\tR\x12workspaceLockfiles\x12,\n" +
-	"\x11package_manifests\x18\x9b\x02 \x03(\tR\x10packageManifests\"3\n" +
+	"\x11package_manifests\x18\x9b\x02 \x03(\tR\x10packageManifests\x12'\n" +
+	"\ffound_script\x18\x9c\x02 \x01(\tH\x00R\vfoundScript\x88\x01\x01B\x0f\n" +
+	"\r_found_script\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"\xc1\x01\n" +
@@ -418,6 +431,7 @@ func file_lgtm_link_v1_previews_proto_init() {
 		return
 	}
 	file_lgtm_link_v1_serve_proto_init()
+	file_lgtm_link_v1_previews_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

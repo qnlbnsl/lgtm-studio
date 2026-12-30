@@ -26,6 +26,7 @@ message lgtm.link.v1.Hello
   12 verifies_action_workflow bool
   283 fetches_merge_commit bool
   285 scopes_preview_packages bool
+  286 verifies_found_previews bool
   reserved 284-284
 message lgtm.link.v1.Challenge
   1 server_nonce bytes

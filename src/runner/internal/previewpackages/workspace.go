@@ -62,40 +62,48 @@ func (f Files) owner(app string, locks []string) string {
 func (f Files) member(lock, app string) bool {
 	dir := path.Dir(lock)
 	rel := strings.TrimPrefix(app, dir+"/")
-	switch path.Base(lock) {
-	case "pnpm-lock.yaml":
+	if path.Base(lock) != "uv.lock" {
+		return Matches(f.NodeWorkspace(dir, path.Base(lock) == "pnpm-lock.yaml"), rel)
+	}
+
+	var doc struct {
+		Tool struct {
+			UV struct {
+				Workspace struct{ Members, Exclude []string }
+			}
+		}
+	}
+	if toml.Unmarshal(f[path.Join(dir, "pyproject.toml")], &doc) != nil {
+		return false
+	}
+	ws := doc.Tool.UV.Workspace
+	return Matches(ws.Members, rel) && !Matches(ws.Exclude, rel)
+}
+
+// NodeWorkspace reads the workspace selectors used by the package manager.
+func (f Files) NodeWorkspace(dir string, pnpm bool) []string {
+	if pnpm {
 		var doc struct {
 			Packages []string `yaml:"packages"`
 		}
-		return yaml.Unmarshal(f[path.Join(dir, "pnpm-workspace.yaml")], &doc) == nil && matches(doc.Packages, rel)
-	case "uv.lock":
-		var doc struct {
-			Tool struct {
-				UV struct {
-					Workspace struct{ Members, Exclude []string }
-				}
-			}
+		if yaml.Unmarshal(f[path.Join(dir, "pnpm-workspace.yaml")], &doc) != nil {
+			return nil
 		}
-		if toml.Unmarshal(f[path.Join(dir, "pyproject.toml")], &doc) != nil {
-			return false
-		}
-		ws := doc.Tool.UV.Workspace
-		return matches(ws.Members, rel) && !matches(ws.Exclude, rel)
-	default:
-		var doc struct{ Workspaces json.RawMessage }
-		if json.Unmarshal(f[path.Join(dir, "package.json")], &doc) != nil {
-			return false
-		}
-		var ws struct{ Packages []string }
-		if json.Unmarshal(doc.Workspaces, &ws.Packages) != nil && json.Unmarshal(doc.Workspaces, &ws) != nil {
-			return false
-		}
-		return matches(ws.Packages, rel)
+		return doc.Packages
 	}
+	var doc struct{ Workspaces json.RawMessage }
+	if json.Unmarshal(f[path.Join(dir, "package.json")], &doc) != nil {
+		return nil
+	}
+	var ws struct{ Packages []string }
+	if json.Unmarshal(doc.Workspaces, &ws.Packages) != nil && json.Unmarshal(doc.Workspaces, &ws) != nil {
+		return nil
+	}
+	return ws.Packages
 }
 
 // An exclusion always wins. Match ** without recursive backtracking.
-func matches(patterns []string, rel string) bool {
+func Matches(patterns []string, rel string) bool {
 	included := false
 	for _, pattern := range patterns {
 		pattern, exclude := strings.CutPrefix(pattern, "!")

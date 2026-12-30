@@ -1300,6 +1300,11 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"screen_ids": map[string]any{"type": "array", "items": str("A screen identifier of this request."),
 			"description": "The screens that show the component."},
 	}, "id", "name")
+	site := record(map[string]any{
+		"command": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024, "description": "One line of at most 1,024 bytes to serve the site from the repository root."},
+		"port":    map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The site's listening port."},
+	}, "command", "port")
+	site["description"] = "The clickable sample site with preset data."
 	field := record(map[string]any{
 		"entity": str("The entity that holds the field."),
 		"name":   str("The name of the field."),
@@ -1348,13 +1353,14 @@ func mockupToolDefinitions(str func(string) map[string]any,
 	flowSchema["then"] = map[string]any{"maxProperties": 1}
 	flowSchema["else"] = map[string]any{"required": []string{"screen_key", "links"}}
 	return []toolSchema{
-		{"record_mocks", object("Save mockups from a local commit. For linked screens, the preview host team saves two linked pages and tests a saved link with read_design_record before bulk capture. Keep linked pages in the same folder and use relative filenames without a leading slash (details.html) to preserve the frame key. "+
+		{"record_mocks", object("Save mockups from a local commit. Make the root address of the clickable sample site open its start page. Record the command and port in preview_site. For linked screens, the preview host team saves two linked pages and tests a saved link with read_design_record before bulk capture. Keep linked pages in the same folder and use relative filenames without a leading slash (details.html) to preserve the frame key. "+
 			"For imports give each component a source_path, a separate interactive demo_path and all applicable screen_ids. For [components:standalone] use inventoried component IDs. Send empty screens and screen_ids for a library alone. For [components:linked] compose interactive sample pages. For As you go, map original source_path to screen_ids before assigning edits. Studio checks paths locally and returns the revision and changed screens. "+
 			"One call holds at most 64 screens, 128 components, 256 fields and 60 KiB. For a larger record send the first part without add_to_record, then each further part with it. To remove an entry, record all parts again.", map[string]any{
 			"commit":        commit,
 			"screens":       list(64, screen, "The screens of the mockups."),
 			"components":    list(128, component, "The components of the mockups."),
 			"fields":        list(256, field, "The data fields that the screens use."),
+			"preview_site":  site,
 			"add_to_record": map[string]any{"type": "boolean", "description": "Add these entries to the saved record and keep the others. An entry with the same identifier is replaced, and a component or field also keeps its saved screens. Every saved path must exist at this commit."},
 			"note":          map[string]any{"type": "string", "maxLength": 4096, "description": "A note for the owner."},
 			"design_file": str("The path of the mockups' OpenPencil file in the commit, when they have one. " +

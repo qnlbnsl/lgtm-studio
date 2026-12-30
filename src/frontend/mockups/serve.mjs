@@ -13,6 +13,7 @@ createServer(async (req, res) => {
     let pathname = decodeURIComponent(url.pathname);
     if (url.pathname === '/') {
       const pages = url.searchParams.getAll('page');
+      if (pages.length === 0) pages.push('shared-app-shell');
       if (pages.length !== 1 || !/^[a-z0-9-]+$/.test(pages[0])) { res.writeHead(404).end(); return; }
       pathname = '/' + pages[0] + '.html';
     }

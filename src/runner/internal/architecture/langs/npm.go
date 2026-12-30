@@ -162,6 +162,29 @@ func textList(value any) []string {
 	return out
 }
 
+// NodePackage holds the declarations shared by Architecture and preview discovery.
+type NodePackage struct {
+	Name, Manager string
+	Scripts       map[string]string
+	Dependencies  map[string]bool
+}
+
+func ReadNodePackage(data []byte) NodePackage {
+	return nodePackage(parseJSON(data))
+}
+
+func nodePackage(object map[string]any) NodePackage {
+	pkg := NodePackage{Name: jsonText(object["name"]), Manager: jsonText(object["packageManager"]), Scripts: textMap(object["scripts"]), Dependencies: map[string]bool{}}
+	for _, field := range []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"} {
+		if deps, ok := object[field].(map[string]any); ok {
+			for name := range deps {
+				pkg.Dependencies[name] = true
+			}
+		}
+	}
+	return pkg
+}
+
 // Prepare reads the manifests and the tsconfig files of the repository.
 func (r *npmResolver) Prepare(repo architecture.Repository) []architecture.PackageFact {
 	state := r.build(repo)
@@ -204,10 +227,11 @@ func (r *npmResolver) build(repo architecture.Repository) (state *npmState) {
 		if object == nil {
 			continue
 		}
+		node := nodePackage(object)
 		pkg := &npmPackage{
-			folder: dirOf(file), manifest: file, name: jsonText(object["name"]), main: jsonText(object["main"]),
+			folder: dirOf(file), manifest: file, name: node.Name, main: jsonText(object["main"]),
 			module: jsonText(object["module"]), types: jsonText(object["types"]), source: jsonText(object["source"]),
-			exports: object["exports"], imports: object["imports"], scripts: textMap(object["scripts"]), deps: map[string]bool{},
+			exports: object["exports"], imports: object["imports"], scripts: node.Scripts, deps: node.Dependencies,
 		}
 		pkg.private, _ = object["private"].(bool)
 		if pkg.types == "" {
@@ -222,13 +246,6 @@ func (r *npmResolver) build(repo architecture.Repository) (state *npmState) {
 			pkg.bin = map[string]string{name: bin}
 		case map[string]any:
 			pkg.bin = textMap(bin)
-		}
-		for _, field := range []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"} {
-			if deps, ok := object[field].(map[string]any); ok {
-				for name := range deps {
-					pkg.deps[name] = true
-				}
-			}
 		}
 		switch workspaces := object["workspaces"].(type) {
 		case []any:

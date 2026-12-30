@@ -2081,6 +2081,8 @@ message RecordMocksRequest {
   // The states of an earlier record of this import that this record leaves out. Only Studio sets
   // them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
   repeated MockOmittedState omitted_states = 286;
+  // The clickable site with preset data. An omitted site stays in an added record.
+  MockPreviewSite preview_site = 289;
 }
 
 // MockOmittedState is a state that an earlier record gave to a screen.
@@ -3038,4 +3040,12 @@ message StarterFile {
 message ProposeStarterResult {
   // The owner can review the proposal.
   bool proposed = 1;
+}
+
+// MockPreviewSite serves the start page at the root address.
+message MockPreviewSite {
+  // One line of at most 1,024 bytes, run from the repository root.
+  string command = 1;
+  // The listening port, from 1 to 65535.
+  uint32 port = 2;
 }

@@ -91,7 +91,10 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		if _, why := send(partScreens(first, 0, 66)); !strings.Contains(why, "add_to_record") {
 			t.Fatalf("66 screens in one call: %q", why)
 		}
-		if result, why := send(partScreens(first, 0, 64)); result.GetRevision() != 1 {
+		site := &link.MockPreviewSite{Command: "node serve.mjs", Port: 4311}
+		initial := partScreens(first, 0, 64)
+		initial.PreviewSite = site
+		if result, why := send(initial); result.GetRevision() != 1 {
 			t.Fatal(why)
 		}
 		last := partScreens(second, 64, 66)
@@ -105,7 +108,7 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 			t.Fatal(result, why)
 		}
 		record := saved()
-		if len(record.Screens) != 66 || record.Commit != second || record.AddToRecord || len(record.Components) != 1 || len(record.Components[0].ScreenIds) != 66 {
+		if !proto.Equal(record.PreviewSite, site) || len(record.Screens) != 66 || record.Commit != second || record.AddToRecord || len(record.Components) != 1 || len(record.Components[0].ScreenIds) != 66 {
 			t.Fatalf("the parts lost entries: %d screens, %d links", len(record.Screens), len(record.Components[0].ScreenIds))
 		}
 
@@ -118,7 +121,7 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		for _, screen := range record.Screens {
 			pages = append(pages, screen.Path)
 		}
-		if index, err := readPortable(data, second, "", pages); err != nil || len(index.Mockups.Screens) != 66 {
+		if index, err := readPortable(data, second, "", pages); err != nil || len(index.Mockups.Screens) != 66 || !proto.Equal(index.Mockups.PreviewSite, site) {
 			t.Fatal("the saved setup lost the record", err)
 		}
 

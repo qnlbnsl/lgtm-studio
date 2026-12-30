@@ -5568,6 +5568,13 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: repeated lgtm.link.v1.MockOmittedState omitted_states = 286;
    */
   omittedStates: MockOmittedState[];
+
+  /**
+   * The clickable site with preset data. An omitted site stays in an added record.
+   *
+   * @generated from field: lgtm.link.v1.MockPreviewSite preview_site = 289;
+   */
+  previewSite?: MockPreviewSite | undefined;
 };
 
 /**
@@ -8587,6 +8594,33 @@ export declare type ProposeStarterResult = Message<"lgtm.link.v1.ProposeStarterR
  * Use `create(ProposeStarterResultSchema)` to create a new message.
  */
 export declare const ProposeStarterResultSchema: GenMessage<ProposeStarterResult>;
+
+/**
+ * MockPreviewSite serves the start page at the root address.
+ *
+ * @generated from message lgtm.link.v1.MockPreviewSite
+ */
+export declare type MockPreviewSite = Message<"lgtm.link.v1.MockPreviewSite"> & {
+  /**
+   * One line of at most 1,024 bytes, run from the repository root.
+   *
+   * @generated from field: string command = 1;
+   */
+  command: string;
+
+  /**
+   * The listening port, from 1 to 65535.
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockPreviewSite.
+ * Use `create(MockPreviewSiteSchema)` to create a new message.
+ */
+export declare const MockPreviewSiteSchema: GenMessage<MockPreviewSite>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.
