@@ -150,9 +150,9 @@ reviewTest('post-9 4: Design, Files and Git descendants keep their repository vi
   });
 
   for (const [child, section] of [
-    ['design/screens', 'Screens'], ['design/screen/example', 'Screens'],
-    ['design/file', 'Design file'], ['design/file/palette/colors', 'Design file'],
-    ['design/palette/colors', 'Design file'], ['design/browser', 'Browser'], ['design/architecture', 'Architecture'],
+    ['design/screens', 'Previews'], ['design/screen/example', 'Previews'],
+    ['design/file', 'OpenPencil'], ['design/file/palette/colors', 'OpenPencil'],
+    ['design/palette/colors', 'OpenPencil'], ['design/browser', 'Browser'], ['design/architecture', 'Architecture'],
   ] as const) {
     await test.step(`Open ${child}`, async () => {
       await openRepositoryAddress(page, child);

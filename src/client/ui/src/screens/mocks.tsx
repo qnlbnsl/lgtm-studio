@@ -8,7 +8,7 @@ import { Icon, cx, href, go, ago, useNow, useQuery } from '../lib';
 import { byId, agentOf, leadOf, placePath, isMain } from '../data';
 import * as act from '../actions';
 import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected } from '../ui';
-import { useCanvas, Canvas, ZoomControls, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
+import { useCanvas, Canvas, ZoomControls, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, type CanvasState } from './design';
 import { designPage } from './browser';
 import { designPages } from './architecture/design-pages';
 import type { Id, Ms, Project, Route, State } from '../types';
@@ -122,7 +122,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
   const feedback = useMockAction(); const approval = useMockAction();
   const stage = useRef<PreviewStage>({ c: null, listeners: new Set() }).current;
   if (!sc) return <div class="page">
-    <Empty title={t('mocks.screen_view.this_screen_does_not_exist')}><a class="link" href={href(`${placePath(p)}/design`)}>{t('mocks.screen_view.screens')}</a></Empty>
+    <Empty title={t('mocks.screen_view.this_screen_does_not_exist')}><a class="link" href={href(`${placePath(p)}/design/screens`)}>{t('mocks.screen_view.screens')}</a></Empty>
   </div>;
   const vp = pickedViewport || (sc.kind);
   const state = sc.states?.includes(pickedState) ? pickedState : '';
@@ -140,7 +140,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
   return <div class="mk-detail">
     <div class="mk-stagecol">
       <div class="mk-stagebar" style={{ flexWrap: 'wrap' }}>
-        <Back path={`${placePath(p)}/design`} or={<a class="icon-btn" aria-label={t('mocks.screen_view.screens')} href={href(`${placePath(p)}/design`)}><Icon name="arrow-left" size={15} /></a>} />
+        <Back path={`${placePath(p)}/design/screens`} or={<a class="icon-btn" aria-label={t('mocks.screen_view.screens')} href={href(`${placePath(p)}/design/screens`)}><Icon name="arrow-left" size={15} /></a>} />
         <b class="mk-name">{sc.name}</b>
         {!main && <Status sc={sc} />}
         <span class="muted">{t('mocks.screen_view.revision_rev', { rev: sc.rev })}</span>
@@ -180,10 +180,10 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
             <Icon name="check" size={14} />
             {t('mocks.screen_view.approve')}
           </button>}
-          <button type="button" class="btn ghost" onClick={() => showDesignEditor(server, t('mocks.screen_view.mock_design_editor'))}>
+          <a class="btn ghost" href={href(`${placePath(p)}/design`)}>
             <Icon name="pencil-ruler" size={14} />
             {t('mocks.screen_view.edit_design')}
-          </button>
+          </a>
         </div>
         {approval.error && <p class="warn-text" role="alert">{approval.error}</p>}
       </section>
@@ -267,7 +267,7 @@ function Changes({ s, p, m, server, frameVersion }: MocksViewProps) {
       return <Fragment key={c.id}>
         <tr class={cx(c.compare && 'click', !c.seen && 's-warn')} onClick={() => c.compare && setOpen(ex ? null : c.id)}>
           <td class="state-cell">
-            <a class="link" href={href(sc ? `${placePath(p)}/design/screen/${sc.id}` : `/p/${p.id}/design`)} onClick={(e) => e.stopPropagation()}>
+            <a class="link" href={href(sc ? `${placePath(p)}/design/screen/${sc.id}` : `/p/${p.id}/design/screens`)} onClick={(e) => e.stopPropagation()}>
               {sc ? sc.name : c.name || c.screen}
             </a>
             {!c.seen && <> <span class="badge warn">{t('mocks.changes.new')}</span></>}
@@ -496,19 +496,48 @@ function ServerMockPages({ s, p, m, server, view, revision, frameVersion, design
   </div>;
 }
 
-// The row shows the pages advertised by the server. The bare Design address opens the first page.
-// The pages that are whole tools, such as Browser and Architecture, come from the list in ./architecture/design-pages.
+// Keep the editor mounted once it has opened. Changing Design pages must not
+// reload a large drawing or throw away edits made since the last Save.
+function Drawing({ active, place, route, base }: { active: boolean; place: Project; route: Route; base: string }) {
+  const main = isMain(place);
+  const [part, cat, item] = route.parts.slice(3);
+  const legacy = main && (part === 'palette' || part === 'components' && !!cat);
+  // Explicit file links have always addressed the repository's drawing.
+  const repositoryDrawing = main || part === 'file';
+  return <div class="dz-workspace" hidden={!active}>
+    {repositoryDrawing
+      ? <ServerRepoDesign repositoryId={place.repo} base={`${base}/file`} catSlug={legacy ? part : cat} itemSlug={legacy ? cat : item} />
+      : <ServerDesignFrame place={{ projectId: place.id }} title={t('design.openpencil')} interactive
+          fallback={!place.withoutRepository && place.repo && <a class="link" href={href(`${base}/file`)}>{t('design.server.open_repository')}</a>} />}
+  </div>;
+}
+
 export function ServerDesignTab({ s, place, base, route, back = false }: { s: State; place: Project; base: string; route: Route; back?: boolean }) {
   const offered = mockupsOffered();
   const main = isMain(place);
   const tools = designPages(place);
+  const running = tools.some(tool => tool.id === 'previews');
   const part = designPage(route);
   const legacyFile = main && (part === 'palette' || part === 'components' && !!route.parts[4]);
-  const view = legacyFile ? 'file' : part || (offered ? 'screens' : tools[0]?.id ?? 'architecture');
-  const mockupView = (main ? ['screens', 'screen', 'components'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
-  const watchDesignFile = offered && main && view === 'screens';
+  const view = legacyFile ? 'file' : part || (offered ? 'file' : tools[0]?.id);
+  // A project can also open the repository drawing via /file. Returning
+  // from another tab must take the user back to the exact drawing they left.
+  const lastDrawing = useRef<{ base: string; route: Route } | null>(null);
+  const drawing = view === 'file' ? route : lastDrawing.current?.base === base ? lastDrawing.current.route : null;
+  useLayoutEffect(() => { lastDrawing.current = drawing ? { base, route: drawing } : null; }, [base, drawing]);
+  const editorPath = !main && drawing?.parts[3] === 'file' ? `${base}/file` : base;
+  const sources: [string, string][] = [];
+  if (running) sources.push(['previews', t('design.preview.product')]);
+  if (offered) {
+    sources.push(['screens', t('design.preview.recorded')], ['components', t('mocks.server.components')]);
+    if (!main) sources.push(['changes', t('mocks.server.changes')], ['data', t('mocks.server.data')]);
+  }
+  const source = view === 'screen' || view === 'previews' && !running ? 'screens' : view;
+  const mockupView = offered && source !== 'previews' && sources.some(([id]) => id === source);
+  const active = mockupView ? 'previews' : view;
   const scope: MockupPlace = main ? { repositoryId: place.repo } : { projectId: place.id };
-  const watched = useMockups(scope, offered && mockupView);
+  const watched = useMockups(scope, mockupView);
+  const watchDesignFile = main && mockupView && view !== 'screen' && source === 'screens';
   const design = useDesignFile(place.repo, watchDesignFile);
   const pending = watched.pending || design.pending;
   const refresh = () => {
@@ -516,42 +545,38 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
     if (watchDesignFile) design.refresh();
   };
   const m = watched.value ? recordedMocks(watched.value) : blank();
-  const tabs: [string, string, number?][] = [];
-  const groups = new Map<string, string>();
-  if (offered) {
-    tabs.push(['screens', t('mocks.screen_view.screens'), m.screens.length]);
-    if (!main) tabs.push(['changes', t('mocks.server.changes'), m.changes.filter((c) => !c.seen).length]);
-    tabs.push(['components', t('mocks.server.components'), m.components.length]);
-    if (!main) tabs.push(['data', t('mocks.server.data'), m.data.length]);
-    tabs.push(['file', t('repo.pages.design_file')]);
-  }
-  for (const tool of tools) {
-    tabs.push([tool.id, tool.label()]);
-    groups.set(tool.id, tool.group);
-  }
+  const tabs: [string, string][] = [];
+  if (offered) tabs.push(['file', t('design.openpencil')]);
+  if (offered && !running) tabs.push(['previews', t('browser.preview_settings.previews')]);
+  for (const tool of tools) tabs.push([tool.id, tool.label()]);
   const row = useRef<HTMLElement>(null);
-  useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
+  useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [active]);
   const nav = <nav class="wf-nav mk-nav" aria-label={t('mocks.design_tab.design_views')} ref={row}>
     {back && <Back path={base} class="wf-back" />}
-    {offered && mockupView && <RefreshDesignButton pending={pending} refresh={refresh} />}
-    {tabs.flatMap(([id, label, n], i) => [
-      i > 0 && groups.has(id) && groups.get(id) !== groups.get(tabs[i - 1]![0]) && <span key={id + '-sep'} class="mk-sep" aria-hidden="true" />,
-      <a key={id} class="wf-tab" aria-current={(view === 'screen' ? 'screens' : view) === id ? 'page' : undefined} href={href(id === 'screens' ? base : `${base}/${id}`)}>
-        {label}{!!n && <span class={cx('count', id === 'changes' && 'warn')}>{n}</span>}
-      </a>,
-    ])}
+    {tabs.map(([id, label]) => {
+      const path = id === 'previews' && !running ? 'screens' : id;
+      return <a key={id} class="wf-tab" aria-current={active === id ? 'page' : undefined}
+        href={href(id === 'file' ? editorPath : `${base}/${path}`)}>{label}</a>;
+    })}
+    {active === 'previews' && sources.length > 1 && <select class="select mk-preview-source" aria-label={t('design.preview.source')}
+      value={source} onChange={e => go(`${base}/${e.currentTarget.value}`)}>
+      {sources.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>}
+    {mockupView && <RefreshDesignButton pending={pending} refresh={refresh} />}
   </nav>;
   const tool = tools.find((item) => item.id === view);
   const page = tool ? tool.render({ s, place, route, base })
-    : offered && view === 'file' ? <ServerRepoDesign key={place.repo} repositoryId={place.repo} base={`${base}/file`} catSlug={route.parts[legacyFile ? 3 : 4]} itemSlug={route.parts[legacyFile ? 4 : 5]} />
-    : offered && mockupView ? <>
+    : mockupView ? <>
       {watched.error && <p class="page warn-text" role="alert">{watched.error}</p>}
       {pending && watched.value !== undefined && <p class="page muted" role="status">{t('mocks.server.refreshing')}</p>}
       {watched.value === undefined ? (!watched.error && <p class="page muted" role="status">{t('app.app.loading')}</p>)
         : view === 'screen' ? <ScreenView key={JSON.stringify([place.id, route.parts[4]])} s={s} p={place} m={m} id={route.parts[4]} server={scope} frameVersion={watched.frameVersion} />
-        : <ServerMockPages key={place.id} s={s} p={place} m={m} view={view} server={scope} revision={watched.value?.revision ?? 0} frameVersion={watched.frameVersion} design={design} />}
-      {main && view === 'screens' && design.error && <p class="page warn-text" role="alert">{design.error}</p>}
-    </> : null;
-  return <div class="wf mk-full">{!(tool?.hidesRowInFocus && s.ui.focus) && nav}{page ?? <NotConnected what="Design" />}</div>;
+        : <ServerMockPages key={place.id} s={s} p={place} m={m} view={source!} server={scope} revision={watched.value?.revision ?? 0} frameVersion={watched.frameVersion} design={design} />}
+      {watchDesignFile && design.error && <p class="page warn-text" role="alert">{design.error}</p>}
+    </> : offered && view === 'file' ? null : <NotConnected what="Design" />;
+  return <div class="wf mk-full">
+    {!(tool?.hidesRowInFocus && s.ui.focus) && nav}
+    {offered && drawing && <Drawing key={base} active={view === 'file'} place={place} route={drawing} base={base} />}
+    {page}
+  </div>;
 }
-

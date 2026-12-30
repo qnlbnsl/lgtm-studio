@@ -687,8 +687,10 @@ function RealProjectShell({ s, lead, column, label, route, home, tabrow, notice,
   // on both repository and project views so the owner can share an open tab.
   const { path } = route;
   const browser = !!window.studioBrowser && route.parts[2] === 'design' &&
-    (designPage(route) === 'browser' || (!route.parts[3] && !mockupsOffered()));
+    (designPage(route) === 'browser' || (!route.parts[3] && !mockupsOffered() && !previewsOffered() && !mapsOffered()));
   const side = !narrow || pane === 'doc' || browser;
+  // Keep the drawing in memory when switching between the editor and chat.
+  const keepDesign = route.parts[2] === 'design' && mockupsOffered();
   const both = talk && side;
   const resizable = both && !narrow;
   const previousPath = useRef(path);
@@ -732,7 +734,7 @@ function RealProjectShell({ s, lead, column, label, route, home, tabrow, notice,
         {resizable && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
-      {side && <div class={cx('mc-pane', !list && 'no-list')} style={list && s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
+      {(side || keepDesign) && <div class={cx('mc-pane', !list && 'no-list')} hidden={!side} style={!side ? { display: 'none' } : list && s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
         <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{children}</div>
       </div>}
     </div>
@@ -806,7 +808,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const real = true;
   const deliverables = importing && tab === 'deliverables' && !route.parts[3];
   const realPage = (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3), project) : null;
-  // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
+  // Past Define, a project opens in the command center and shows its end result under Status.
   useStage(s, project.id);
   // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
   useProjectRuns(project, real);
@@ -820,7 +822,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const finishedPage = tab === 'status' && p3 === 'result' && isFinishedPhase(realStage?.phaseId);
   const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
-  // An address without a view moves to the project's first view once the project's stage names it.
+  // An address without a view opens the page for the project's stage.
   // The requirements of an import stand in its Deliverables, so their earlier address moves there.
   const moved = !route.parts[2] && home ? home + (q ? '?' + q : '')
     : importing && tab === 'end-result' ? 'deliverables' + (q ? '?' + q : '') : null;
@@ -844,7 +846,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     if (tab === 'agents') return tx('app.project_page_titles.agents');
     if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? tx('app.project_page_titles.reviews') : tx('app.project_page_titles.status');
     if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.settings');
-    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), previews: tx('browser.preview_settings.previews'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[designPage(route) || ''] || tx('app.project_page_titles.design');
+    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), previews: tx('browser.preview_settings.previews'), file: tx('design.openpencil') } as Record<string, string>)[designPage(route) || ''] || tx('app.project_page_titles.design');
     return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
   useEffect(() => { document.title = tx('app.document_title.project', { page: pageName(), project: project.name }); return () => { document.title = tx('app.document_title.default'); }; }, [route.path, project.name, chatName, finishedPage]);
@@ -856,19 +858,17 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const tabs: TabItem[] = importing ? [
+    ...(drawn ? [{ id: 'design', label: tx('app.project_navigation.design') }] : []),
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
     { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
-    ...(drawn ? [{ id: 'design', label: tx('app.project_navigation.design') }] : []),
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     { id: 'files', label: tx('app.project_navigation.files') },
     { id: 'git', label: tx('app.project_navigation.git') },
     { id: 'settings', label: tx('app.project_navigation.settings') },
   ] : [
-    // One place: the end result while the project is being defined, and the board from then on.
-    // A defined project's end result opens from Status.
-    // The command center is the first view of a project that is past Define.
+    { id: 'design', label: tx('app.project_navigation.design') },
     { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     { id: 'board', label: tx('app.project_navigation.board') },
@@ -881,8 +881,6 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'message-board', label: tx('app.project_navigation.messages') },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
     { id: 'actions', label: (realFullRunFailed) ? <>{tx('app.project_navigation.actions')}<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : tx('app.project_navigation.actions') },
-    // Design holds the drawn screens, the design file, the running product and the architecture.
-    { id: 'design', label: tx('app.project_navigation.design') },
     // The mock has no Chat tab: the conversation keeps to the left of every view.
     // In the mock the message board is a tab of Status, and the terminal is a panel under the view.
     (workOffered()) && { id: 'agents', label: tx('app.project_navigation.agents') },
@@ -896,10 +894,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const viewed = tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
   const serverAgentDetails = (workOffered() || filesOffered() && gitOffered()) ? viewed : null;
   // On a server that answers terminals, the panel holds the project's terminals.
-  const serverTerm = terminalsOffered() && !!s.prefs.termOpen;
-  const withServerTerm = (view: ComponentChildren, fill: boolean) => serverTerm ? <div class="with-term">
+  // Changing the editor's ancestors would reload the iframe and discard unsaved work.
+  const hasTerminals = terminalsOffered();
+  const serverTerm = hasTerminals && !!s.prefs.termOpen;
+  const withServerTerm = (view: ComponentChildren, fill: boolean) => hasTerminals && (serverTerm || tab === 'design') ? <div class="with-term">
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
-    <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
+    {serverTerm && <ServerTerminalPanel s={s} place={{ projectId: project.id }} />}
   </div> : view;
   const current = deliverables ? 'deliverables' : importing && tab === 'design' && p3 === 'architecture' ? 'design/architecture'
     : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
@@ -1108,7 +1108,10 @@ function App() {
       <Empty title={tx('app.app.this_page_does_not_exist')}><a class="link" href={href('/home')}>{tx('app.app.go_to_home')}</a></Empty>
     </div>
   </div>;
-  if (repositoryReady && repositoryTerminal) content = <div class="with-term"><div class="wt-view fill">{content}</div><NotConnected what="The terminal" /></div>;
+  // On Design the unavailable-terminal notice must also leave the iframe in place.
+  const designWorkspace = (top === 'p' || top === 'r') && route.parts[2] === 'design';
+  const terminalNotice = repositoryReady && repositoryTerminal && <NotConnected what="The terminal" />;
+  if (terminalNotice && !designWorkspace) content = <div class="with-term"><div class="wt-view fill">{content}</div>{terminalNotice}</div>;
   // On a server that answers terminals, a page outside a project and a repository shows the place the owner chose.
   const looseServer = repositoryReady && serverTerminals(s) && top !== 'p' && top !== 'r' && terminalShown(s, route) ? serverTerminalHere(s, route).place : null;
   if (looseServer) content = <div class="with-term"><div class="wt-view fill">{content}</div><ServerTerminalPanel s={s} place={looseServer} /></div>;
@@ -1121,7 +1124,11 @@ function App() {
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={!terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
     <VoiceHost s={s} onNavigate={revealSpeaker}>
-      <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
+      <main class="main" id="main-content" tabindex={-1}>
+        <TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />
+        {content}
+        {designWorkspace && terminalNotice}
+      </main>
       {repositoryReady && chatsOffered() && <GlobalChat s={s} hideForVoice={hideStudioChat} />}
     </VoiceHost>
     <DialogHost s={s} />

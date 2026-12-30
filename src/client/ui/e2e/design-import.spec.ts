@@ -29,7 +29,7 @@ const untilAbort = (signal: AbortSignal) => new Promise<void>((resolve) => {
   else signal.addEventListener('abort', () => resolve(), { once: true });
 });
 
-test('an existing design can be imported and its flow opens from repository Screens', async ({ page, website }) => {
+test('an existing design can be imported and its flow opens from repository Previews', async ({ page, website }) => {
   const web = await serveWebsite(website);
   let importedFile = false;
   let notifyImport = () => {};
@@ -77,6 +77,7 @@ test('an existing design can be imported and its flow opens from repository Scre
       if (importedFile) notifyImport();
       return {};
     });
+    router.rpc(MockupService.method.openDesignEditor, () => ({ frame: { id: 'editor', url: 'https://127.0.0.1:18443/editor' } }));
     router.rpc(MockupService.method.openDesignFlowFrame, (request) => {
       requests.push({ repositoryId: request.repositoryId, commit: request.commit, screen: request.screen, state: request.state, path: request.path });
       return { frame: { id: 'imported-flow', url } };
@@ -84,13 +85,15 @@ test('an existing design can be imported and its flow opens from repository Scre
     router.rpc(MockupService.method.releaseMockFrame, () => ({}));
   } });
   try {
+    await page.route('https://127.0.0.1:18443/editor', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Editor</h1>' }));
     await page.route(url, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Imported inbox</h1>' }));
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(`${web.origin}/#/r/${repositoryId}/design/file`);
     await page.getByRole('button', { name: 'Import existing design file', exact: true }).click();
+    await page.locator('summary').filter({ hasText: 'Design details' }).click();
     await expect(page.getByText(imported.path, { exact: true })).toBeVisible();
     expect(requests[0]).toEqual({ repositoryId, importExisting: true, key: expect.stringMatching(/^[0-9a-f]{32}$/) });
-    await page.getByRole('navigation', { name: 'Design views' }).getByRole('link', { name: 'Screens', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Design views' }).getByRole('link', { name: 'Previews', exact: true }).click();
     await page.getByRole('button', { name: 'Inbox / Empty', exact: true }).click();
     await expect(page.frameLocator('iframe[title="Inbox / Empty"]').getByRole('heading', { name: 'Imported inbox' })).toBeVisible();
     expect(requests[1]).toEqual({ repositoryId, commit, ...imported.flows[0] });

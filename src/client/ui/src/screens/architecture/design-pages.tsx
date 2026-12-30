@@ -1,12 +1,11 @@
-// The pages of the Design view that are whole tools: Browser, Previews and Architecture.
+// The pages of the Design view that are whole tools: Previews, Architecture and Browser.
 //
 // This list is the one place where such a page is added to the Design view. The owner decided on 2026-12-15 that
 // Architecture is built in, and that a later plugin mechanism needs one known place to contribute a tab. This file
 // is that place. It is a plain list. It loads nothing, and it is no plugin mechanism.
 //
 // A page of this list fills the pane below the row of Design pages. It reads its own data, and it takes no mockup
-// record of the Design view. The pages that show mockup records (Screens, Changes, Components, Data and the design
-// file) stay in `ServerDesignTab` in ../mocks.tsx, because they share one watch.
+// record of the Design view. ServerDesignTab adds the inline editor and routes recorded mockups under Previews.
 //
 // Adding a page takes three steps today:
 // 1. Add an entry to `DESIGN_PAGES` below.
@@ -39,27 +38,25 @@ export interface DesignPage {
   /** True when the connected server, or the desktop window, can show the page for this place. */
   offered: (place: Project) => boolean;
   render: (props: DesignPageProps) => ComponentChildren;
-  /** The pages of one group stand together in the row, with a separator before the first of them. */
-  group: 'product' | 'code';
   /** True when the page hides the row of Design pages while the person focuses on it. */
   hidesRowInFocus?: boolean;
 }
 
 export const DESIGN_PAGES: readonly DesignPage[] = [
   {
-    id: 'browser', group: 'product', label: () => t('mocks.repository_tabs.browser'),
-    offered: () => !!window.studioBrowser,
-    render: ({ s, place, route }) => <BrowserPage s={s} project={place} route={route} />,
-  },
-  {
-    id: 'previews', group: 'product', label: () => t('browser.preview_settings.previews'),
+    id: 'previews', label: () => t('browser.preview_settings.previews'),
     offered: () => previewsOffered(),
     render: ({ s, place, route }) => <BrowserPage s={s} project={place} route={route} />,
   },
   {
-    id: 'architecture', group: 'code', label: () => t('mocks.repository_tabs.architecture'), hidesRowInFocus: true,
+    id: 'architecture', label: () => t('mocks.repository_tabs.architecture'), hidesRowInFocus: true,
     offered: (place) => mapsOffered() && !place.withoutRepository,
     render: ({ s, place }) => <MapTab s={s} project={place} />,
+  },
+  {
+    id: 'browser', label: () => t('mocks.repository_tabs.browser'),
+    offered: () => !!window.studioBrowser,
+    render: ({ s, place, route }) => <BrowserPage s={s} project={place} route={route} />,
   },
 ];
 
