@@ -225,7 +225,7 @@ func runOfflinePreview(t *testing.T, dir, app string, locks []string, check stri
 	}
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "PNPM_CONFIG_OFFLINE=true", "COREPACK_ENABLE_NETWORK=0"}
-	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), []string{app + "/package.json"}, locks); err != nil {
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), []string{app + "/package.json"}, locks, false); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "preview-ready") {

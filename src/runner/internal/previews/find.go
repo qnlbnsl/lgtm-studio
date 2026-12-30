@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -15,6 +16,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/architecture/langs"
@@ -39,16 +41,15 @@ func (d *discovery) read(name string) []byte {
 		return nil
 	}
 	d.files--
-	file := filepath.FromSlash(name)
-	info, err := d.root.Lstat(file)
-	if err != nil || info.Size() > 256<<10 || info.Size() > int64(d.bytes) {
+	limit := 256 << 10
+	if name == ".lgtm/studio.json" {
+		limit = importlimits.SetupBytes
+	}
+	data, err := devenv.ReadManifestLimit(d.root, filepath.FromSlash(name), min(d.bytes, limit))
+	if err != nil {
 		return nil
 	}
-	data, err := devenv.ReadManifest(d.root, file)
 	d.bytes -= len(data)
-	if err != nil || len(data) > 256<<10 {
-		return nil
-	}
 	return data
 }
 
@@ -353,6 +354,8 @@ func (d *discovery) port(folder string, pkg langs.NodePackage, script string) ui
 	return port
 }
 
+var errOfferChanged = errors.New("The preview command changed since it was shown.")
+
 // Match the exact command the owner saw. Never substitute the new first result.
 // A saved repository definition can be an arbitrary command without a package.
 func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]string, []string, error) {
@@ -365,7 +368,7 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 		}
 		if p.folder == "" {
 			if run.GetFoundScript() != "" && run.Port != p.candidate.Port {
-				return nil, nil, errInputs
+				return nil, nil, errOfferChanged
 			}
 			return nil, nil, nil
 		}
@@ -374,17 +377,25 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 		if err != nil {
 			return nil, nil, err
 		}
-		if files.Has(path.Join(p.folder, "node_modules")) {
+		// Even an incomplete installation belongs to the owner. In particular,
+		// npm ci removes packages before installing its selected workspaces.
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p.folder), "node_modules")); !os.IsNotExist(err) {
 			return nil, nil, nil
 		}
 		if lock := files.SharedFor(manifest); lock != "" {
+			root := path.Dir(lock)
+			if files.Has(path.Join(root, "node_modules")) {
+				return nil, nil, nil
+			}
 			if !strings.HasPrefix(run.Command, lockManager(path.Base(lock))+" ") {
 				return nil, nil, errInputs
 			}
-			if files.Has(path.Join(path.Dir(lock), "node_modules")) && p.installedAtRoot(dir, path.Dir(lock)) {
-				return nil, nil, nil
+			manifests := []string{manifest}
+			// A workspace script can use a tool declared only at the root.
+			if rootManifest := path.Join(root, "package.json"); files.Has(rootManifest) {
+				manifests = append(manifests, rootManifest)
 			}
-			return []string{manifest}, []string{lock}, nil
+			return manifests, []string{lock}, nil
 		}
 		for _, lock := range previewpackages.NodeLocks {
 			if files.Has(path.Join(p.folder, lock)) {
@@ -400,30 +411,7 @@ func foundPackages(ctx context.Context, dir string, run *link.RunPreview) ([]str
 		return nil, nil, nil
 	}
 	if run.GetFoundScript() != "" {
-		return nil, nil, errInputs
+		return nil, nil, errOfferChanged
 	}
 	return nil, nil, nil
-}
-
-// npm and Yarn can install a member's packages at the workspace root.
-// Running npm ci again would first remove the existing installation.
-func (p product) installedAtRoot(dir, folder string) bool {
-	if len(p.dependencies) == 0 || len(p.dependencies) > 512 {
-		return false
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	for dep := range p.dependencies {
-		if !packageName.MatchString(dep) {
-			return false
-		}
-		name := path.Join(folder, "node_modules", dep, "package.json")
-		if info, err := root.Stat(filepath.FromSlash(name)); err != nil || !info.Mode().IsRegular() {
-			return false
-		}
-	}
-	return true
 }

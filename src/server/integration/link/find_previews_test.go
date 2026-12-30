@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,15 @@ func TestFoundPreviewServesProduct(t *testing.T) {
 		t.Fatal(found)
 	}
 	watch.until(t, 10*time.Second, "no saved previews", func(list []*web.Preview) bool { return len(list) == 0 })
+	// A stale offer must leave the checkout available for a new offer.
+	restAWrite(t, f.checkout, "package.json", []byte(`{"name":"shop","scripts":{"dev":"node server.cjs --new"}}`))
+	if _, err := f.previews.StartFoundPreviews(t.Context(), s1RepoKeyed(&web.StartFoundPreviewsRequest{RepositoryId: f.repositoryID, Candidates: found.Candidates})); err == nil || !strings.Contains(err.Error(), "changed since it was shown") {
+		t.Fatal(err)
+	}
+	found = restARPC(t, "refresh the offer", f.previews.FindPreviews, &web.FindPreviewsRequest{RepositoryId: f.repositoryID})
+	if len(found.Candidates) != 1 {
+		t.Fatal(found)
+	}
 	restAChange(t, "start the found preview", f.previews.StartFoundPreviews, &web.StartFoundPreviewsRequest{RepositoryId: f.repositoryID, Candidates: found.Candidates})
 	list := watch.until(t, 30*time.Second, "the discovered web server", func(list []*web.Preview) bool {
 		return len(list) == 1 && list[0].State != web.PreviewState_PREVIEW_STATE_STARTING
@@ -53,5 +63,7 @@ func TestFoundPreviewServesProduct(t *testing.T) {
 	// The saved package command is unchanged, but its implementation was replaced.
 	restAWrite(t, f.checkout, "package.json", []byte(`{"name":"shop","scripts":{"dev":"node server.cjs --changed"}}`))
 	restAChange(t, "restart after a script change", f.previews.StartPreview, &web.StartPreviewRequest{Id: list[0].Id})
-	watch.state(t, 10*time.Second, list[0].Id, web.PreviewState_PREVIEW_STATE_FAILED)
+	watch.state(t, 10*time.Second, list[0].Id, web.PreviewState_PREVIEW_STATE_RUNNING)
+	restAChange(t, "stop the saved preview", f.previews.StopPreview, &web.StopPreviewRequest{Id: list[0].Id})
+	watch.state(t, 10*time.Second, list[0].Id, web.PreviewState_PREVIEW_STATE_STOPPED)
 }

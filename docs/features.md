@@ -2949,20 +2949,24 @@ The following questions were raised in November.
 ### Find and start a web product from Previews
 
 On 2026-12-30, the owner decided that Previews should offer a single start button when a project or repository has no saved preview.
-The server, runner and website calls are ready in all four deployment modes.
-The button and the layout of the offer still await design approval.
+The owner approved the page that day.
+In all four deployment modes, Start previews shows the first command beneath the button.
+When no command is available, Add preview opens the preview settings for this project or repository.
 
 A project first offers the saved previews of its repository.
 Commands run in the project lead’s worktree.
 A registered site keeps its own machine.
-Without a saved definition, the runner looks for web server scripts in the checkout’s Node.js packages.
+Without a usable saved definition, the runner offers the clickable sample site recorded by the import first.
+Web server scripts in the checkout’s Node.js packages follow.
 It checks the main checkout for a repository.
 Looking runs no scripts and saves nothing.
 An offline machine or a runner without discovery support returns no suggestions.
 
 Starting saves the displayed list and starts the first command once.
-The runner checks that a discovered package script still matches the offer.
-When the application needs packages, the runner uses the frozen lockfile inside the preview sandbox.
+The first launch checks that the script or sample site still matches the offer.
+A later start runs the saved command even if the script changed.
+In a fresh checkout, the runner uses the frozen lockfile inside the preview sandbox.
+An existing package installation stays untouched.
 The owner can edit each definition in Settings → Previews.
 An agent still needs the separate permission for previews during an import.
 

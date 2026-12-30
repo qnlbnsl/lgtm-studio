@@ -2,12 +2,14 @@ package previews
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 )
 
 func TestFindPreviews(t *testing.T) {
@@ -55,7 +57,7 @@ func TestFindWorkspacePreviews(t *testing.T) {
 	}
 	run := &link.RunPreview{Command: got[0].Command, FoundScript: &got[0].ScriptDigest}
 	manifests, locks, err := foundPackages(t.Context(), dir, run)
-	if err != nil || strings.Join(manifests, ",") != "apps/web/package.json" || strings.Join(locks, ",") != "pnpm-lock.yaml" {
+	if err != nil || strings.Join(manifests, ",") != "apps/web/package.json,package.json" || strings.Join(locks, ",") != "pnpm-lock.yaml" {
 		t.Fatal(manifests, locks, err)
 	}
 	steps, err := packageSteps(dir, manifests, locks)
@@ -120,7 +122,7 @@ func TestFoundPreviewInstallsLocalPackageOnce(t *testing.T) {
 	}
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "npm_config_offline=true"}
-	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks); err != nil {
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, true); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.HasSuffix(string(out), "prepared\n") {
@@ -150,13 +152,27 @@ func TestFoundPreviewReusesHoistedPackages(t *testing.T) {
 	if err := os.Rename(filepath.Join(dir, "node_modules/vite"), filepath.Join(dir, "node_modules/other")); err != nil {
 		t.Fatal(err)
 	}
-	if manifests, _, err := foundPackages(t.Context(), dir, run); err != nil || len(manifests) != 1 {
+	if manifests, _, err := foundPackages(t.Context(), dir, run); err != nil || len(manifests) != 0 {
 		t.Fatal(manifests, err)
 	}
 }
 
 const siteSetup = `{"version":1,"summary":"Imported","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
  "assets":{"version":1,"mockups":{"preview_site":{"command":"node serve.mjs","port":4311}}}}`
+
+func TestFindLargePreviewSite(t *testing.T) {
+	t.Parallel()
+	data := strings.Repeat(" ", importlimits.SetupBytes-len(siteSetup)) + siteSetup
+	dir := packageFixture(t, map[string]string{".lgtm/studio.json": data})
+	got := Find(t.Context(), dir)
+	if len(got) != 1 || got[0].Name != "Preview site" {
+		t.Fatal(got)
+	}
+	run := &link.RunPreview{Command: got[0].Command, Port: got[0].Port, FoundScript: &got[0].ScriptDigest}
+	if _, _, err := foundPackages(t.Context(), dir, run); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestFindPreviewSiteFirst(t *testing.T) {
 	t.Parallel()
@@ -181,7 +197,7 @@ func TestFindPreviewSiteFirst(t *testing.T) {
 		if changed := Find(t.Context(), dir); len(changed) != 2 || changed[0].ScriptDigest == got[0].ScriptDigest {
 			t.Fatal(changed)
 		}
-		if _, _, err := foundPackages(t.Context(), dir, run); err != errInputs {
+		if _, _, err := foundPackages(t.Context(), dir, run); err != errOfferChanged {
 			t.Fatalf("changed %s: %v", old, err)
 		}
 	}
@@ -196,7 +212,8 @@ func TestFindSkipsDamagedSite(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	for _, data := range []string{siteSetup[:len(siteSetup)-1], strings.Repeat(" ", 256<<10) + siteSetup,
+	for _, data := range []string{siteSetup[:len(siteSetup)-1], strings.Repeat(" ", importlimits.SetupBytes+1-len(siteSetup)) + siteSetup,
+		strings.Replace(siteSetup, "node", `node\tother`, 1),
 		strings.Replace(siteSetup, "4311", "65536", 1), strings.Replace(siteSetup, "node", `node\nsecond`, 1),
 		strings.Replace(siteSetup, "node", strings.Repeat("a", 1024), 1)} {
 		check(packageFixture(t, map[string]string{".lgtm/studio.json": data, "package.json": pkg}))
@@ -214,5 +231,114 @@ func TestFindSkipsDamagedSite(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(dir)
+	}
+}
+
+// Real npm runs offline. A local vite executable stands in for the development
+// server so a missing root binary fails the workspace command immediately.
+func TestFoundNpmWorkspace(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux workspace with a Darwin-only dependency")
+	}
+	for _, kind := range []string{"installed", "optional", "fresh", "installed after discovery", "sibling only"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			app := `{"name":"web","version":"1.0.0","scripts":{"dev":"vite"}}`
+			if kind == "optional" {
+				app = `{"name":"web","version":"1.0.0","scripts":{"dev":"vite"},"optionalDependencies":{"mac-only":"file:../../mac-only-1.0.0.tgz"}}`
+			}
+			dir := packageFixture(t, map[string]string{
+				"package.json":             `{"name":"root","private":true,"workspaces":["apps/*"],"devDependencies":{"vite":"file:./vendor/vite"}}`,
+				"apps/web/package.json":    app,
+				"apps/admin/package.json":  `{"name":"admin","version":"1.0.0"}`,
+				"vendor/vite/package.json": `{"name":"vite","version":"1.0.0","bin":{"vite":"vite.js"}}`,
+				"vendor/vite/vite.js":      "#!/usr/bin/env node\nconsole.log('web-ready')\n",
+				"vendor/mac/package.json":  `{"name":"mac-only","version":"1.0.0","os":["darwin"]}`,
+			})
+			if err := os.Chmod(filepath.Join(dir, "vendor/vite/vite.js"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "npm_config_audit=false", "npm_config_fund=false", "npm_config_ignore_scripts=true"}
+			npm := func(args ...string) {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), "npm", args...)
+				cmd.Dir, cmd.Env = dir, env
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("npm %v: %v %s", args, err, out)
+				}
+			}
+			if kind == "optional" {
+				npm("pack", "./vendor/mac")
+			}
+			npm("install", "--package-lock-only")
+			marker := filepath.Join(dir, "node_modules", "existing")
+			install := func() {
+				npm("ci")
+				if _, err := os.Stat(filepath.Join(dir, "node_modules/admin/package.json")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(marker, []byte("keep"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				for _, folder := range []string{"", "apps/web"} {
+					if _, err := os.Stat(filepath.Join(dir, folder, "node_modules/mac-only")); !os.IsNotExist(err) {
+						t.Fatalf("unexpected optional package: %v", err)
+					}
+				}
+			}
+			installed := kind == "installed" || kind == "optional"
+			if installed {
+				install()
+			}
+			got := Find(t.Context(), dir)
+			if len(got) != 1 || got[0].Command != "npm --workspace web run dev" {
+				t.Fatal(got)
+			}
+			run := &link.RunPreview{Command: got[0].Command, Port: got[0].Port, FoundScript: &got[0].ScriptDigest}
+			manifests, locks, err := foundPackages(t.Context(), dir, run)
+			if err != nil || installed != (len(manifests) == 0) {
+				t.Fatal(manifests, locks, err)
+			}
+			cmd, err := previewCommand(run.Command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Dir, cmd.Env = dir, env
+			if len(manifests) > 0 {
+				if _, err := preparePreview(t.Context(), cmd, t.TempDir(), manifests, locks, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "installed after discovery" {
+				install()
+			}
+			if kind == "sibling only" {
+				sibling := filepath.Join(dir, "apps/admin/node_modules")
+				if err := os.Mkdir(sibling, 0700); err != nil {
+					t.Fatal(err)
+				}
+				marker = filepath.Join(sibling, "existing")
+				if err := os.WriteFile(marker, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				// The missing binary is the product's own error. No install may run.
+				out, _ := cmd.CombinedOutput()
+				if _, err := os.Stat(marker); err != nil || strings.Contains(string(out), "web-ready") {
+					t.Fatal(err, string(out))
+				}
+				return
+			}
+			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "web-ready") {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if kind != "fresh" {
+				for _, name := range []string{marker, filepath.Join(dir, "node_modules/admin/package.json")} {
+					if _, err := os.Stat(name); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
 	}
 }

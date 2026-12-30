@@ -136,8 +136,10 @@ function fixture(display: Display) {
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName, ArchitectureService.typeName] : [])],
     }));
     router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { runners: [machine, other, sharing, agentOnly] } } };
-      await untilAborted(signal);
+      for await (const offline of watch(signal, () => state.offline)) {
+        const current = { ...machine, state: offline ? RunnerState.OFFLINE : RunnerState.ONLINE };
+        yield { change: { case: 'all', value: { runners: [current, other, sharing, agentOnly] } } };
+      }
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: [repository] } } };
@@ -273,6 +275,7 @@ function fixture(display: Display) {
   }
   return {
     routes, calls, state, previews,
+    reconnect() { state.offline = false; changed(); },
     callsOf: (method: string) => calls.filter((c) => c.method === method),
     setPreview(id: string, change: Partial<Preview>) { Object.assign(find(id)!, change); changed(); },
     /** Ends every open previews watch, and changes the previews of a place while no watch is open. */
@@ -391,15 +394,43 @@ designTest.describe('Previews without saved products', () => {
       await expect(page.getByText('Docs is not running', exact)).toBeVisible();
     });
 
+    designTest(`${place} refreshes on reconnect and return, and selects the starting product after reload`, async ({ page, site }) => {
+      const { server } = site;
+      server.previews.clear();
+      server.state.offline = true;
+      await page.goto(`${site.origin}/#${base}/design/previews`);
+      await expect(page.getByText('No previews', exact)).toBeVisible();
+      server.reconnect();
+      await expect(page.locator('.bw-none .mono')).toHaveText('pnpm --filter website dev');
+      server.state.candidates[0]!.command = 'pnpm --filter website start';
+      // The click that brings the window back must still find the button.
+      expect(await page.evaluate(async () => {
+        const button = document.querySelector('.bw-none .btn.primary');
+        window.dispatchEvent(new Event('focus'));
+        const kept: boolean[] = [];
+        for (let i = 0; i < 20; i++) { await new Promise(requestAnimationFrame); kept.push(!!button?.isConnected); }
+        return kept.every(Boolean);
+      })).toBe(true);
+      await expect(page.locator('.bw-none .mono')).toHaveText('pnpm --filter website start');
+      await page.getByRole('button', { name: 'Start previews', ...exact }).click();
+      await expect(page.getByText('Starting Website', exact)).toBeVisible();
+      server.previews.get(key)!.reverse();
+      await page.reload();
+      await expect(page.getByText('Starting Website', exact)).toBeVisible();
+      expect(server.callsOf('startFoundPreviews')).toHaveLength(1);
+    });
+
     designTest(`${place} shows a refused start as a toast and lets the owner retry`, async ({ page, site }) => {
       const { server } = site;
       server.previews.clear();
       server.state.candidates = [{ name: 'Preview site', command: 'node serve.mjs', port: 4311, runnerId: machine.id, scriptDigest: 'e'.repeat(64) }];
-      server.state.refusal = 'The machine is no longer connected.';
+      server.state.refusal = 'The preview command changed since it was shown.';
       await page.goto(`${site.origin}/#${base}/design/previews`);
       await expect(page.locator('.bw-none .mono')).toHaveText('node serve.mjs');
       const start = page.getByRole('button', { name: 'Start previews', ...exact });
+      server.state.candidates[0]!.command = 'node new-site.mjs';
       await start.click();
+      await expect(page.locator('.bw-none .mono')).toHaveText('node new-site.mjs');
       await expect(page.locator('.toasts')).toContainText(server.state.refusal);
       await expect(start).toBeEnabled();
       expect(server.previews.size).toBe(0);

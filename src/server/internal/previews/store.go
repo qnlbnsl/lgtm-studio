@@ -36,6 +36,7 @@ const (
 // The refusals of the part. Each is a domain error, so that it leaves a write unchanged.
 var (
 	errInvalid      = store.NewDomainError("The preview is not valid.")
+	errOfferChanged = store.NewDomainError("The preview command changed since it was shown.")
 	errName         = store.NewDomainError("The name must hold 1 to 64 bytes.")
 	errCommand      = store.NewDomainError("The command must hold 1 to 1,024 bytes.")
 	errPort         = store.NewDomainError("The port must be from 1 to 65535.")
@@ -90,18 +91,18 @@ type record struct {
 	startedAt   *time.Time
 	reason      lgtmv1.PreviewFailureReason
 	sprint      string
-	foundScript *string
+	foundScript *string // Only the first launch carries the offer. Never persisted.
 }
 
 const recordColumns = `v.id, coalesce(v.project_id, ''), coalesce(v.repository_id, ''), v.name, v.command, v.port,
     v.machine_id, v.state, v.error, v.started_at,
  coalesce((SELECT failure_reason FROM import_preview_launches WHERE preview_id=v.id AND NOT superseded),0),
- coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),''), v.found_script`
+ coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),'')`
 
 func scanRecord(row pgx.Row, extra ...any) (record, error) {
 	var r record
 	err := row.Scan(append([]any{&r.id, &r.place.projectID, &r.place.repositoryID, &r.name, &r.command, &r.port,
-		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint, &r.foundScript}, extra...)...)
+		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint}, extra...)...)
 	return r, err
 }
 
@@ -135,11 +136,15 @@ const listColumns = recordColumns + `,
 
 // readList reads the previews of one place, by name.
 func readList(ctx context.Context, q querier, p place) ([]*lgtmv1.Preview, error) {
+	return orderedList(ctx, q, p, "v.name, v.id")
+}
+
+func orderedList(ctx context.Context, q querier, p place, order string) ([]*lgtmv1.Preview, error) {
 	column, id := "project_id", p.projectID
 	if p.repositoryID != "" {
 		column, id = "repository_id", p.repositoryID
 	}
-	rows, err := q.Query(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.`+column+` = $1 ORDER BY v.name, v.id`, id)
+	rows, err := q.Query(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.`+column+` = $1 ORDER BY `+order, id)
 	if err != nil {
 		return nil, err
 	}
@@ -261,9 +266,10 @@ SELECT resolved_path FROM repository_folders WHERE repository_id = $1 AND machin
 // insertRecord adds a preview. A name that the place already has is refused.
 func insertRecord(ctx context.Context, tx *store.Tx, r record) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO previews (id, project_id, repository_id, name, command, port, machine_id, found_script)
-VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7, $8)`,
-		r.id, r.place.projectID, r.place.repositoryID, r.name, r.command, r.port, r.machineID, r.foundScript)
+INSERT INTO previews (id, project_id, repository_id, name, command, port, machine_id, save_order)
+VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7,
+ (SELECT coalesce(max(save_order), 0) + 1 FROM previews WHERE project_id = $2 OR repository_id = $3))`,
+		r.id, r.place.projectID, r.place.repositoryID, r.name, r.command, r.port, r.machineID)
 	return nameTaken(err)
 }
 
@@ -272,7 +278,7 @@ func updateDefinition(ctx context.Context, tx *store.Tx, r record) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM import_preview_launches WHERE preview_id=$1", r.id); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE previews SET name = $2, command = $3, port = $4, machine_id = $5, found_script = NULL WHERE id = $1`,
+	_, err := tx.Exec(ctx, `UPDATE previews SET name = $2, command = $3, port = $4, machine_id = $5 WHERE id = $1`,
 		r.id, r.name, r.command, r.port, r.machineID)
 	return nameTaken(err)
 }

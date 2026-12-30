@@ -58,6 +58,20 @@ func TestFoundPreviews(t *testing.T) {
 			if got := find(project); len(got) > 0 {
 				t.Fatal(got)
 			}
+			// An unavailable registered site must not hide the project checkout.
+			shared, err := f.save(&web.SavePreviewRequest{RepositoryId: "r1", Name: "Shared", UseRunningSite: true, RunnerId: laptop, Port: 8888})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.link.online[laptop] = false
+			before := len(f.link.calls)
+			if got := find(project); len(got) != 0 || len(f.link.calls) != before+1 {
+				t.Fatal(got, f.link.calls)
+			}
+			f.link.online[laptop] = true
+			if _, err := f.service.RemovePreview(ctx, connect.NewRequest(&web.RemovePreviewRequest{Id: shared.Id})); err != nil {
+				t.Fatal(err)
+			}
 			digest := strings.Repeat("a", 64)
 			f.link.answer = func(req machinecalls.Request) (machinecalls.Result, error) {
 				if req.Call.Changes || req.Call.CheckoutPath != "/work/shop" || req.Call.GetFindPreviews().GetFolderTarget().GetFolderId() != "f1" {
@@ -72,7 +86,6 @@ func TestFoundPreviews(t *testing.T) {
 			if len(candidates) != 2 || candidates[0].RunnerId != laptop || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
 				t.Fatal(candidates)
 			}
-			f.link.answer = nil // Neither start nor repository fallback may scan again.
 			start := func(key string, candidates []*web.PreviewCandidate) error {
 				req := connect.NewRequest(&web.StartFoundPreviewsRequest{RepositoryId: "r1", Candidates: candidates})
 				req.Header().Set(store.RequestKeyHeader, key)
@@ -82,6 +95,11 @@ func TestFoundPreviews(t *testing.T) {
 			if err := start("bad", []*web.PreviewCandidate{candidates[0], {Name: "Bad", Port: 0}}); err == nil || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
 				t.Fatal(err)
 			}
+			digest = strings.Repeat("b", 64)
+			if err := start("stale", candidates); err == nil || !strings.Contains(err.Error(), "changed since it was shown") || len(f.list(place{repositoryID: "r1"})) != 0 || len(f.link.sent()) != 0 {
+				t.Fatalf("stale offer: %v", err)
+			}
+			candidates = find(repo)
 			results := make(chan error, 2)
 			for _, key := range []string{"first", "second"} {
 				go func() { results <- start(key, candidates) }()
@@ -102,19 +120,29 @@ func TestFoundPreviews(t *testing.T) {
 			if run.Command != "pnpm dev" || run.GetFoundScript() != digest || run.CheckoutPath != "/work/shop" || run.PreparePackages || run.ComponentPath != "" {
 				t.Fatal(run)
 			}
+			f.link.answer = nil // Repository fallback must not scan the checkout.
 			inherited := find(project)
-			if len(inherited) != 2 || inherited[0].RunnerId != desk || inherited[0].ScriptDigest != "" {
+			if len(inherited) != 2 || inherited[0].Name != "Web" || inherited[1].Name != "Admin" || inherited[0].RunnerId != desk || inherited[0].ScriptDigest != "" {
 				t.Fatal(inherited)
 			}
-			if _, err := f.save(&web.SavePreviewRequest{Id: list[0].Id, Command: "make changed", Name: "Admin", Port: 5174}); err != nil {
+			if _, err := f.save(&web.SavePreviewRequest{Id: list[1].Id, Name: "Web renamed", Command: "pnpm dev", Port: 5173}); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := f.save(&web.SavePreviewRequest{RepositoryId: "r1", Command: "node serve.mjs", Name: "Preview site", Port: 4311}); err != nil {
+				t.Fatal(err)
+			}
+			if got := find(project); len(got) != 3 || got[0].Name != "Preview site" || got[1].Name != "Web renamed" || got[2].Name != "Admin" {
+				t.Fatal(got)
 			}
 			if _, err := f.service.StartFoundPreviews(ctx, connect.NewRequest(&web.StartFoundPreviewsRequest{ProjectId: "p1", Candidates: inherited})); err != nil {
 				t.Fatal(err)
 			}
 			sent := f.link.sent()
-			if len(sent) != 2 || sent[1].machineID != desk || sent[1].command.GetRunPreview().CheckoutPath != "/work/trees/lead" || sent[1].command.GetRunPreview().Command != "pnpm --filter admin dev" {
+			if len(sent) != 2 || sent[1].machineID != desk || sent[1].command.GetRunPreview().CheckoutPath != "/work/trees/lead" || sent[1].command.GetRunPreview().Command != "pnpm dev" {
 				t.Fatal(sent)
+			}
+			if _, err := f.save(&web.SavePreviewRequest{Id: list[0].Id, Name: "Admin", Command: "make changed", Port: 5174}); err != nil {
+				t.Fatal(err)
 			}
 			if _, err := f.service.StartPreview(ctx, connect.NewRequest(&web.StartPreviewRequest{Id: list[0].Id})); err != nil {
 				t.Fatal(err)

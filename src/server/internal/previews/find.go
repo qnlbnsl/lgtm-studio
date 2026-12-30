@@ -3,6 +3,7 @@ package previews
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -44,11 +45,14 @@ func (s *Service) FindPreviews(ctx context.Context, req *connect.Request[web.Fin
 			if err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id=$1 AND NOT archived AND NOT deleted", where.projectID).Scan(&repo); err != nil {
 				return err
 			}
-			definitions, err := readList(ctx, tx, place{repositoryID: repo})
+			definitions, err := orderedList(ctx, tx, place{repositoryID: repo}, "CASE WHEN v.name = 'Preview site' THEN 0 ELSE 1 END, v.save_order, v.created_at, v.id")
 			if err != nil {
 				return err
 			}
-			for _, p := range definitions[:min(len(definitions), maxCandidates)] {
+			for _, p := range definitions {
+				if len(reply.Msg.Candidates) == maxCandidates {
+					break
+				}
 				host := machine
 				if p.UseRunningSite {
 					host = p.RunnerId
@@ -64,7 +68,7 @@ func (s *Service) FindPreviews(ctx context.Context, req *connect.Request[web.Fin
 				}
 				reply.Msg.Candidates = append(reply.Msg.Candidates, &web.PreviewCandidate{Name: p.Name, Command: p.Command, Port: p.Port, RunnerId: host, UseRunningSite: p.UseRunningSite})
 			}
-			if len(definitions) > 0 {
+			if len(reply.Msg.Candidates) > 0 {
 				return nil
 			}
 		}
@@ -135,6 +139,20 @@ func (s *Service) StartFoundPreviews(ctx context.Context, req *connect.Request[w
 			return nil, publicError(errInvalid)
 		}
 	}
+	// Check before saving, outside the transaction, so a stale offer leaves
+	// the page empty and able to show the new command. The runner checks
+	// again at execution. A copied repository command has no script digest.
+	firstOffer := msg.Candidates[0]
+	stale := false
+	if firstOffer.ScriptDigest != "" {
+		latest, err := s.FindPreviews(ctx, connect.NewRequest(&web.FindPreviewsRequest{ProjectId: where.projectID, RepositoryId: where.repositoryID}))
+		if err != nil {
+			return nil, err
+		}
+		stale = !slices.ContainsFunc(latest.Msg.Candidates, func(c *web.PreviewCandidate) bool {
+			return c.Command == firstOffer.Command && c.ScriptDigest == firstOffer.ScriptDigest && c.Port == firstOffer.Port && c.RunnerId == firstOffer.RunnerId
+		})
+	}
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartFoundPreviewsProcedure, msg, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		query, id := "SELECT archived OR deleted FROM projects WHERE id=$1 FOR UPDATE", where.projectID
 		if where.repositoryID != "" {
@@ -169,10 +187,15 @@ func (s *Service) StartFoundPreviews(ctx context.Context, req *connect.Request[w
 				if !s.options.Commands.SupportsFoundPreviews(machine) {
 					return nil, errNotConnected
 				}
-				r.foundScript = &c.ScriptDigest
+				if i == 0 {
+					r.foundScript = &c.ScriptDigest
+				}
 			}
 			if err := s.requireConnected(ctx, tx, r.machineID, !c.UseRunningSite); err != nil {
 				return nil, err
+			}
+			if stale {
+				return nil, errOfferChanged
 			}
 			if r.id, err = store.NewID(); err != nil {
 				return nil, err
