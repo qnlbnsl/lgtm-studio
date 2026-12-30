@@ -4751,6 +4751,13 @@ export declare type AcceptanceCheck = Message<"lgtm.v1.AcceptanceCheck"> & {
    * @generated from field: string expected_result = 7;
    */
   expectedResult: string;
+
+  /**
+   * What backs the result. Unset on a check without a verdict.
+   *
+   * @generated from field: lgtm.v1.EvidenceContext observation = 8;
+   */
+  observation?: EvidenceContext | undefined;
 };
 
 /**
@@ -4758,6 +4765,76 @@ export declare type AcceptanceCheck = Message<"lgtm.v1.AcceptanceCheck"> & {
  * Use `create(AcceptanceCheckSchema)` to create a new message.
  */
 export declare const AcceptanceCheckSchema: GenMessage<AcceptanceCheck>;
+
+/**
+ * EvidenceContext is what Studio recorded about a verdict when the reviewer gave it. Without a test
+ * run or a confirmed preview, only the reviewer's own report supports the result.
+ *
+ * @generated from message lgtm.v1.EvidenceContext
+ */
+export declare type EvidenceContext = Message<"lgtm.v1.EvidenceContext"> & {
+  /**
+   * One of reading, test, preview or picture. Empty when the reviewer asked for changes.
+   *
+   * @generated from field: string method = 1;
+   */
+  method: string;
+
+  /**
+   * The reviewer's machine.
+   *
+   * @generated from field: string machine_id = 2;
+   */
+  machineId: string;
+
+  /**
+   * The reviewer's harness.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * The reviewer's model, as its harness reported it, or else the chosen one.
+   *
+   * @generated from field: string model_id = 4;
+   */
+  modelId: string;
+
+  /**
+   * The commit that the run tested, that the preview shows, or that the reviewer's checkout held.
+   *
+   * @generated from field: string commit = 5;
+   */
+  commit: string;
+
+  /**
+   * The Studio test run that belongs to the reviewed work.
+   *
+   * @generated from field: string run_id = 6;
+   */
+  runId: string;
+
+  /**
+   * The recorded result of that run, or of the suite that the check names: passed or failed.
+   *
+   * @generated from field: string run_result = 7;
+   */
+  runResult: string;
+
+  /**
+   * Studio saw every view that the check names, on this submission.
+   *
+   * @generated from field: bool preview_confirmed = 8;
+   */
+  previewConfirmed: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.EvidenceContext.
+ * Use `create(EvidenceContextSchema)` to create a new message.
+ */
+export declare const EvidenceContextSchema: GenMessage<EvidenceContext>;
 
 /**
  * TaskEventKind is what happened to a task.

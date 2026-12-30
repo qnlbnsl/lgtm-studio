@@ -308,6 +308,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	defer restore()
 	buildTask := partThreeATask("Change the source", "build", []string{"tested.txt"})
 	buildTask["work_area"] = "backend"
+	buildTask["done_when"] = "- [suite:gate] The gate suite passes.\n- The saved text is correct."
 	buildTask["complexity_reason"] = "Reproduce the stale tree and check the committed fix."
 	f.writeArguments(t, lead, "args-tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{buildTask}})
 	taskID := partThreeATaskIDs(t, board.succeeded(t, lead, "tasks"))["1.1"]
@@ -378,13 +379,26 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	})
 	reviewer := partThreeAText(board.succeeded(t, lead, "reviewer"), "worker_id")
 	reviewStart := f.nextStart(t, reviewer, 0)
+	if len(task.GetAcceptance()) != 2 {
+		t.Fatalf("The task has the checks %v. Want two.", task.GetAcceptance())
+	}
 	f.writeArguments(t, reviewStart, "args-verdict", map[string]any{
-		"task_id": review.GetId(), "outcome": "complete", "summary": passedChecks(review, "The tested tree is correct."), "verdict": "pass", "grade": 9,
+		"task_id": review.GetId(), "outcome": "complete", "verdict": "pass", "grade": 9,
+		"summary": task.GetAcceptance()[0].GetId() + ": [test result=passed] The tested tree is correct.\n" +
+			task.GetAcceptance()[1].GetId() + ": The saved text matches the change.",
 	})
 	board.succeeded(t, reviewStart, "verdict")
-	board.task(t, project, task.GetLabel(), "the reviewed build task to be done", func(saved *webv1.Task) bool {
+	saved := board.task(t, project, task.GetLabel(), "the reviewed build task to be done", func(saved *webv1.Task) bool {
 		return saved.GetState() == webv1.TaskState_TASK_STATE_DONE
 	})
+	// Studio ties the run of the uncommitted tree to the submission. The other check has no record.
+	for i, want := range []*webv1.EvidenceContext{{Method: "test", RunId: run.GetRun().GetId(), RunResult: "passed"}, {Method: "reading"}} {
+		got := saved.GetAcceptance()[i].GetObservation()
+		if got.GetMethod() != want.Method || got.GetRunId() != want.RunId || got.GetRunResult() != want.RunResult ||
+			i == 0 && got.GetCommit() != commit || got.GetCommit() == "" || got.GetMachineId() == "" || got.GetHarness() == "" || got.GetModelId() == "" {
+			t.Errorf("Check %d has the evidence %v. Want %v.", i+1, got, want)
+		}
+	}
 	testingPoolBrowserAt(t, f, "verdict", "/p/"+project+"/status/review", strings.TrimSpace(review.GetLabel()+" "+review.GetTitle()))
 }
 

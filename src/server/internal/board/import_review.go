@@ -374,6 +374,16 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		}
 	}
 	if pass {
+		contradicted, err := recordEvidence(ctx, tx, worker, reviewedWork{Project: projectID}, checks, true)
+		if err != nil {
+			return false, err
+		}
+		if len(contradicted) > 0 {
+			// The work is not at fault, so the same submission gets a corrected verdict.
+			pass, retry, text = false, true, cut(strings.Join(contradicted, " "), 1024)
+		}
+	}
+	if pass {
 		problem, err := validateImportRecords(ctx, tx, projectID, id, checks)
 		if err != nil {
 			return false, err
@@ -395,6 +405,9 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			}
 			// Incomplete review is not a product defect. Keep the same submission.
 			retry = problem != "" && !result.repair
+			if problem == "" {
+				recordPreviews(checks, result)
+			}
 		}
 		if problem == "" {
 			problem, err = lastInterfaceGap(ctx, tx, projectID, id, checks)
@@ -532,6 +545,9 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		}
 		for _, c := range checks {
 			c.Evidence = cut(text, 1024)
+		}
+		if _, err := recordEvidence(ctx, tx, worker, reviewedWork{Project: projectID}, checks, false); err != nil {
+			return false, err
 		}
 	}
 	acceptance.Set(checks, state, worker, fmt.Sprintf("Submission %d", submission))

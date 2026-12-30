@@ -4702,3 +4702,13 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2856. The brief of an import reviewer does not say how to name a test run
+
+Priority: P3. Area: import.
+Found on 2026-12-30 while the evidence of review checks was built. State: open.
+A reviewer of a task or a product review reads how to name a test run, a preview or a picture.
+The brief of an import review has no room for this text next to a large inventory and a long submission.
+Studio still reads such a statement in an import, and it marks the previews that it saw by itself.
+What must hold: a check of an import that a test run or a picture backs does not appear as a reading.
+Where: `PrepareImportReview` in `src/server/internal/board/import_review.go` and `MethodGuide` in `src/server/internal/acceptance/claim.go`.

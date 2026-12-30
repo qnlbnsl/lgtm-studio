@@ -63,6 +63,7 @@ INSERT INTO agents VALUES
     ('reviewer-2', 'p1', 'm1', 'Reviewer 2', 'reviewer', 'lead-1', 'claude', 'opus', 'high', 'working'),
     ('reviewer-3', 'p1', 'm1', 'Reviewer 3', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working');
 ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN observed_model_id text;
 ALTER TABLE agents ADD COLUMN finished_start text;
 ALTER TABLE agents ADD COLUMN sign_in_renewal text;
 CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text)`)

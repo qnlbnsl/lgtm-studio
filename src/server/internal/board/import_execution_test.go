@@ -469,12 +469,48 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}); err != undo {
 				return err
 			}
+			// A statement against the test records gets a corrected verdict on the same submission.
+			honest := evidence
+			if err := tx.Savepoint(ctx, func(tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, evidenceRuns); err != nil {
+					return err
+				}
+				evidence = append([]string{strings.Replace(honest[0], "Checked", "[test run=own result=passed] Checked", 1)}, honest[1:]...)
+				if err := pass(tx, r); err != nil {
+					return err
+				}
+				var phase string
+				if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil {
+					return err
+				}
+				recorded, err := importStageOutput(ctx, tx, id, "verify")
+				if err != nil || phase != "verify" || !strings.HasPrefix(recorded, IncompleteReview) || !strings.Contains(recorded, "recorded the result failed for run own") {
+					t.Fatal("the import review contradicted the test records", phase, recorded, err)
+				}
+				return undo
+			}); err != undo {
+				return err
+			}
+			evidence = honest
 			if err := pass(tx, r); err != nil {
 				return err
 			}
 			var phase string
 			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
 				t.Fatal(phase, err, f.told)
+			}
+			var saved string
+			if err := tx.QueryRow(ctx, "SELECT acceptance_result FROM sprints WHERE id=$1", id).Scan(&saved); err != nil {
+				return err
+			}
+			seen := acceptance.Checks("sprint/"+id, goal, "")
+			if !acceptance.Restore(seen, saved) {
+				t.Fatal("The import kept no result.", saved)
+			}
+			for _, c := range seen {
+				if o := c.GetObservation(); o.GetMethod() != "preview" || !o.GetPreviewConfirmed() || o.GetMachineId() == "" || o.GetHarness() == "" {
+					t.Fatal("Studio saw this preview and did not record it.", c)
+				}
 			}
 			checkSharedProgress(t, ctx, tx, id, 1, 1, false)
 			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {

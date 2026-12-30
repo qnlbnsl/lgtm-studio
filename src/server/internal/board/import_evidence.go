@@ -237,6 +237,9 @@ func validateImportRecords(ctx context.Context, q querier, project, sprint strin
 	for _, c := range checks {
 		if key := acceptance.Tag(c, "suite"); key != "" {
 			run, _, ok := strings.Cut(c.Evidence, " ")
+			if named := c.GetObservation().GetRunId(); named != "" {
+				run, ok = named, true
+			}
 			if !ok {
 				return "Supply a test run identifier followed by the observed result for " + key + ".", nil
 			}

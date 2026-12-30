@@ -30,6 +30,7 @@ func displayTaskChecks(t *webv1.Task, state, saved string) {
 	checks := taskChecks(t.Id, t.Title, t.DoneWhen)
 	if t.Kind == webv1.TaskKind_TASK_KIND_REVIEW {
 		checks = verdictCheck(t.Id)
+		saved, _ = splitReview(saved)
 	}
 	switch state {
 	case stateReview:
@@ -89,6 +90,12 @@ func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker st
 			problems = append(problems, evidenceRefusal(err))
 		}
 	}
+	work := reviewedWork{Project: subject.ProjectID, Task: subject.ID, Commit: subject.revision(), Head: req.GetHeadCommit()}
+	contradicted, err := recordEvidence(ctx, tx, worker, work, checks, pass)
+	if err != nil {
+		return nil, "", err
+	}
+	problems = append(problems, contradicted...)
 	// One refusal names everything, so that the second try can succeed.
 	if len(problems) > 0 {
 		return nil, "", invalid(cut(strings.Join(problems, " "), 1024))
