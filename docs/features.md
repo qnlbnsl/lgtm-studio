@@ -3673,7 +3673,8 @@ The run that admitted a task belongs to it, also when another project of the rep
 `[test result=passed]` without a run stands for the run that admitted the task, when that run passed and the text names no other run.
 In every other case without a known run, the check has only the reviewer's own report.
 A check that names a suite takes the same form, and it shows the result of that suite.
-The name of a method is no evidence, so an observation of at least 8 bytes must follow it.
+Methods and unknown runs are no evidence, so an observation of at least 8 bytes must follow them.
+This rule applies when a reviewer gives a verdict, and an older verdict keeps its display.
 A test run that Studio knows can stand alone.
 A statement that gives the run or the result twice counts as plain text.
 Studio marks a check of an import when it saw every assigned preview of that check on the same submission.
@@ -3685,6 +3686,7 @@ The reviewer of a task or a product review can correct the statement in the same
 The reviewer of an import gives a corrected verdict on the same submission, and the work of the team stays as it is.
 The brief of that next review always has room for the whole inventory and the whole submission.
 The last result and the division of work are shortened first.
+The lead gets three handoffs for the same kind of refusal of the same check, whichever run the reviewer names.
 A detail that is missing or that Studio does not know causes no refusal when an observation follows.
 Only the reviewer's own report then supports the check.
 

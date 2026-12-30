@@ -300,7 +300,7 @@ ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&stat
 		status, reason = "pending", "The sprint changed. Repeat the product review on the current work."
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED):
 		status, reason = "legacy", "The owner ended the review without a passing verdict."
-	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && acceptance.Evidence(checks, summary) == nil:
+	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && acceptance.SavedEvidence(checks, summary) == nil:
 		acceptance.Restore(checks, saved)
 		acceptance.Set(checks, "verified", reviewer, candidate)
 		return nil

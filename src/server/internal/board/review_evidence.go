@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,13 +50,17 @@ func recordEvidence(ctx context.Context, q querier, worker string, work reviewed
 		o := &webv1.EvidenceContext{MachineId: machine, Harness: harness, ModelId: model, Commit: work.observed()}
 		c.Observation = o
 		// The summary of a request for changes stands on every check, so it has no method of its own.
-		if !pass {
+		// A check without evidence is already refused.
+		if !pass || c.Evidence == "" {
 			continue
 		}
 		claim := acceptance.ReadClaim(c.Evidence)
 		suite := acceptance.Tag(c, "suite")
 		o.Method = claim.Method
 		if claim.Method != "test" && suite == "" {
+			if !acceptance.Observed(c.Evidence) {
+				problems = append(problems, "Check "+c.Id+": The evidence has no observation. Add what you observed.")
+			}
 			c.Evidence = claim.Text
 			continue
 		}
@@ -63,8 +68,8 @@ func recordEvidence(ctx context.Context, q querier, worker string, work reviewed
 		if err != nil {
 			return nil, err
 		}
-		if problem == "" && run == nil && acceptance.Vague(claim.Text) && claim.Run != "" {
-			problem = "Studio has no result of run " + claim.Run + " for this work. Add what you observed."
+		if problem == "" && run == nil && !acceptance.Observed(c.Evidence) {
+			problem = "Studio has no result of run " + cmp.Or(claim.Run, acceptance.RunForm.FindString(c.Evidence)) + " for this work. Add what you observed."
 		}
 		if problem != "" {
 			problems = append(problems, "Check "+c.Id+": "+problem)
@@ -80,8 +85,32 @@ func recordEvidence(ctx context.Context, q querier, worker string, work reviewed
 	return problems, nil
 }
 
-// runForm is the form of an identifier that Studio gives to a run.
-var runForm = regexp.MustCompile(`[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
+// evidenceProblem finds the check and the kind of each refusal of recordEvidence.
+var evidenceProblem = regexp.MustCompile(`Check [a-f0-9]{16}-[0-9]+: (?:The evidence has|Studio has|Studio recorded run|Studio recorded the result|Run) `)
+
+// repeatedFailure counts the earlier results of a submission with the same failure as text. The
+// reviewer chooses the runs that a refusal names, so a refusal counts by its check and its kind.
+func repeatedFailure(text string, earlier []string) int {
+	same := func(old, problem string) bool { return strings.Contains(old, problem) }
+	problems := evidenceProblem.FindAllString(text, -1)
+	if problems == nil {
+		problems = []string{text}
+		same = func(old, text string) bool {
+			return old == text || old == cut(verificationHold+strings.TrimPrefix(text, IncompleteReview), 3000)
+		}
+	}
+	most := 0
+	for _, problem := range problems {
+		count := 0
+		for _, old := range earlier {
+			if same(old, problem) {
+				count++
+			}
+		}
+		most = max(most, count)
+	}
+	return most
+}
 
 type evidenceRun struct{ ID, Result, Commit string }
 
@@ -97,6 +126,7 @@ func reviewedRun(ctx context.Context, q querier, work reviewedWork, claim accept
 		// The evidence of a suite can start with the bare identifier.
 		id, _, _ = strings.Cut(claim.Text, " ")
 	}
+	id = acceptance.RunForm.ReplaceAllStringFunc(id, strings.ToLower)
 	run, err := readEvidenceRun(ctx, q, work, id, suite)
 	if err != nil {
 		return nil, "", err
@@ -114,8 +144,8 @@ func reviewedRun(ctx context.Context, q querier, work reviewedWork, claim accept
 		if run, err = readEvidenceRun(ctx, q, work, id, suite); err != nil {
 			return nil, "", err
 		}
-		other := func(named string) bool { return named != id }
-		if run != nil && (run.result != claim.Result || slices.ContainsFunc(runForm.FindAllString(claim.Text, -1), other)) {
+		other := func(named string) bool { return !strings.EqualFold(named, id) }
+		if run != nil && (run.result != claim.Result || slices.ContainsFunc(acceptance.RunForm.FindAllString(claim.Text, -1), other)) {
 			return nil, "", nil
 		}
 	}

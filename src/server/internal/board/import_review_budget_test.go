@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,6 +191,30 @@ func testLargeSubmission(t *testing.T, f *fixture) {
 			}
 			if !strings.Contains(review.Brief, "recorded the result failed for run own, not passed. Correct the result, or leave it out.") {
 				t.Errorf("the brief after contradiction %d does not name it", attempt+1)
+			}
+		}
+
+		// The reviewer chooses the identifier in a refusal, so a new one is the same failure. The lead
+		// gets three handoffs for it, and the ordinary stall watch follows.
+		handoffs := func() int {
+			return len(slices.DeleteFunc(slices.Clone(f.told), func(text string) bool {
+				return !strings.Contains(text, "Verification for sprint "+sprint)
+			}))
+		}
+		before := handoffs()
+		for attempt := range 6 {
+			if err := review.Bind(ctx, tx, "reviewer-1"); err != nil {
+				return err
+			}
+			unknown := fmt.Sprintf(`{"pass":true,"checks":[{"id":%q,"evidence":"[test run=unknown-%d]"}],"findings":[]}`, check, attempt)
+			if applied, err := b.ApplyImportReview(ctx, tx, "reviewer-1", unknown); err != nil || !applied {
+				t.Fatalf("unknown run %d: %t %v", attempt+1, applied, err)
+			}
+			if got := handoffs() - before; got != min(attempt+1, 3) {
+				t.Fatalf("the lead got %d handoffs after unknown run %d", got, attempt+1)
+			}
+			if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+				return err
 			}
 		}
 
