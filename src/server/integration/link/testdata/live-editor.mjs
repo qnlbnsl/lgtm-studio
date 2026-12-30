@@ -17,7 +17,12 @@ const bridge = openLoopback(new URL(target), {
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ colorScheme: 'dark', viewport: { width: 1800, height: 1000 } });
 page.setDefaultTimeout(30_000);
-page.on('pageerror', error => console.error(error.message));
+const oversized = checker === 'oversize';
+if (!oversized) page.on('pageerror', error => console.error(error.message));
+let fileReads = 0;
+page.on('response', response => {
+  if (new URL(response.url()).pathname.endsWith('/files/app.fig') && response.status() === 200) fileReads++;
+});
 const frames = new Map();
 let editor, ids, previous;
 let navigations = 0;
@@ -112,6 +117,26 @@ async function act(action, index, name) {
       const frame = page.locator('iframe[title="OpenPencil"]');
       await frame.waitFor();
       editor = await (await frame.elementHandle()).contentFrame();
+      await expect(status()).toHaveText('Joining…', { timeout: 15_000 });
+      assert.ok(await editor.evaluate(() => window.openPencil.getStore().state.hostRestrictions.readOnly));
+      await editor.waitForFunction(() => {
+        const store = window.openPencil.getStore();
+        return store.graph.getPages()[0]?.childIds.length && !store.state.preparation;
+      }, null, { timeout: oversized ? 120_000 : 30_000 });
+      console.error('First page shown (ms)', Math.round(performance.now() - start), 'file reads', fileReads);
+      assert.equal(fileReads, 1);
+      if (oversized) {
+        await expect(status()).toHaveCount(0);
+        assert.ok(await editor.evaluate(() => {
+          const store = window.openPencil.getStore();
+          if (store.state.hostRestrictions.readOnly || store.graph.nodes.size < 150000) return false;
+          const id = store.graph.getPages()[0].childIds[0];
+          store.recordEdit({ label: 'Rename', ownStep: true }, () => store.graph.updateNode(id, { name: 'Edited' }));
+          return store.graph.getNode(id).name === 'Edited' && store.hasUnsavedChanges();
+        }));
+        console.error('File editable (ms)', Math.round(performance.now() - start));
+        return [];
+      }
       await live();
       page.on('framenavigated', frame => { if (frame === editor || frame === page.mainFrame()) navigations++; });
       const url = new URL(editor.url());
@@ -131,8 +156,10 @@ async function act(action, index, name) {
       return ids;
     }
     case 'visible': {
-      await expect(editor.locator('[data-test-id="layers-item"]').filter({ hasText: name }).first()).toBeVisible();
+      const sent = performance.now();
       await editor.waitForFunction(([id, name]) => window.openPencil.getStore().graph.getNode(id).name === name, [ids[index], name]);
+      console.error('Agent update reached the graph (ms)', Math.round(performance.now() - sent));
+      await expect(editor.locator('[data-test-id="layers-item"]').filter({ hasText: name }).first()).toBeVisible();
       await editor.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       break;
     }
@@ -206,9 +233,9 @@ try {
     console.log(JSON.stringify(await act(...JSON.parse(line))));
   }
 } catch (error) {
-  console.error('Website', (await page.locator('body').innerText()).slice(0, 450));
-  if (editor) console.error('Editor', (await editor.locator('body').innerText()).slice(0, 230));
-  console.error(error.stack.slice(0, 1100));
+  if (!oversized) console.error('Website', (await page.locator('body').innerText()).slice(0, 450));
+  if (editor && !oversized) console.error('Editor', (await editor.locator('body').innerText()).slice(0, 230));
+  console.error(oversized ? 'Private drawing check failed at ' + error.stack.match(/live-editor.mjs:\d+/)?.[0] : error.stack.slice(0, 1100));
   process.stdin.destroy();
   process.exitCode = 1;
 } finally {

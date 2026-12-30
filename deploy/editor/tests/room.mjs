@@ -1,5 +1,6 @@
 // Load this fixture from a copy of the pinned OpenPencil workspace. Its
 // network boundary is the same length-prefixed stream as JoinDesignRoom.
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { createEditor } from '@open-pencil/core'
 import { openCollabRoom, createActionRegistry, COLLAB_ACTIONS as actions } from '@open-pencil/collab'
 import { Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness'
@@ -50,6 +51,10 @@ export function drawing({ roomBytes, roomDecoder }) {
   room.shareDocument()
   return {
     id: layers[0].id,
+    async file() {
+      const io = new IORegistry(BUILTIN_IO_FORMATS)
+      return (await io.writeDocument('fig', graph, { renderThumbnail: false })).data
+    },
     open(id, output, readOnly = false) {
       let number = 0n
       const send = frame => output(roomBytes(frame))

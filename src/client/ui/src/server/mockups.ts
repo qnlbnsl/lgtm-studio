@@ -251,7 +251,10 @@ async function openFrame(scope: SessionScope, call: (options: CallOptions) => Pr
       if (!address) throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
       void renewEditor(scope, editor, frame, signal);
       const editorURL = new URL(address);
-      if (offers(DesignRoomService.typeName)) editorURL.searchParams.set('lgtm_room', location.origin);
+      const file = editorURL.searchParams.get('file');
+      if (offers(DesignRoomService.typeName) && file && /\.fig$/i.test(new URL(file, editorURL).pathname)) {
+        editorURL.searchParams.set('lgtm_room', location.origin);
+      }
       return { url: editorURL.href, release };
     }
     return { url: url.href, release };

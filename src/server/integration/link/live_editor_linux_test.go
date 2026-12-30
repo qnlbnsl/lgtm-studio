@@ -41,6 +41,14 @@ func TestImportedLiveEditorOverOneAddress(t *testing.T) {
 	liveDrawing(t, "../../../../design/import-interface.fig", check)
 }
 
+func TestOversizedLiveEditorOverOneAddress(t *testing.T) {
+	source := os.Getenv("LGTM_TEST_ONE_PAGE")
+	if source == "" || os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" {
+		t.Skip("requires both distributions and a private oversized drawing")
+	}
+	liveDrawing(t, source, "oversize")
+}
+
 func liveDrawing(t *testing.T, source, check string) {
 	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")
 	f := drawingFixture(t, "")
@@ -56,8 +64,15 @@ func liveDrawing(t *testing.T, source, check string) {
 	if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		t.Fatal(err)
 	}
-	restAWrite(t, f.checkout, restHDesignFile, data)
+	seed := data
+	if check == "oversize" {
+		seed = restHDesignBytes(1)
+	}
+	restAWrite(t, f.checkout, restHDesignFile, seed)
 	commit := sprintNineCommit(t, f.checkout, "Record the shared drawing")
+	if check == "oversize" {
+		restAWrite(t, f.checkout, restHDesignFile, data)
+	}
 	f.setPlan(func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		cfg := f.config(id)
 		var steps []sprintSevenAction
@@ -91,6 +106,12 @@ func liveDrawing(t *testing.T, source, check string) {
 			http.Error(w, "offline", http.StatusServiceUnavailable)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/frames/") && strings.HasSuffix(r.URL.Path, "/files/app.fig") {
+			r.Host = server.Host
+			r.Header.Set("Origin", server.String())
+			proxy.ServeHTTP(w, r)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/lgtm.v1.") {
 			t.Errorf("unexpected non-service request %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -105,7 +126,11 @@ func liveDrawing(t *testing.T, source, check string) {
 	})))
 	defer front.Close()
 	pin := sha256.Sum256(front.Certificate().Raw)
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	var longCut time.Duration
+	if check != "" && check != "oversize" {
+		longCut = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute+longCut)
 	defer cancel()
 	launcher := filepath.Join(f.opts.Getenv("PATH"), "node")
 	cmd := exec.CommandContext(ctx, "node", "testdata/live-editor.mjs", front.URL+"/studio/", "sha256/"+base64.StdEncoding.EncodeToString(pin[:]), f.repositoryID, file, workers[0], launcher+".pids", source, check)
@@ -144,7 +169,32 @@ func liveDrawing(t *testing.T, source, check string) {
 		}
 		return reply
 	}
+	start := time.Now()
 	ids := step("open")
+	if check == "oversize" {
+		// The room travels over the website's shared stream. Time the
+		// runner's durable decision independently of rendering the file.
+		files, err := filepath.Glob(filepath.Join(f.opts.StateDir, "design-rooms", "*", "oversize"))
+		if err != nil || len(files) != 1 {
+			t.Fatal("missing size decision", err)
+		}
+		digest, err := os.ReadFile(files[0])
+		want := sha256.Sum256(data)
+		if err != nil || !bytes.Equal(digest, want[:]) {
+			t.Fatal("size decision for the wrong checkout", err)
+		}
+		info, err := os.Stat(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		elapsed := info.ModTime().Sub(start)
+		pids, err := os.ReadFile(launcher + ".pids")
+		t.Log("Size decision", elapsed, "room workers", len(bytes.Fields(pids)))
+		if err != nil || len(bytes.Fields(pids)) != 1 || elapsed <= 0 || elapsed >= 30*time.Second {
+			t.Fatal("expected one early size refusal", err)
+		}
+		return
+	}
 	if len(ids) != 2 && !(check != "" && len(ids) == 1) {
 		t.Fatal(ids)
 	}
@@ -200,11 +250,16 @@ func liveDrawing(t *testing.T, source, check string) {
 	offline.Store(true)
 	front.CloseClientConnections()
 	step("offline")
+	cut := time.Now()
 	for i, id := range ids {
 		got := call(i, "offline", "update_node", map[string]any{"id": id, "name": []string{"Basket", "Shipping"}[i]}, bases[i])
 		if got["saved"] != false {
 			t.Fatal(got)
 		}
+	}
+	if longCut > 0 {
+		time.Sleep(time.Until(cut.Add(longCut)))
+		t.Log("Pending offline edit", time.Since(cut))
 	}
 	offline.Store(false)
 	step("rejoined")
@@ -243,8 +298,8 @@ func liveDrawing(t *testing.T, source, check string) {
 	f.run = startRunner(t, f.opts)
 	f.leg = f.nextWelcomed(t, "the restarted drawing runner")
 	f.waitService(t)
-	offline.Store(false)
 	step("disk")
+	offline.Store(false)
 	step("recovered")
 	step("undo")
 }

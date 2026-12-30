@@ -7,6 +7,18 @@ import { build } from 'esbuild';
 const markup = {
   name: 'drawing-markup',
   setup(builder) {
+    // The native reader has the page's dependency closure before it builds
+    // any layers. Only the room has a shared-state budget. Ordinary file
+    // tools and the visual editor must still be able to open a larger page.
+    builder.onLoad({ filter: /\/fig\/dist\/index\.js$/ }, ({ path }) => {
+      const source = readFileSync(path, 'utf8');
+      const point = 'const { contentIds, ancestorIds } = reader.dependencyClosure;';
+      if (source.split(point).length !== 2) throw Error('Unexpected drawing page reader.');
+      return { contents: source.replace(point, point + `
+        if (process.argv.includes('--room') && contentIds.size > 131072)
+          throw Object.assign(Error('Drawing too large.'), { code: 'ROOM_TOO_LARGE' });
+      `) };
+    });
     builder.onLoad({ filter: /\/design-jsx\/dist\/chunks\/fields\.js$/ }, ({ path }) => {
       const source = readFileSync(path, 'utf8');
       const component = /function buildComponent\(jsxString, warnings = \[\]\) \{[\s\S]*?\n\}/;

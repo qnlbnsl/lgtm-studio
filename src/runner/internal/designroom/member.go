@@ -32,12 +32,12 @@ func (m *Manager) Join(ctx context.Context, opened *checkout.Checkout, req *link
 	}
 	defer d.mu.Unlock()
 	if d.fileOnly != nil {
-		return nil, &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: "Live drawing is unavailable."}
+		return nil, &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: "The drawing is too large."}
 	}
 	if len(d.members) >= 8 || d.members[req.MemberId] != nil {
 		return nil, busy
 	}
-	r, err := d.call(ctx, command{"op": "join"})
+	r, err := d.call(command{"op": "join"})
 	if err != nil || len(r.Vector) == 0 {
 		return nil, errHelper
 	}
@@ -91,7 +91,7 @@ func (p *Member) Close() {
 }
 
 func (d *drawing) leave(id string) {
-	r, err := d.call(context.Background(), command{"op": "leave", "member": id})
+	r, err := d.call(command{"op": "leave", "member": id})
 	if err == nil {
 		d.presence(r.Gone)
 	}
@@ -137,7 +137,7 @@ func (p *Member) Send(ctx context.Context, f *v1.DesignRoomFrame) error {
 		if len(kind.StateVector) == 0 || len(kind.StateVector) > 1<<20 {
 			return errors.New("bad vector")
 		}
-		r, err := d.call(ctx, command{"op": "sync", "data": kind.StateVector})
+		r, err := d.call(command{"op": "sync", "data": kind.StateVector})
 		if err != nil || len(r.Sync) == 0 {
 			return errHelper
 		}
@@ -146,11 +146,11 @@ func (p *Member) Send(ctx context.Context, f *v1.DesignRoomFrame) error {
 		if len(kind.Presence) == 0 || len(kind.Presence) > 65536 {
 			return nil
 		}
-		r, err := d.call(ctx, command{"op": "presence", "member": p.id, "data": kind.Presence})
+		r, err := d.call(command{"op": "presence", "member": p.id, "data": kind.Presence})
 		if err != nil {
 			return err
 		}
-		if err := d.publishPage(ctx, r); err != nil {
+		if err := d.publishPage(r); err != nil {
 			return err
 		}
 		for _, other := range d.members {
@@ -159,16 +159,16 @@ func (p *Member) Send(ctx context.Context, f *v1.DesignRoomFrame) error {
 			}
 		}
 	case *v1.DesignRoomFrame_Sync:
-		return p.edit(ctx, kind.Sync, true)
+		return p.edit(kind.Sync, true)
 	case *v1.DesignRoomFrame_Edit:
-		return p.edit(ctx, kind.Edit, false)
+		return p.edit(kind.Edit, false)
 	default:
 		return errors.New("unexpected design frame")
 	}
 	return nil
 }
 
-func (p *Member) edit(ctx context.Context, e *v1.DesignRoomEdit, compressed bool) error {
+func (p *Member) edit(e *v1.DesignRoomEdit, compressed bool) error {
 	if p.refused {
 		return nil
 	}
@@ -182,7 +182,7 @@ func (p *Member) edit(ctx context.Context, e *v1.DesignRoomEdit, compressed bool
 	case len(e.Data) > MaxFrame:
 		r.Refused = v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE
 	default:
-		r, err = p.drawing.call(ctx, command{"op": "edit", "data": e.Data, "compressed": compressed})
+		r, err = p.drawing.call(command{"op": "edit", "data": e.Data, "compressed": compressed})
 		if err != nil {
 			return err
 		}
@@ -202,27 +202,28 @@ func (p *Member) edit(ctx context.Context, e *v1.DesignRoomEdit, compressed bool
 
 // A file load adds Yjs clocks that later edits depend on. Checkpoint those
 // before sharing them. Loading alone never makes the checkout dirty.
-func (d *drawing) publishPage(ctx context.Context, page response) error {
-	var snapshot []byte
-	if page.Refused == 0 {
-		if len(page.Sync) == 0 {
-			return nil
-		}
-		r, err := d.call(ctx, command{"op": "snapshot"})
-		if err == nil {
-			snapshot = r.Snapshot
-		}
+func (d *drawing) publishPage(page response) error {
+	if page.Refused == 0 && len(page.Sync) == 0 {
+		return nil
 	}
-	if len(snapshot) == 0 {
-		// A later page can push the combined checkpoint over the limit.
-		// Do not rejoin and request that same page indefinitely.
-		d.stop()
-		if d.log.saved == d.log.revision {
-			d.fileOnly = d.log.disk
+	if page.Refused != 0 {
+		if page.Refused == v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE {
+			d.oversize(d.log.disk)
+		} else {
+			d.stop()
 		}
 		return errHelper
 	}
-	if err := d.log.checkpoint(snapshot); err != nil {
+	r, err := d.call(command{"op": "snapshot"})
+	if r.Refused == v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE {
+		d.oversize(d.log.disk)
+		return errHelper
+	}
+	if err != nil || len(r.Snapshot) == 0 {
+		d.stop()
+		return errHelper
+	}
+	if err := d.log.checkpoint(r.Snapshot); err != nil {
 		d.stop()
 		return err
 	}

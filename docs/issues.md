@@ -4987,6 +4987,17 @@ The first message was waiting for an attachment.
 The test failed before it checked the order in which the agent received the messages.
 See `src/runner/internal/link/attachments_test.go`.
 
+## 2918. The imported drawing takes 24 seconds to appear with software rendering
+
+Priority: P2. Area: visual editor.
+Found on 2026-12-30. State: open.
+Chromium on Linux took 24.24 seconds to show the first page of `design/import-interface.fig` without a live room.
+The editor entered the render preparation phase at 11.01 seconds.
+It spent about 13 seconds in that phase with SwiftShader.
+The first page should appear within eight seconds of opening Design.
+The packaged Mac application has not been measured in this test.
+See `src/server/integration/link/testdata/live-editor.mjs` for the corresponding measurement with a live room.
+
 ## 2922. The runner list can miss its first snapshot after a local restart
 
 Priority: P3. Area: server tests.

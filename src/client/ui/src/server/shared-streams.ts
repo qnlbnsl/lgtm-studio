@@ -131,7 +131,15 @@ class SharedStreams {
     try {
       const run = watch.run = this.current();
       streamId = await unlessAborted(run.id, signal);
-      await this.client.startStream({ streamId, watchId: id, procedure, request }, { signal, timeoutMs: CALL_MS });
+      try {
+        await this.client.startStream({ streamId, watchId: id, procedure, request }, { signal, timeoutMs: CALL_MS });
+      } catch (e) {
+        // StartStream looks up the stream itself. A missing stream says
+        // nothing about the file or other resource a watch wants to open.
+        if (ConnectError.from(e).code !== Code.NotFound) throw e;
+        if (this.run === run) this.reopen();
+        throw new ConnectError(t('server.shared_streams.labels.the_shared_stream_ended'), Code.Unavailable);
+      }
       for (;;) {
         if (signal?.aborted) throw canceled();
         const frame = watch.frames.shift();

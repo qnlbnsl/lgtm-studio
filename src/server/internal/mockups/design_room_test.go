@@ -258,7 +258,7 @@ func TestDesignRoomFailures(t *testing.T) {
 	t.Parallel()
 	for kind, want := range map[link.CallErrorKind]connect.Code{
 		link.CallErrorKind_CALL_ERROR_KIND_BUSY:        connect.CodeResourceExhausted,
-		link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:   connect.CodeResourceExhausted,
+		link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:   connect.CodeOutOfRange,
 		link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:   connect.CodeNotFound,
 		link.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED: connect.CodeUnimplemented,
 		link.CallErrorKind_CALL_ERROR_KIND_OTHER:       connect.CodeUnavailable,

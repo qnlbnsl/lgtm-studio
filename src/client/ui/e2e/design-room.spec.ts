@@ -27,8 +27,11 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
   const { drawing } = await import(pathToFileURL(fixture!).href);
   const rooms = [drawing({ roomBytes, roomDecoder })];
   const layer = rooms[0].id;
+  const checkout = Buffer.from(await rooms[0].file());
   const clients = new Map<string, { send(bytes: Uint8Array): void; drop(): void }>();
+  const firstJoin = Promise.withResolvers<void>();
   let paused = false;
+  let denied = false;
   let delayVector = false;
   let releaseVector: () => void;
   let readOnly = false;
@@ -50,8 +53,10 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     router.rpc(MockupService.method.openDesignEditor, () => ({ frame: { id: randomUUID(), url: display + '/?lgtm_frame=test&file=' + encodeURIComponent(file) } }));
     router.rpc(MockupService.method.releaseMockFrame, () => ({}));
     router.rpc(DesignRoomService.method.openDesignRoom, async function* (_, { signal }) {
-      if (fileCopy) throw new ConnectError('No engine', Code.Unimplemented);
-      if (paused) throw new ConnectError('Offline', Code.Unavailable);
+      await firstJoin.promise;
+      if (denied) throw new ConnectError('Access ended', Code.PermissionDenied);
+      if (fileCopy) throw new ConnectError('Too large', Code.OutOfRange);
+      if (paused) throw new ConnectError('Restarting', Code.Unimplemented);
       const id = randomUUID();
       const queue: Uint8Array[] = [];
       let wake = () => {};
@@ -103,7 +108,7 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await p.route(display + '/**', route => {
       if (route.request().url() === file) {
         fileReads++;
-        if (!fileCopy) return route.abort();
+        if (!fileCopy) return route.fulfill({ body: checkout, headers: { 'Lgtm-Design-File': '1' } });
         return route.fulfill({ path: fileCopy, headers: { 'Lgtm-Design-File': '1' } });
       }
       const path = new URL(route.request().url()).pathname;
@@ -113,6 +118,13 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     if (p === page) await p.getByRole('button', { name: 'Hide the conversation with the repository agent' }).click();
     const frame = p.frameLocator('iframe[title="OpenPencil"]');
     const status = frame.locator('[data-test-id="collab-room-status"]');
+    if (p === page) {
+      await expect(frame.getByText('Subtotal', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+      await expect(status).toHaveText('Joining…');
+      expect(await frame.locator('body').evaluate(() =>
+        (window as any).openPencil.getStore().state.hostRestrictions.readOnly)).toBe(true);
+      firstJoin.resolve();
+    }
     if (fileCopy) await expect(frame.getByText('Subtotal', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     else await expect(status).toHaveText('Live', { timeout: 30_000 });
     const body = frame.locator('body');
@@ -147,16 +159,39 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await a.frame.locator('body').evaluate(() => (window as any).openPencil.getStore().saveFigFileAs());
     expect((await copy).suggestedFilename()).toBe('Storefront.fig');
     const second = await context.newPage();
+    // A second member starts from the original file. The live width wins.
+    await a.change({ width: 357 });
+    await expect.poll(a.state).toMatchObject({ width: 357, dirty: false });
     const b = await open(second);
+    await expect.poll(b.state).toMatchObject({ width: 357, dirty: false });
+    await a.undo();
+    await expect.poll(b.state).toMatchObject({ width: 320 });
     expect(shared.started.some(path => path.endsWith('/OpenDesignRoom'))).toBe(true);
+    const third = await context.newPage();
+    const revoked = await open(third);
     paused = true;
-    shared.dropFirst();
+    Array.from(clients.values()).at(-1)!.drop();
+    await expect(revoked.status).toHaveText('Reconnecting…');
+    await revoked.change({ width: 369 });
+    await expect.poll(revoked.state).toMatchObject({ width: 369, dirty: true });
+    denied = true;
+    await expect(revoked.status).toHaveText('Drawing closed');
+    await expect(revoked.frame.getByText('Download copy')).toBeVisible();
+    expect(await revoked.frame.locator('body').evaluate(() =>
+      (window as any).openPencil.getStore().state.hostRestrictions.readOnly)).toBe(true);
+    await third.close();
+    denied = false;
+    // The room ends before the browser notices that its shared stream
+    // vanished. The next StartStream reports a missing stream.
+    shared.forgetFirst();
+    clients.values().next().value!.drop();
     await expect(a.status).toHaveText('Reconnecting…');
     await a.change({ width: 333 });
     await b.change({ height: 177 });
     await expect.poll(a.state).toMatchObject({ width: 333, height: 160, selected: true, dirty: true });
     await expect(page.locator('body')).toHaveAttribute('data-dirty', 'true');
     const away = await a.state();
+    await expect.poll(() => shared.open()).toBe(2);
     delayVector = true;
     paused = false;
     await expect(a.status).toHaveText('Live');
@@ -194,8 +229,8 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     const replacement = rooms.at(-1).id;
     await b.change({ width: 385 }, replacement);
     await expect.poll(() => a.state(replacement)).toMatchObject({ width: 385, dirty: false });
-    expect(fileReads).toBe(0);
-    // Without an engine the editor takes the ordinary file route. Open the
+    expect(fileReads).toBe(3);
+    // For a drawing above the size limit the editor takes the ordinary file route. Open the
     // recovered copy there and check the edit that never reached the runner.
     paused = true;
     for (const member of clients.values()) member.drop();
@@ -211,12 +246,13 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await expect(b.status).toHaveText('Drawing closed');
     await expect(b.frame.getByText('Download copy')).toBeVisible();
     await expect.poll(() => b.state(replacement)).toMatchObject({ height: 191 });
-    await expect.poll(() => fileReads).toBe(2);
+    await expect.poll(() => fileReads).toBe(5);
     expect(await offline.frame.locator('body').evaluate(() => {
       const graph = (window as any).openPencil.getStore().graph;
       return graph.getChildren(graph.getPages()[0].id).find((n: any) => n.name === 'Subtotal')?.height;
     })).toBe(190);
   } finally {
+    firstJoin.resolve();
     await Promise.all(context.pages().map(p => p.close()));
     await server.stop();
     await web.stop();

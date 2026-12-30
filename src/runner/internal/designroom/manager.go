@@ -123,15 +123,12 @@ func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name s
 	}
 	if err == nil && d.worker == nil && !bytes.Equal(d.fileOnly, file.Info.Sha256) {
 		d.fileOnly = nil
-		opening, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(m.life, cancel)
-		err = d.start(opening, file)
-		stop()
-		if opening.Err() != nil {
-			d.fileOnly = nil
-			err = opening.Err()
+		// The drawing owns the opening. A disconnected caller must not
+		// discard the work that another join is waiting for.
+		err = d.start(file)
+		if m.life.Err() != nil {
+			err = m.life.Err()
 		}
-		cancel()
 	}
 	if err != nil {
 		d.stop()
@@ -139,6 +136,10 @@ func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name s
 		return nil, err
 	}
 	d.fileInfo = file.Info
+	if ctx.Err() != nil {
+		d.mu.Unlock()
+		return nil, ctx.Err()
+	}
 	return d, nil
 }
 
@@ -213,7 +214,7 @@ func (m *Manager) evictIdle() bool {
 	return false
 }
 
-func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
+func (d *drawing) start(file *checkout.FileRead) error {
 	dir := d.log.dir
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -234,35 +235,37 @@ func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
 	if err != nil {
 		return err
 	}
-	// Falling back to the checkout is safe only if it holds every accepted edit.
-	fileOnly := func(err error) error {
-		if ctx.Err() != nil || d.log.saved < d.log.revision {
-			return err
+	if d.log.saved == d.log.revision {
+		if digest, _ := os.ReadFile(filepath.Join(dir, "oversize")); bytes.Equal(digest, file.Info.Sha256) {
+			d.fileOnly = digest
+			return nil
 		}
-		d.stop()
-		d.fileOnly = file.Info.Sha256
-		return nil
 	}
 	d.worker, err = d.owner.engine.StartRoom()
 	if err != nil {
-		return fileOnly(err)
+		return err
 	}
 	if len(updates) == 0 {
-		r, err := d.call(ctx, command{"op": "open", "data": file.Data, "name": path.Base(d.Path)})
+		r, err := d.call(command{"op": "open", "data": file.Data, "name": path.Base(d.Path)})
+		if r.Refused == v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE {
+			d.oversize(file.Info.Sha256)
+			return nil
+		}
 		if err != nil || len(r.Snapshot) == 0 {
-			return fileOnly(errHelper)
+			return errHelper
 		}
 		d.log.generation = generationID()
 		d.log.disk = file.Info.Sha256
 		return d.log.checkpoint(r.Snapshot)
 	}
-	if _, err = d.call(ctx, command{"op": "restore", "data": updates[0]}); err != nil {
-		return fileOnly(err)
+	restored, err := d.call(command{"op": "restore", "data": updates[0]})
+	if err != nil || restored.Refused != 0 {
+		return errHelper
 	}
 	for _, data := range updates[1:] {
-		r, err := d.call(ctx, command{"op": "replay", "data": data})
+		r, err := d.call(command{"op": "replay", "data": data})
 		if err != nil || r.Refused != 0 {
-			return fileOnly(errHelper)
+			return errHelper
 		}
 	}
 	if d.log.saved < d.log.revision {
@@ -271,6 +274,16 @@ func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
 		_ = os.Remove(filepath.Join(dir, "dirty"))
 	}
 	return nil
+}
+
+// Cache only a positive size decision, never a timeout or a broken pipe.
+// The checkout is a safe substitute only when it includes every edit.
+func (d *drawing) oversize(digest []byte) {
+	d.stop()
+	if d.log.saved == d.log.revision {
+		d.fileOnly = digest
+		_ = state.WriteAtomic(d.log.dir, "oversize", digest)
+	}
 }
 
 func (d *drawing) stop() {
@@ -286,19 +299,14 @@ func (d *drawing) stop() {
 	d.first = time.Time{}
 }
 
-func (d *drawing) call(ctx context.Context, req command) (response, error) {
+func (d *drawing) call(req command) (response, error) {
 	var r response
 	if d.worker == nil {
 		return r, errHelper
 	}
-	// Once a request is on the pipe, a page going away cannot interrupt a
-	// different member's editor. Runner shutdown still cancels the worker.
-	switch req["op"] {
-	case "open", "restore", "replay":
-	default:
-		ctx = d.owner.life
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Once on the pipe, only runner shutdown or a helper timeout can
+	// interrupt a command shared by several members.
+	ctx, cancel := context.WithTimeout(d.owner.life, 2*time.Minute)
 	defer cancel()
 	if err := d.worker.Exchange(ctx, req, &r); err != nil {
 		d.stop()
@@ -360,11 +368,11 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 		}
 		base = req.BaseSha256
 	}
-	r, err := d.call(ctx, command{"op": "prepare", "actor": req.Actor, "actorName": req.ActorName, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
+	r, err := d.call(command{"op": "prepare", "actor": req.Actor, "actorName": req.ActorName, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if err := d.publishPage(ctx, r); err != nil {
+	if err := d.publishPage(r); err != nil {
 		return nil, nil, nil, err
 	}
 	if r.Error == "unsupported" {
@@ -390,16 +398,14 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 	}
 	defer d.mu.Unlock()
 	if proposal.FileBase != nil && bytes.Equal(proposal.FileBase, d.fileOnly) {
-		reply, err := opened.WriteFile(&linkv1.WriteFile{Path: d.Path, BaseSha256: proposal.FileBase, Size: uint64(len(proposal.Data)), DesignFile: true}, proposal.Data)
-		if err == nil {
-			d.fileOnly = reply.Sha256
-		}
+		// A new digest needs a new size decision on the next open.
+		_, err := opened.WriteFile(&linkv1.WriteFile{Path: d.Path, BaseSha256: proposal.FileBase, Size: uint64(len(proposal.Data)), DesignFile: true}, proposal.Data)
 		return err
 	}
 	if d.fileOnly != nil || d.log.generation != proposal.Generation {
 		return changed
 	}
-	r, err := d.call(ctx, command{"op": "commit", "data": proposal.Data})
+	r, err := d.call(command{"op": "commit", "data": proposal.Data})
 	if err != nil {
 		return err
 	}
@@ -512,7 +518,7 @@ func (d *drawing) refreshAgents(now time.Time, ended string) {
 		if !leave && now.Sub(p.renewed) < 10*time.Second {
 			continue
 		}
-		r, err := d.call(context.Background(), command{"op": "agent", "actor": actor, "leave": leave})
+		r, err := d.call(command{"op": "agent", "actor": actor, "leave": leave})
 		if err != nil {
 			return
 		}
@@ -574,7 +580,7 @@ func (d *drawing) maintain() {
 			}
 		}
 		if !shutdown && d.worker != nil && d.log.needsCheckpoint() {
-			r, err := d.call(context.Background(), command{"op": "snapshot"})
+			r, err := d.call(command{"op": "snapshot"})
 			if err != nil || len(r.Snapshot) == 0 || d.log.checkpoint(r.Snapshot) != nil {
 				d.stop()
 			}
@@ -618,7 +624,7 @@ func (d *drawing) inspect() {
 		}
 		d.fileInfo = file.Info
 	}
-	_, _ = d.call(context.Background(), command{"op": "ping"})
+	_, _ = d.call(command{"op": "ping"})
 }
 
 type saveResult struct {
@@ -672,7 +678,7 @@ func (d *drawing) completeSaves(err error) {
 func (d *drawing) save() {
 	ctx, cancel := context.WithTimeout(d.owner.life, 2*time.Minute)
 	defer cancel()
-	r, err := d.call(ctx, command{"op": "snapshot"})
+	r, err := d.call(command{"op": "snapshot"})
 	if err != nil || len(r.Snapshot) == 0 {
 		d.stop()
 		return

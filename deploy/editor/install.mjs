@@ -330,7 +330,8 @@ const workspace = 'src/views/WorkspaceView.vue'
 insertAfter(workspace, "import { useJoinRoom } from '@/app/collab/join'",
   "import { startDesignRoom } from '@/app/document/io/lgtm-design-room'")
 replace(workspace, 'await openWebLinkFromLocation(window.location.search, stripWebLinkParams, {',
-  'const openFile = () => openWebLinkFromLocation(window.location.search, stripWebLinkParams, {')
+  `const search = window.location.search
+      const openFile = () => openWebLinkFromLocation(search, stripWebLinkParams, {`)
 insertAfter(workspace, "        notify: (message, level) => (level === 'error' ? toast.error : toast.info)(message)\n      })",
   '      if (!startDesignRoom(openFile)) await openFile()')
 replace(layout, "new URLSearchParams(window.location.search).has('lgtm_frame')",
@@ -365,16 +366,32 @@ replace('src/app/collab/transport/index.ts',
   '  usesTestTransport() ? joinTestCollabRoom(roomId) : joinTrysteroCollabRoom(roomId)',
   "  { throw new Error('Public rooms are unavailable.') }")
 const session = 'src/app/collab/session.ts'
-insertAfter(session, '  holdsDocument?: boolean', '  studio?: boolean')
-insertAfter(session, '  holdsDocument = false,', '  studio = false,')
+insertAfter(session, '  holdsDocument?: boolean', '  studio?: (waiting: boolean) => void')
+insertAfter(session, '  holdsDocument = false,', '  studio,')
 replace(session, '    openSavedCopy,', '    openSavedCopy: studio ? undefined : openSavedCopy,')
 replace(session, 'name: identity.name.value, color: identity.color', 'name: studio ? undefined : identity.name.value, color: identity.color')
 
-// Presence also announces a page switch without requiring a pointer move.
-insertAfter(session, '  const stopNameWatch = watch(identity.name, broadcastIdentity)', `  const stopPageWatch = studio && watch(() => store.state.currentPageId, pageId => {
+// Ask the runner as soon as the local reader starts. Only the runner
+// should publish a page load. The browser follows it like a read-only peer.
+insertAfter(session, '  const stopNameWatch = watch(identity.name, broadcastIdentity)', `  const pages = room.ydoc.getMap('pages')
+  const waiting = new Set<string>()
+  function visit(pageId: string) {
     awareness.setLocalStateField('studioPage', pageId)
-  }, { immediate: true })`)
-insertAfter(session, '      stopNameWatch()', '      if (stopPageWatch) stopPageWatch()')
+    studio?.(waiting.has(pageId) && !pages.has(pageId))
+  }
+  const stopLoading = studio && store.onEditorEvent('page:loading', pageId => {
+    waiting.add(pageId)
+    visit(pageId)
+  })
+  const stopPageWatch = studio && watch(() => store.state.currentPageId, visit, { immediate: true })
+  function loaded() {
+    for (const id of waiting) if (pages.has(id)) waiting.delete(id)
+    studio?.(waiting.has(store.state.currentPageId))
+  }
+  if (studio) pages.observe(loaded)`)
+insertAfter(session, '      stopNameWatch()', `      stopLoading?.()
+      stopPageWatch?.()
+      pages.unobserve(loaded)`)
 
 const panel = 'src/components/collab-panel/CollabPanel.vue'
 add('LgtmRoomStatus.vue', 'src/components/collab-panel/LgtmRoomStatus.vue')

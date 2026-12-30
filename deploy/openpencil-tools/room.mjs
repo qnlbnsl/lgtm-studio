@@ -14,6 +14,7 @@ const limit = 64 << 20
 const maxUpdate = limit - 32 // Leave space for the enclosing protobuf messages.
 const invalid = { refused: 2 }
 const tooLarge = { refused: 3 }
+const oversized = () => Object.assign(Error('Drawing too large.'), { code: 'ROOM_TOO_LARGE' })
 const from64 = text => Buffer.from(text, 'base64')
 const to64 = bytes => Buffer.from(bytes).toString('base64')
 const layerTypes = new Set(['CANVAS', 'FRAME', 'RECTANGLE', 'ROUNDED_RECTANGLE', 'ELLIPSE', 'TEXT',
@@ -65,7 +66,7 @@ export async function exportDrawing(snapshot) {
   try {
     const io = new IORegistry(BUILTIN_IO_FORMATS)
     const { data } = await io.writeDocument('fig', live.editor.graph, { renderThumbnail: false })
-    if (!data.length || data.length > limit) throw Error('Drawing too large.')
+    if (!data.length || data.length > limit) throw oversized()
     return data
   } finally { live.close() }
 }
@@ -219,14 +220,14 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
   function full(bytes = undefined) {
     if (packed) return packed
     bytes ??= encode()
-    if (bytes.length > MAX_COLLAB_MESSAGE_BYTES) throw Error('Drawing too large.')
+    if (bytes.length > MAX_COLLAB_MESSAGE_BYTES) throw oversized()
     return packed = compress(bytes)
   }
   full(initial)
   const checkpoint = () => {
     const pages = archive ? [...ydoc.getMap('pages').keys()] : []
     const saved = serialize({ archive, pages, data: full() })
-    if (saved.length > limit) throw Error('Drawing too large.')
+    if (saved.length > limit) throw oversized()
     return saved
   }
   let shadow = replica(initial)
@@ -326,7 +327,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     Y.applyUpdateV2(shadow, update, 'remote')
     size += update.length
     if (update.length > maxUpdate || (size > MAX_COLLAB_MESSAGE_BYTES && (size = encode().length) > MAX_COLLAB_MESSAGE_BYTES)) {
-      throw Error('Drawing too large.')
+      throw oversized()
     }
     let client = agents.get(actor)
     if (!client) {
@@ -458,7 +459,10 @@ export async function serveRoom(runTool) {
   }
   try {
     for await (const line of createInterface({ input: process.stdin })) {
-      const reply = await execute(JSON.parse(line))
+      const reply = await execute(JSON.parse(line)).catch(error => {
+        if (error.code === 'ROOM_TOO_LARGE') return tooLarge
+        throw error
+      })
       for (const key of ['update', 'vector', 'presence', 'gone', 'sync', 'snapshot', 'document', 'proposal']) {
         if (reply[key]) reply[key] = to64(reply[key])
       }

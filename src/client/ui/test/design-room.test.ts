@@ -81,13 +81,32 @@ it('batches edits and keeps only the newest pointer while a request is in flight
   expect(frames.map(f => f.case === 'edit' ? f.value.number : f.value)).toEqual([1n, 2n, 3n, 4n, 5n, Uint8Array.of(200)]);
 });
 
-it('opens a file when the first join is unsupported', async () => {
+it.each([[Code.OutOfRange, 'file'], [Code.PermissionDenied, 'ended'], [Code.NotFound, 'ended']] as const)(
+  'reports a definitive join result for code %i', async (code, kind) => {
+    const port = { postMessage: vi.fn() };
+    const client = {
+      async *openDesignRoom() { throw new ConnectError('Refused', code); },
+    } as unknown as Client<typeof DesignRoomService>;
+    await relayDrawing(client, place, port as unknown as MessagePort, new AbortController().signal, () => false);
+    expect(port.postMessage).toHaveBeenCalledWith({ kind });
+  });
+
+it('retries an unavailable engine both before and after joining', async () => {
+  const life = new AbortController();
   const port = { postMessage: vi.fn() };
+  let joins = 0;
   const client = {
-    async *openDesignRoom() { throw new ConnectError('Unavailable', Code.Unimplemented); },
+    async *openDesignRoom() {
+      if (++joins > 1 && joins !== 3) {
+        yield { change: { case: 'joinId', value: String(joins) } };
+        yield { change: { case: 'data', value: welcome } };
+      }
+      if (joins === 4) life.abort();
+      throw new ConnectError('Restarting', Code.Unimplemented);
+    },
   } as unknown as Client<typeof DesignRoomService>;
-  await relayDrawing(client, place, port as unknown as MessagePort, new AbortController().signal, () => false);
-  expect(port.postMessage).toHaveBeenCalledWith({ kind: 'file' });
+  await relayDrawing(client, place, port as unknown as MessagePort, life.signal, () => false);
+  expect(port.postMessage.mock.calls.map(([m]) => m.kind)).toEqual(['lost', 'welcome', 'lost', 'lost', 'welcome']);
 });
 
 it('hands one port to the exact editor window and origin, without the session or join ID', async () => {

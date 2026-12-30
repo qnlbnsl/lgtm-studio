@@ -31,6 +31,8 @@ export function sharedStreams(routes: (router: ConnectRouter) => void, services:
     started,
     /** The number of shared streams open now. */
     open: () => streams.size,
+    /** Lose the server registration before the page detects the broken connection. */
+    forgetFirst() { streams.delete(streams.keys().next().value!); },
     /** Interrupt one page, including all of its active watches. */
     dropFirst() { streams.values().next().value?.drop(); },
     register(router: ConnectRouter) {

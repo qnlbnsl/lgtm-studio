@@ -312,9 +312,9 @@ func TestRealHelperSaveBoundaries(t *testing.T) {
 					}
 				}
 				if step != "open" {
-					current, err := d.call(t.Context(), command{"op": "snapshot"})
+					current, err := d.call(command{"op": "snapshot"})
 					must(err)
-					export, err := d.call(t.Context(), command{"op": "export", "data": current.Snapshot})
+					export, err := d.call(command{"op": "export", "data": current.Snapshot})
 					must(err)
 					digest := sha256.Sum256(export.Document)
 					must(d.log.append(record{Saving: digest[:], Saved: d.log.revision}))
@@ -541,13 +541,13 @@ func TestSaveDoesNotConfirmAnExternalReplacement(t *testing.T) {
 	}
 }
 
-func TestFileOnlyAfterRoomOpenFails(t *testing.T) {
+func TestFileOnlyAfterSizeRefusal(t *testing.T) {
 	f := start(t)
-	// Only the room fails. The ordinary tool worker remains installed.
-	f.engine = designsession.New([]string{"sh", "-c", `if [ "$1" = --room ]; then exit 1; fi; exec "$0"`, os.Getenv("LGTM_TEST_OPENPENCIL_WORKER")})
+	// Only the room is too large. The ordinary tool worker remains installed.
+	f.engine = designsession.New([]string{"sh", "-c", `if [ "$1" = --room ]; then read line; echo '{"refused":3}'; exit 0; fi; exec "$0"`, os.Getenv("LGTM_TEST_OPENPENCIL_WORKER")})
 	defer f.engine.Close()
 	_, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
-	if checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+	if checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE {
 		t.Fatal(err)
 	}
 	base, _ := f.tool("list_pages", nil)
@@ -562,26 +562,66 @@ func TestFileOnlyAfterRoomOpenFails(t *testing.T) {
 	}
 }
 
+func TestOpeningRetriesAfterWorkerFailure(t *testing.T) {
+	f := start(t)
+	engine := f.engine
+	f.engine = designsession.New([]string{"sh", "-c", `read line; exit 1`})
+	defer f.engine.Close()
+	_, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
+	if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
+		t.Fatal("a stopped helper is a transient failure", err)
+	}
+	f.engine = engine
+	f.join(2)
+}
+
 func TestFailedRestoreProtectsUnsavedWork(t *testing.T) {
 	for _, dirty := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dirty=%t", dirty), func(t *testing.T) {
 			f := start(t)
-			member, _, _ := f.join(1)
+			member, generation, _ := f.join(1)
 			if dirty {
 				if err := member.Send(t.Context(), edit()); err != nil {
 					t.Fatal(err)
 				}
 			}
 			f.Close()
+			engine := f.engine
 			unavailable := designsession.New(nil)
 			defer unavailable.Close()
 			f.Manager = New(unavailable, f.locator)
 			_, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "next"})
-			fallback := checkout.AsCallError(err).Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED
-			if err == nil || fallback == dirty {
+			if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
 				t.Fatal("unexpected file fallback", err)
 			}
+			f.engine = engine
+			if _, recovered, _ := f.join(2); recovered != generation {
+				t.Fatal("restore lost the original generation")
+			}
 		})
+	}
+}
+
+func TestOpeningSurvivesCanceledJoin(t *testing.T) {
+	f := start(t)
+	marker := filepath.Join(t.TempDir(), "opening")
+	f.engine = designsession.New([]string{"sh", "-c", `echo opening >> "$1"; sleep .25; exec "$0" "$2"`, os.Getenv("LGTM_TEST_OPENPENCIL_WORKER"), marker})
+	defer f.engine.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.Join(ctx, f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
+		done <- err
+	}()
+	waitForOpening(t, marker)
+	cancel()
+	f.join(2)
+	if err := <-done; err != context.Canceled {
+		t.Fatal(err)
+	}
+	if calls, err := os.ReadFile(marker); err != nil || string(calls) != "opening\n" {
+		t.Fatal("started the same drawing twice", string(calls), err)
 	}
 }
 
@@ -595,16 +635,7 @@ func TestCloseInterruptsOpeningWorker(t *testing.T) {
 		_, err := f.Join(context.Background(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
 		done <- err
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("worker never opened")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForOpening(t, marker)
 	go f.Close()
 	select {
 	case err := <-done:
@@ -654,13 +685,37 @@ func TestOversizePageFallsBackOnRejoin(t *testing.T) {
 	p, _, _ := f.join(1)
 	d := p.drawing
 	d.mu.Lock()
-	err := d.publishPage(t.Context(), response{Refused: v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE})
+	err := d.publishPage(response{Refused: v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE})
 	d.mu.Unlock()
 	if err == nil {
 		t.Fatal("the oversized page entered the room")
 	}
 	_, err = f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "next"})
-	if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+	if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE {
 		t.Fatal("reopened an oversized room", err)
+	}
+	f.Close()
+	f.Manager = New(f.engine, f.locator)
+	_, err = f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "again"})
+	if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE {
+		t.Fatal("lost size decision after restart", err)
+	}
+	if err := os.WriteFile(f.file, append(f.seed, 0), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.join(3)
+}
+
+func waitForOpening(t *testing.T, marker string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker never opened")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

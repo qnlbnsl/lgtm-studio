@@ -116,8 +116,11 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
       }
     } catch (e) {
       if (signal.aborted || expired(e)) return;
-      const code = ConnectError.from(e).code;
-      if (code === Code.Unimplemented) { port.postMessage({ kind: 'file' }); return; }
+      const { code } = ConnectError.from(e);
+      if (code === Code.OutOfRange) {
+        port.postMessage({ kind: 'file' });
+        return;
+      }
       if (code === Code.PermissionDenied || code === Code.NotFound) {
         port.postMessage({ kind: 'ended' });
         return;

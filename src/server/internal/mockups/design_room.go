@@ -129,7 +129,10 @@ func roomFailure(f *link.CallError) error {
 	switch f.GetKind() {
 	case link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, link.CallErrorKind_CALL_ERROR_KIND_OUTSIDE:
 		return roomEnded
-	case link.CallErrorKind_CALL_ERROR_KIND_BUSY, link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
+	case link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
+		// The shared stream carries the code, but no response headers.
+		return connect.NewError(connect.CodeOutOfRange, errors.New("The drawing is too large."))
+	case link.CallErrorKind_CALL_ERROR_KIND_BUSY:
 		return connect.NewError(connect.CodeResourceExhausted, errors.New("The drawing is full."))
 	case link.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
 		return roomUnsupported
