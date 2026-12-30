@@ -14,3 +14,5 @@ ALTER TABLE agent_waiting_messages ADD COLUMN unsent boolean NOT NULL DEFAULT fa
 ALTER TABLE agents ADD COLUMN idle_woken_at timestamptz;
 -- A long turn can finish long after its last output. Count the quiet time from its end.
 ALTER TABLE agents ADD COLUMN idle_since timestamptz;
+-- The verified start to return to if this wake ends before an observation.
+ALTER TABLE agents ADD COLUMN idle_previous_start text;

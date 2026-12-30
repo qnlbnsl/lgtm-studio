@@ -185,6 +185,12 @@ func TestIdleLeadGoesOnInItsSession(t *testing.T) {
 // files its report first. Each of them had given its process back.
 func TestIdleTeamGoesOn(t *testing.T) {
 	t.Parallel()
+	t.Run("clean checkout", func(t *testing.T) { idleTeamGoesOn(t, false) })
+	t.Run("untracked work", func(t *testing.T) { idleTeamGoesOn(t, true) })
+}
+
+func idleTeamGoesOn(t *testing.T, dirty bool) {
+	t.Helper()
 	const goal, question, answer = "Lead one builder.", "Where is the grammar?", "It is in docs/grammar.md."
 	task := "Ask where the grammar is."
 	f := newIdleFixture(t, func(config *sprintSevenConfig, start *linkv1.StartAgent, before int) {
@@ -248,6 +254,11 @@ func TestIdleTeamGoesOn(t *testing.T) {
 	}
 	f.released(t, builder, builderAgain)
 	f.neverEnded(t, builder)
+	if !dirty {
+		if err := os.Remove(unsaved); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// The stop asks for the report, so the builder has its process once more.
 	f.writeArguments(t, leadAgain, "stop-arguments", map[string]any{"worker_id": builder})
@@ -260,6 +271,13 @@ func TestIdleTeamGoesOn(t *testing.T) {
 		t.Fatalf("The report was refused: %s", record.text())
 	}
 	f.log.wait(t, sprintSixWait, "the builder to stop", builder, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
+	if dirty {
+		if text, err := os.ReadFile(unsaved); err != nil || string(text) != "kept" {
+			t.Fatalf("The final stop lost untracked work: %v", err)
+		}
+	} else if _, err := os.Stat(before); !os.IsNotExist(err) {
+		t.Fatalf("The clean worktree remained after the final stop: %v", err)
+	}
 	if n := scalar[int](t, f.db, "SELECT count(*) FROM session_reports WHERE agent_id = $1 AND agent_submitted", builder); n != 1 {
 		t.Fatalf("Studio saved %d reports, want one.", n)
 	}

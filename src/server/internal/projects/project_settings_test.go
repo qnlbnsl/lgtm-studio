@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const (
@@ -217,6 +218,30 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 	})
 }
 
+const settingsAgentsTable = "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL, machine_id text, start_id text, writer_closed boolean, idle_release text, resume_mark text, sign_in_renewal text, role text, started_by_agent_id text)"
+
+func TestProjectSettingsPauseSQLite(t *testing.T) {
+	t.Parallel()
+	db := migrated.OpenSQLite(t, projects.Migrations())
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, settingsAgentsTable); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO project_pauses(project_id,paused_at) VALUES('p',now());
+INSERT INTO agents(id,project_id,state,machine_id,start_id,writer_closed,idle_release)
+VALUES('a','p','idle','m','s',false,'released')`); err != nil {
+			return err
+		}
+		pause, err := projects.ReadPause(ctx, tx, "p", "")
+		if err == nil && (pause.GetAgents() != 1 || pause.GetStopped() != 1) {
+			t.Errorf("The released agent is missing from the pause: %v", pause)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestProjectSettingsAndArchive checks UpdateProject and ArchiveProject with their refusals.
 func TestProjectSettingsAndArchive(t *testing.T) {
 	t.Parallel()
@@ -230,8 +255,8 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 		ended = append(ended, project)
 		return nil
 	}
-	// The Agents part owns this table on the server. The fixture keeps only what an archive reads.
-	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL, machine_id text, start_id text, writer_closed boolean, resume_mark text, sign_in_renewal text, role text, started_by_agent_id text)")
+	// The Agents part owns this table on the server. The fixture keeps only what a pause and an archive read.
+	execProjectMigrationSQL(t, f.observer, settingsAgentsTable)
 	execProjectMigrationSQL(t, f.observer, "CREATE TABLE teams (id text PRIMARY KEY, project_id text NOT NULL, deleted boolean NOT NULL)")
 	repo := seedSprintFiveRepository(t, f.observer)
 	f.addFolder(t, f.machine, repo, "/work/settings", nil)

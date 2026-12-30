@@ -85,7 +85,7 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 	if err = CheckRunner(ctx, tx, r.Placement.MachineId, false); err != nil {
 		return nil, err
 	}
-	selected, src, err := s.exactSelection(ctx, tx, original, r, false)
+	selected, src, err := s.exactSelection(ctx, tx, original, r, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -165,4 +165,44 @@ func releasedStart(ctx context.Context, q Querier, b *v1.ModelContinuationBindin
 // agent released its process between them.
 func SameAssignment(a, b *v1.ModelContinuationBinding) bool {
 	return a != nil && b != nil && a.RecipientAgentId == b.RecipientAgentId && a.AssignmentId == b.AssignmentId && a.ClassificationRevision == b.ClassificationRevision
+}
+
+// RestoreContinuation returns an unobserved wake's assignment to the start
+// that did the work. A reported model, including a mismatch, stays on record.
+func (s *Service) RestoreContinuation(ctx context.Context, tx *store.Tx, agent, start, previous string) (bool, error) {
+	if err := Lock(ctx, tx); err != nil {
+		return false, err
+	}
+	selection, err := s.Selection(ctx, tx, agent, start)
+	if err != nil || selection == nil || len(selection.Observations) != 0 {
+		return false, err
+	}
+	r := selection.Requested
+	var old string
+	err = tx.QueryRow(ctx, `SELECT resolution_id FROM model_policy_released_starts
+ WHERE assignment_id=$1 AND start_id=$2`, r.AssignmentId, previous).Scan(&old)
+	if err != nil {
+		return false, err
+	}
+	if err = s.VerifiedProcess(ctx, tx, agent, previous); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE model_policy_assignments SET start_id=$4,resolution_id=$5,
+ resolution=(SELECT resolution FROM model_policy_resolutions WHERE id=$5),
+ request=(SELECT request FROM model_policy_resolutions WHERE id=$5)
+ WHERE id=$1 AND agent_id=$2 AND start_id=$3 AND resolution_id=$6`, r.AssignmentId, agent, start, previous, old, r.Id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	if _, err = s.EndAttempt(ctx, tx, r.Id); err != nil {
+		return false, err
+	}
+	// The previous start is current again. A retry can release it again.
+	if _, err = tx.Exec(ctx, "DELETE FROM model_policy_released_starts WHERE assignment_id=$1 AND start_id=$2", r.AssignmentId, previous); err != nil {
+		return false, err
+	}
+	if r.TaskId != "" && s.taskChanged != nil {
+		err = s.taskChanged(ctx, tx, r.TaskId)
+	}
+	return true, err
 }

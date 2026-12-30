@@ -574,8 +574,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
 	modeStart(start, mode, writerRevision, terminalID)
-	// The start of a change, and that of an idle agent, keeps the checkout that the earlier start left (rule 5).
-	start.KeepCheckout = handoff || req.idle
+	// KeepCheckout also prevents removal at the next ordinary stop.
+	// The stop that released a worker already preserved its worktree.
+	start.KeepCheckout = handoff
 	var folder resumedFolder
 	if chatID != "" {
 		start.ChatId, start.GlobalChat = chatID, role == roleGlobalChat
@@ -589,6 +590,10 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		folder, err = s.resumeFolder(ctx, tx, agentID, machineID, start)
 		if err != nil {
 			return 0, err
+		}
+		if req.idle && start.ImportLead {
+			// An import may have advanced past the pinned first commit.
+			start.KeepCheckout = true
 		}
 		if req.reviewStartPoint != "" {
 			if start.WorktreeBranch == nil {
@@ -922,6 +927,7 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     -- An idle agent that goes on is no newer agent. Its start has a deadline of its own.
     created_at = CASE WHEN $12 THEN created_at ELSE clock_timestamp() END, idle_woken_at = CASE WHEN $12 THEN clock_timestamp() END,
     started_at = NULL, last_output_at = CASE WHEN $12 THEN last_output_at END,
+    idle_previous_start = CASE WHEN $12 THEN start_id END,
     idle_release = CASE WHEN $12 THEN 'waking' END, idle_stop_id = NULL, idle_next = CASE WHEN $12 THEN idle_next END,
     start_installing_tool = NULL, start_installing_at = NULL,
     start_mode = $7, writer_fence = $8,

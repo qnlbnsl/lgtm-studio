@@ -49,7 +49,7 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err != nil {
 		return err
 	}
-	if moved && (start.GetResumeSessionId() == "" || start.Goal != "" || start.OpeningTurn != 0 || !start.KeepCheckout) {
+	if moved && (start.GetResumeSessionId() == "" || start.Goal != "" || start.OpeningTurn != 0 || start.ImportLead && !start.KeepCheckout) {
 		return ErrAssignment
 	}
 	if agent != start.AgentId || bound != startID || state != "active" && !(moved && state == "completed") || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
@@ -85,14 +85,14 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 			return err
 		}
 	}
-	if err := s.validateExact(ctx, tx, original, r, state == "active"); err != nil {
+	if err := s.validateExact(ctx, tx, original, r, state == "active", moved); err != nil {
 		return err
 	}
 	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
-func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work bool) error {
-	selected, _, err := s.exactSelection(ctx, tx, original, r, work)
+func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work, continuing bool) error {
+	selected, _, err := s.exactSelection(ctx, tx, original, r, work, continuing)
 	if err != nil {
 		return err
 	}
@@ -105,11 +105,11 @@ func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original Reso
 // exactSelection checks the granted model, machine and account of a resolution against the current hard
 // policy and inventory. Preferences alone cannot replace a granted assignment. A review that gets work
 // reads its authors again, and otherwise its saved authors count.
-func (s *Service) exactSelection(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work bool) (*md.Selection, *v1.ModelSourceRevisions, error) {
+func (s *Service) exactSelection(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work, continuing bool) (*md.Selection, *v1.ModelSourceRevisions, error) {
 	if err := s.lockInventory(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	req, src, err := s.request(ctx, tx, original.Request)
+	req, src, err := s.requestFor(ctx, tx, original.Request, continuing)
 	if err != nil {
 		return nil, nil, err
 	}

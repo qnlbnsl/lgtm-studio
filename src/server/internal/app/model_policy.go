@@ -19,5 +19,5 @@ func modelPolicyUsage(ctx context.Context, q modelpolicy.Querier, machine, harne
 	} else {
 		account, _, exists, err = usage.ReadSignInAccount(ctx, q, machine, signIn)
 	}
-	return modelpolicy.UsageState{Revision: account.ObservationRevision, Blocks: account.Blocks}, exists, err
+	return modelpolicy.UsageState{Revision: account.ObservationRevision, Blocks: account.Blocks, BlocksContinuation: account.BlocksContinuation}, exists, err
 }

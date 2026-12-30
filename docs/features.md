@@ -4021,10 +4021,14 @@ A chat still closes after an hour.
 
 The agent stays idle on screen.
 It keeps its session, task, folder, team membership, model assignment and place in the machine’s capacity limit.
+The release ends the harness process and any background programs that a Codex agent left in its process group.
+It also ends the browser connection that forwards a development site through that start.
 A message, a post, an answer, a compaction or a request for a closing report starts the same session again.
 For example, an import lead can wait for hours and wake when a worker posts its result.
 Studio saves waiting work across a server restart and sends it once the runner confirms the start.
 A paused project waits for the owner to resume it.
+An existing session can use the last 10 percent of the account’s allowance.
+If the machine or account is temporarily unavailable, Studio keeps the work queued and tries again.
 A post can wait for an offline machine to reconnect.
 The owner can send a message only when the machine is online.
 If the saved session cannot start, Studio shows the failure and retains the owner’s messages for the next start.

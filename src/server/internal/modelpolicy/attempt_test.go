@@ -182,9 +182,10 @@ func TestPersonalCancelUndispatchedStart(t *testing.T) {
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE service_settings(id integer PRIMARY KEY, revision integer);
         INSERT INTO service_settings VALUES(1,1);
-        CREATE TABLE model_policy_assignments(agent_id text, start_id text, task_id text, resolution_id text, state text);
+        CREATE TABLE model_policy_released_starts(assignment_id text);
+        CREATE TABLE model_policy_assignments(id text PRIMARY KEY, agent_id text, start_id text, task_id text, resolution_id text, state text);
         CREATE TABLE model_policy_attempts(resolution_id text PRIMARY KEY,state text,updated_at text);
-        INSERT INTO model_policy_assignments VALUES('author','retry','task','first','active'),('busy','running','task','second','active');
+        INSERT INTO model_policy_assignments VALUES('a','author','retry','task','first','active'),('b','busy','running','task','second','active');
         INSERT INTO model_policy_attempts VALUES('first','prepared',NULL),('second','uncertain',NULL)`)
 		if err != nil {
 			return err

@@ -11,7 +11,6 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -256,10 +255,8 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.st
 		return err
 	}
 	if standing.Replaced && !standing.works() {
-		if waits, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck); err != nil || waits {
-			return err
-		}
-		return s.failWake(ctx, tx, agentID, startID, errResumeSignedOut)
+		_, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck)
+		return err
 	}
 	err = tx.Savepoint(ctx, func(tx *store.Tx) error {
 		if err := s.giveBackFolder(ctx, tx, agentID, startID); err != nil {
@@ -281,7 +278,17 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.st
 	if waits, checkErr := s.waitsForSignInCheck(ctx, tx, machineID, agentID, err, mayCheck); checkErr != nil || waits {
 		return checkErr
 	}
-	return s.failWake(ctx, tx, agentID, startID, err)
+	// A placement can be temporarily unavailable. Preserve the queue and
+	// the checkout until the sweep can retry against a fresh inventory.
+	switch {
+	case errors.Is(err, errResumeArchived), errors.Is(err, errResumeTransferred), errors.Is(err, errResumeMachineRemoved),
+		errors.Is(err, errResumeSessionChanged), errors.Is(err, selection.ErrLevelNotOffered):
+		return s.failWake(ctx, tx, agentID, startID, err)
+	case automaticResumeRefused(err), errors.Is(err, ErrLeadSignInUnavailable), errors.Is(err, errResumeChecking):
+		return nil
+	default:
+		return err
+	}
 }
 
 // giveBackFolder releases what the ended start of an agent held. A resume takes it again.
@@ -308,11 +315,8 @@ func (s *Service) failWake(ctx context.Context, tx *store.Tx, agentID, startID s
 		return err
 	}
 	why, reason := truncateSubject(whyNotStarted(ctx, cause)), "other"
-	switch {
-	case errors.Is(cause, selection.ErrLevelNotOffered):
+	if errors.Is(cause, selection.ErrLevelNotOffered) {
 		reason = "level_not_offered"
-	case errors.Is(cause, modelpolicy.ErrAssignment):
-		reason = "model_unavailable"
 	}
 	if err := s.noteAtStep(ctx, tx, agentID, why); err != nil {
 		return err
@@ -363,7 +367,7 @@ func (s *Service) awake(ctx context.Context, tx *store.Tx, machineID, agentID, s
 	if err := tx.QueryRow(ctx, "SELECT coalesce(idle_next, '') FROM agents WHERE id = $1", agentID).Scan(&next); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE agents SET idle_release = NULL, idle_next = NULL WHERE id = $1", agentID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE agents SET idle_release = NULL, idle_previous_start = NULL, idle_next = NULL WHERE id = $1", agentID); err != nil {
 		return err
 	}
 	lead := actionLead{agentID: agentID, startID: &startID, state: "idle"}
@@ -386,4 +390,45 @@ func (s *Service) awake(ctx context.Context, tx *store.Tx, machineID, agentID, s
 		return err
 	}
 	return s.stopClosed(ctx, tx, machineID, lead)
+}
+
+// undoIdleWake restores the evidence of earlier work before a failed or
+// stopped wake ends. For a temporary refusal, retry names the exact start
+// that can safely go back to sleep with its queue and folder.
+func (s *Service) undoIdleWake(ctx context.Context, tx *store.Tx, agentID, retry string) (bool, error) {
+	var start, previous string
+	var ownerDefault bool
+	err := tx.QueryRow(ctx, `SELECT start_id,idle_previous_start,owner_harness_default FROM agents a
+ WHERE id=$1 AND idle_release='waking' AND idle_previous_start IS NOT NULL AND run_id IS NULL
+ AND ($2='' OR start_id=$2 AND NOT EXISTS(SELECT 1 FROM agent_stop_intents WHERE agent_id=a.id AND start_id=a.start_id))`, agentID, retry).Scan(&start, &previous, &ownerDefault)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !ownerDefault && s.modelPolicy != nil {
+		restored, err := s.modelPolicy.RestoreContinuation(ctx, tx, agentID, start, previous)
+		if err != nil || !restored {
+			return false, err
+		}
+	}
+	if retry == "" {
+		return true, nil
+	}
+	if _, err = tx.Exec(ctx, `UPDATE agents SET state='idle', idle_release='released', start_id=$2,
+ idle_previous_start=NULL,idle_woken_at=NULL,start_without_turn=false,
+ start_installing_at=NULL,start_installing_tool=NULL WHERE id=$1`, agentID, previous); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE folder_holds SET start_id=$3 WHERE agent_id=$1 AND start_id=$2", agentID, start, previous); err != nil {
+		return false, err
+	}
+	if err = rebindWaitingMessages(ctx, tx, agentID, previous); err != nil {
+		return false, err
+	}
+	if err = s.syncModelSelection(ctx, tx, agentID, previous); err != nil {
+		return false, err
+	}
+	return true, recordLeadReference(tx, false, "agents", "", agentID)
 }

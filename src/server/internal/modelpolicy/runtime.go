@@ -180,7 +180,7 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if err = json.Unmarshal(request, &original); err != nil {
 		return nil, err
 	}
-	selected, src, err := s.exactSelection(ctx, tx, original, r, true)
+	selected, src, err := s.exactSelection(ctx, tx, original, r, true, true)
 	if errors.Is(err, ErrAssignment) {
 		// Only an intact assignment can wait. A disabled account, an explicit
 		// refusal or a new login must not inherit the old process's authority.

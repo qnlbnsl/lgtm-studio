@@ -101,6 +101,17 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 			return nil
 		}
 		if outcome == link.OutcomeFailed && lead.holdsFolder && !cutoff {
+			// A placement can change after enqueue. Retry only when the
+			// first dispatch was refused before the command left the server.
+			var refused bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM link_commands WHERE id=$1 AND policy_refused AND attempt=1 AND NOT dispatched)`, target.startID).Scan(&refused); err != nil {
+				return err
+			}
+			if refused {
+				if restored, err := s.undoIdleWake(ctx, tx, target.agentID, target.startID); err != nil || restored {
+					return err
+				}
+			}
 			// The server itself refuses to send a start whose sign-in is being checked again.
 			if overtaken, err := s.stopOvertakenRenewal(ctx, tx, machineID, target.agentID, target.startID); err != nil || overtaken {
 				return err

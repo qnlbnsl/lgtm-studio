@@ -6,6 +6,9 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
 
 // The import lead waits for a team that is still working. Age only the lead's
@@ -86,4 +89,43 @@ func (i *wholeImport) finishSetupTurns(start *linkv1.Command) {
 		}}})
 		i.done(cmd)
 	}
+}
+
+// The last part of a usage window remains available to the team's
+// existing session, including the final check immediately before dispatch.
+func TestIdleWakeUsesRemainingAllowance(t *testing.T) {
+	t.Parallel()
+	wholeServersWith(t, Limits{AgentSweep: time.Hour}, func(t *testing.T, w wholeServer) {
+		i := startWholeImport(t, w)
+		i.checkouts.site = &importSite{}
+		team, _ := i.pages(4)
+		i.finishSetupTurns(team)
+		agent := team.GetStartAgent().AgentId
+		i.write("UPDATE agents SET idle_release='releasing',can_resume_session=true WHERE id=$1", agent)
+		i.event(&linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
+			AgentId: agent, StartId: team.Id, RunId: i.machine.RunID, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+		}}})
+		placement := team.GetStartAgent().GetLaunchPolicy().GetPlacement()
+		if placement.GetSignInId() != claudeAccount {
+			t.Fatalf("Unexpected team placement: %v", placement)
+		}
+		slot := usage.SignInSlotID(claudeAccount)
+		i.write(`INSERT INTO usage_accounts(id,machine_id,harness,signed_in,observed_at)
+VALUES($1,$1,'claude',true,now()) ON CONFLICT (id) DO UPDATE SET signed_in=true`, slot)
+		i.write(`INSERT INTO usage_limits(account_row,key,used_basis_points,observed_at,resets_at,signal)
+VALUES($1,'idle-test',9900,now(),$2,0)`, slot, time.Now().Add(time.Hour))
+		client := lgtmv1connect.NewAgentServiceClient(w.http, w.cfg.PublicURL)
+		_, err := client.SendMessage(t.Context(), projectRequest(&webv1.SendMessageRequest{AgentId: agent, Text: "Continue the import."}, i.key()))
+		sqliteCheck(t, err)
+		wake := i.next(func(c *linkv1.Command) bool { return c.GetStartAgent().GetAgentId() == agent })
+		if wake.GetStartAgent().GetResumeSessionId() != "session-"+agent {
+			t.Fatal("The team lost its session.")
+		}
+		i.started(wake, nil)
+		prompt := i.next(func(c *linkv1.Command) bool { return c.GetPrompt().GetAgentId() == agent })
+		if prompt.GetPrompt().StartId != wake.Id {
+			t.Fatal("The message went to the wrong start.")
+		}
+		i.done(prompt)
+	})
 }

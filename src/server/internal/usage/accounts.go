@@ -140,6 +140,15 @@ func ReadAccount(ctx context.Context, q machines.Querier, machineID, harness str
 // UnreadAfter when it has no reset. A rejection without a reset applies until a reading replaces
 // it. A warning alone never skips.
 func (a Account) Blocks(now time.Time, modelID string) bool {
+	return a.blocksAt(now, modelID, SkipBasisPoints)
+}
+
+// BlocksContinuation leaves the remaining allowance available to an existing session.
+func (a Account) BlocksContinuation(now time.Time, modelID string) bool {
+	return a.blocksAt(now, modelID, exhaustedBasisPoints)
+}
+
+func (a Account) blocksAt(now time.Time, modelID string, threshold uint32) bool {
 	if a.Denied || (a.OrdinaryUsageAllowed != nil && !*a.OrdinaryUsageAllowed) {
 		return true
 	}
@@ -147,7 +156,7 @@ func (a Account) Blocks(now time.Time, modelID string) bool {
 		if limit.ModelID != "" && modelID != "" && limit.ModelID != modelID {
 			continue
 		}
-		if limit.blocks(now) {
+		if limit.blocksAt(now, threshold) {
 			return true
 		}
 	}
@@ -155,11 +164,15 @@ func (a Account) Blocks(now time.Time, modelID string) bool {
 }
 
 func (limit Limit) blocks(now time.Time) bool {
+	return limit.blocksAt(now, SkipBasisPoints)
+}
+
+func (limit Limit) blocksAt(now time.Time, threshold uint32) bool {
 	if limit.ResetsAt != nil && !now.Before(*limit.ResetsAt) {
 		return false
 	}
 	return limit.Signal == linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED ||
-		(limit.UsedBasisPoints != nil && *limit.UsedBasisPoints >= SkipBasisPoints &&
+		(limit.UsedBasisPoints != nil && *limit.UsedBasisPoints >= threshold &&
 			(limit.ResetsAt != nil || now.Sub(limit.ObservedAt) < UnreadAfter))
 }
 

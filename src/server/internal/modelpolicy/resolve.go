@@ -194,13 +194,17 @@ func (s *Service) KeepRequest(ctx context.Context, tx *store.Tx, r ResolveReques
 }
 
 func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Request, *v1.ModelSourceRevisions, error) {
+	return s.requestFor(ctx, q, req, false)
+}
+
+func (s *Service) requestFor(ctx context.Context, q Querier, req md.Request, continuing bool) (md.Request, *v1.ModelSourceRevisions, error) {
 	target := scopePB("service", s.options.ServiceID)
 	if req.ProjectID != "" {
 		target = scopePB("project", req.ProjectID)
 	} else if req.RepositoryID != "" {
 		target = scopePB("repository", req.RepositoryID)
 	}
-	scopes, inv, project, repository, err := s.load(ctx, q, target)
+	scopes, inv, project, repository, err := s.load(ctx, q, target, continuing)
 	if err != nil {
 		return req, nil, err
 	}

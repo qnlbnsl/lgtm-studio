@@ -4702,3 +4702,31 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2900. A closing report can replace a waiting compaction
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review. State: open.
+A released agent stores one pending action while it waits for its session to resume.
+A later request for a closing report can replace a compaction that the owner already requested.
+Studio should keep both requests and run them in order.
+See `src/server/internal/agents/idle_release.go`.
+
+## 2901. Releasing a Codex agent can stop its background programs
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review. State: open.
+A Codex agent can leave a program running after its turn ends.
+The runner stops the whole process group when the agent gives its process back.
+Studio should preserve a background program that the project still needs.
+See `src/runner/internal/agents/guard.go`.
+
+## 2902. Releasing an agent ends its browser connection to a development site
+
+Priority: P3. Area: browser.
+Found on 2026-12-30 by a review. State: open.
+The browser forwards requests to a development site through one start of the agent.
+The connection ends when the agent gives its process back.
+The next start of the same session has a different identifier.
+Studio should keep the site available to the same authorized browser across a release.
+See `src/server/internal/api/browser_forward.go`.

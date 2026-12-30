@@ -349,6 +349,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		if step, err := idleReleaseOf(ctx, tx, report.AgentId); err != nil {
 			return err
 		} else if step == idleWaking {
+			if retried, err := s.undoIdleWake(ctx, tx, report.AgentId, report.StartId); err != nil || retried {
+				return err
+			}
 			if _, err := s.modelPolicy.EndAttempt(ctx, tx, retryResolution); err != nil {
 				return err
 			}
@@ -783,6 +786,11 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
+	if (state == "failed" || state == "stopped") && s.modelPolicy != nil {
+		if _, err := s.undoIdleWake(ctx, tx, agentID, ""); err != nil {
+			return err
+		}
+	}
 	keepWaiting := false
 	if state == "failed" && endsPaused(reason) {
 		// The stop of a pause was on its way when the start ended otherwise.
@@ -903,6 +911,7 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
     handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
     handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
     handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
+    idle_previous_start = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_previous_start END,
     idle_release = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_release END,
     idle_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_stop_id END,
     idle_next = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_next END,
