@@ -110,7 +110,7 @@ func (l *Listener) page(key string, now time.Time) *frame {
 	return nil
 }
 
-// Relayed reports whether this preview request came through the desktop's dedicated origin.
+// Relayed reports whether this frame request came through the desktop's dedicated origin.
 func Relayed(r *http.Request) bool {
 	relay, _ := r.Context().Value(onPagesKey{}).(bool)
 	return relay

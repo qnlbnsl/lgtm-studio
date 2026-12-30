@@ -12,8 +12,7 @@ async function drawing(t, screens = 1) {
   const { openDrawing, exportDrawing } = await import('./room.mjs')
   const { createEditor } = await import('@open-pencil/core')
   const { openCollabRoom, COLLAB_ACTIONS: A, createActionRegistry } = await import('@open-pencil/collab')
-  const { FigmaAPI, flushPendingLayout } = await import('@open-pencil/core/figma-api')
-  const { ALL_TOOLS } = await import('@open-pencil/core/tools')
+  const { runTool } = await import('./tools.mjs')
   const { BUILTIN_IO_FORMATS, IORegistry } = await import('@open-pencil/core/io')
   const { SceneGraph } = await import('@open-pencil/scene-graph')
   const graph = new SceneGraph()
@@ -27,13 +26,6 @@ async function drawing(t, screens = 1) {
     }
   }
   const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false })
-  // Stand-in for the checked tool executor, exercising the same facade as session.mjs.
-  async function runTool(g, req) {
-    const api = new FigmaAPI(g, { fetch() { throw Error('Offline') } })
-    const result = await ALL_TOOLS.find(tool => tool.name === req.tool).execute(api, req.arguments)
-    flushPendingLayout(g)
-    return { result, changed: req.canSave }
-  }
   if (screens > 1 && process.env.ROOM_FIXTURE) await writeFile(process.env.ROOM_FIXTURE, data, { mode: 0o600 })
   const start = performance.now()
   const server = await openDrawing({ document: data, name: 'Shop.fig' }, runTool)
@@ -74,7 +66,7 @@ async function drawing(t, screens = 1) {
     return peer
   }
   function broadcast({ update, presence, gone } = {}, skipPeer) {
-    for (const [key, data] of [['awareness', presence], ['yjsUpdate', update], ['awareness', gone]]) {
+    for (const [key, data] of [['yjsUpdate', update], ['awareness', presence], ['awareness', gone]]) {
       if (data) for (const p of peers) if (p.online && p !== skipPeer) p.deliver(key, data)
     }
   }

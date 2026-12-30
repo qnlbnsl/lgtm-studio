@@ -250,7 +250,9 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     const absent = missing(editor.graph, required)
     if (absent) return absent
     const selection = [...change.created, ...change.updated, ...change.deleted].map(x => x.id).slice(0, 256)
-    const agent = { name: actorName || actor, id: actor.slice(0, 64), kind: 'harness', status: 'editing',
+    // OpenPencil drops agents with names longer than 40 UTF-16 units.
+    const name = (actorName?.trim() || actor).slice(0, 40).replace(/[\uD800-\uDBFF]$/, '')
+    const agent = { name, id: actor.slice(0, 64), kind: 'harness', status: 'editing',
       pageId: change.pageIds[0] ?? change.pageId, selection }
     people.setLocalState({ user: { name: agent.name }, selection, agents: [agent], treeFormat: TREE_FORMAT })
     const presence = states([people.clientID])

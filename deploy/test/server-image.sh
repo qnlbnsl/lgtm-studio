@@ -122,7 +122,11 @@ build_images() {
     # The first two builds name no runner files, so a server builds without them.
     docker build --target build --tag "$build_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/build.log" 2>&1 &&
         docker build --target runtime --tag "$plain_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/plain.log" 2>&1 &&
-        docker build --build-arg "LGTM_BUILD_REVISION=$revision" --tag "$artifacts_image" --file "$snapshot/$runner_dockerfile" "$snapshot" >"$work/artifacts.log" 2>&1 &&
+        docker buildx build --platform linux/amd64 -f "$snapshot/deploy/editor.Dockerfile" --target worker-archive \
+            --build-context "openpencil=$(sed -n 's/^        openpencil: //p' "$snapshot/deploy/compose.yaml")" \
+            --build-context "integration=$snapshot/deploy/editor" --build-context "openpencil_adapter=$snapshot/deploy/openpencil-tools" \
+            --output "type=local,dest=$work/worker" "$snapshot/third_party/open-pencil" >"$work/worker.log" 2>&1 &&
+        docker build --build-context "design-worker=$work/worker" --build-arg "LGTM_BUILD_REVISION=$revision" --tag "$artifacts_image" --file "$snapshot/$runner_dockerfile" "$snapshot" >"$work/artifacts.log" 2>&1 &&
         docker build --build-context "runner-artifacts=docker-image://$artifacts_image" --tag "$server_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/runtime.log" 2>&1
 }
 

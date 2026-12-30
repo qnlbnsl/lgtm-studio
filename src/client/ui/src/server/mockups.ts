@@ -7,7 +7,7 @@ import { t } from '../texts';
 import { actionOptions, actionReplayWindow, requestKey } from './agent-actions';
 import { relayDrawing } from './design-room';
 import { offers } from './api';
-import { displayAnswers } from './display';
+import { displayAnswers, relayFrame } from './display';
 import { captureSession, expireSession, reason, type SessionScope } from './sync';
 
 export const mockupsOffered = (): boolean => offers(MockupService.typeName);
@@ -181,7 +181,7 @@ async function releaseFrame(scope: SessionScope, id: string) {
   catch { /* The address also expires on the server. */ }
 }
 
-type MountedEditor = { place: MockupPlace; onDisconnected?: () => void };
+type MountedEditor = { place: MockupPlace; signal?: AbortSignal; onDisconnected?: () => void };
 
 // A mounted editor needs its original file URL for saves. Never replace it
 // during renewal, even after a disconnect, so the owner can recover edits.
@@ -236,12 +236,19 @@ async function openFrame(scope: SessionScope, call: (options: CallOptions) => Pr
         !ownPath && (url.origin === location.origin || url.origin === new URL(scope.url).origin) || url.username || url.password) {
       throw new ConnectError(t('mocks.server.frame_unavailable'), Code.FailedPrecondition);
     }
-    if (editor && !await displayAnswers(url.href, scope.signal)) {
-      scope.signal.throwIfAborted();
-      throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
+    if (editor && renewal) {
+      const signal = AbortSignal.any([scope.signal, renewal.signal, ...(editor.signal ? [editor.signal] : [])]);
+      signal.throwIfAborted();
+      const address = window.studioFrames
+        ? await relayFrame(frame.relayPath ?? '', signal, url)
+        : await displayAnswers(url.href, signal) && url.href;
+      signal.throwIfAborted();
+      if (!address) throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
+      void renewEditor(scope, editor, frame, signal);
+      const editorURL = new URL(address);
+      if (offers(DesignRoomService.typeName)) editorURL.searchParams.set('lgtm_room', location.origin);
+      return { url: editorURL.href, release };
     }
-    if (editor && renewal) void renewEditor(scope, editor, frame, AbortSignal.any([scope.signal, renewal.signal]));
-    if (editor && offers(DesignRoomService.typeName)) url.searchParams.set('lgtm_room', location.origin);
     return { url: url.href, release };
   } catch (e) {
     expireSession(scope, e);
@@ -255,9 +262,9 @@ export function openMockFrame(place: MockupPlace, page: MockPage) {
   return openFrame(scope, (options) => scope.clients.mockups.openMockFrame({ ...place, ...page }, options));
 }
 
-export function openDesignEditor(place: MockupPlace, onDisconnected?: () => void) {
+export function openDesignEditor(place: MockupPlace, onDisconnected?: () => void, signal?: AbortSignal) {
   const scope = session();
-  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options), { place, onDisconnected });
+  return openFrame(scope, (options) => scope.clients.mockups.openDesignEditor(place, options), { place, onDisconnected, signal });
 }
 
 export function openDesignFlowFrame(repositoryId: string, commit: string, flow: Pick<DesignFlow, 'screen' | 'state' | 'path'>) {

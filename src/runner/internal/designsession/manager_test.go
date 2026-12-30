@@ -2,6 +2,7 @@ package designsession
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,7 +112,7 @@ func read(t *testing.T, m *Manager, key, input string) observation {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	result, updated, err := m.Call(ctx, key, []byte(input), "reader", "read", nil, false)
+	result, updated, err := m.Call(ctx, key, []byte(input), "reader", "read", nil, nil)
 	var seen observation
 	if err != nil || updated != nil || json.Unmarshal(result, &seen) != nil || seen.Actor != "reader" || seen.Input != input || seen.Home == "" {
 		t.Fatalf("read %q got %s, update %q, error %v", key, result, updated, err)
@@ -119,10 +120,12 @@ func read(t *testing.T, m *Manager, key, input string) observation {
 	return seen
 }
 
+func baseOf(value string) []byte { sum := sha256.Sum256([]byte(value)); return sum[:] }
+
 func TestWarmEditorFollowsCheckoutBytes(t *testing.T) {
 	m := testManager(t)
 	first := read(t, m, "a", "initial")
-	result, updated, err := m.Call(t.Context(), "a", []byte("initial"), "designer", "edit", json.RawMessage(`{"value":"next"}`), true)
+	result, updated, err := m.Call(t.Context(), "a", []byte("initial"), "designer", "edit", json.RawMessage(`{"value":"next"}`), baseOf("initial"))
 	var edit observation
 	if err != nil || json.Unmarshal(result, &edit) != nil || edit.Home != first.Home || edit.Actor != "designer" || string(updated) != "next" {
 		t.Fatalf("edit got %s, %q, %v", result, updated, err)
@@ -135,7 +138,7 @@ func TestWarmEditorFollowsCheckoutBytes(t *testing.T) {
 	if external.Home == next.Home || external.Calls != 1 {
 		t.Fatal("stale editor survived an external write")
 	}
-	_, _, err = m.Call(t.Context(), "a", []byte("outside edit"), "designer", "edit", json.RawMessage(`{"value":"rejected"}`), true)
+	_, _, err = m.Call(t.Context(), "a", []byte("outside edit"), "designer", "edit", json.RawMessage(`{"value":"rejected"}`), baseOf("outside edit"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +162,7 @@ func block(t *testing.T, ctx context.Context, m *Manager, key, home string) <-ch
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		_, updated, err := m.Call(ctx, key, []byte("same"), "writer", "blocked", nil, true)
+		_, updated, err := m.Call(ctx, key, []byte("same"), "writer", "blocked", nil, baseOf("same"))
 		if err != nil && updated != nil {
 			err = errors.New("failed edit returned a snapshot")
 		}
@@ -179,7 +182,7 @@ func TestCancellationIsLimitedToTheActiveCall(t *testing.T) {
 		t.Helper()
 		limited, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer stop()
-		_, _, err := m.Call(limited, key, []byte("same"), "waiting", "read", nil, false)
+		_, _, err := m.Call(limited, key, []byte("same"), "waiting", "read", nil, nil)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("%s did not queue: %v", key, err)
 		}
@@ -210,7 +213,7 @@ func TestErrorsDiscardEditor(t *testing.T) {
 	m := testManager(t)
 	for _, tool := range []string{"unsupported", "tool-error", "crash", "broken", "forbidden", "oversize"} {
 		before := read(t, m, "a", "same")
-		result, updated, err := m.Call(t.Context(), "a", []byte("same"), "reader", tool, nil, false)
+		result, updated, err := m.Call(t.Context(), "a", []byte("same"), "reader", tool, nil, nil)
 		if err == nil || result != nil || updated != nil || errors.Is(err, ErrUnsupported) != (tool == "unsupported") {
 			t.Fatalf("%s returned result %s, update %q, error %v", tool, result, updated, err)
 		}
@@ -254,7 +257,7 @@ func TestCloseReapsWorkersAndWakesWaiters(t *testing.T) {
 	first := block(t, t.Context(), m, "a", a.Home)
 	second := make(chan error, 1)
 	go func() {
-		_, _, err := m.Call(t.Context(), "a", []byte("same"), "waiting", "read", nil, false)
+		_, _, err := m.Call(t.Context(), "a", []byte("same"), "waiting", "read", nil, nil)
 		second <- err
 	}()
 	if err := m.Close(); err != nil {
@@ -272,12 +275,34 @@ func TestCloseReapsWorkersAndWakesWaiters(t *testing.T) {
 func TestReadRefusalRetainsEditor(t *testing.T) {
 	m := testManager(t)
 	before := read(t, m, "a", "same")
-	_, _, err := m.Call(t.Context(), "a", []byte("same"), "reader", "read-error", nil, false)
+	_, _, err := m.Call(t.Context(), "a", []byte("same"), "reader", "read-error", nil, nil)
 	var refusal ToolError
 	if !errors.As(err, &refusal) || refusal.Error() != "Layer missing." {
 		t.Fatalf("got %v", err)
 	}
 	if read(t, m, "a", "same").Home != before.Home {
 		t.Fatal("read refusal evicted the editor")
+	}
+}
+
+func TestOnlyIndependentLayerEditsCanAdvanceOneVersion(t *testing.T) {
+	t.Parallel()
+	s := slot{editor: &worker{}, previous: sha256.Sum256([]byte("first")), actor: "one", layer: "4:2"}
+	if !s.independent(s.previous[:], "two", "set_text", json.RawMessage(`{"id":"4:3","text":"Order"}`)) {
+		t.Fatal("refused an unrelated edit")
+	}
+	for _, tc := range []struct {
+		actor, tool, args string
+		base              []byte
+	}{
+		{"two", "set_text", `{"id":"4:2"}`, s.previous[:]},
+		{"one", "set_fill", `{"id":"4:3"}`, s.previous[:]},
+		{"two", "delete_nodes", `{"ids":["4:3"]}`, s.previous[:]},
+		{"two", "update_node", `{"id":"4:3"}`, baseOf("unknown")},
+		{"two", "update_node", `{"id":"4:3","id":"4:2"}`, s.previous[:]},
+	} {
+		if s.independent(tc.base, tc.actor, tc.tool, json.RawMessage(tc.args)) {
+			t.Fatal(tc)
+		}
 	}
 }

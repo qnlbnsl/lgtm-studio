@@ -3,11 +3,22 @@
 #   docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build server
 # The service runner-artifacts never runs. It names the image that deploy/runner.Dockerfile builds.
 services:
+  design-worker:
+    extends:
+      file: compose.yaml
+      service: editor
+    build:
+      target: worker-archive
+    image: lgtm-design-worker:${LGTM_IMAGE_TAG:-local}
+    scale: 0
+
   runner-artifacts:
     build:
       context: ..
       dockerfile: deploy/runner.Dockerfile
       target: artifacts
+      additional_contexts:
+        design-worker: service:design-worker
       args:
         LGTM_BUILD_REVISION: ${LGTM_BUILD_REVISION:-dev}
     image: lgtm-runner-artifacts:${LGTM_IMAGE_TAG:-local}

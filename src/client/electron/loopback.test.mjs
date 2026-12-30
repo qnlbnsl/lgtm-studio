@@ -361,6 +361,7 @@ test('a frame belongs to one Studio document and only its main frame can replace
   }
   const open = async () => new URL(await invoke({ senderFrame }, 'open', path));
   const check = url => call('http://127.0.0.1:' + url.port + '/');
+  const editor = new URL(await invoke({ senderFrame }, 'open', path, 'editor'));
   const first = await open();
   assert.match(first.hostname, /^[a-f0-9-]+\.localhost$/);
   assert.equal((await check(first)).status, 421);
@@ -370,11 +371,60 @@ test('a frame belongs to one Studio document and only its main frame can replace
   assert.equal((await check(second)).status, 421);
   await invoke({ senderFrame }, 'close', second.href);
   await assert.rejects(check(second));
+  assert.equal((await check(editor)).status, 421);
   for (const event of ['did-navigate', 'render-process-gone', 'destroyed']) {
     const frame = await open();
     host.emit(event);
+    await assert.rejects(check(editor));
     await assert.rejects(check(frame));
   }
   await bridge.close();
   assert.equal(await invoke({ senderFrame }, 'open', path), undefined);
+});
+
+test('the packaged editor serves its own assets and only relays files under the server path', async t => {
+  const editorRoot = mkdtempSync(join(tmpdir(), 'studio-editor-'));
+  t.after(() => rmSync(editorRoot, { recursive: true, force: true }));
+  writeFileSync(join(editorRoot, 'index.html'), 'editor');
+  writeFileSync(join(editorRoot, 'layout.wasm'), 'layout');
+  const seen = [];
+  const site = await server((req, res) => {
+    seen.push([req.url, req.headers.origin, req.headers['x-lgtm-frame'], req.headers.cookie]);
+    res.end('drawing');
+  });
+  t.after(() => site.close());
+  const target = new URL(`http://127.0.0.1:${site.address().port}/studio/`);
+  const bridge = openLoopback(target, { editorRoot });
+  t.after(() => bridge.close());
+  const key = 'd'.repeat(52), path = '/frames/' + key + '/';
+  const frame = await bridge.openFrame(path, 'editor');
+  const { host, origin, port } = new URL(frame.url);
+  const get = (url, method = 'GET', headers = {}) =>
+    call('http://127.0.0.1:' + port + url, { method, headers: { host, ...headers } });
+  assert.equal(bridge.isEditor(origin), true);
+  assert.equal((await get('/?file=test')).text, 'editor');
+  assert.equal((await get('/layout.wasm')).headers['content-type'], 'application/wasm');
+  assert.equal((await get('/missing')).status, 404);
+  assert.equal((await get('/files/app.fig', 'PUT')).status, 421);
+  assert.equal((await get('/files/app.fig', 'PUT', { origin: target.origin })).status, 421);
+  const saved = await get('/files/app.fig', 'PUT', { origin, cookie: 'lgtm_session=test' });
+  assert.equal(saved.text, 'drawing');
+  assert.equal(saved.headers['content-security-policy'], 'sandbox');
+  assert.deepEqual(seen, [['/studio' + path + 'files/app.fig', target.origin, key, undefined]]);
+  frame.close();
+  assert.equal(bridge.isEditor(origin), false);
+  await assert.rejects(get('/'));
+});
+
+test('a development editor can relay assets without disclosing the editor query', async t => {
+  const site = await server((req, res) => res.end(req.url));
+  t.after(() => site.close());
+  const bridge = openLoopback(new URL(`http://127.0.0.1:${site.address().port}/`));
+  t.after(() => bridge.close());
+  const path = '/frames/' + 'd'.repeat(52) + '/';
+  const frame = await bridge.openFrame(path, 'editor');
+  const { host, origin, port } = new URL(frame.url);
+  assert.equal(bridge.isEditor(origin), false);
+  const reply = await call('http://127.0.0.1:' + port + '/?lgtm_frame=test&file=local', { headers: { host } });
+  assert.equal(reply.text, path);
 });

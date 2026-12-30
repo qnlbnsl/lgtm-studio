@@ -363,18 +363,19 @@ func (d *drawing) accept(r response, version []byte, sender *Member) error {
 		return nil
 	}
 	d.last = time.Now()
+	frame := &v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Edit{Edit: &v1.DesignRoomEdit{Data: r.Update}}}
+	for _, p := range d.members {
+		if p != sender || r.Corrected {
+			p.offer(frame)
+		}
+	}
+	// The editor resolves layer names when the selection arrives.
 	// Give the editor time to draw a fast agent edit. The next agent
 	// replaces this selection. Neither presence frame enters the journal.
 	if len(r.Presence) > 0 {
 		d.focus, d.gone = r.Presence, r.Gone
 		d.focused = time.Now()
 		d.presence(d.focus)
-	}
-	frame := &v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Edit{Edit: &v1.DesignRoomEdit{Data: r.Update}}}
-	for _, p := range d.members {
-		if p != sender || r.Corrected {
-			p.offer(frame)
-		}
 	}
 	return nil
 }

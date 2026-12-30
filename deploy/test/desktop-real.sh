@@ -25,7 +25,8 @@ trap 'exit 143' TERM
 cd "$repository"
 resources=$scratch/root/resources
 mkdir -p "$resources"/{bin,editor,runner-downloads} "$scratch/image" "$scratch/database"
-CGO_ENABLED=0 go build -buildvcs=false -ldflags='-s -w -X main.version=0.0.0' -o "$resources/bin/" ./src/server/cmd/lgtm-server ./src/runner/cmd/lgtm-runner
+CGO_ENABLED=0 go build -buildvcs=false -ldflags='-s -w -X main.version=0.0.0' -o "$resources/bin/" ./src/server/cmd/lgtm-server
+bash deploy/build-runner.sh -buildvcs=false -ldflags='-s -w -X main.version=0.0.0' -o "$resources/bin/"
 CGO_ENABLED=0 go test -c -o "$scratch/root/server.test" ./deploy/test/realserver
 if [[ -n ${1-} ]]; then cp -R -- "$1" "$resources/web"; else bash src/client/packaging/interface.sh "$resources/web"; fi
 # The check opens neither the editor nor a runner download, so stand-ins fill their places.

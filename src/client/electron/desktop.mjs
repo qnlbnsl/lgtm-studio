@@ -7,7 +7,7 @@ import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
 const title = 'LGTM Studio';
 const failed = error => ({ error: error?.message || 'Studio could not do this.' });
 
-export function createDesktop({ settings, choice, root, session, dialog, macMedia, signal, currentWindow, choiceSite, personalSite,
+export function createDesktop({ settings, choice, root, editorRoot, session, dialog, macMedia, signal, currentWindow, choiceSite, personalSite,
   startNative, computer, enrolled, show, changed = () => {}, updates = () => undefined, open = openServer }) {
   const running = new Map(), starting = new Map(), attempts = new Map();
   let active, opening = false, failure, stopping = false, enrolments = {};
@@ -106,7 +106,7 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
         await start(PERSONAL);
         await show_(personalSite());
       } else {
-        await show_(await open(key, { session, dialog, macMedia, root, currentWindow, signal }));
+        await show_(await open(key, { session, dialog, macMedia, root, editorRoot, currentWindow, signal }));
         // The runner may belong to a machine that the owner removed. The page then asks again.
         if (!restore) void startSaved(key).catch(() => {});
       }

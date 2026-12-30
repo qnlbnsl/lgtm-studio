@@ -11,7 +11,7 @@ It fetches CanvasKit and Taffy using the checksums in the release manifests and 
 The [shared document test](../../deploy/editor/tests/shared-document.mjs) opens three writable editors on an in-memory connection.
 It checks simultaneous edits to both separate and identical properties, undo, deletion and a new participant joining after another leaves.
 The test exercises OpenPencil itself.
-[The Studio integration plan](../../docs/specs/2026-12-29-live-design-editing.md) describes the remaining runner and desktop work.
+[The Studio integration plan](../../docs/specs/2026-12-29-live-design-editing.md) describes how the runner and the desktop share the drawing.
 
 ## How the upgrade handles files
 
@@ -23,10 +23,12 @@ The checks disregard new default values when comparing a reopened drawing with t
 
 ## The browser patches
 
+- `src/app/document/io/web-link.ts` accepts a desktop drawing on the editor's own local origin when the frame keys match.
+- `src/app/document/io/save/actions.ts` sends Save As to the editor's download path. The embedded editor cannot open a file picker.
 - `src/views/WorkspaceView.vue` suppresses the first-run artificial intelligence welcome dialog. The installer removes `.github/FUNDING.yml` to suppress the delayed donation prompt.
 - `src/views/WorkspaceView.vue` skips desktop bridge startup in the embedded browser. `src/app/automation/mcp/health.ts` also skips its health request. The bridge uses the Model Context Protocol.
 - `src/app/editor/fonts/index.ts` defaults online providers to off. `src/app/editor/fonts/browser-fetch.ts` blocks fetches to external font hosts. The editor serves the bundled fonts and stand-ins from the image.
-- `src/app/shell/menu/files.ts` and `src/app/document/io/source/actions.ts` connect the editor's Open and Save operations to [the checkout binding](../../deploy/editor/lgtm-design-file.ts). The binding saves against the file version the editor opened.
+- `src/app/shell/menu/files.ts` records the version of the file it fetched. `src/app/tabs/open/file.ts` attaches [the checkout binding](../../deploy/editor/lgtm-design-file.ts) when the tab takes the file, so a Save during loading uses that version. `src/app/document/io/source/actions.ts` clears the binding when the tab changes documents.
 - Prototype links are LGTM Studio's own code, written against OpenPencil's interfaces and applied before the packages are built, since the tools and the command line run from the built packages. The installer copies [the link model](../../deploy/editor/prototype.ts) to `packages/scene-graph/src/prototype.ts` and exports it from the package, so the tools, the saving step and the copying of layers share one model. A link is an entry in a layer's raw `prototypeInteractions` field, in the form Figma writes, so unknown fields of an entry are kept and a link made in Figma shows here. The flow start is the raw `prototypeStartingPoint` of a top-level frame, which `packages/fig/src/node-change/convert.ts` now reads from a file into the raw fields too.
 - [The four prototype tools](../../deploy/editor/prototype-tools.ts) are copied to `packages/core/src/tools/prototype.ts` and listed in `packages/core/src/tools/registry/extended.ts`. They are `set_prototype_link`, `remove_prototype_link`, `list_prototype_links` and `set_flow_start`. The editor's tool adapter in LGTM Studio offers them like any other tool.
 - `packages/fig/src/node-change/export/node.ts` calls [the saving step](../../deploy/editor/prototype-export.ts), copied to `packages/fig/src/node-change/export/prototype.ts`. It replaces each link's destination, including those inside conditional actions, with the identifier the destination layer is saved under, since a layer made in the editor gets its identifier only when saved.
@@ -39,39 +41,100 @@ The deployed image keeps the upstream licence, the generated dependency notices,
 
 ## Running the headless editor on a runner
 
-This optional helper uses Node.js on the runner. The trial used Node.js 22.14.0 and 26.13.0 on Linux.
-The build exports the worker, layout engine, renderer, fonts and notices.
-Use the pinned editor build from the repository root.
+The published runners for Linux x64, Linux arm64 and macOS arm64 carry the [worker](../../deploy/openpencil-tools/session.mjs).
+The server downloads and desktop releases use the same pinned engine.
+The managed updater verifies and replaces the entire runner.
+On first use of a build, the runner unpacks its archive under `openpencil/<digest>` in its private state folder.
+It renames the finished directory into place and removes old versions while holding the state lock.
+The archive measured 8.44 mebibytes and expanded to 23.87 mebibytes on 2026-12-30.
+
+In both desktop and server deployments, the runner looks for Node.js 22.14.0 or later in the same trusted installations it searches for agent tools.
+It starts a worker on demand without Docker.
+If discovery fails, the runner logs one warning and omits both `design_session` and `design_room` from the connection.
+The server then uses the editor service.
+Windows uses the server editor.
+A plain `go build` also leaves out the engine.
+
+### What an agent can do on the runner
+
+The [tool module](../../deploy/openpencil-tools/tools.mjs) runs the editor's document tools on a recorded working `.fig` file.
+It supports text with the bundled fonts, inline artwork and pictures of a page or layer.
+The server editor still handles whole interface imports, `.pen` files and drawings kept on a branch.
+The runner supplies the drawing as bytes and restricts file reads to the worker bundle.
+Network access is disabled.
+The [worker build](../../deploy/openpencil-tools/build-session.mjs) replaces the upstream markup compiler with a reader for drawing elements, literal values and built-in drawing helpers.
+It rejects program statements.
+
+The caller of `runTool(graph, { tool, arguments, canSave })` owns the graph and serializes operations.
+The function returns a result or an error and a `changed` flag.
+The flag covers possible partial writes on failure, so the caller must discard or roll back a failed edit.
+The caller saves successful edits.
+The build compares tool permissions, a text edit and pictures of the same drawing against the server editor.
+
+In both deployment modes, the [shared drawing](../../deploy/openpencil-tools/room.mjs) runs the same tools on the graph that the editor sees.
+The runner records each accepted edit in its private journal before acknowledging it.
+A separate process exports the drawing while the room continues to accept edits.
+The runner checks the checkout version before replacing the file.
+It keeps up to four drawings open and closes an unoccupied drawing after two idle minutes once its edits are saved.
+
+An agent supplies the version it read in the current drawing.
+An accepted edit reaches the shared drawing immediately and reports `saved: false` while the checkout is behind.
+After editing, call `openpencil` with `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
+The operation requires edit permission and returns the file digest once the checkout includes the accepted edits.
+
+A version remains valid across intervening edits in the same drawing generation.
+An external file replacement begins a new generation.
+An edit targeting a deleted layer is refused.
+
+### What a standalone worker costs on large drawings
+
+On 2026-12-30, a Linux x64 check used Node.js 26.13.0 and the packaged worker.
+The first answer included process startup, opening the drawing and listing its pages.
+Each edit included exporting the whole drawing to the caller.
+The times exclude the server link and checkout write.
+
+| Drawing | First answer | Create a text layer | Two changes to its text | Peak resident memory |
+| --- | ---: | ---: | ---: | ---: |
+| Generated drawing with 400 screens and 40 layers per screen | 4.1 seconds | 5.4 seconds | 5.1 and 4.5 seconds | 509 mebibytes |
+| [Imported interface](../../docs/specs/2026-12-29-tidy-design-files.md) with 435 states of 86 screens | 46.4 seconds | 10.3 seconds | 6.4 and 5.8 seconds | 2.42 gibibytes |
+
+These are single runs, and other builds ran during the import check.
+These figures describe individual tool calls that export the file on every edit.
+
+### Building and testing a development runner
+
+From the repository root, `bash deploy/build-runner.sh -o /tmp/lgtm-runner` builds a runner with the archive.
+The script uses Docker Buildx, jq and Go.
+To test a separate worker, export the bundle from the pinned editor build.
 
 ```sh
 source_ref=$(sed -n 's/^        openpencil: //p' deploy/compose.yaml)
-docker buildx build -f deploy/editor.Dockerfile --target design-worker \
+docker buildx build --platform linux/amd64 -f deploy/editor.Dockerfile --target design-worker \
   --build-context "openpencil=$source_ref" \
   --build-context integration=deploy/editor \
   --build-context openpencil_adapter=deploy/openpencil-tools \
   --output type=local,dest=out/design-worker third_party/open-pencil
 ```
 
-Install the whole output folder together outside the checkout.
-Set `LGTM_OPENPENCIL_WORKER` in the runner's environment to the absolute path of `openpencil-worker.mjs`.
-Keep Node.js on the runner's executable search path.
-The runner starts the helper on demand without Docker.
-Omit the variable to keep the existing editor service.
-The website and operations outside the helper's supported set still need that service.
-
-The [worker](../../deploy/openpencil-tools/session.mjs) supports listing pages, inspecting layers and bounds, creating pages and shapes, editing properties, setting fill, stroke or corner radius, and deleting layers.
-Text creation, direct text edits, imports and rendering stay on the existing path.
-The helper uses its bundled fonts and HarfBuzz when resizing frames can rewrap text.
-An agent supplies the version it read in the current drawing.
-An accepted edit reaches the shared drawing immediately and reports `saved: false` while the checkout is behind.
-After editing, call `openpencil` with `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
-The operation requires edit permission and returns the file digest once the checkout includes the accepted edits.
-
-Run the two-actor test from the repository root against the exported helper.
+Keep the whole output folder together outside the project being edited.
+For development, `LGTM_OPENPENCIL_WORKER` overrides the embedded worker with an absolute path to the exported `openpencil-worker.mjs` or a standalone executable.
+The tests use a separate variable to select the exported worker.
 
 ```sh
-LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs" \
-  go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
+export LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs"
+go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
+bash deploy/test/with-postgres.sh -- go test -count=1 -run TestOpenPencilRunnerAgents ./src/server/integration/link
+```
+
+The [Linux integration test](../../src/server/integration/link/live_editor_linux_test.go) exercises the embedded worker with the desktop forwarder, Chromium and two scripted agents.
+Use the `worker-archive` build target and the Go overlay from [the runner build](../../deploy/build-runner.sh).
+Set `LGTM_TEST_WEBSITE_ROOT` to the website build made with `VITE_LGTM_SERVER=/`.
+Set `LGTM_TEST_EDITOR_ROOT` to the packaged editor directory.
+Set `LGTM_TEST_EDITOR_FIG` to the 400-screen drawing generated by running `packages/mcp/room.test.mjs` with `ROOM_MEASURE=1` and `ROOM_FIXTURE` set to the output filename.
+
+```sh
+bash deploy/test/with-postgres.sh -- go test -count=1 -v -tags openpencil -overlay "$overlay" \
+  -run '^TestLiveEditorOverOneAddress$' ./src/server/integration/link
 ```
 
 ## Opening a smaller copy of an import

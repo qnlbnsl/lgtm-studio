@@ -79,18 +79,18 @@ export function ServerDesignFrame({ place, page, flow, title, fallback, onDirty,
   const [attempt, retry] = useState(0);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    let closed = false;
+    const mounted = new AbortController();
     let release: (() => Promise<void>) | undefined;
     void (async () => {
       try {
         const frame = await (flow ? openDesignFlowFrame(flow.repositoryId, flow.commit, { screen: flow.screen, state: flow.state, path: flow.path })
-          : page ? openMockFrame(place, page) : openDesignEditor(place, () => { if (!closed) setDisconnected(true); }));
-        if (closed) { void frame.release(); return; }
+          : page ? openMockFrame(place, page) : openDesignEditor(place, () => { if (!mounted.signal.aborted) setDisconnected(true); }, mounted.signal));
+        if (mounted.signal.aborted) { void frame.release(); return; }
         release = frame.release;
         setUrl(frame.url);
-      } catch (e) { if (!closed) setError(reason(e)); }
+      } catch (e) { if (!mounted.signal.aborted) setError(reason(e)); }
     })();
-    return () => { closed = true; void release?.(); };
+    return () => { mounted.abort(); void release?.(); };
   }, [attempt]);
   // A recorded page says when it has drawn something, because it can finish loading long before that. A page that
   // draws nothing shows itself after a while.
@@ -101,7 +101,8 @@ export function ServerDesignFrame({ place, page, flow, title, fallback, onDirty,
   const editor = !flow && !page;
   const projectFile = !!place?.projectId;
   useLayoutEffect(() => {
-    if (editor && place && url && frame.current) return bridgeDesignRoom(frame.current, place, url);
+    // The desktop assigns a separate local origin when it mounts the frame.
+    if (editor && place && url && frame.current) return bridgeDesignRoom(frame.current, place, frame.current.src);
   }, [editor, url, place?.projectId, place?.repositoryId]);
   useLayoutEffect(() => {
     if (!editor || !url) return;
@@ -160,6 +161,7 @@ export function ServerDesignFrame({ place, page, flow, title, fallback, onDirty,
     {disconnected && <p class="page warn-text" role="alert">{tx('design.server.disconnected')}</p>}
     <div class="dz-live" style={box}>{url && <iframe
       title={title} src={url} referrerPolicy="no-referrer" ref={frame} onLoad={() => setArrived(true)}
+      allow={editor && window.studioFrames ? 'clipboard-read; clipboard-write' : undefined}
       sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
       tabindex={interactive ? 0 : -1}
       style={{ width: '100%', height: '100%', display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none' }}

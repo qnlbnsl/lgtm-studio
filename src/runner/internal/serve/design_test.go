@@ -416,7 +416,7 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 	}
 	cold := designsession.New([]string{worker})
 	defer cold.Close()
-	data, _, err := cold.Call(t.Context(), "cold", s.bytes(), "reader", "list_pages", json.RawMessage("{}"), false)
+	data, _, err := cold.Call(t.Context(), "cold", s.bytes(), "reader", "list_pages", json.RawMessage("{}"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

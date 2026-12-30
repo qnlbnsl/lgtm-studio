@@ -714,8 +714,8 @@ s4_guard_compose() {
     if [[ $with_artifacts == true ]]; then export COMPOSE_FILE=$COMPOSE_FILE:$build_file:$s4_dir/ownership-build.yaml; fi
     "$s4_docker" compose "${profiles[@]}" "$@" 2>/dev/null || status=$?
     if [[ $with_artifacts == true ]]; then
-        # The server image holds a copy. The fixture's own tag names this image, so nothing else uses it.
-        "$s4_docker" image rm "lgtm-runner-artifacts:$s4_project-4" >/dev/null 2>&1 || :
+        # The server holds both artifacts. The build tags belong to this fixture.
+        "$s4_docker" image rm "lgtm-runner-artifacts:$s4_project-4" "lgtm-design-worker:$s4_project-4" >/dev/null 2>&1 || :
     fi
     case $command in
         up|build|run|rm|restart|stop)

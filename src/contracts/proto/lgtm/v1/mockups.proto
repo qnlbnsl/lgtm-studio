@@ -73,6 +73,9 @@ message MockupFrame {
   string url = 2;
   // When the address stops working. A page that is already open keeps working.
   google.protobuf.Timestamp expires_at = 3;
+  // Only the design editor has a relay. A desktop gives it a separate local
+  // origin and forwards file requests through this path on the main listener.
+  optional string relay_path = 4;
 }
 
 // WatchMockupsRequest names a project or a repository.

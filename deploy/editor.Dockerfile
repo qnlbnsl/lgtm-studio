@@ -89,13 +89,20 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
     && find dist -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/editor-provenance/distribution.sha256 \
     && printf '%s\n' '{"upstream":"https://github.com/open-pencil/open-pencil","commit":"67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294"}' > /tmp/editor-provenance/source.json
 
-# Optional export for a runner with Node installed. Keep the website and server out of this target.
+# Ship the same tested bundle for every runner architecture.
 FROM build AS worker-build
-COPY --from=openpencil_adapter session.mjs room.mjs room.test.mjs session.test.mjs build-session.sh /src/packages/mcp/
-RUN node --test packages/mcp/room.test.mjs && sh packages/mcp/build-session.sh /tmp/worker
+COPY --from=openpencil_adapter session.mjs room.mjs room.test.mjs tools.mjs markup.mjs session.test.mjs session-parity.mjs build-session.sh build-session.mjs /src/packages/mcp/
+RUN --network=none node --test packages/mcp/room.test.mjs \
+    && sh packages/mcp/build-session.sh /tmp/worker \
+    && bun packages/mcp/session-parity.mjs /tmp/worker/openpencil-worker.mjs \
+    && cd /tmp/worker \
+    && tar --sort=name --mtime=@0 --owner=0 --group=0 -czf /tmp/worker.tar.gz *
+
+FROM scratch AS worker-archive
+COPY --from=worker-build /tmp/worker.tar.gz /worker.tar.gz
 
 FROM build AS organizer-build
-COPY --from=openpencil_adapter ui-organize.mjs ui-layout.mjs ui-area-export.mjs ui-area-export.test.mjs ui-catalog.mjs ui-organize.test.mjs ui-catalog.test.mjs build-session.sh /src/packages/mcp/
+COPY --from=openpencil_adapter ui-organize.mjs ui-layout.mjs ui-area-export.mjs ui-area-export.test.mjs ui-catalog.mjs ui-organize.test.mjs ui-catalog.test.mjs build-session.sh build-session.mjs /src/packages/mcp/
 RUN sh packages/mcp/build-session.sh /tmp/organizer organize
 
 FROM scratch AS design-organizer

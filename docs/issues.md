@@ -4949,6 +4949,16 @@ The next start of the same session has a different identifier.
 Studio should keep the site available to the same authorized browser across a release.
 See `src/server/internal/api/browser_forward.go`.
 
+## 2903. The whole-import test helper writes its checkouts after the runner starts
+
+Priority: P3. Area: server tests.
+Found on 2026-12-30 in a run with the race detector. State: open.
+`startWholeImport` sets the checkouts of its test runner after the goroutine of that runner has started.
+The race detector can report the write.
+The product code is not affected.
+The helper should set the checkouts before it starts the runner.
+See `src/server/internal/app/import_whole_test.go`.
+
 ## 2904. A browser or a separate preview tab still needs a reachable display port
 
 Priority: P3. Area: previews.
@@ -4958,6 +4968,25 @@ A standalone browser and a separate tab still use the server's display port.
 A person on another computer may therefore see the product inside Studio and lose it after choosing “Open in a new tab”.
 Both viewers need a way to reach the product at its own origin without exposing the Studio session.
 See `src/client/ui/src/server/preview-tabs.ts` and `src/client/ui/src/screens/browser.tsx`.
+
+## 2910. The manual runner command omits the drawing engine
+
+Priority: P2. Area: runner installation.
+Found on 2026-12-30 while checking the runner builds. State: open.
+When the server has no installer checksum, the Add runner screen shows a plain Go build.
+That build has no embedded OpenPencil helper, so the server editor still handles drawing calls.
+The manual command should use the same build as the checkout installer on supported platforms.
+See `src/client/ui/src/screens/add-runner.tsx` and `deploy/build-runner.sh`.
+
+## 2911. The server editor accepts program statements in drawing markup
+
+Priority: P1. Area: design tools.
+Found on 2026-12-30 while comparing the pinned editor and runner builds. State: open.
+The server adapter passes drawing markup to the upstream command line.
+The pinned renderer compiles a component body, which can include JavaScript statements.
+The runner build reads drawing elements and literal values without compiling the input.
+The server editor should enforce the same restriction on agent calls, including when the runner has no drawing engine.
+See `deploy/openpencil-tools/adapter.mjs` and the pinned `packages/design-jsx/src/render/index.ts`.
 
 ## 2922. The runner list can miss its first snapshot after a local restart
 

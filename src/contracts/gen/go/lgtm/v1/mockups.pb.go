@@ -403,7 +403,10 @@ type MockupFrame struct {
 	// public address, or 127.0.0.1 without one.
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// When the address stops working. A page that is already open keeps working.
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// Only the design editor has a relay. A desktop gives it a separate local
+	// origin and forwards file requests through this path on the main listener.
+	RelayPath     *string `protobuf:"bytes,4,opt,name=relay_path,json=relayPath,proto3,oneof" json:"relay_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -457,6 +460,13 @@ func (x *MockupFrame) GetExpiresAt() *timestamppb.Timestamp {
 		return x.ExpiresAt
 	}
 	return nil
+}
+
+func (x *MockupFrame) GetRelayPath() string {
+	if x != nil && x.RelayPath != nil {
+		return *x.RelayPath
+	}
+	return ""
 }
 
 // WatchMockupsRequest names a project or a repository.
@@ -2755,12 +2765,15 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\tR\x05state\x12\x12\n" +
 	"\x04path\x18\x05 \x01(\tR\x04path\"I\n" +
 	"\x1bOpenDesignFlowFrameResponse\x12*\n" +
-	"\x05frame\x18\x01 \x01(\v2\x14.lgtm.v1.MockupFrameR\x05frame\"j\n" +
+	"\x05frame\x18\x01 \x01(\v2\x14.lgtm.v1.MockupFrameR\x05frame\"\x9d\x01\n" +
 	"\vMockupFrame\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x129\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"Y\n" +
+	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\"\n" +
+	"\n" +
+	"relay_path\x18\x04 \x01(\tH\x00R\trelayPath\x88\x01\x01B\r\n" +
+	"\v_relay_path\"Y\n" +
 	"\x13WatchMockupsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
@@ -3104,6 +3117,7 @@ func file_lgtm_v1_mockups_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_mockups_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_v1_mockups_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchMockupsResponse_All)(nil),
 		(*WatchMockupsResponse_Saved)(nil),
