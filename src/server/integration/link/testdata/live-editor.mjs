@@ -176,7 +176,9 @@ async function act(action, index, name) {
         await expect(list().locator('[data-slot="person"]')).toHaveCount(3);
         await expect(list().locator('[data-slot="agent"]')).toHaveCount(0);
         for (const [i, agent] of index.entries()) {
-          const row = list().locator('[data-slot="person"]').filter({ hasText: agent.slice(0, 40) });
+          const row = list().locator('[data-slot="person"]').filter({
+            has: editor.getByText(agent.slice(0, 40), { exact: true }),
+          });
           await expect(row).toContainText(i ? 'Delivery' : 'Cart');
         }
         await page.mouse.move(10, 10);
@@ -198,6 +200,14 @@ async function act(action, index, name) {
     case 'offline':
       await expect(status()).toHaveText('Reconnecting…', { timeout: 15_000 });
       await expect(page.getByText(/network error/i)).toHaveCount(0);
+      if (process.env.LGTM_PRESENCE_DIR) {
+        const frame = page.locator('iframe[title="OpenPencil"]');
+        await frame.evaluate(el => el.style.width = '680px');
+        await expect(trigger(true)).toBeVisible();
+        await expect(status()).toHaveText('Reconnecting…');
+        await frame.screenshot({ path: process.env.LGTM_PRESENCE_DIR + '/' + (checker ? 'import-' : '') + 'reconnecting.png' });
+        await frame.evaluate(el => el.style.width = '100%');
+      }
       await change({ height: 831 });
       await editor.waitForFunction(() => window.openPencil.getStore().hasUnsavedChanges());
       break;

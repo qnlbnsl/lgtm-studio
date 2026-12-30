@@ -104,6 +104,38 @@ async function drawing(t, screens = 1, extraPages = 0) {
   return { server, join, settle, prepare, commit, peers, others, id: ids[0], exportDrawing, open, syncSize: () => size }
 }
 
+test('The drawing numbers active chats without exposing their identifiers', { skip }, async t => {
+  const { join, server, commit, id } = await drawing(t)
+  const first = join('Desktop')
+  let width = 120
+  async function edit(actor, actorName) {
+    await commit(await server.prepare({ actor, actorName, tool: 'update_node',
+      arguments: { id, width: ++width }, canSave: true }))
+  }
+  const names = peer => [...peer.room.awareness.getStates().values()].map(s => s.user?.name).filter(Boolean).sort()
+  await edit('a', 'Chat a')
+  assert.deepEqual(names(first), ['Chat'])
+  const states = first.room.awareness.getStates()
+  const [firstChat] = [...states].find(([, state]) => state.user?.name === 'Chat')
+  await edit('b', 'Chat b')
+  assert.equal(states.get(firstChat).user.name, 'Chat 1')
+  await edit('c', 'Architecture c')
+  await edit('d', 'Chat support')
+  const expected = ['Architecture', 'Chat 1', 'Chat 2', 'Chat support']
+  assert.deepEqual(names(first), expected)
+  const late = join('Second')
+  assert.deepEqual(names(late), expected)
+  await edit('a', 'Chat a')
+  first.deliver('awareness', server.agent('a', false).presence)
+  assert.equal(states.get(firstChat).user.name, 'Chat 1')
+  assert.deepEqual(names(first), expected)
+  const { presence } = server.agent('a', true)
+  for (const peer of [first, late]) peer.deliver('awareness', presence)
+  for (const peer of [first, late, join('Third')]) {
+    assert.deepEqual(names(peer), ['Architecture', 'Chat', 'Chat support'])
+  }
+})
+
 test('Two agents and a person share edits, undo, deletions and offline changes', { skip }, async t => {
   const { join, settle, peers, server, prepare, commit, id } = await drawing(t)
   const a = join('A'), b = join('B'), c = join('Desktop')

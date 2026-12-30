@@ -316,8 +316,6 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     const absent = missing(editor.graph, required)
     if (absent) return absent
     const selection = [...change.created, ...change.updated, ...change.deleted].map(x => x.id).slice(0, 256)
-    // OpenPencil drops agents with names longer than 40 UTF-16 units.
-    const name = (actorName?.trim() || actor).slice(0, 40).replace(/[\uD800-\uDBFF]$/, '')
     for (const [key, data] of added) editor.graph.images.set(key, data)
     editor.recordEdit({ label: actor, ownStep: true }, () => editor.restoreDocumentChange(change, 'after'))
     await Promise.resolve()
@@ -329,16 +327,42 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     if (update.length > maxUpdate || (size > MAX_COLLAB_MESSAGE_BYTES && (size = encode().length) > MAX_COLLAB_MESSAGE_BYTES)) {
       throw oversized()
     }
-    let client = agents.get(actor)
-    if (!client) {
-      client = new awareness.Awareness(new Y.Doc())
-      agents.set(actor, client)
+    let agent = agents.get(actor)
+    if (!agent) {
+      agent = { client: new awareness.Awareness(new Y.Doc()) }
+      agents.set(actor, agent)
     }
+    const name = actorName?.trim() || 'Agent'
+    agent.kind = ['Chat', 'Architecture'].find(kind => name === kind + ' ' + actor)
+    // OpenPencil drops agents with names longer than 40 UTF-16 units.
+    agent.name = name.slice(0, 40).replace(/[\uD800-\uDBFF]$/, '')
     const id = selection.find(id => editor.graph.getNode(id))
     const pageId = id && editor.graph.pageOf(id)
     const cursor = pageId ? { ...editor.graph.getAbsolutePosition(id), pageId } : undefined
-    client.setLocalState({ user: { name }, selection, cursor, treeFormat: TREE_FORMAT })
-    return { update, presence: awareness.encodeAwarenessUpdate(client, [client.clientID]) }
+    return { update, presence: publishAgent(agent, { selection, cursor, treeFormat: TREE_FORMAT }) }
+  }
+
+  // A second chat changes the first chat's label too. Publish those changes
+  // together and keep the same names in the room's snapshot for newcomers.
+  function publishAgent(agent, state) {
+    const changed = []
+    function publish(client, value) {
+      client.setLocalState(value)
+      awareness.applyAwarenessUpdate(people, awareness.encodeAwarenessUpdate(client, [client.clientID]), 'remote')
+      changed.push(client.clientID)
+    }
+    if (!state) publish(agent.client, null)
+    const groups = Map.groupBy(agents.values(), entry => entry.kind)
+    for (const [kind, group] of groups) {
+      for (const [i, entry] of group.entries()) {
+        const name = kind ? (group.length > 1 ? kind + ' ' + (i + 1) : kind) : entry.name
+        const previous = entry.client.getLocalState()
+        if (entry === agent || previous.user.name !== name) {
+          publish(entry.client, { ...(entry === agent ? state : previous), user: { name } })
+        }
+      }
+    }
+    return states(changed)
   }
 
   return {
@@ -374,13 +398,13 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       return reply
     },
     agent(actor, leave) {
-      const client = agents.get(actor)
-      if (!client) return {}
-      client.setLocalState(leave ? null : client.getLocalState())
-      const presence = awareness.encodeAwarenessUpdate(client, [client.clientID])
+      const agent = agents.get(actor)
+      if (!agent) return {}
+      if (leave) agents.delete(actor)
+      const presence = publishAgent(agent, leave ? null : agent.client.getLocalState())
       if (leave) {
-        client.doc.destroy()
-        agents.delete(actor)
+        people.meta.delete(agent.client.clientID)
+        agent.client.doc.destroy()
       }
       return { presence }
     },
@@ -407,7 +431,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
         const id = decoding.readVarUint(reader)
         const clock = decoding.readVarUint(reader)
         const state = JSON.parse(decoding.readVarString(reader))
-        if (decoding.hasContent(reader) || id === people.clientID || [...agents.values()].some(c => c.clientID === id) || id > 0xffffffff ||
+        if (decoding.hasContent(reader) || id === people.clientID || [...agents.values()].some(a => a.client.clientID === id) || id > 0xffffffff ||
             !Number.isSafeInteger(clock) || (state !== null && (typeof state !== 'object' || Array.isArray(state)))) return {}
         if (clients.has(member) ? clients.get(member) !== id : [...clients.values()].includes(id)) return {}
         if (state === null && !clients.has(member)) return {}
@@ -426,7 +450,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       people.meta.delete(id)
       return { gone }
     },
-    close() { for (const c of agents.values()) c.doc.destroy(); shadow.destroy(); live.close() },
+    close() { for (const { client } of agents.values()) client.doc.destroy(); shadow.destroy(); live.close() },
   }
 }
 

@@ -402,7 +402,9 @@ replace(panel, '    <VoiceCallControl v-if="collab.state.inRoom" :people="collab
 replace(panel, '    <CloudShareButton v-if="cloud" />\n    <CollabSharePopover v-else />', '    <LgtmRoomStatus />')
 const mobile = 'src/components/MobileHud/MobileHud.vue'
 replace(mobile, "import MobileShareButton from '@/components/MobileHud/MobileShareButton.vue'", statusImport)
-replace(mobile, '      <MobileShareButton />', '      <LgtmRoomStatus />')
+replace(mobile, 'flex items-start px-3 pt-3', 'flex items-start gap-1.5 px-3 pt-3')
+replace(mobile, 'pointer-events-auto flex items-center gap-1.5', 'pointer-events-auto flex min-w-0 items-start gap-1.5')
+replace(mobile, '      <MobileShareButton />', '      <LgtmRoomStatus mobile />')
 const homeSearch = ['src/components', 'home', 'search/HomeSearchActions.vue'].join('/')
 for (const compact of ['', 'compact ']) replace(homeSearch, `<HomeJoinRoom ${compact}:size="isTouch ? 'lg' : 'md'" />`, '')
 

@@ -167,20 +167,57 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await a.undo();
     await expect.poll(b.state).toMatchObject({ width: 320 });
     expect(shared.started.some(path => path.endsWith('/OpenDesignRoom'))).toBe(true);
-    const third = await context.newPage();
-    const revoked = await open(third);
+    for (const colorScheme of ['dark', 'light'] as const) {
+      const third = await context.newPage();
+      await third.addInitScript(theme => localStorage.setItem('open-pencil:theme', theme), colorScheme);
+      const revoked = await open(third);
+      paused = true;
+      Array.from(clients.values()).at(-1)!.drop();
+      await expect(revoked.status).toHaveText('Reconnecting…');
+      await revoked.change({ width: 369 });
+      await expect.poll(revoked.state).toMatchObject({ width: 369, dirty: true });
+      denied = true;
+      await expect(revoked.status).toHaveText('Drawing closed');
+      await expect(revoked.frame.getByText('Download copy')).toBeVisible();
+      expect(await revoked.frame.locator('body').evaluate(() =>
+        (window as any).openPencil.getStore().state.hostRestrictions.readOnly)).toBe(true);
+      // Use the real pending-copy controls. Vary the text independently of
+      // the network so even short-lived statuses get a layout check.
+      const pane = third.locator('iframe[title="OpenPencil"]');
+      await expect(revoked.frame.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      for (const width of [680, 400]) {
+        await pane.evaluate((el, w) => el.style.width = w + 'px', width);
+        await expect(revoked.frame.locator('[data-test-id="mobile-presence"]')).toBeVisible();
+        const failures = await revoked.status.evaluate(el => {
+          const copy = el.nextElementSibling!;
+          const text = el.lastChild!;
+          const original = text.nodeValue;
+          const names = ['Live', 'Joining…', 'Read-only', 'Reconnecting…', 'The file was replaced.',
+            'Drawing closed', 'Edits were refused.', 'File save failed.'];
+          const failed = names.filter(name => {
+            text.nodeValue = name;
+            if (el.textContent?.trim() !== name) return true;
+            return [el, copy].some(control => {
+              const box = control.getBoundingClientRect();
+              const style = getComputedStyle(control);
+              return style.backgroundColor === 'rgba(0, 0, 0, 0)' || style.backgroundColor === style.color ||
+                box.left < 0 || box.right > innerWidth || control.scrollWidth > control.clientWidth ||
+                document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== control;
+            });
+          });
+          text.nodeValue = original;
+          return failed;
+        });
+        expect(failures, colorScheme + ' at ' + width).toEqual([]);
+        if (process.env.LGTM_PRESENCE_DIR) await pane.screenshot({
+          path: process.env.LGTM_PRESENCE_DIR + '/copy-' + colorScheme + '-' + width + '.png',
+        });
+      }
+      await third.close();
+      denied = false;
+      paused = false;
+    }
     paused = true;
-    Array.from(clients.values()).at(-1)!.drop();
-    await expect(revoked.status).toHaveText('Reconnecting…');
-    await revoked.change({ width: 369 });
-    await expect.poll(revoked.state).toMatchObject({ width: 369, dirty: true });
-    denied = true;
-    await expect(revoked.status).toHaveText('Drawing closed');
-    await expect(revoked.frame.getByText('Download copy')).toBeVisible();
-    expect(await revoked.frame.locator('body').evaluate(() =>
-      (window as any).openPencil.getStore().state.hostRestrictions.readOnly)).toBe(true);
-    await third.close();
-    denied = false;
     // The room ends before the browser notices that its shared stream
     // vanished. The next StartStream reports a missing stream.
     shared.forgetFirst();
@@ -229,7 +266,7 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     const replacement = rooms.at(-1).id;
     await b.change({ width: 385 }, replacement);
     await expect.poll(() => a.state(replacement)).toMatchObject({ width: 385, dirty: false });
-    expect(fileReads).toBe(3);
+    expect(fileReads).toBe(4);
     // For a drawing above the size limit the editor takes the ordinary file route. Open the
     // recovered copy there and check the edit that never reached the runner.
     paused = true;
@@ -246,7 +283,7 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     await expect(b.status).toHaveText('Drawing closed');
     await expect(b.frame.getByText('Download copy')).toBeVisible();
     await expect.poll(() => b.state(replacement)).toMatchObject({ height: 191 });
-    await expect.poll(() => fileReads).toBe(5);
+    await expect.poll(() => fileReads).toBe(6);
     expect(await offline.frame.locator('body').evaluate(() => {
       const graph = (window as any).openPencil.getStore().graph;
       return graph.getChildren(graph.getPages()[0].id).find((n: any) => n.name === 'Subtotal')?.height;

@@ -656,7 +656,7 @@ func TestAgentPresenceLifetime(t *testing.T) {
 	d.mu.Lock()
 	actor := d.agents["Agent"]
 	d.refreshAgents(actor.expires.Add(-time.Second), "")
-	stayed := len(d.agents) == 1 && !bytes.Equal(actor.data, d.agents["Agent"].data)
+	stayed := len(d.agents) == 1 && d.agents["Agent"].renewed.After(actor.renewed)
 	d.refreshAgents(actor.expires, "")
 	expired := len(d.agents) == 0
 	d.mu.Unlock()

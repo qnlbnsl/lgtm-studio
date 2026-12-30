@@ -95,7 +95,14 @@ func liveDrawing(t *testing.T, source, check string) {
 	names := []string{}
 	for _, id := range []string{first, second} {
 		agent := f.log.wait(t, sprintSixWait, "the designer's name", id, func(a *web.Agent) bool { return a.GetName() != "" })
-		names = append(names, agent.Name)
+		if id == second {
+			if agent.Name != "Chat "+id {
+				t.Fatal("the stored chat name changed")
+			}
+			names = append(names, "Chat")
+		} else {
+			names = append(names, agent.Name)
+		}
 	}
 
 	server, _ := url.Parse(f.server.URL)

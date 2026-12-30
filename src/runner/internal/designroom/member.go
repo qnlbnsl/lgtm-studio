@@ -50,9 +50,6 @@ func (m *Manager) Join(ctx context.Context, opened *checkout.Checkout, req *link
 	if len(r.Presence) > 1 {
 		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: r.Presence}})
 	}
-	for _, a := range d.agents {
-		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: a.data}})
-	}
 	return p, nil
 }
 

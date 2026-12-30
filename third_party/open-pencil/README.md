@@ -101,6 +101,9 @@ An editor with pending changes keeps a separate copy available for download.
 
 Each agent appears once beside the layer it edited.
 It leaves when its session ends or one minute after its last edit.
+In both deployment modes, the drawing shows a generated chat name as Chat or Architecture without its identifier.
+When several active chats have the same kind, the drawing numbers them in order of their first edit.
+The stored agent names stay unchanged.
 
 An agent supplies the version it read in the current drawing.
 An accepted edit reaches the shared drawing immediately and reports `saved: false` while the checkout is behind.

@@ -70,7 +70,6 @@ type drawing struct {
 }
 
 type agentPresence struct {
-	data             []byte
 	renewed, expires time.Time
 }
 
@@ -420,7 +419,7 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 			d.agents = make(map[string]agentPresence)
 		}
 		now := time.Now()
-		d.agents[req.Actor] = agentPresence{r.Presence, now, now.Add(time.Minute)}
+		d.agents[req.Actor] = agentPresence{now, now.Add(time.Minute)}
 		d.presence(r.Presence)
 	}
 	return nil
@@ -525,7 +524,6 @@ func (d *drawing) refreshAgents(now time.Time, ended string) {
 		if leave {
 			delete(d.agents, actor)
 		} else {
-			p.data = r.Presence
 			p.renewed = now
 			d.agents[actor] = p
 		}
