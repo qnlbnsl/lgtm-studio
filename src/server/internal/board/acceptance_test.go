@@ -136,6 +136,11 @@ func TestImportIndependentInventory(t *testing.T) {
 			}
 		}
 		assert("[suite:go] Report failures", true)
+		named := acceptance.Checks("s", "[suite:go] Report failures", "")
+		named[0].Evidence = "[test run=run1] observed status and counts"
+		if problem, err := validateImportRecords(ctx, tx, "p1", "", named); err != nil || problem != "" {
+			t.Fatalf("The form of the brief was refused: %q %v", problem, err)
+		}
 		if _, err = tx.Exec(ctx, "UPDATE test_runs SET definition_differs=true WHERE id='run1'"); err != nil {
 			return err
 		}

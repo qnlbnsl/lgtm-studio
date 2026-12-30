@@ -221,7 +221,7 @@ SELECT t.sprint_id FROM tasks t JOIN review_series r ON r.id=t.series_id WHERE t
 	// the opening message. The reviewer can read all pages of the scope.
 	text := acceptance.Instructions(checks)
 	if len(text) > 8192 && index.Len() > 0 {
-		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as " + acceptance.Format + ", with a specific observed result in place of the placeholder.\n" + index.String()
+		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as " + acceptance.Format + ", with a specific observed result in place of the placeholder. " + acceptance.MethodGuide + "\n" + index.String()
 	}
 	return text, nil
 }
@@ -243,18 +243,6 @@ func CheckProductCapacity(ctx context.Context, q Querier, sprintID string) error
 	return nil
 }
 
-// CheckProductPass validates the evidence before a reviewer receives completion credit.
-func CheckProductPass(ctx context.Context, q Querier, sprintID, summary string) error {
-	checks, err := productAssignments(ctx, q, sprintID, nil)
-	if err != nil {
-		return err
-	}
-	if err := acceptance.Evidence(checks, summary); err != nil {
-		return invalid(evidenceRefusal(err))
-	}
-	return nil
-}
-
 // evidenceRefusal tells a reviewer how to complete the evidence of a pass at the next try.
 func evidenceRefusal(err error) string {
 	problem := err.Error()
@@ -271,14 +259,14 @@ func evidenceRefusal(err error) string {
 func displayProductReview(ctx context.Context, q querier, sprint *webv1.Sprint) error {
 	var state, round, verdict int
 	var digest []byte
-	var summary, reviewer string
+	var summary, reviewer, saved string
 	err := q.QueryRow(ctx, `
 SELECT s.state, r.number, r.candidate_sha256, coalesce(t.verdict,0),
-       coalesce(t.summary,''), coalesce(t.completed_by_agent_id,'')
+       coalesce(t.summary,''), coalesce(t.completed_by_agent_id,''), coalesce(t.acceptance_result,'')
 FROM review_series s JOIN review_rounds r ON r.series_id=s.id
 LEFT JOIN tasks t ON t.series_id=s.id AND t.round=r.number AND t.state='done'
 WHERE s.sprint_id=$1 AND s.kind=2
-ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&state, &round, &digest, &verdict, &summary, &reviewer)
+ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&state, &round, &digest, &verdict, &summary, &reviewer, &saved)
 	checks := sprint.Acceptance
 	if errors.Is(err, pgx.ErrNoRows) {
 		if sprint.PhaseId == "done" {
@@ -301,6 +289,7 @@ ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&stat
 		return err
 	}
 	candidate := fmt.Sprintf("%x", digest)
+	_, saved = splitReview(saved)
 	current, err := ProductCandidate(ctx, q, sprint.Id)
 	if err != nil {
 		return err
@@ -312,12 +301,14 @@ ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&stat
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED):
 		status, reason = "legacy", "The owner ended the review without a passing verdict."
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && acceptance.Evidence(checks, summary) == nil:
+		acceptance.Restore(checks, saved)
 		acceptance.Set(checks, "verified", reviewer, candidate)
 		return nil
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK) || state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL):
 		status, reason = "blocked", "Product review is waiting for a decision."
 	case verdict == 2:
 		status, reason = "repairing", cut(summary, 2048)
+		acceptance.Restore(checks, saved)
 	}
 	acceptance.Set(checks, status, reviewer, candidate)
 	for _, c := range checks {

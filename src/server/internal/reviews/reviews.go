@@ -962,6 +962,8 @@ type Finish struct {
 	round    int
 	join     bool
 	findings []*linkv1.Finding
+	// checks are the checks of a product review with what backs the verdict.
+	checks []*webv1.AcceptanceCheck
 }
 
 // CheckFinish checks the findings of a finish_task before the Board finishes the task. It returns
@@ -1062,7 +1064,9 @@ SELECT EXISTS (SELECT 1 FROM tasks WHERE sprint_id=$1 AND kind<>3 AND completed_
 			if !bytes.Equal(atStart, current) {
 				return nil, invalid("The candidate changed after this review started. Request changes and review the current candidate in a new round.")
 			}
-			if err := board.CheckProductPass(ctx, tx, sprintID, req.GetSummary()); err != nil {
+		}
+		if s.Kind == kindProduct {
+			if finish.checks, err = board.RecordProductEvidence(ctx, tx, caller, sprintID, req); err != nil {
 				return nil, err
 			}
 		}
@@ -1183,6 +1187,11 @@ func (f *Finish) Save(ctx context.Context, tx *store.Tx) error {
 	}
 	if f.join {
 		if err := board.JoinRound(ctx, tx, f.taskID, f.series.ID, f.round); err != nil {
+			return err
+		}
+	}
+	if len(f.checks) > 0 {
+		if err := board.SaveProductEvidence(ctx, tx, f.taskID, f.checks); err != nil {
 			return err
 		}
 	}

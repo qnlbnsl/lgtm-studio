@@ -3619,6 +3619,7 @@ In Personal and Connect, the project Command Center shows an Acceptance section.
 The board links to the checks on each sprint and task.
 An import deliverable keeps its checks even when it has no child tasks.
 Expand a check to see the expected outcome, reviewer, submission and evidence.
+Studio also records what backs each verdict, as [the evidence of a review check](#evidence-of-a-review-check-on-30-december-2026) describes.
 The team list shows a short assignment label on a single line.
 
 During Define, the lead writes each check on its own line starting with a dash and a space.
@@ -3635,6 +3636,39 @@ Studio compares these targets with its stored records.
 A diagnostic assignment can report a test failure if the suite actually ran.
 The reviewer still checks the quality of the result and the agreed exclusions.
 Older records without evidence and workflows with review disabled do not earn a verified result.
+
+## Evidence of a review check on 30 December 2026
+
+This works in the same way in Personal and Connect.
+Studio saves what backs a verdict on each check at the moment that the reviewer gives it.
+The record holds the reviewer's machine, harness and model, the commit, and the method.
+The method is a reading, a test run, a browser preview or a picture.
+A later start of the reviewer on another machine or model does not change the record.
+
+A reviewer names a test run or another method in front of the evidence, for example `[test run=<run identifier> result=passed]` or `[preview]`.
+Evidence without such a statement counts as a reading.
+Studio adds the run and its recorded result when the run belongs to the reviewed work.
+The run that admitted a task belongs to it, also when another project of the repository made that run.
+`[test result=passed]` without a run stands for the run that admitted the task, when that run passed and the text names no other run.
+In every other case without a known run, the check has only the reviewer's own report.
+A check that names a suite takes the same form, and it shows the result of that suite.
+The name of a method is no evidence, so an observation of at least 8 bytes must follow it.
+A test run that Studio knows can stand alone.
+A statement that gives the run or the result twice counts as plain text.
+Studio marks a check of an import when it saw every assigned preview of that check on the same submission.
+
+Studio refuses a statement that contradicts its records.
+It refuses another result than the recorded one, a run of another commit than the submission of a task, and a run without the named suite.
+The commit in the reviewer's own checkout does not change what was submitted.
+The reviewer of a task or a product review can correct the statement in the same turn.
+The reviewer of an import gives a corrected verdict on the same submission, and the work of the team stays as it is.
+The brief of that next review always has room for the whole inventory and the whole submission.
+The last result and the division of work are shortened first.
+A detail that is missing or that Studio does not know causes no refusal when an observation follows.
+Only the reviewer's own report then supports the check.
+
+A request for changes has a reviewer environment without a method, because one summary covers all its checks.
+A preview outside an import is always the reviewer's own report, because Studio keeps no record of what a reviewer opened there.
 
 ## Studio chat and Super chat on 17 December 2026
 

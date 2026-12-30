@@ -245,7 +245,9 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 	return nil
 }
 
-func executionBrief(ctx context.Context, q querier, id string) (string, error) {
+// executionBrief is the history of a deliverable. The history of a review leaves out the results of
+// the reviewed submission, so that each review of one submission has the same history. Zero keeps all.
+func executionBrief(ctx context.Context, q querier, id string, submission int) (string, error) {
 	var text strings.Builder
 	for _, entry := range []struct{ phase, label string }{
 		{"inventory", "Original inventory"},
@@ -254,6 +256,9 @@ func executionBrief(ctx context.Context, q querier, id string) (string, error) {
 		{"verify", "Previous review"},
 	} {
 		value, err := importStageOutput(ctx, q, id, entry.phase)
+		if entry.phase == "verify" && submission > 0 {
+			err = q.QueryRow(ctx, `SELECT coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify' AND NOT by_owner AND number<$2 ORDER BY number DESC LIMIT 1),'')`, id, submission).Scan(&value)
+		}
 		if err != nil {
 			return "", err
 		}

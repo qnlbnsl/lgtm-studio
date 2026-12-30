@@ -178,6 +178,16 @@ func TestSQLiteProductReviewRequiresEveryCurrentStatement(t *testing.T) {
 		}
 		return result, finish.Save(ctx, tx)
 	})
+	saved := must(f, "read the evidence of the review", func(ctx context.Context, tx *store.Tx) (string, error) {
+		var saved string
+		err := tx.QueryRow(ctx, "SELECT acceptance_result FROM tasks WHERE id=$1", task).Scan(&saved)
+		return saved, err
+	})
+	for _, part := range []string{first, second, `"method":"reading"`, `"machine_id":"m1"`, `"harness":"`} {
+		if !strings.Contains(saved, part) {
+			t.Fatalf("The review lacks %s in %s", part, saved)
+		}
+	}
 	if int32(f.close(round.SeriesId, round.Round).GetState()) != stateClean {
 		t.Fatal("The product review remained open despite both results.")
 	}
