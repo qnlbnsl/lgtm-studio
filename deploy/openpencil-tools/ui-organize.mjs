@@ -5,11 +5,12 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { snapshots, previousSnapshots } from './ui-spec.mjs';
 import { catalog } from './ui-catalog.mjs';
 import { setCanvasKitLocator } from '@open-pencil/core/canvaskit';
 import { fontManager } from '@open-pencil/core/text';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
-import { placeImport } from './ui-layout.mjs';
+import { originalPlacement, placeImport, rememberPlacement } from './ui-layout.mjs';
 
 fontManager.setOnlineFontProviders({});
 process.env.OPENPENCIL_FONT_DIRS = '';
@@ -115,8 +116,12 @@ export async function migrate(graph,inventory,dir) {
   const jobs=planScreens(nodes.filter(n=>n.type==='FRAME'),inventory.assets.mockups.screens);
   const original=links(graph);
   if (!jobs.length || original.some(l=>l.destinationMissing)) throw Error('The source has no screens or contains unresolved links');
+  const positions=new Map(nodes.filter(n=>n.type==='FRAME' || n.type==='COMPONENT')
+    .map(n=>[n.id,originalPlacement(graph,n)]));
+  const guards=new Map([...positions.keys()].map(id=>[id,snapshots(graph,graph.getNode(id))]));
   components(graph,page,nodes.filter(n=>n.type!=='FRAME'));
   for (const {node,job} of jobs) placeImport(graph,node,job);
+  for (const [id,before] of positions) rememberPlacement(graph,graph.getNode(id),before);
   if (examples.childIds.length===0) graph.deleteNode(examples.id);
   const areas=areasOf(graph);
   const report={screens:areas.reduce((n,a)=>n+a.roots.length,0),states:jobs.length,
@@ -138,6 +143,13 @@ export async function migrate(graph,inventory,dir) {
     }
   }
   for (const n of nodes) if (reopened.getNode(n.id)?.type!==n.type) throw Error('Missing original layer '+n.id);
+  const lost=[];
+  for (const [id,proof] of guards) {
+    const restored=previousSnapshots(reopened,reopened.getNode(id));
+    if (!restored || proof.some((value,index)=>restored[index]!==value)) lost.push(id);
+  }
+  if (lost.length) throw Error('Could not preserve '+lost.length+' edit guards, including '+lost.slice(0,5).join(', '));
+  report.guards=guards.size;
   await mkdir(dir);
   await save(dir,'all.fig',data);
   await save(dir,'inventory.json',JSON.stringify({...report,areas:areasOf(reopened)},null,2)+'\n');

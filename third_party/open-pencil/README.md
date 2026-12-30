@@ -105,5 +105,9 @@ The exports are independent copies. Save edits to the registered source in Studi
 For the original Studio import with two pages and fingerprinted layer names, replace `--grouped` with the matching `.lgtm/studio.json` path.
 The organizer matches each sample page and state exactly once.
 It stops on missing or ambiguous samples.
+The organizer remembers the original position and name of each imported layer.
+After reopening it recomputes all the original edit checks from the actual artwork.
+It stops before writing any files if an earlier check cannot be reproduced.
+On the first import, this adds two passes over all the layers. Allow several minutes for the full export.
 It also writes a complete grouped `all.fig` and an `inventory.json` report after checking the links on reopen.
 It leaves the input file, registration and recorded checks untouched.

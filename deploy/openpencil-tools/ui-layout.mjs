@@ -1,5 +1,6 @@
 // Studio's identity belongs to the layer, independent of the visible name.
 // The fig writer retains plugin data on sections and layers, but not on pages.
+export class LayoutProblem extends Error {}
 const pluginId = 'lgtm-studio';
 const gap = 64;
 const padding = 80;
@@ -7,6 +8,59 @@ const rowWidth = 4096;
 const read = (node,key) => node?.pluginData?.find(p => p.pluginId===pluginId && p.key===key)?.value;
 const mark = (key,value) => ({pluginId,key,value});
 export const importKey = node => read(node,'item');
+
+// Preserve only the fields deliberately moved by the organizer. Never take a
+// saved hash from a file. Rehash the real artwork, including its current links,
+// with these fields restored only while the new placement still matches.
+const placement = ({id,name,parentId,x,y}) => [id,name,parentId,x,y];
+// The 0.19 writer may materialize an implicit text direction or instance
+// name. Track which were implicit before the move. A change of content,
+// direction or instance name must still invalidate the previous proof.
+export function originalPlacement(graph,node) {
+  const auto=[], inherited=[];
+  function visit(n) {
+    if (n.type==='INSTANCE') {
+      if (!n.instanceOverrides?.self?.has('name')) inherited.push(n.id);
+      return;
+    }
+    if (n.type==='TEXT' && !n.pluginData.some(p=>p.pluginId==='open-pencil' && p.key==='textDirection')) auto.push(n.id);
+    graph.getChildren(n.id).forEach(visit);
+  }
+  visit(node);
+  return {before:placement(node),auto,inherited};
+}
+export function rememberPlacement(graph,node,{before,auto,inherited}) {
+  const record = JSON.stringify([before,placement(node),auto,inherited]);
+  graph.updateNode(node.id,{pluginData:[...node.pluginData,mark('organized',record)]});
+}
+
+export function beforeOrganization(node) {
+  const data = read(node,'organized');
+  if (!data || data.length>1024*1024) return;
+  let pair;
+  try { pair=JSON.parse(data); } catch { return; }
+  if (!Array.isArray(pair) || !Array.isArray(pair[0]) || !Array.isArray(pair[1]) ||
+      !Array.isArray(pair[2]) || !Array.isArray(pair[3])) return;
+  // Fig serializes transforms as float32. Compare the expected coordinates
+  // at that precision without rounding away a subsequent owner change.
+  const [placedID,placedName,placedParent,left,top]=pair[1];
+  if (placedID!==node.id || placedName!==node.name || placedParent!==node.parentId ||
+      Math.fround(left)!==node.x || Math.fround(top)!==node.y) return;
+  const [id,name,parentId,x,y]=pair[0];
+  if (id!==node.id || typeof name!=='string' || typeof parentId!=='string' ||
+      !Number.isFinite(x) || !Number.isFinite(y) || !name.endsWith(' ['+importKey(node)+']')) return;
+  const pluginData=node.pluginData.filter(p=>p.pluginId!==pluginId || !['item','organized'].includes(p.key));
+  const restored={...node,name,parentId,x,y,pluginData};
+  // The fig reader derives variant properties from every name containing
+  // '='. That includes the old query string on each imported frame.
+  if (node.type==='FRAME' && name.includes('=') && !Object.keys(node.componentPropertyValues ?? {}).length) {
+    restored.componentPropertyValues=Object.fromEntries(name.split(',').filter(part=>part.includes('=')).map(part=>{
+      const equal=part.indexOf('=');
+      return [part.slice(0,equal).trim(),part.slice(equal+1).trim()];
+    }));
+  }
+  return {root:restored,auto:new Set(pair[2]),inherited:new Set(pair[3])};
+}
 
 // An older drawing recorded only the first twelve digits of its key. The
 // organizer moves that exact suffix into plugin data when naming the layer.
@@ -71,6 +125,16 @@ function claimSection(graph,section,group) {
   return section;
 }
 
+// Copying a section in OpenPencil also copies its import tags. Only the
+// original section keeps the node ID recorded when it was placed.
+function originalSection(matches,name) {
+  if (matches.length<2) return matches[0];
+  const original = matches.filter(n=>read(n,'sectionId')===n.id);
+  if (original.length===1) return original[0];
+  throw new LayoutProblem('More than one imported section is named "' + name.slice(0,100) +
+    '". Move the copied layers to an untagged section before adding a state.');
+}
+
 function sectionFor(graph,node,job) {
   const label = words(job.Area,'Screens');
   const area = label==='Components' ? 'Screens' : label;
@@ -78,22 +142,22 @@ function sectionFor(graph,node,job) {
   const group = job.GroupKey || JSON.stringify([area,name]);
   const candidates = graph.getPages().flatMap(p=>graph.getChildren(p.id)).filter(n=>n.type==='SECTION');
   const sections = candidates.filter(n=>read(n,'group')===group);
-  if (sections.length>1) throw Error('Multiple sections identify the same screen.');
-  if (sections.length) return sections[0];
+  if (sections.length) return originalSection(sections,name);
   // An offline migration knows the inventory screen ID but lacks the live
   // product scope. Claim its section once, then require the scoped key.
   if (job.ScreenID && job.GroupKey) {
     const legacy = candidates.filter(n=>read(n,'group')===job.ScreenID &&
       graph.getChildren(n.id).some(state=>/^[a-f0-9]{12}$/.test(importKey(state))));
-    if (legacy.length>1) throw Error('Multiple sections identify the same imported screen.');
-    if (legacy.length) return claimSection(graph,legacy[0],group);
+    if (legacy.length) return claimSection(graph,originalSection(legacy,name),group);
   }
   const page = pageFor(graph,node,area);
   const y = below(graph.getChildren(page.id).filter(n=>n.id!==node.id));
-  return graph.createNode('SECTION',page.id,{
+  const section = graph.createNode('SECTION',page.id,{
     name,x:0,y,width:node.width+2*padding,height:node.height+2*padding,
     pluginData:[mark('group',group),mark('area',area),mark('origin',String(y))],
   });
+  graph.updateNode(section.id,{pluginData:[...section.pluginData,mark('sectionId',section.id)]});
+  return section;
 }
 
 // Grow to fit new states without changing the coordinates of any existing
@@ -117,7 +181,7 @@ function fitSection(graph,section,node) {
 // Place a newly drawn or explicitly migrated root once. The caller of a
 // recapture records whether the layer was placed because replaceTree replaces
 // the root's properties along with its descendants.
-export function placeImport(graph,node,job,{retained=false}={}) {
+export function placeImport(graph,node,job,{retained=false,previous}={}) {
   if (importKey(node)) return node;
   const component = job.Kind==='component';
   const area = component ? 'Components' : words(job.Area,'Screens');
@@ -134,7 +198,9 @@ export function placeImport(graph,node,job,{retained=false}={}) {
     pluginData:[...(node.pluginData ?? []),mark('item',job.Key),...(component ? [mark('area',area)] : [])],
   };
   if (node.parentId!==parent.id) graph.reparentNode(node.id,parent.id);
-  if (!retained || peers.some(peer=>overlaps(peer,node))) {
+  // A note that already covered the frame belongs at that position. Move a
+  // recaptured frame only if it grew into a previously separate neighbor.
+  if (!retained || (previous && peers.some(peer=>overlaps(peer,node) && !overlaps(peer,previous)))) {
     Object.assign(changes,component ? componentPosition(peers,node.width) : {x:Math.max(padding,right(peers)),y:padding});
   }
   graph.updateNode(node.id,changes);

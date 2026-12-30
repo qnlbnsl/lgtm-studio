@@ -12,6 +12,15 @@ Each screen gets a named section, with its states side by side.
 The [server](../../src/server/internal/mockups/ui_names.go) uses the agreed screen title when available.
 The inventory identity stays on the layer, so the owner can rename a section without losing its states.
 New components wrap into rows on a separate page.
+Copying an imported section leaves the original section responsible for new states.
+Overlapping notes stay in place when a capture still fits.
+
+The organizer checks an existing Studio import against the edit records that protect a person's changes.
+It records where each original layer was and which instance names and text directions were implicit.
+On reopening, it reconstructs the original arrangement for the comparison and checks the actual layer contents.
+A mismatch stops the export.
+The next capture can recognize a moved drawing while preserving any subsequent edits.
+For this import, all three supported snapshot formats matched for each of the 435 states and 591 components.
 
 The registered [drawing](../../design/import-interface.fig) now has ten area pages and a components page.
 The [organizer](../../third_party/open-pencil/README.md#opening-a-smaller-copy-of-an-import) exports ten smaller drawings, a file of components and a searchable index that works offline.
@@ -42,7 +51,12 @@ Each timing is a single observation. These measurements exclude browser renderin
 The editable source in Studio remains the complete drawing in all deployment modes.
 The small drawings are independent exports.
 Saving one does not update the registered drawing or another area.
-Opening an area from Studio, managing shared edits across files, and measuring the time to an editable canvas in a browser remain open.
+In a Chromium trial on a busy machine the complete drawing took 65 seconds to show the Components canvas.
+Switching to Settings took another 41 seconds.
+The separate Settings file opened on the requested area in 49 seconds.
+These are single observations on the first grouped export, including rendering.
+Chromium reported three unavailable or substituted font faces on Settings.
+Opening an area directly from Studio and managing shared edits across files remain open.
 The organizer preserves similar masters so that existing instances and overrides stay intact.
 The lead now checks the layout before review. Studio does not enforce a separate review gate.
 

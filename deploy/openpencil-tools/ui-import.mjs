@@ -12,7 +12,7 @@ import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
 import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
-import { importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
+import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -313,6 +313,7 @@ async function edit(graph,job,begin) {
     }
     const old = graph.getNode(id);
     const placed = importKey(old) && matchesImport(old,job.Key);
+    const previous = placed && {x:old.x,y:old.y,width:old.width,height:old.height};
     if (old) {
       graph.updateNode(fresh.id,{x:old.x,y:old.y});
       const onPage = new Set(instances(graph,old,job.Masters).map(p=>p.node_id));
@@ -357,7 +358,11 @@ async function edit(graph,job,begin) {
       }
     }
     else id = fresh.id;
-    placeImport(graph,graph.getNode(id),job,{retained:placed});
+    try { placeImport(graph,graph.getNode(id),job,{retained:placed,previous}); }
+    catch (error) {
+      if (error instanceof LayoutProblem) throw new TreeProblem(error.message);
+      throw error;
+    }
   }
   return { id,recreated,missingDestinations };
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
-import { importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
+import { beforeOrganization, importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
 
 const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
 
@@ -235,7 +235,23 @@ export function snapshot(graph, root) {
 // Every value that proves that nobody edited the drawing. Screens saved before
 // 2026-12-28 kept the note about the default direction in theirs.
 export function snapshots(graph, root) {
-  return [snapshot(graph,root),layerHash(graph,root,false,true,'noted'),layerHash(graph,root,false,true,'legacy')];
+  const current = snapshotVariants(graph,root);
+  const old = beforeOrganization(root);
+  return old ? [...current,...snapshotVariants(graph,old.root,old)] : current;
+}
+
+// The offline organizer must prove that every previous snapshot can still
+// be recognized after saving and reparsing the grouped file.
+export function previousSnapshots(graph,node) {
+  const old=beforeOrganization(node);
+  return old && snapshotVariants(graph,old.root,old);
+}
+
+function snapshotVariants(graph,node,placement) {
+  // Only instance overrides vary across guard encodings. Serialize large text
+  // and vector properties once, and release the cache after each root.
+  const shared=new Map();
+  return ['','noted','legacy'].map(mode=>layerHash(graph,node,false,true,mode,placement,shared));
 }
 
 // The old fig reader also recorded each assigned text property as a layer
@@ -279,17 +295,28 @@ function omitNewDefaults(props) {
 
 // The persistent edit guard must keep its original encoding. Only the
 // short-lived proof hashes binary fields directly, framed by type and size.
-function layerHash(graph,root,proof,deep=true,legacy='') {
+function layerHash(graph,root,proof,deep=true,legacy='',organized,shared) {
   const hash = createHash('sha256');
   let fields = 0;
   function visit(node) {
+    if (shared?.has(node.id)) {
+      hash.update(shared.get(node.id));
+      graph.getChildren(node.id).forEach(visit);
+      return;
+    }
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
     if (!proof) omitNewDefaults(props);
+    if (organized?.auto.has(node.id)) {
+      props.pluginData=props.pluginData.filter(p=>p.pluginId!=='open-pencil' || p.key!=='textDirection' || p.value!=='AUTO');
+    }
     // A reopened instance expands the current master. Only its own
     // properties, overrides and prototype actions belong to this screen.
     if (node.type === 'INSTANCE') {
       delete props.childIds;
+      // OpenPencil copies Studio's markers from a grouped component onto
+      // its instances. The markers describe the master, never the instance.
+      if (organized) props.pluginData=props.pluginData.filter(p=>p.pluginId!=='lgtm-studio' || !['item','organized'].includes(p.key));
       // OpenPencil notes the default direction of a placed component, and drops
       // the note when the component is drawn again.
       if (!proof && legacy!=='noted') props.pluginData = props.pluginData?.filter(n => n.pluginId!=='open-pencil' || n.key!=='layoutDirection' || n.value!=='AUTO');
@@ -300,10 +327,17 @@ function layerHash(graph,root,proof,deep=true,legacy='') {
         const entries = [...state.layers].filter(([,fields])=>fields.size);
         const descendants = legacy ? legacyLayers(graph,node,entries) : entries;
         descendants.sort(([a],[b])=>a.localeCompare(b));
-        props.instanceOverrides = { self:state.self, descendants };
+        let self=state.self;
+        // Renaming the master makes a previously inherited name explicit.
+        // Keep every owner override, including any different instance name.
+        if (organized?.inherited.has(node.id) && self?.get('name')===node.name) {
+          self=new Map(self);
+          self.delete('name');
+        }
+        props.instanceOverrides = { self, descendants };
       }
     }
-    hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+    const encoded=JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
       if (proof && ArrayBuffer.isView(value)) {
         const bytes = new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
         return {binaryField:++fields,type:value.constructor.name,digest:createHash('sha256').update(bytes).digest('hex')};
@@ -311,7 +345,9 @@ function layerHash(graph,root,proof,deep=true,legacy='') {
       if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
-    }));
+    });
+    hash.update(encoded);
+    if (node.type!=='INSTANCE') shared?.set(node.id,encoded);
     if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);

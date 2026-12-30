@@ -600,3 +600,35 @@ test('A gradient on the component itself keeps its name and requires a complete 
   assert.throws(()=>placed({gradients:[{...paint,points:[]}]}),/gradient that cannot be drawn/);
   assert.throws(()=>placed({boxes:[{...frame,gradients:[{...paint,stops:[]}]}]}),/gradient that cannot be drawn/);
 });
+
+test('Grouping keeps all three edit guards through inherited tags and implicit text direction',async()=>{
+  const {originalPlacement,rememberPlacement}=await import('./ui-layout.mjs');
+  const root={id:'screen',type:'FRAME',name:'Screen · busy [abcdef123457]',parentId:'page',x:0,y:0,pluginData:[]};
+  const text={id:'text',type:'TEXT',text:'Original',pluginData:[]};
+  const note={pluginId:'open-pencil',key:'layoutDirection',value:'AUTO'};
+  const instance={id:'copy',type:'INSTANCE',name:'Card',pluginData:[note],
+    instanceOverrides:{self:new Map(),layers:new Map()}};
+  const graph={
+    getChildren:id=>id===root.id ? [text,instance] : [],
+    updateNode:(id,props)=>{assert.equal(id,root.id); Object.assign(root,props);},
+  };
+  const old=snapshots(graph,root);
+  const placement=originalPlacement(graph,root);
+  Object.assign(root,{name:'Busy',parentId:'section',x:80,y:80,
+    pluginData:[{pluginId:'lgtm-studio',key:'item',value:'abcdef123457'}]});
+  rememberPlacement(graph,root,placement);
+  text.pluginData=[{pluginId:'open-pencil',key:'textDirection',value:'AUTO'}];
+  instance.pluginData.push({pluginId:'lgtm-studio',key:'item',value:'123456abcdef'},
+    {pluginId:'lgtm-studio',key:'organized',value:'from master'});
+  instance.instanceOverrides.self.set('name','Card');
+  assert.deepEqual(snapshots(graph,root).slice(3),old);
+  const edited=()=>assert.ok(!snapshots(graph,root).some(value=>old.includes(value)));
+  text.pluginData[0].value='RTL';
+  edited();
+  text.pluginData[0].value='AUTO';
+  text.text='Changed';
+  edited();
+  text.text='Original';
+  instance.instanceOverrides.self.set('name','Owner title');
+  edited();
+});

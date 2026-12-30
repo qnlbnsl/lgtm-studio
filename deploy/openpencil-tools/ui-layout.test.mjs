@@ -147,3 +147,28 @@ test('Redrawing the only migrated state preserves the group for later states',()
   assert.equal(parent(draw({...scoped,Key:'new',State:'Returned'})),section);
   assert.notEqual(parent(draw({...scoped,GroupKey:'elsewhere.orders',Key:'other'})),section);
 });
+
+test('A copied section never steals new states from the original',()=>{
+  const {graph,draw,parent} = drawing();
+  const original = parent(draw(screen));
+  const page = parent(original);
+  const copy = graph.createNode('SECTION',page.id,{name:original.name,pluginData:structuredClone(original.pluginData)});
+  page.childIds.reverse();
+  assert.equal(parent(draw({...screen,Key:'next'})),original);
+  graph.updateNode(original.id,{pluginData:copy.pluginData.filter(p=>p.key!=='sectionId')});
+  assert.throws(()=>draw({...screen,Key:'last'}),/Orders/);
+});
+
+test('An overlapping note stays over a recaptured frame unless it grows into another state',()=>{
+  const {graph,draw,parent} = drawing();
+  const state=draw(screen);
+  const previous={...state};
+  graph.createNode('TEXT',parent(state).id,{x:state.x+10,y:state.y+10,width:30,height:15});
+  const next=draw({...screen,Key:'second'});
+  graph.updateNode(state.id,{pluginData:[]});
+  placeImport(graph,state,screen,{retained:true,previous});
+  assert.deepEqual([state.x,state.y],[previous.x,previous.y]);
+  graph.updateNode(state.id,{pluginData:[],width:next.x+100});
+  placeImport(graph,state,screen,{retained:true,previous});
+  assert.ok(state.x>=next.x+next.width);
+});

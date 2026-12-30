@@ -63,11 +63,11 @@ RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
     && bun ./lgtm-shared-document.mjs
 COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
-RUN mkdir /tmp/editor-tools-runtime \
+RUN --network=none mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
     && cd /tmp/editor-tools-runtime \
-    && bun install --frozen-lockfile --ignore-scripts --production \
+    && bun install --backend=copyfile --frozen-lockfile --ignore-scripts --production \
        --filter @open-pencil/cli --filter @open-pencil/mcp \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
     && bun packages/mcp/editor.mjs --verify \
