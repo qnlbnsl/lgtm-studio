@@ -176,6 +176,29 @@ function fixture(display: Display) {
         // A watch that the server ends, as it ends one whose caller fell behind.
         if (ended.signal.aborted && !context.signal.aborted) throw new ConnectError('The watch fell behind.', Code.Aborted);
       },
+      findPreviews: (request, context) => {
+        record('findPreviews', context, { projectId: request.projectId, repositoryId: request.repositoryId });
+        if (previews.get(placeOf(request))?.length) return {};
+        const saved = request.projectId ? previews.get('r:' + repository.id) : undefined;
+        if (saved?.length) return { candidates: saved.map(({ name, command, port, runnerId, useRunningSite }) =>
+          ({ name, command, port, runnerId: useRunningSite ? runnerId : machine.id, useRunningSite })) };
+        return { candidates: [
+          { name: 'Website', command: 'pnpm dev', port: 5173, runnerId: machine.id, scriptDigest: 'a'.repeat(64) },
+          { name: 'Docs', command: 'pnpm --filter docs dev', port: 4321, runnerId: machine.id, scriptDigest: 'b'.repeat(64) },
+        ] };
+      },
+      startFoundPreviews: (request, context) => {
+        const key = record('startFoundPreviews', context, { projectId: request.projectId, repositoryId: request.repositoryId, candidates: request.candidates });
+        const place = placeOf(request);
+        if (key && startReceipts.has(key)) return {};
+        if (key) startReceipts.add(key);
+        if (previews.get(place)?.length) return {};
+        previews.set(place, request.candidates.map(({ name, command, port, runnerId, useRunningSite }, i) => preview(place, {
+          id: `pv-${place}-found-${i}`, name, command, port, runnerId, useRunningSite, state: i ? PreviewState.STOPPED : PreviewState.STARTING,
+        })));
+        changed();
+        return {};
+      },
       savePreview: (request, context) => {
         record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, useRunningSite: request.useRunningSite, port: request.port, runnerId: request.runnerId });
         const place = placeOf(request);
@@ -316,6 +339,29 @@ designTest('the website Design view shows Previews and Architecture when the ser
   await page.reload();
   await expect(page.getByText(/not connected/i).first()).toBeVisible();
   await expect(page.locator('.bw-pick')).toHaveCount(0);
+});
+
+designTest('the preview fixture offers commands without saving and starts only the first through the existing watch', async ({ page, site }) => {
+  site.server.previews.clear();
+  await page.goto(`${site.origin}/#${root}/design/previews`);
+  await expect.poll(() => site.server.callsOf('watchPreviews').length).toBeGreaterThan(0);
+  const origin = await page.evaluate(() => localStorage.getItem('lgtm:server'));
+  const service = `${origin}/${PreviewService.typeName}`;
+  const data = { projectId: project.id };
+  const headers = { 'Connect-Protocol-Version': '1' };
+  const offer = await page.request.post(`${service}/FindPreviews`, { data, headers });
+  expect(offer.ok()).toBe(true);
+  const { candidates } = await offer.json();
+  expect(candidates).toMatchObject([{ command: 'pnpm dev' }, { command: 'pnpm --filter docs dev' }]);
+  expect(site.server.previews.size).toBe(0);
+  const start = await page.request.post(`${service}/StartFoundPreviews`, {
+    data: { ...data, candidates }, headers: { ...headers, 'Lgtm-Request-Key': 'c'.repeat(32) },
+  });
+  expect(start.ok()).toBe(true);
+  const list = site.server.previews.get('p:' + project.id)!;
+  expect(list.map(item => item.state)).toEqual([PreviewState.STARTING, PreviewState.STOPPED]);
+  site.server.setPreview(list[0]!.id, { state: PreviewState.RUNNING });
+  await expect(page.frameLocator('iframe.bw-frame').getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
 });
 
 designTest('a site that is already running saves without a launch command', async ({ page, site }) => {

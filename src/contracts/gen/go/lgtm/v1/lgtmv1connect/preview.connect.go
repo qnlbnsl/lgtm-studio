@@ -36,6 +36,12 @@ const (
 	// PreviewServiceWatchPreviewsProcedure is the fully-qualified name of the PreviewService's
 	// WatchPreviews RPC.
 	PreviewServiceWatchPreviewsProcedure = "/lgtm.v1.PreviewService/WatchPreviews"
+	// PreviewServiceFindPreviewsProcedure is the fully-qualified name of the PreviewService's
+	// FindPreviews RPC.
+	PreviewServiceFindPreviewsProcedure = "/lgtm.v1.PreviewService/FindPreviews"
+	// PreviewServiceStartFoundPreviewsProcedure is the fully-qualified name of the PreviewService's
+	// StartFoundPreviews RPC.
+	PreviewServiceStartFoundPreviewsProcedure = "/lgtm.v1.PreviewService/StartFoundPreviews"
 	// PreviewServiceStartPreviewProcedure is the fully-qualified name of the PreviewService's
 	// StartPreview RPC.
 	PreviewServiceStartPreviewProcedure = "/lgtm.v1.PreviewService/StartPreview"
@@ -60,6 +66,10 @@ const (
 type PreviewServiceClient interface {
 	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest]) (*connect.ServerStreamForClient[v1.WatchPreviewsResponse], error)
+	// Offers definitions for an empty place without saving them or running code.
+	FindPreviews(context.Context, *connect.Request[v1.FindPreviewsRequest]) (*connect.Response[v1.FindPreviewsResponse], error)
+	// Saves the owner's selection in an empty place and starts only the first preview.
+	StartFoundPreviews(context.Context, *connect.Request[v1.StartFoundPreviewsRequest]) (*connect.Response[v1.StartFoundPreviewsResponse], error)
 	// Asks the preview's machine to share its site or run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
 	// Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
@@ -90,6 +100,18 @@ func NewPreviewServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+PreviewServiceWatchPreviewsProcedure,
 			connect.WithSchema(previewServiceMethods.ByName("WatchPreviews")),
+			connect.WithClientOptions(opts...),
+		),
+		findPreviews: connect.NewClient[v1.FindPreviewsRequest, v1.FindPreviewsResponse](
+			httpClient,
+			baseURL+PreviewServiceFindPreviewsProcedure,
+			connect.WithSchema(previewServiceMethods.ByName("FindPreviews")),
+			connect.WithClientOptions(opts...),
+		),
+		startFoundPreviews: connect.NewClient[v1.StartFoundPreviewsRequest, v1.StartFoundPreviewsResponse](
+			httpClient,
+			baseURL+PreviewServiceStartFoundPreviewsProcedure,
+			connect.WithSchema(previewServiceMethods.ByName("StartFoundPreviews")),
 			connect.WithClientOptions(opts...),
 		),
 		startPreview: connect.NewClient[v1.StartPreviewRequest, v1.StartPreviewResponse](
@@ -133,18 +155,30 @@ func NewPreviewServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // previewServiceClient implements PreviewServiceClient.
 type previewServiceClient struct {
-	watchPreviews  *connect.Client[v1.WatchPreviewsRequest, v1.WatchPreviewsResponse]
-	startPreview   *connect.Client[v1.StartPreviewRequest, v1.StartPreviewResponse]
-	stopPreview    *connect.Client[v1.StopPreviewRequest, v1.StopPreviewResponse]
-	openPreview    *connect.Client[v1.OpenPreviewRequest, v1.OpenPreviewResponse]
-	releasePreview *connect.Client[v1.ReleasePreviewRequest, v1.ReleasePreviewResponse]
-	savePreview    *connect.Client[v1.SavePreviewRequest, v1.SavePreviewResponse]
-	removePreview  *connect.Client[v1.RemovePreviewRequest, v1.RemovePreviewResponse]
+	watchPreviews      *connect.Client[v1.WatchPreviewsRequest, v1.WatchPreviewsResponse]
+	findPreviews       *connect.Client[v1.FindPreviewsRequest, v1.FindPreviewsResponse]
+	startFoundPreviews *connect.Client[v1.StartFoundPreviewsRequest, v1.StartFoundPreviewsResponse]
+	startPreview       *connect.Client[v1.StartPreviewRequest, v1.StartPreviewResponse]
+	stopPreview        *connect.Client[v1.StopPreviewRequest, v1.StopPreviewResponse]
+	openPreview        *connect.Client[v1.OpenPreviewRequest, v1.OpenPreviewResponse]
+	releasePreview     *connect.Client[v1.ReleasePreviewRequest, v1.ReleasePreviewResponse]
+	savePreview        *connect.Client[v1.SavePreviewRequest, v1.SavePreviewResponse]
+	removePreview      *connect.Client[v1.RemovePreviewRequest, v1.RemovePreviewResponse]
 }
 
 // WatchPreviews calls lgtm.v1.PreviewService.WatchPreviews.
 func (c *previewServiceClient) WatchPreviews(ctx context.Context, req *connect.Request[v1.WatchPreviewsRequest]) (*connect.ServerStreamForClient[v1.WatchPreviewsResponse], error) {
 	return c.watchPreviews.CallServerStream(ctx, req)
+}
+
+// FindPreviews calls lgtm.v1.PreviewService.FindPreviews.
+func (c *previewServiceClient) FindPreviews(ctx context.Context, req *connect.Request[v1.FindPreviewsRequest]) (*connect.Response[v1.FindPreviewsResponse], error) {
+	return c.findPreviews.CallUnary(ctx, req)
+}
+
+// StartFoundPreviews calls lgtm.v1.PreviewService.StartFoundPreviews.
+func (c *previewServiceClient) StartFoundPreviews(ctx context.Context, req *connect.Request[v1.StartFoundPreviewsRequest]) (*connect.Response[v1.StartFoundPreviewsResponse], error) {
+	return c.startFoundPreviews.CallUnary(ctx, req)
 }
 
 // StartPreview calls lgtm.v1.PreviewService.StartPreview.
@@ -181,6 +215,10 @@ func (c *previewServiceClient) RemovePreview(ctx context.Context, req *connect.R
 type PreviewServiceHandler interface {
 	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest], *connect.ServerStream[v1.WatchPreviewsResponse]) error
+	// Offers definitions for an empty place without saving them or running code.
+	FindPreviews(context.Context, *connect.Request[v1.FindPreviewsRequest]) (*connect.Response[v1.FindPreviewsResponse], error)
+	// Saves the owner's selection in an empty place and starts only the first preview.
+	StartFoundPreviews(context.Context, *connect.Request[v1.StartFoundPreviewsRequest]) (*connect.Response[v1.StartFoundPreviewsResponse], error)
 	// Asks the preview's machine to share its site or run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
 	// Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
@@ -207,6 +245,18 @@ func NewPreviewServiceHandler(svc PreviewServiceHandler, opts ...connect.Handler
 		PreviewServiceWatchPreviewsProcedure,
 		svc.WatchPreviews,
 		connect.WithSchema(previewServiceMethods.ByName("WatchPreviews")),
+		connect.WithHandlerOptions(opts...),
+	)
+	previewServiceFindPreviewsHandler := connect.NewUnaryHandler(
+		PreviewServiceFindPreviewsProcedure,
+		svc.FindPreviews,
+		connect.WithSchema(previewServiceMethods.ByName("FindPreviews")),
+		connect.WithHandlerOptions(opts...),
+	)
+	previewServiceStartFoundPreviewsHandler := connect.NewUnaryHandler(
+		PreviewServiceStartFoundPreviewsProcedure,
+		svc.StartFoundPreviews,
+		connect.WithSchema(previewServiceMethods.ByName("StartFoundPreviews")),
 		connect.WithHandlerOptions(opts...),
 	)
 	previewServiceStartPreviewHandler := connect.NewUnaryHandler(
@@ -249,6 +299,10 @@ func NewPreviewServiceHandler(svc PreviewServiceHandler, opts ...connect.Handler
 		switch r.URL.Path {
 		case PreviewServiceWatchPreviewsProcedure:
 			previewServiceWatchPreviewsHandler.ServeHTTP(w, r)
+		case PreviewServiceFindPreviewsProcedure:
+			previewServiceFindPreviewsHandler.ServeHTTP(w, r)
+		case PreviewServiceStartFoundPreviewsProcedure:
+			previewServiceStartFoundPreviewsHandler.ServeHTTP(w, r)
 		case PreviewServiceStartPreviewProcedure:
 			previewServiceStartPreviewHandler.ServeHTTP(w, r)
 		case PreviewServiceStopPreviewProcedure:
@@ -272,6 +326,14 @@ type UnimplementedPreviewServiceHandler struct{}
 
 func (UnimplementedPreviewServiceHandler) WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest], *connect.ServerStream[v1.WatchPreviewsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.PreviewService.WatchPreviews is not implemented"))
+}
+
+func (UnimplementedPreviewServiceHandler) FindPreviews(context.Context, *connect.Request[v1.FindPreviewsRequest]) (*connect.Response[v1.FindPreviewsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.PreviewService.FindPreviews is not implemented"))
+}
+
+func (UnimplementedPreviewServiceHandler) StartFoundPreviews(context.Context, *connect.Request[v1.StartFoundPreviewsRequest]) (*connect.Response[v1.StartFoundPreviewsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.PreviewService.StartFoundPreviews is not implemented"))
 }
 
 func (UnimplementedPreviewServiceHandler) StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error) {

@@ -4,7 +4,7 @@
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import { PreviewService } from '@lgtm/api/preview';
+import { PreviewService, type PreviewCandidate } from '@lgtm/api/preview';
 import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
@@ -67,6 +67,23 @@ export async function keyedCall(scope: server.SessionScope | null, intent: strin
 }
 /** A project, or the main checkout of a repository, as the calls name it. */
 export const placeOf = (id: string) => (id.startsWith(MAIN) ? { projectId: '', repositoryId: id.slice(MAIN.length) } : { projectId: id, repositoryId: '' });
+// Keep the returned order and script digests together until the owner presses Start.
+export async function findPreviews(scope: server.SessionScope | null, id: string): Promise<PreviewCandidate[]> {
+  if (!scope?.isCurrent()) return [];
+  try {
+    const reply = await scope.clients.previews.findPreviews(placeOf(id), { signal: scope.signal });
+    return scope.isCurrent() ? reply.candidates : [];
+  } catch (e) {
+    server.expireSession(scope, e);
+    throw e;
+  }
+}
+
+export function startFoundPreviews(scope: server.SessionScope | null, id: string, candidates: PreviewCandidate[]) {
+  const request = { ...placeOf(id), candidates };
+  return keyedCall(scope, 'start-found-previews:' + JSON.stringify(request), (c, o) => c.previews.startFoundPreviews(request, o));
+}
+
 // A change of direction ends the previous intent, even if its reply never arrived.
 const startPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o), 'stop-preview:' + id);
 const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o), 'start-preview:' + id);

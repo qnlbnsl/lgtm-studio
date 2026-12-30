@@ -1246,6 +1246,286 @@ func (*RemovePreviewResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{17}
 }
 
+// The website returns these definitions unchanged and in the order shown.
+type PreviewCandidate struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Command string                 `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	Port    uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	// The server assigns the machine of the checkout or preserves a registered site's host.
+	RunnerId       string `protobuf:"bytes,4,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	UseRunningSite bool   `protobuf:"varint,5,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
+	// The runner checks the selected package script again before launch.
+	// Empty for saved repository definitions.
+	ScriptDigest  string `protobuf:"bytes,6,opt,name=script_digest,json=scriptDigest,proto3" json:"script_digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewCandidate) Reset() {
+	*x = PreviewCandidate{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewCandidate) ProtoMessage() {}
+
+func (x *PreviewCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewCandidate.ProtoReflect.Descriptor instead.
+func (*PreviewCandidate) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *PreviewCandidate) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PreviewCandidate) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *PreviewCandidate) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *PreviewCandidate) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *PreviewCandidate) GetUseRunningSite() bool {
+	if x != nil {
+		return x.UseRunningSite
+	}
+	return false
+}
+
+func (x *PreviewCandidate) GetScriptDigest() string {
+	if x != nil {
+		return x.ScriptDigest
+	}
+	return ""
+}
+
+type FindPreviewsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	RepositoryId  string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindPreviewsRequest) Reset() {
+	*x = FindPreviewsRequest{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindPreviewsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindPreviewsRequest) ProtoMessage() {}
+
+func (x *FindPreviewsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindPreviewsRequest.ProtoReflect.Descriptor instead.
+func (*FindPreviewsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *FindPreviewsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *FindPreviewsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+type FindPreviewsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Candidates    []*PreviewCandidate    `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindPreviewsResponse) Reset() {
+	*x = FindPreviewsResponse{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindPreviewsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindPreviewsResponse) ProtoMessage() {}
+
+func (x *FindPreviewsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindPreviewsResponse.ProtoReflect.Descriptor instead.
+func (*FindPreviewsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *FindPreviewsResponse) GetCandidates() []*PreviewCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
+type StartFoundPreviewsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	RepositoryId  string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	Candidates    []*PreviewCandidate    `protobuf:"bytes,3,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartFoundPreviewsRequest) Reset() {
+	*x = StartFoundPreviewsRequest{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartFoundPreviewsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartFoundPreviewsRequest) ProtoMessage() {}
+
+func (x *StartFoundPreviewsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartFoundPreviewsRequest.ProtoReflect.Descriptor instead.
+func (*StartFoundPreviewsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *StartFoundPreviewsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *StartFoundPreviewsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *StartFoundPreviewsRequest) GetCandidates() []*PreviewCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
+type StartFoundPreviewsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartFoundPreviewsResponse) Reset() {
+	*x = StartFoundPreviewsResponse{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartFoundPreviewsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartFoundPreviewsResponse) ProtoMessage() {}
+
+func (x *StartFoundPreviewsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartFoundPreviewsResponse.ProtoReflect.Descriptor instead.
+func (*StartFoundPreviewsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{22}
+}
+
 var File_lgtm_v1_preview_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_preview_proto_rawDesc = "" +
@@ -1323,7 +1603,30 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\apreview\x18\x01 \x01(\v2\x10.lgtm.v1.PreviewR\apreview\"&\n" +
 	"\x14RemovePreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15RemovePreviewResponse*\x99\x01\n" +
+	"\x15RemovePreviewResponse\"\xc0\x01\n" +
+	"\x10PreviewCandidate\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12\x1b\n" +
+	"\trunner_id\x18\x04 \x01(\tR\brunnerId\x12(\n" +
+	"\x10use_running_site\x18\x05 \x01(\bR\x0euseRunningSite\x12#\n" +
+	"\rscript_digest\x18\x06 \x01(\tR\fscriptDigest\"Y\n" +
+	"\x13FindPreviewsRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\"Q\n" +
+	"\x14FindPreviewsResponse\x129\n" +
+	"\n" +
+	"candidates\x18\x01 \x03(\v2\x19.lgtm.v1.PreviewCandidateR\n" +
+	"candidates\"\x9a\x01\n" +
+	"\x19StartFoundPreviewsRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x129\n" +
+	"\n" +
+	"candidates\x18\x03 \x03(\v2\x19.lgtm.v1.PreviewCandidateR\n" +
+	"candidates\"\x1c\n" +
+	"\x1aStartFoundPreviewsResponse*\x99\x01\n" +
 	"\fPreviewState\x12\x1d\n" +
 	"\x19PREVIEW_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15PREVIEW_STATE_STOPPED\x10\x01\x12\x1a\n" +
@@ -1349,9 +1652,11 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"!PREVIEW_FAILURE_REASON_STYLESHEET\x10\x0e\x12\"\n" +
 	"\x1ePREVIEW_FAILURE_REASON_RUNTIME\x10\x0f\x12\"\n" +
 	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x10\x12(\n" +
-	"$PREVIEW_FAILURE_REASON_RUNNER_UPDATE\x10\x112\xb0\x04\n" +
+	"$PREVIEW_FAILURE_REASON_RUNNER_UPDATE\x10\x112\xdc\x05\n" +
 	"\x0ePreviewService\x12P\n" +
 	"\rWatchPreviews\x12\x1d.lgtm.v1.WatchPreviewsRequest\x1a\x1e.lgtm.v1.WatchPreviewsResponse0\x01\x12K\n" +
+	"\fFindPreviews\x12\x1c.lgtm.v1.FindPreviewsRequest\x1a\x1d.lgtm.v1.FindPreviewsResponse\x12]\n" +
+	"\x12StartFoundPreviews\x12\".lgtm.v1.StartFoundPreviewsRequest\x1a#.lgtm.v1.StartFoundPreviewsResponse\x12K\n" +
 	"\fStartPreview\x12\x1c.lgtm.v1.StartPreviewRequest\x1a\x1d.lgtm.v1.StartPreviewResponse\x12H\n" +
 	"\vStopPreview\x12\x1b.lgtm.v1.StopPreviewRequest\x1a\x1c.lgtm.v1.StopPreviewResponse\x12H\n" +
 	"\vOpenPreview\x12\x1b.lgtm.v1.OpenPreviewRequest\x1a\x1c.lgtm.v1.OpenPreviewResponse\x12Q\n" +
@@ -1372,62 +1677,73 @@ func file_lgtm_v1_preview_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_preview_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_v1_preview_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_lgtm_v1_preview_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_lgtm_v1_preview_proto_goTypes = []any{
-	(PreviewState)(0),              // 0: lgtm.v1.PreviewState
-	(PreviewFailureReason)(0),      // 1: lgtm.v1.PreviewFailureReason
-	(*ImportPreviewFailure)(nil),   // 2: lgtm.v1.ImportPreviewFailure
-	(*Preview)(nil),                // 3: lgtm.v1.Preview
-	(*PreviewFrame)(nil),           // 4: lgtm.v1.PreviewFrame
-	(*WatchPreviewsRequest)(nil),   // 5: lgtm.v1.WatchPreviewsRequest
-	(*WatchPreviewsResponse)(nil),  // 6: lgtm.v1.WatchPreviewsResponse
-	(*PreviewList)(nil),            // 7: lgtm.v1.PreviewList
-	(*StartPreviewRequest)(nil),    // 8: lgtm.v1.StartPreviewRequest
-	(*StartPreviewResponse)(nil),   // 9: lgtm.v1.StartPreviewResponse
-	(*StopPreviewRequest)(nil),     // 10: lgtm.v1.StopPreviewRequest
-	(*StopPreviewResponse)(nil),    // 11: lgtm.v1.StopPreviewResponse
-	(*OpenPreviewRequest)(nil),     // 12: lgtm.v1.OpenPreviewRequest
-	(*OpenPreviewResponse)(nil),    // 13: lgtm.v1.OpenPreviewResponse
-	(*ReleasePreviewRequest)(nil),  // 14: lgtm.v1.ReleasePreviewRequest
-	(*ReleasePreviewResponse)(nil), // 15: lgtm.v1.ReleasePreviewResponse
-	(*SavePreviewRequest)(nil),     // 16: lgtm.v1.SavePreviewRequest
-	(*SavePreviewResponse)(nil),    // 17: lgtm.v1.SavePreviewResponse
-	(*RemovePreviewRequest)(nil),   // 18: lgtm.v1.RemovePreviewRequest
-	(*RemovePreviewResponse)(nil),  // 19: lgtm.v1.RemovePreviewResponse
-	(*timestamppb.Timestamp)(nil),  // 20: google.protobuf.Timestamp
-	(*FeedPosition)(nil),           // 21: lgtm.v1.FeedPosition
+	(PreviewState)(0),                  // 0: lgtm.v1.PreviewState
+	(PreviewFailureReason)(0),          // 1: lgtm.v1.PreviewFailureReason
+	(*ImportPreviewFailure)(nil),       // 2: lgtm.v1.ImportPreviewFailure
+	(*Preview)(nil),                    // 3: lgtm.v1.Preview
+	(*PreviewFrame)(nil),               // 4: lgtm.v1.PreviewFrame
+	(*WatchPreviewsRequest)(nil),       // 5: lgtm.v1.WatchPreviewsRequest
+	(*WatchPreviewsResponse)(nil),      // 6: lgtm.v1.WatchPreviewsResponse
+	(*PreviewList)(nil),                // 7: lgtm.v1.PreviewList
+	(*StartPreviewRequest)(nil),        // 8: lgtm.v1.StartPreviewRequest
+	(*StartPreviewResponse)(nil),       // 9: lgtm.v1.StartPreviewResponse
+	(*StopPreviewRequest)(nil),         // 10: lgtm.v1.StopPreviewRequest
+	(*StopPreviewResponse)(nil),        // 11: lgtm.v1.StopPreviewResponse
+	(*OpenPreviewRequest)(nil),         // 12: lgtm.v1.OpenPreviewRequest
+	(*OpenPreviewResponse)(nil),        // 13: lgtm.v1.OpenPreviewResponse
+	(*ReleasePreviewRequest)(nil),      // 14: lgtm.v1.ReleasePreviewRequest
+	(*ReleasePreviewResponse)(nil),     // 15: lgtm.v1.ReleasePreviewResponse
+	(*SavePreviewRequest)(nil),         // 16: lgtm.v1.SavePreviewRequest
+	(*SavePreviewResponse)(nil),        // 17: lgtm.v1.SavePreviewResponse
+	(*RemovePreviewRequest)(nil),       // 18: lgtm.v1.RemovePreviewRequest
+	(*RemovePreviewResponse)(nil),      // 19: lgtm.v1.RemovePreviewResponse
+	(*PreviewCandidate)(nil),           // 20: lgtm.v1.PreviewCandidate
+	(*FindPreviewsRequest)(nil),        // 21: lgtm.v1.FindPreviewsRequest
+	(*FindPreviewsResponse)(nil),       // 22: lgtm.v1.FindPreviewsResponse
+	(*StartFoundPreviewsRequest)(nil),  // 23: lgtm.v1.StartFoundPreviewsRequest
+	(*StartFoundPreviewsResponse)(nil), // 24: lgtm.v1.StartFoundPreviewsResponse
+	(*timestamppb.Timestamp)(nil),      // 25: google.protobuf.Timestamp
+	(*FeedPosition)(nil),               // 26: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_preview_proto_depIdxs = []int32{
 	1,  // 0: lgtm.v1.ImportPreviewFailure.reason:type_name -> lgtm.v1.PreviewFailureReason
 	0,  // 1: lgtm.v1.Preview.state:type_name -> lgtm.v1.PreviewState
-	20, // 2: lgtm.v1.Preview.started_at:type_name -> google.protobuf.Timestamp
+	25, // 2: lgtm.v1.Preview.started_at:type_name -> google.protobuf.Timestamp
 	2,  // 3: lgtm.v1.Preview.import_failure:type_name -> lgtm.v1.ImportPreviewFailure
-	20, // 4: lgtm.v1.PreviewFrame.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 4: lgtm.v1.PreviewFrame.expires_at:type_name -> google.protobuf.Timestamp
 	7,  // 5: lgtm.v1.WatchPreviewsResponse.all:type_name -> lgtm.v1.PreviewList
 	3,  // 6: lgtm.v1.WatchPreviewsResponse.saved:type_name -> lgtm.v1.Preview
-	21, // 7: lgtm.v1.WatchPreviewsResponse.position:type_name -> lgtm.v1.FeedPosition
+	26, // 7: lgtm.v1.WatchPreviewsResponse.position:type_name -> lgtm.v1.FeedPosition
 	3,  // 8: lgtm.v1.PreviewList.previews:type_name -> lgtm.v1.Preview
 	4,  // 9: lgtm.v1.OpenPreviewResponse.frame:type_name -> lgtm.v1.PreviewFrame
 	3,  // 10: lgtm.v1.SavePreviewResponse.preview:type_name -> lgtm.v1.Preview
-	5,  // 11: lgtm.v1.PreviewService.WatchPreviews:input_type -> lgtm.v1.WatchPreviewsRequest
-	8,  // 12: lgtm.v1.PreviewService.StartPreview:input_type -> lgtm.v1.StartPreviewRequest
-	10, // 13: lgtm.v1.PreviewService.StopPreview:input_type -> lgtm.v1.StopPreviewRequest
-	12, // 14: lgtm.v1.PreviewService.OpenPreview:input_type -> lgtm.v1.OpenPreviewRequest
-	14, // 15: lgtm.v1.PreviewService.ReleasePreview:input_type -> lgtm.v1.ReleasePreviewRequest
-	16, // 16: lgtm.v1.PreviewService.SavePreview:input_type -> lgtm.v1.SavePreviewRequest
-	18, // 17: lgtm.v1.PreviewService.RemovePreview:input_type -> lgtm.v1.RemovePreviewRequest
-	6,  // 18: lgtm.v1.PreviewService.WatchPreviews:output_type -> lgtm.v1.WatchPreviewsResponse
-	9,  // 19: lgtm.v1.PreviewService.StartPreview:output_type -> lgtm.v1.StartPreviewResponse
-	11, // 20: lgtm.v1.PreviewService.StopPreview:output_type -> lgtm.v1.StopPreviewResponse
-	13, // 21: lgtm.v1.PreviewService.OpenPreview:output_type -> lgtm.v1.OpenPreviewResponse
-	15, // 22: lgtm.v1.PreviewService.ReleasePreview:output_type -> lgtm.v1.ReleasePreviewResponse
-	17, // 23: lgtm.v1.PreviewService.SavePreview:output_type -> lgtm.v1.SavePreviewResponse
-	19, // 24: lgtm.v1.PreviewService.RemovePreview:output_type -> lgtm.v1.RemovePreviewResponse
-	18, // [18:25] is the sub-list for method output_type
-	11, // [11:18] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	20, // 11: lgtm.v1.FindPreviewsResponse.candidates:type_name -> lgtm.v1.PreviewCandidate
+	20, // 12: lgtm.v1.StartFoundPreviewsRequest.candidates:type_name -> lgtm.v1.PreviewCandidate
+	5,  // 13: lgtm.v1.PreviewService.WatchPreviews:input_type -> lgtm.v1.WatchPreviewsRequest
+	21, // 14: lgtm.v1.PreviewService.FindPreviews:input_type -> lgtm.v1.FindPreviewsRequest
+	23, // 15: lgtm.v1.PreviewService.StartFoundPreviews:input_type -> lgtm.v1.StartFoundPreviewsRequest
+	8,  // 16: lgtm.v1.PreviewService.StartPreview:input_type -> lgtm.v1.StartPreviewRequest
+	10, // 17: lgtm.v1.PreviewService.StopPreview:input_type -> lgtm.v1.StopPreviewRequest
+	12, // 18: lgtm.v1.PreviewService.OpenPreview:input_type -> lgtm.v1.OpenPreviewRequest
+	14, // 19: lgtm.v1.PreviewService.ReleasePreview:input_type -> lgtm.v1.ReleasePreviewRequest
+	16, // 20: lgtm.v1.PreviewService.SavePreview:input_type -> lgtm.v1.SavePreviewRequest
+	18, // 21: lgtm.v1.PreviewService.RemovePreview:input_type -> lgtm.v1.RemovePreviewRequest
+	6,  // 22: lgtm.v1.PreviewService.WatchPreviews:output_type -> lgtm.v1.WatchPreviewsResponse
+	22, // 23: lgtm.v1.PreviewService.FindPreviews:output_type -> lgtm.v1.FindPreviewsResponse
+	24, // 24: lgtm.v1.PreviewService.StartFoundPreviews:output_type -> lgtm.v1.StartFoundPreviewsResponse
+	9,  // 25: lgtm.v1.PreviewService.StartPreview:output_type -> lgtm.v1.StartPreviewResponse
+	11, // 26: lgtm.v1.PreviewService.StopPreview:output_type -> lgtm.v1.StopPreviewResponse
+	13, // 27: lgtm.v1.PreviewService.OpenPreview:output_type -> lgtm.v1.OpenPreviewResponse
+	15, // 28: lgtm.v1.PreviewService.ReleasePreview:output_type -> lgtm.v1.ReleasePreviewResponse
+	17, // 29: lgtm.v1.PreviewService.SavePreview:output_type -> lgtm.v1.SavePreviewResponse
+	19, // 30: lgtm.v1.PreviewService.RemovePreview:output_type -> lgtm.v1.RemovePreviewResponse
+	22, // [22:31] is the sub-list for method output_type
+	13, // [13:22] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_preview_proto_init() }
@@ -1447,7 +1763,7 @@ func file_lgtm_v1_preview_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_preview_proto_rawDesc), len(file_lgtm_v1_preview_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   18,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -32,7 +32,7 @@ func readRequirements(checkout string) (requirements, error) {
 	defer root.Close()
 	var r requirements
 	for _, name := range manifestNames {
-		data, err := readManifest(root, name)
+		data, err := ReadManifest(root, name)
 		if err != nil {
 			return requirements{}, err
 		}
@@ -58,7 +58,8 @@ func readRequirements(checkout string) (requirements, error) {
 
 const maxManifestBytes = 1 << 20
 
-func readManifest(root *os.Root, name string) ([]byte, error) {
+// ReadManifest reads one regular file of at most 1 MiB inside the checkout. A missing file returns nil.
+func ReadManifest(root *os.Root, name string) ([]byte, error) {
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

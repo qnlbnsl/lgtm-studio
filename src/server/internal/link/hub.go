@@ -44,6 +44,7 @@ type Handle struct {
 	// fetchesMergeCommit tells that the runner obeys fetch_only instead of merging.
 	fetchesMergeCommit    bool
 	scopesPreviewPackages bool
+	verifiesFoundPreviews bool
 	started, finished     bool
 	watchedBeforeWelcome  bool
 	tokenHash             [sha256.Size]byte
@@ -245,6 +246,16 @@ func (h *Hub) needsUpdate(machineID, streamID string) bool {
 	defer h.mu.Unlock()
 	m := h.machines[machineID]
 	return m != nil && m.current != nil && m.current.streamID == streamID && m.current.needsUpdate
+}
+
+// SupportsFoundPreviews also covers saved repository commands, which are
+// offered without asking the runner to scan the checkout.
+func (s *State) SupportsFoundPreviews(machineID string) bool {
+	h := s.hub
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := h.machines[machineID]
+	return m != nil && !m.removed && m.current != nil && m.current.ctx.Err() == nil && m.current.finished && m.current.verifiesFoundPreviews
 }
 
 // Online reports a current admitted agent-command connection.

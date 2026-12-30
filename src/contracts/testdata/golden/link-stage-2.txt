@@ -376,6 +376,7 @@ message lgtm.link.v1.MachineCall
   51 prepare_design lgtm.link.v1.PrepareDesign oneof=kind
   52 commit_design lgtm.link.v1.CommitDesign oneof=kind
   53 discard_design lgtm.link.v1.CommitDesign oneof=kind
+  54 find_previews lgtm.link.v1.FindPreviews oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   reserved 34-34
   reserved stat_map
@@ -424,6 +425,7 @@ message lgtm.link.v1.CallReply
   51 prepare_design lgtm.link.v1.PreparedDesign oneof=result
   52 commit_design lgtm.link.v1.WriteFileReply oneof=result
   53 discard_design lgtm.link.v1.EntryDone oneof=result
+  54 find_previews lgtm.v1.FindPreviewsResponse oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   reserved 34-34
   reserved stat_map
@@ -921,6 +923,7 @@ message lgtm.link.v1.RunPreview
   281 component_path string
   282 workspace_lockfiles string repeated
   283 package_manifests string repeated
+  284 found_script string optional
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -1240,3 +1243,5 @@ message lgtm.link.v1.CommitDesign
   3 token string
   4 base_sha256 bytes
   5 updated_sha256 bytes
+message lgtm.link.v1.FindPreviews
+  1 folder_target lgtm.link.v1.FolderTarget

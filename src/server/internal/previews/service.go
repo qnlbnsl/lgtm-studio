@@ -38,6 +38,7 @@ const commandLife = 2 * time.Minute
 // Commands stores a command for a machine in the caller's write, which holds the machine's lock.
 // Link's state implements it.
 type Commands interface {
+	SupportsFoundPreviews(machineID string) bool
 	EnqueueCommand(ctx context.Context, tx *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error)
 }
 
@@ -199,20 +200,27 @@ func (s *Service) endFrames(id string) {
 	}
 }
 
+func validateDefinition(msg *lgtmv1.SavePreviewRequest) error {
+	if !validText(msg.GetName(), maxNameBytes) {
+		return errName
+	}
+	if msg.UseRunningSite && msg.Command != "" || !msg.UseRunningSite && !validText(msg.GetCommand(), maxCommandBytes) {
+		return errCommand
+	}
+	if msg.GetPort() < 1 || msg.GetPort() > 65535 {
+		return errPort
+	}
+	if msg.GetRunnerId() != "" && !validIdentifier(msg.GetRunnerId()) {
+		return errInvalid
+	}
+	return nil
+}
+
 // SavePreview adds a preview or changes one. An active preview can only be renamed.
 func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.SavePreviewRequest]) (*connect.Response[lgtmv1.SavePreviewResponse], error) {
 	msg := req.Msg
-	if !validText(msg.GetName(), maxNameBytes) {
-		return nil, publicError(errName)
-	}
-	if msg.UseRunningSite && msg.Command != "" || !msg.UseRunningSite && !validText(msg.GetCommand(), maxCommandBytes) {
-		return nil, publicError(errCommand)
-	}
-	if msg.GetPort() < 1 || msg.GetPort() > 65535 {
-		return nil, publicError(errPort)
-	}
-	if msg.GetRunnerId() != "" && !validIdentifier(msg.GetRunnerId()) {
-		return nil, publicError(errInvalid)
+	if err := validateDefinition(msg); err != nil {
+		return nil, publicError(err)
 	}
 	where := place{projectID: msg.GetProjectId(), repositoryID: msg.GetRepositoryId()}
 	if msg.GetId() == "" && !where.valid() {
@@ -367,8 +375,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
-			// Only a launch for a permitted component prepares packages. A preview that the owner defines
-			// belongs to none.
+			// Only a permitted import component has an import assignment and source commit.
 			var source string
 			if scope.Folder != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
@@ -397,7 +404,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, scope importscope.PreviewScope) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles, PackageManifests: scope.Manifests,
+			FoundScript: r.foundScript, UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles, PackageManifests: scope.Manifests,
 			PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
@@ -597,7 +604,7 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 		return nil
 	}
 	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
-	if settlement.RunnerTooOld && run.PreparePackages {
+	if settlement.RunnerTooOld && (run.PreparePackages || run.FoundScript != nil) {
 		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE
 		return setState(ctx, tx, r, stateFailed, failureSentence(reason, r.port), reason, false)
 	}

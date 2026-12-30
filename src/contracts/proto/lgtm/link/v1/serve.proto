@@ -15,6 +15,7 @@ import "lgtm/link/v1/architecture.proto";
 
 import "lgtm/v1/model_defaults.proto";
 import "lgtm/v1/checkouts.proto";
+import "lgtm/v1/preview.proto";
 import "lgtm/v1/terminals.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -160,8 +161,9 @@ message MachineCall {
     // Release this exact proposal without touching the file. A separate call keeps
     // a runner that lacks this operation from treating a discard as a save.
     CommitDesign discard_design = 53;
-    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
-    // to 59 stay free for other work.
+    // Read the web products of the checkout without executing any scripts.
+    FindPreviews find_previews = 54;
+    // Measure or scan the checkout for Architecture. It never changes the checkout.
     ArchitectureCall architecture = 60;
   }
 }
@@ -255,6 +257,8 @@ message CallReply {
     WriteFileReply commit_design = 52;
     // The proposal was discarded or already gone.
     EntryDone discard_design = 53;
+    // The products in order of preference.
+    lgtm.v1.FindPreviewsResponse find_previews = 54;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -1426,4 +1430,10 @@ message CommitDesign {
   string token = 3;
   bytes base_sha256 = 4;
   bytes updated_sha256 = 5;
+}
+
+// FindPreviews reads the checkout named by the machine call.
+message FindPreviews {
+  // The attached folder or worktree to check before reading.
+  FolderTarget folder_target = 1;
 }

@@ -114,6 +114,8 @@ func TestWebRoutesRequireSession(t *testing.T) {
 		{"Session", webrpc.SessionServiceSignOutProcedure},
 		{"Runner", webrpc.RunnerServiceApproveRunnerProcedure},
 		{"Preview", webrpc.PreviewServiceStartPreviewProcedure},
+		{"Find previews", webrpc.PreviewServiceFindPreviewsProcedure},
+		{"Start found previews", webrpc.PreviewServiceStartFoundPreviewsProcedure},
 		{"unknown web service", "/lgtm.v1.MissingService/Missing"},
 		{"unknown Session method", "/lgtm.v1.SessionService/Missing"},
 		{"unknown Link method", "/lgtm.link.v1.LinkService/Missing"},

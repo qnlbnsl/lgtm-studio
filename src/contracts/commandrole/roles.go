@@ -34,7 +34,7 @@ func Allowed(command *linkv1.Command, agents, tests, previews bool) bool {
 
 // RegisteredSite excludes every launch option from a viewing request.
 func RegisteredSite(run *linkv1.RunPreview) bool {
-	return run.GetUseRunningSite() && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages && run.ComponentPath == "" && len(run.WorkspaceLockfiles) == 0 && len(run.PackageManifests) == 0
+	return run.GetUseRunningSite() && run.FoundScript == nil && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages && run.ComponentPath == "" && len(run.WorkspaceLockfiles) == 0 && len(run.PackageManifests) == 0
 }
 
 // A package must contain the cell or be contained by it. Workspace
@@ -42,6 +42,11 @@ func RegisteredSite(run *linkv1.RunPreview) bool {
 func ValidPreviewScope(run *linkv1.RunPreview) bool {
 	if run.PreparePackages != (len(run.PackageManifests) > 0) || !run.PreparePackages && len(run.WorkspaceLockfiles) > 0 {
 		return false
+	}
+	if run.FoundScript != nil {
+		digest := run.GetFoundScript()
+		return !run.UseRunningSite && !run.PreparePackages && run.ComponentPath == "" && run.SourceCommit == "" &&
+			(digest == "" || len(digest) == 64 && strings.Trim(digest, "0123456789abcdef") == "")
 	}
 	cell := run.ComponentPath
 	if cell == "" {
@@ -75,6 +80,9 @@ func ValidPreviewScope(run *linkv1.RunPreview) bool {
 // CallAllowed confines preview hosts to the registered site's HTTP traffic.
 // A live agent's browser, managed capture and comparison use agent authority.
 func CallAllowed(call *linkv1.MachineCall, agents, previews bool) bool {
+	if call.GetFindPreviews() != nil {
+		return agents && previews && !call.Changes
+	}
 	ex := call.GetHttpExchange()
 	if ex == nil {
 		return agents

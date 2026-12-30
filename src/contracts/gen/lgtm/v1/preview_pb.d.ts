@@ -501,6 +501,129 @@ export declare type RemovePreviewResponse = Message<"lgtm.v1.RemovePreviewRespon
 export declare const RemovePreviewResponseSchema: GenMessage<RemovePreviewResponse>;
 
 /**
+ * The website returns these definitions unchanged and in the order shown.
+ *
+ * @generated from message lgtm.v1.PreviewCandidate
+ */
+export declare type PreviewCandidate = Message<"lgtm.v1.PreviewCandidate"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string command = 2;
+   */
+  command: string;
+
+  /**
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+
+  /**
+   * The server assigns the machine of the checkout or preserves a registered site's host.
+   *
+   * @generated from field: string runner_id = 4;
+   */
+  runnerId: string;
+
+  /**
+   * @generated from field: bool use_running_site = 5;
+   */
+  useRunningSite: boolean;
+
+  /**
+   * The runner checks the selected package script again before launch.
+   * Empty for saved repository definitions.
+   *
+   * @generated from field: string script_digest = 6;
+   */
+  scriptDigest: string;
+};
+
+/**
+ * Describes the message lgtm.v1.PreviewCandidate.
+ * Use `create(PreviewCandidateSchema)` to create a new message.
+ */
+export declare const PreviewCandidateSchema: GenMessage<PreviewCandidate>;
+
+/**
+ * @generated from message lgtm.v1.FindPreviewsRequest
+ */
+export declare type FindPreviewsRequest = Message<"lgtm.v1.FindPreviewsRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string repository_id = 2;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.FindPreviewsRequest.
+ * Use `create(FindPreviewsRequestSchema)` to create a new message.
+ */
+export declare const FindPreviewsRequestSchema: GenMessage<FindPreviewsRequest>;
+
+/**
+ * @generated from message lgtm.v1.FindPreviewsResponse
+ */
+export declare type FindPreviewsResponse = Message<"lgtm.v1.FindPreviewsResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.PreviewCandidate candidates = 1;
+   */
+  candidates: PreviewCandidate[];
+};
+
+/**
+ * Describes the message lgtm.v1.FindPreviewsResponse.
+ * Use `create(FindPreviewsResponseSchema)` to create a new message.
+ */
+export declare const FindPreviewsResponseSchema: GenMessage<FindPreviewsResponse>;
+
+/**
+ * @generated from message lgtm.v1.StartFoundPreviewsRequest
+ */
+export declare type StartFoundPreviewsRequest = Message<"lgtm.v1.StartFoundPreviewsRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string repository_id = 2;
+   */
+  repositoryId: string;
+
+  /**
+   * @generated from field: repeated lgtm.v1.PreviewCandidate candidates = 3;
+   */
+  candidates: PreviewCandidate[];
+};
+
+/**
+ * Describes the message lgtm.v1.StartFoundPreviewsRequest.
+ * Use `create(StartFoundPreviewsRequestSchema)` to create a new message.
+ */
+export declare const StartFoundPreviewsRequestSchema: GenMessage<StartFoundPreviewsRequest>;
+
+/**
+ * @generated from message lgtm.v1.StartFoundPreviewsResponse
+ */
+export declare type StartFoundPreviewsResponse = Message<"lgtm.v1.StartFoundPreviewsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.StartFoundPreviewsResponse.
+ * Use `create(StartFoundPreviewsResponseSchema)` to create a new message.
+ */
+export declare const StartFoundPreviewsResponseSchema: GenMessage<StartFoundPreviewsResponse>;
+
+/**
  * @generated from enum lgtm.v1.PreviewState
  */
 export enum PreviewState {
@@ -665,6 +788,26 @@ export declare const PreviewService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchPreviewsRequestSchema;
     output: typeof WatchPreviewsResponseSchema;
+  },
+  /**
+   * Offers definitions for an empty place without saving them or running code.
+   *
+   * @generated from rpc lgtm.v1.PreviewService.FindPreviews
+   */
+  findPreviews: {
+    methodKind: "unary";
+    input: typeof FindPreviewsRequestSchema;
+    output: typeof FindPreviewsResponseSchema;
+  },
+  /**
+   * Saves the owner's selection in an empty place and starts only the first preview.
+   *
+   * @generated from rpc lgtm.v1.PreviewService.StartFoundPreviews
+   */
+  startFoundPreviews: {
+    methodKind: "unary";
+    input: typeof StartFoundPreviewsRequestSchema;
+    output: typeof StartFoundPreviewsResponseSchema;
   },
   /**
    * Asks the preview's machine to share its site or run its command.

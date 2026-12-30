@@ -79,28 +79,29 @@ func validText(text string, limit int) bool {
 
 // record is one row of the table.
 type record struct {
-	id        string
-	place     place
-	name      string
-	command   string
-	port      int
-	machineID string
-	state     string
-	error     string
-	startedAt *time.Time
-	reason    lgtmv1.PreviewFailureReason
-	sprint    string
+	id          string
+	place       place
+	name        string
+	command     string
+	port        int
+	machineID   string
+	state       string
+	error       string
+	startedAt   *time.Time
+	reason      lgtmv1.PreviewFailureReason
+	sprint      string
+	foundScript *string
 }
 
 const recordColumns = `v.id, coalesce(v.project_id, ''), coalesce(v.repository_id, ''), v.name, v.command, v.port,
     v.machine_id, v.state, v.error, v.started_at,
  coalesce((SELECT failure_reason FROM import_preview_launches WHERE preview_id=v.id AND NOT superseded),0),
- coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),'')`
+ coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),''), v.found_script`
 
 func scanRecord(row pgx.Row, extra ...any) (record, error) {
 	var r record
 	err := row.Scan(append([]any{&r.id, &r.place.projectID, &r.place.repositoryID, &r.name, &r.command, &r.port,
-		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint}, extra...)...)
+		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint, &r.foundScript}, extra...)...)
 	return r, err
 }
 
@@ -260,9 +261,9 @@ SELECT resolved_path FROM repository_folders WHERE repository_id = $1 AND machin
 // insertRecord adds a preview. A name that the place already has is refused.
 func insertRecord(ctx context.Context, tx *store.Tx, r record) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO previews (id, project_id, repository_id, name, command, port, machine_id)
-VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7)`,
-		r.id, r.place.projectID, r.place.repositoryID, r.name, r.command, r.port, r.machineID)
+INSERT INTO previews (id, project_id, repository_id, name, command, port, machine_id, found_script)
+VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7, $8)`,
+		r.id, r.place.projectID, r.place.repositoryID, r.name, r.command, r.port, r.machineID, r.foundScript)
 	return nameTaken(err)
 }
 
@@ -271,7 +272,7 @@ func updateDefinition(ctx context.Context, tx *store.Tx, r record) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM import_preview_launches WHERE preview_id=$1", r.id); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE previews SET name = $2, command = $3, port = $4, machine_id = $5 WHERE id = $1`,
+	_, err := tx.Exec(ctx, `UPDATE previews SET name = $2, command = $3, port = $4, machine_id = $5, found_script = NULL WHERE id = $1`,
 		r.id, r.name, r.command, r.port, r.machineID)
 	return nameTaken(err)
 }

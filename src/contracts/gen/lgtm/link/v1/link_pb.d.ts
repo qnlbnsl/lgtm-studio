@@ -818,6 +818,13 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bool scopes_preview_packages = 285;
    */
   scopesPreviewPackages: boolean;
+
+  /**
+   * The runner checks the selected script of a found preview before launching it.
+   *
+   * @generated from field: bool verifies_found_previews = 286;
+   */
+  verifiesFoundPreviews: boolean;
 };
 
 /**

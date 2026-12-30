@@ -2942,8 +2942,29 @@ What the owner named, and where each stands:
 
 The following questions were raised in November.
 
-- The owner sets previews in Project Settings → Previews. An import team can start a managed preview after authorization.
+- The owner can add or correct a preview in Settings → Previews.
+- An import team can start a managed preview after authorization.
 - Issue 1618 concerned products that require their own origin. The desktop Browser opens a top-level page.
+
+### Find and start a web product from Previews
+
+On 2026-12-30, the owner decided that Previews should offer a single start button when a project or repository has no saved preview.
+The server, runner and website calls are ready in all four deployment modes.
+The button and the layout of the offer still await design approval.
+
+A project first offers the saved previews of its repository.
+Commands run in the project lead’s worktree.
+A registered site keeps its own machine.
+Without a saved definition, the runner looks for web server scripts in the checkout’s Node.js packages.
+It checks the main checkout for a repository.
+Looking runs no scripts and saves nothing.
+An offline machine or a runner without discovery support returns no suggestions.
+
+Starting saves the displayed list and starts the first command once.
+The runner checks that a discovered package script still matches the offer.
+When the application needs packages, the runner uses the frozen lockfile inside the preview sandbox.
+The owner can edit each definition in Settings → Previews.
+An agent still needs the separate permission for previews during an import.
 
 ## The Browser page: an address, an element picker, and a message to any lead
 
