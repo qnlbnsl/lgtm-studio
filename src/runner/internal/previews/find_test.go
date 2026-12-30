@@ -60,8 +60,8 @@ func TestFindWorkspacePreviews(t *testing.T) {
 	if err != nil || strings.Join(manifests, ",") != "apps/web/package.json,package.json" || strings.Join(locks, ",") != "pnpm-lock.yaml" {
 		t.Fatal(manifests, locks, err)
 	}
-	steps, err := packageSteps(dir, manifests, locks)
-	if err != nil || !strings.Contains(strings.Join(steps, " "), "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --filter '{./apps/web}...'") {
+	steps, err := packageSteps(dir, manifests, locks, true)
+	if err != nil || !strings.Contains(strings.Join(steps, " "), "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --recursive") {
 		t.Fatal(steps, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "apps/web/package.json"), []byte(`{"name":"@shop/web","scripts":{"start":"vite --host"}}`), 0600); err != nil {

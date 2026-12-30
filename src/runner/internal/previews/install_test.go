@@ -12,7 +12,7 @@ import (
 	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
@@ -38,21 +38,31 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 				".lgtm/studio.json":               strings.Replace(siteSetup, "4311", strconv.Itoa(int(port)), 1),
 				"serve.mjs":                       "import {createRequire} from 'node:module'; const require=createRequire(import.meta.url);" + serve,
 				"server.js":                       serve,
-				"package.json":                    `{"name":"root","private":true,"workspaces":["apps/*"],"scripts":{"dev":"node server.js"},"devDependencies":{"vite":"file:./vendor/vite"}}`,
+				"package.json":                    `{"name":"root","private":true,"workspaces":["apps/*"],"scripts":{"dev":"node server.js","web":"MANAGER"},"devDependencies":{"vite":"file:./vendor/vite"}}`,
 				"apps/web/package.json":           `{"name":"web","version":"1.0.0","scripts":{"dev":"vite"}}`,
 				"apps/admin/package.json":         `{"name":"admin","version":"1.0.0"}`,
+				"apps/docs/package.json":          `{"name":"docs","version":"1.0.0","scripts":{"dev":"astro dev"},"devDependencies":{"astro":"file:../../vendor/astro"}}`,
+				"vendor/astro/package.json":       `{"name":"astro","version":"1.0.0","bin":{"astro":"astro.js"}}`,
+				"vendor/astro/astro.js":           "#!/usr/bin/env node\n" + serve + "\n",
 				"vendor/vite/package.json":        `{"name":"vite","version":"1.0.0","bin":{"vite":"vite.js"}}`,
 				"vendor/vite/vite.js":             "#!/usr/bin/env node\n" + serve + "\n",
 				"fixtures/node_modules/test/data": "keep",
 			}
+			nested := "npm run dev --workspace=web"
+			if manager == "pnpm" {
+				nested = "pnpm --filter web dev"
+			}
+			files["package.json"] = strings.Replace(files["package.json"], "MANAGER", nested, 1)
 			lock, flag := "package-lock.json", "--package-lock-only"
 			if manager == "pnpm" {
 				files["pnpm-workspace.yaml"] = "packages: ['apps/*']\noffline: true\n"
 				lock, flag = "pnpm-lock.yaml", "--lockfile-only"
 			}
 			main := packageFixture(t, files)
-			if err := os.Chmod(filepath.Join(main, "vendor/vite/vite.js"), 0755); err != nil {
-				t.Fatal(err)
+			for _, name := range []string{"vendor/vite/vite.js", "vendor/astro/astro.js"} {
+				if err := os.Chmod(filepath.Join(main, name), 0755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			command := func(program string, args ...string) {
 				t.Helper()
@@ -79,20 +89,23 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 			r.opts.Env = []string{search, "HOME=" + os.Getenv("HOME"), "npm_config_offline=true", "PNPM_CONFIG_OFFLINE=true", "COREPACK_ENABLE_NETWORK=0"}
 			r.opts.StopGrace = 200 * time.Millisecond
 			got := Find(t.Context(), dir)
-			if len(got) != 3 || got[0].Name != "Preview site" || got[1].Name != "web" || got[2].Name != "root" {
+			if len(got) != 4 || got[0].Name != "Preview site" || got[1].Name != "web" || got[2].Name != "root" || got[3].Name != "docs" {
 				t.Fatal(got)
 			}
+			const site, web, root, docs = 0, 1, 2, 3
+			// Studio does not know this saved command as a product, so pnpm still installs by itself.
+			got = append(got, &webv1.PreviewCandidate{Command: manager + " run web"})
 			run := func(index int, failure bool) {
 				t.Helper()
 				req := &link.RunPreview{PreviewId: previewOne, FolderTarget: inWorktree(), CheckoutPath: dir, Command: got[index].Command, Port: freePort(t)}
-				if index == 0 {
+				if index == site {
 					req.FoundScript, req.Port = &got[0].ScriptDigest, got[0].Port
 				}
 				reports := newReports()
 				r.Run(req, reports.emit)
 				if failure {
 					events := reports.wait(t, previewOne, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
-					if events[len(events)-1].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES {
+					if events[len(events)-1].FailureReason != webv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES {
 						t.Fatal(events)
 					}
 					return
@@ -109,9 +122,10 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 					}
 				}
 			}
-			run(0, false)
+			run(site, false)
 			absent()
-			run(1, false)
+			run(web, false)
+			run(docs, false)
 			if _, err := os.Stat(filepath.Join(dir, "node_modules/.bin/vite")); err != nil {
 				t.Fatal(err)
 			}
@@ -127,12 +141,17 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 			if err := os.WriteFile(path, []byte("{broken"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			run(1, true)
+			run(web, true)
 			absent()
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			run(1, false)
+			run(web, false)
+
+			if manager == "pnpm" {
+				dir = fresh()
+				run(4, false)
+			}
 
 			dir = fresh()
 			sibling := filepath.Join(dir, "apps/admin/node_modules")
@@ -143,7 +162,7 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 			if err := os.WriteFile(marker, []byte("keep"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			run(2, false)
+			run(root, false)
 			if _, err := os.Lstat(filepath.Join(dir, "node_modules")); !os.IsNotExist(err) {
 				t.Fatal("installed over a sibling")
 			}
@@ -153,7 +172,7 @@ func TestSavedPreviewWorkspace(t *testing.T) {
 			if err := os.Symlink("apps/admin/node_modules", filepath.Join(dir, "node_modules")); err != nil {
 				t.Fatal(err)
 			}
-			run(2, false)
+			run(root, false)
 			if _, err := os.Readlink(filepath.Join(dir, "node_modules")); err != nil {
 				t.Fatal(err)
 			}
@@ -213,7 +232,7 @@ func TestSavedPreviewInterruptedInstall(t *testing.T) {
 				}
 			} else {
 				events := got.wait(t, previewOne, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
-				if events[len(events)-1].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES || time.Now().Before(deadline) {
+				if events[len(events)-1].FailureReason != webv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES || time.Now().Before(deadline) {
 					t.Fatal(events)
 				}
 			}
@@ -237,5 +256,47 @@ func TestSavedPreviewWithoutLockfile(t *testing.T) {
 		if manifests, locks, err := foundPackages(t.Context(), dir, &link.RunPreview{Command: command}); err != nil || len(manifests)+len(locks) > 0 {
 			t.Fatal(command, manifests, locks, err)
 		}
+	}
+}
+
+func TestInstalledModules(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{"nothing", nil, false},
+		{"a tracked fixture", []string{"fixtures/node_modules/a/data"}, false},
+		{"an installation beside a tracked file", []string{"node_modules/.gitkeep", "node_modules/.modules.yaml"}, true},
+		{"packages of a member", []string{"apps/web/node_modules/a/untracked"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{"package.json": "{}"}
+			for _, name := range tc.files {
+				files[name] = "x"
+			}
+			dir := packageFixture(t, files)
+			for _, args := range [][]string{{"init", "-q"}, {"add", "-f", "package.json"}} {
+				cmd := exec.CommandContext(t.Context(), "git", args...)
+				cmd.Dir, cmd.Env = dir, testgit.Env()
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			for _, name := range tc.files {
+				if base := filepath.Base(name); base == "data" || base == ".gitkeep" {
+					cmd := exec.CommandContext(t.Context(), "git", "add", "-f", name)
+					cmd.Dir, cmd.Env = dir, testgit.Env()
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("git add %s: %v %s", name, err, out)
+					}
+				}
+			}
+			if got := installedModules(t.Context(), dir); got != tc.want {
+				t.Fatalf("installed = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }

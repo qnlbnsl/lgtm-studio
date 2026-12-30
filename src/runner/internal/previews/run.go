@@ -359,14 +359,14 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	// carries a digest. Imports retain their explicit component scope.
 	owner := request.ComponentPath == "" && request.SourceCommit == "" && !request.PreparePackages
 	if owner {
-		// pnpm can otherwise install again before a script, even when
-		// preparation was skipped to protect a sibling's packages.
-		if strings.HasPrefix(request.Command, "pnpm ") {
-			cmd.Env = append(cmd.Env, "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false", "npm_config_verify_deps_before_run=false")
-		}
 		manifests, locks, err = foundPackages(ctx, dir, request)
 		if err != nil {
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES, err.Error())
+		}
+		// pnpm can install by itself before a script. It must not do that over an existing
+		// installation, and it need not after Studio's own.
+		if strings.HasPrefix(request.Command, "pnpm ") && (len(manifests) > 0 || installedModules(ctx, dir)) {
+			cmd.Env = append(cmd.Env, "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false", "npm_config_verify_deps_before_run=false")
 		}
 	}
 	var scratch string
