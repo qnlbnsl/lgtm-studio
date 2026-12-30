@@ -114,3 +114,41 @@ func TestRelayEndsWithSessionOrLeaseAndUsesOneSlot(t *testing.T) {
 	c.add(defaultPreviewIdle)
 	check(f, http.StatusNotFound)
 }
+
+func TestEditorRelayAdmission(t *testing.T) {
+	t.Parallel()
+	l := newListener(t, 2, &clock{now: time.Now()})
+	main := httptest.NewServer(l.Pages(http.NotFoundHandler()))
+	defer main.Close()
+	spec := Spec{Kind: KindEditor, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !Relayed(r) || r.Header.Get("X-Lgtm-Frame") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("The editor received credentials or lost the relay marker.")
+		}
+		io.WriteString(w, r.RequestURI)
+	})}
+	f, err := l.Open(t.Context(), spec)
+	if err != nil || f.RelayPath == nil {
+		t.Fatal("missing editor relay", err)
+	}
+	u, _ := url.Parse(f.URL)
+	key := u.Query().Get(keyParameter)
+	path := *f.RelayPath + "files/example.fig"
+	for _, keys := range [][]string{nil, {"wrong"}, {key, key}} {
+		if res, _ := send(t, main, "GET", path, http.Header{"X-Lgtm-Frame": keys}); res.StatusCode != 404 {
+			t.Fatal("admitted a request without one matching header")
+		}
+	}
+	header := http.Header{"X-Lgtm-Frame": {key}, "Cookie": {"lgtm_session=test"}, "Authorization": {"Bearer test"}}
+	if res, body := send(t, main, "GET", path, header); res.StatusCode != 200 || body != "/files/example.fig" {
+		t.Fatalf("editor returned %d %q", res.StatusCode, body)
+	}
+	l.Release(f.ID)
+	if res, _ := send(t, main, "GET", path, header); res.StatusCode != 404 {
+		t.Fatal("released editor still reachable")
+	}
+	spec.Kind = KindPage
+	page, err := l.Open(t.Context(), spec)
+	if err != nil || page.RelayPath != nil {
+		t.Fatal("ordinary display port gained a relay", err)
+	}
+}

@@ -25,9 +25,9 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 // address in Host, Origin and Referer.
 //
 // With a root, the packaged interface answers at the website's port, and only the routes of the
-// service reach the server. A secure server can also lend a frame its own local origin when
-// the display port is out of reach. Both listeners use the same verified connection pool.
-export function openLoopback(target, { root, trust } = {}) {
+// service reach the server. An editor always gets a separate local origin. A preview can
+// use one when its secure display port is out of reach.
+export function openLoopback(target, { root, editorRoot, trust } = {}) {
   const secure = target.protocol === 'https:', usualPort = secure ? 443 : 80;
   const website = Number(target.port) || usualPort;
   // A proxy can serve the service under a path. The interface is at / here, so the path goes back on.
@@ -122,6 +122,8 @@ export function openLoopback(target, { root, trust } = {}) {
     if (!frame) return req.headers.host === '127.0.0.1:' + req.socket.localPort;
     if (req.headersDistinct.host?.length !== 1 || req.headers.host !== frame.host ||
         (req.headers.origin && req.headers.origin !== frame.origin)) return false;
+    if (frame.editor && req.method === 'PUT' &&
+        (req.headersDistinct.origin?.length !== 1 || req.headers.origin !== frame.origin)) return false;
     // Keep the request inside the fixed prefix even through a path-normalizing proxy.
     const path = req.url.split('?', 1)[0].replace(/%2f/ig, '/');
     return path.startsWith('/') && !path.startsWith('//') && !/[\\#]/.test(path) &&
@@ -152,11 +154,18 @@ export function openLoopback(target, { root, trust } = {}) {
     if (!frame && port === website) isolateFrame(req, res);
     if (!own(req, frame)) { res.writeHead(421).end(); return; }
     const path = req.url.split('?', 1)[0];
-    if (!frame && root && port === website && !servicePath(path)) {
-      serveInterface(root, path, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
+    const assetRoot = frame?.editor && !path.startsWith('/files/') ? editorRoot
+      : !frame && port === website && !servicePath(path) ? root : undefined;
+    if (assetRoot) {
+      if (frame) res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
+        "style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data:; " +
+        "connect-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; base-uri 'none'");
+      serveInterface(assetRoot, path, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
       return;
     }
-    const out = request({ host, port, method: req.method, path: frame ? frame.prefix + req.url : serverPath(port, req.url), headers: toServer(req, port, false, frame), agent });
+    // The editor's query contains its local file address. The relay already carries the key.
+    const remote = frame ? frame.prefix + (frame.editor ? path : req.url) : serverPath(port, req.url);
+    const out = request({ host, port, method: req.method, path: remote, headers: toServer(req, port, false, frame), agent });
     out.on('response', async answer => {
       const head = [];
       for (let i = 0; i < answer.rawHeaders.length; i += 2) {
@@ -177,6 +186,8 @@ export function openLoopback(target, { root, trust } = {}) {
         if (!frame && lower === 'location' && /^https?:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
         head.push(name, value);
       }
+      // Only packaged code may run on the editor's clipboard-enabled origin.
+      if (frame?.editor && editorRoot) head.push('Content-Security-Policy', 'sandbox');
       res.writeHead(answer.statusCode, answer.statusMessage, head);
       // A stream's head reaches the page before its first message.
       res.flushHeaders();
@@ -213,9 +224,10 @@ export function openLoopback(target, { root, trust } = {}) {
 
   // The random hostname is checked on every request. It also keeps the product's cookies
   // and browser storage apart from Studio and from a later frame that reuses the port.
-  async function openFrame(path) {
+  async function openFrame(path, kind = undefined) {
     const key = typeof path === 'string' && /^\/frames\/([a-z2-7]{52})\/$/.exec(path)?.[1];
-    if (!secure || closed || !key) return;
+    const editor = kind === 'editor';
+    if ((!secure && !editor) || closed || !key) return;
     const server = createServer();
     server.requestTimeout = 0;
     server.listen(0, '127.0.0.1');
@@ -225,51 +237,61 @@ export function openLoopback(target, { root, trust } = {}) {
     const host = randomUUID() + '.localhost:' + port;
     const origin = 'http://' + host;
     const prefix = target.pathname.replace(/\/+$/, '') + path.slice(0, -1);
-    const frame = { host, origin, prefix, key };
+    const frame = { host, origin, prefix, key, editor };
     const sockets = new Set();
     server.on('connection', socket => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
     server.on('request', (req, res) => forward(website, req, res, frame));
-    server.on('upgrade', (req, socket, head) => tunnel(website, req, socket, head, frame));
+    if (!editor) server.on('upgrade', (req, socket, head) => tunnel(website, req, socket, head, frame));
     function close() {
       if (!relays.delete(origin)) return;
       server.close();
       // Upgraded connections are no longer included in closeAllConnections.
       for (const socket of sockets) socket.destroy();
     }
-    relays.set(origin, close);
+    relays.set(origin, { close, editor: editor && !!editorRoot });
     return { url: origin + '/', close };
   }
 
   // Only the trusted main document may request a frame. A late open or release must
   // never take over a newer frame, including across a document reload.
   function attachFrames(contents, owns) {
-    let current, generation = 0;
+    // A drawing stays mounted while the user looks at a product preview.
+    const slots = new Map();
     function reset() {
-      generation++;
-      current?.close();
-      current = undefined;
+      for (const slot of slots.values()) slot.frame?.close();
+      slots.clear();
     }
     contents.on('did-navigate', reset);
     contents.on('render-process-gone', reset);
     contents.once('destroyed', reset);
-    contents.ipc.handle('studio:frame', async (event, action, value) => {
+    contents.ipc.handle('studio:frame', async (event, action, value, kind) => {
       if (closed || !event.senderFrame || event.senderFrame !== contents.mainFrame || !owns(event.senderFrame.url)) return;
-      if (action === 'close' && current?.url === value) reset();
+      if (action === 'close') {
+        for (const [key, slot] of slots) {
+          if (!slot.frame || slot.frame.url !== value) continue;
+          slot.frame.close();
+          slots.delete(key);
+        }
+        return;
+      }
       if (action !== 'open') return;
-      reset();
-      const turn = generation;
-      const opened = await openFrame(value);
-      if (turn !== generation || closed) return opened?.close();
-      current = opened;
+      const key = kind === 'editor' ? 'editor' : 'preview';
+      slots.get(key)?.frame?.close();
+      const slot = { frame: undefined };
+      slots.set(key, slot);
+      const opened = await openFrame(value, kind);
+      if (slots.get(key) !== slot || closed) return opened?.close();
+      slot.frame = opened;
       return opened?.url;
     });
   }
 
   return {
     local, openFrame, attachFrames,
+    isEditor: address => relays.get(URL.parse(address)?.origin)?.editor === true,
     /** The server's own address for one of this window's loopback origins, or the origin as given. */
     shown: origin => real.get(origin) ?? origin,
     /** True for an address at one of this window's loopback origins. */
@@ -295,7 +317,7 @@ export function openLoopback(target, { root, trust } = {}) {
     /** Closes every loopback port. It resolves once the ports are free again. */
     close() {
       closed = true;
-      for (const close of relays.values()) close();
+      for (const { close } of relays.values()) close();
       for (const end of [...tunnels]) end();
       agent.destroy();
       return Promise.all([...ports.values()].map(entry => entry.then(({ server }) => new Promise(done => {

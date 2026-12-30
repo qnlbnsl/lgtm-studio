@@ -1,8 +1,14 @@
 // The Mac app asks explicitly before getUserMedia. A denied Chromium check
 // need not lead to a request, so the request handler alone cannot start consent.
-export function limitPermissions(session, currentWindow, ownAddress, dialog, clipboard = false, macMedia, shown = origin => origin) {
+export function limitPermissions(session, currentWindow, ownAddress, dialog, clipboard = false, macMedia, shown = origin => origin, isEditor = _address => false) {
   const canCopy = (contents, permission) => clipboard && permission === 'clipboard-sanitized-write'
     && !!contents && ownAddress(contents.getURL());
+  // Only the currently mounted packaged editor can read the system clipboard.
+  function canPaste(contents, permission, details) {
+    if (!clipboard || permission !== 'clipboard-read' || !contents || details?.isMainFrame !== false) return false;
+    const win = currentWindow();
+    return contents === win?.webContents && win.isFocused() && ownAddress(contents.getURL()) && isEditor(details.requestingUrl);
+  }
   let prompting = false, generation = 0, approval;
 
   function page(contents, frame) {
@@ -72,10 +78,11 @@ export function limitPermissions(session, currentWindow, ownAddress, dialog, cli
   const approved = contents => approval && approval.contents === contents &&
     Date.now() < approval.expires && approval.active();
   session.setPermissionCheckHandler((contents, permission, origin, details) =>
-    canCopy(contents, permission) || !!(trustedMedia(permission, details) && details.mediaType === 'audio' &&
+    canCopy(contents, permission) || (canPaste(contents, permission, details) && isEditor(origin)) ||
+    !!(trustedMedia(permission, details) && details.mediaType === 'audio' &&
       ownAddress(origin) && approved(contents)));
   session.setPermissionRequestHandler((contents, permission, answer, details) => {
-    if (canCopy(contents, permission)) return answer(true);
+    if (canCopy(contents, permission) || canPaste(contents, permission, details)) return answer(true);
     if (!trustedMedia(permission, details) || details.mediaTypes?.length !== 1 ||
         details.mediaTypes[0] !== 'audio') return answer(false);
     if (approved(contents)) {

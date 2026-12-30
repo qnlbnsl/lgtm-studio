@@ -173,7 +173,7 @@ type frame struct {
 	keyInPath bool
 	// onPages is true when Pages serves the frame, so that it has no server and no slot.
 	onPages bool
-	// relay also admits an embedded preview on the main listener. It still occupies one slot.
+	// relay also admits an embedded preview or editor on the main listener. It still occupies one slot.
 	relay bool
 	// slot is the configured port that the frame holds.
 	slot int
@@ -273,7 +273,7 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
-		relay:   spec.Kind == KindPreview && !spec.Internal && !spec.OwnTab && !spec.KeyInPath,
+		relay:   (spec.Kind == KindPreview || spec.Kind == KindEditor) && !spec.Internal && !spec.OwnTab && !spec.KeyInPath,
 		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath, onPages: onPages,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))

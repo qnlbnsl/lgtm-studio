@@ -89,21 +89,19 @@ async function discover(target, ses, signal) {
  * Opens a server as a site. Nothing about the current site changes: a server that does not answer,
  * or that speaks another contract, throws and leaves no session behind.
  */
-export async function openServer(address, { session, dialog, macMedia, root, currentWindow, signal }) {
+export async function openServer(address, { session, dialog, macMedia, root, editorRoot, currentWindow, signal }) {
   const target = new URL(address);
   const ses = session.fromPartition('persist:studio-server-' + siteHash(address));
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
   await discover(target, ses, timeout);
   // The files of recorded pages stay in the cache while the site is open, and no longer.
   await ses.clearCache();
-  let loopback, url = target;
+  const loopback = openLoopback(target, { root, editorRoot });
+  let url = target;
   if (root || needsLoopback(target)) {
-    loopback = openLoopback(target, { root });
     url = new URL(await loopback.local(target.href));
     // The server names its own host in what it hands the page. Those requests go to its loopback ports.
     loopback.route(ses);
-  } else if (target.protocol === 'https:') {
-    loopback = openLoopback(target);
   }
   const site = {
     key: address, profile: 'server', name: target.host, url, server: target, session: ses, loopback,
@@ -115,7 +113,7 @@ export async function openServer(address, { session, dialog, macMedia, root, cur
     },
   };
   site.attachMicrophone = limitPermissions(ses, currentWindow, site.owns, dialog, true, macMedia,
-    origin => loopback?.shown(origin) ?? origin);
+    loopback.shown, loopback.isEditor);
   limitLocalCookie(ses.webRequest, url);
   return site;
 }
