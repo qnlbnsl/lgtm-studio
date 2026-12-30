@@ -140,8 +140,8 @@ test('Session rejects non-document tools, ambient access and writes without auth
   assert.ok((await send({ op: 'open', document: 'invalid' })).error);
   assert.ok((await send({ op: 'open', document: await fixture() })).result.opened);
   const original = await send(call('list_pages'));
-  for (const name of ['unknown', 'constructor', 'eval', 'render', 'import_web_page',
-    'set_image_fill', 'export_image', 'switch_page', 'set_selection', 'search_web']) {
+  for (const name of ['unknown', 'constructor', 'eval', 'calc', 'import_web_page',
+    'open_document', 'save_document', 'switch_page', 'set_selection', 'search_web']) {
     assert.deepEqual(await send(call(name, {}, true)), { error: 'unsupported' });
   }
   for (const request of [
@@ -150,7 +150,7 @@ test('Session rejects non-document tools, ambient access and writes without auth
     call('create_page', { name: 'Unauthorized' }, true, ''),
     call('list_pages', { name: 'Unexpected' }, true),
     call('get_node', []),
-    call('create_shape', { ...shape, type: 'TEXT' }, true),
+    call('export_image', { path: 'output.png' }),
     call('create_shape', { ...shape, parent_id: 'missing' }, true),
     call('delete_nodes', { ids: [original.result.pages[0].id] }, true),
     call('get_page_tree', { padding: 'x'.repeat(50 * 1024) }),
@@ -165,4 +165,44 @@ test('Session rejects non-document tools, ambient access and writes without auth
   // calls must wait for a fresh snapshot in case a tool partially edited it.
   assert.ok((await send(call('update_node', { id: 'missing', name: 'Bad' }, true))).error);
   assert.ok((await send(call('list_pages'))).error);
+});
+
+test('Text, inline artwork and a page picture survive a cold reopen', { skip }, async t => {
+  const send = start(t);
+  await send({ op: 'open', document: await fixture() });
+  const edit = async (tool, args) => {
+    const reply = await send(call(tool, args, true));
+    assert.ok(reply.document, reply.error);
+    return reply;
+  };
+  const { result: { id } } = await edit('create_shape', { type: 'TEXT', x: 0, y: 0 });
+  await edit('set_text', { id, text: 'Checkout' });
+  await edit('set_font', { id, family: 'Inter', size: 24 });
+  await edit('update_node', { id, text: 'Confirm' });
+  await edit('render', { jsx: '<Frame name="Panel" w={80} h={40}><Text>Panel</Text></Frame>', y: 60 });
+  await edit('import_mermaid', { mermaid: 'flowchart LR\n A --> B' });
+  const { document } = await edit('import_svg', {
+    svg: '<svg width="32" height="32"><rect width="24" height="24" fill="red"/></svg>',
+  });
+  const image = await send(call('export_image', { ids: [id] }));
+  assert.equal(image.result?.mimeType, 'image/png', image.error);
+  assert.ok(image.result.width > 50 && image.result.height >= 24);
+  const reopen = start(t);
+  await reopen({ op: 'open', document });
+  assert.deepEqual(await reopen(call('export_image', { ids: [id] })), image);
+  const vector = await reopen(call('export_svg', { ids: [id] }));
+  assert.match(vector.result?.svg, /<svg/);
+  const pdf = await reopen(call('export_pdf', { ids: [id] }));
+  assert.equal(pdf.result?.mimeType, 'application/pdf', pdf.error);
+  const page = await reopen(call('export_image', { format: 'WEBP' }));
+  assert.equal(page.result?.mimeType, 'image/webp', page.error);
+  assert.ok(page.result.width > image.result.width);
+});
+
+test('Drawing markup cannot run statements', { skip }, async t => {
+  const send = start(t);
+  await send({ op: 'open', document: await fixture() });
+  const reply = await send(call('render', { jsx: 'const w = 42; return <Frame w={w} />' }, true));
+  assert.ok(reply.error);
+  assert.equal(reply.document, undefined);
 });

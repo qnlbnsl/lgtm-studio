@@ -126,3 +126,20 @@ func TestManagerPinChoosesCompatibleNodeInstallation(t *testing.T) {
 		t.Fatalf("selected %v: %v", got, err)
 	}
 }
+
+func TestInstalledNode(t *testing.T) {
+	t.Parallel()
+	home := devtest.ToolDir(t)
+	old := filepath.Join(home, "bin")
+	put(t, filepath.Join(old, "node"), "#!/bin/sh\necho v18.0.0\n")
+	node := filepath.Join(home, ".nvm", "versions", "node", "v26.13.0", "bin", "node")
+	put(t, node, "#!/bin/sh\necho v26.13.0\n")
+	env := []string{"HOME=" + home, "PATH=" + old + string(os.PathListSeparator) + filepath.Dir(node)}
+	got, err := InstalledNode(t.Context(), env, t.TempDir(), "22.14.0")
+	if err != nil || got != node {
+		t.Fatal(got, err)
+	}
+	if _, err := InstalledNode(t.Context(), env, t.TempDir(), "999.0.0"); err == nil {
+		t.Fatal("accepted an incompatible Node.js")
+	}
+}

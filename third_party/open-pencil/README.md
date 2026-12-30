@@ -39,37 +39,78 @@ The deployed image keeps the upstream licence, the generated dependency notices,
 
 ## Running the headless editor on a runner
 
-This optional helper uses Node.js on the runner. The trial used Node.js 22.14.0 and 26.13.0 on Linux.
-The build exports the worker, layout engine, renderer, fonts and notices.
-Use the pinned editor build from the repository root.
+The published runners for Linux x64, Linux arm64 and macOS arm64 carry the [worker](../../deploy/openpencil-tools/session.mjs).
+The server downloads and desktop releases use the same pinned engine.
+The managed updater verifies and replaces the entire runner.
+On first use of a build, the runner unpacks its archive under `openpencil/<digest>` in its private state folder.
+It renames the finished directory into place and removes old versions while holding the state lock.
+The archive measured 8.22 mebibytes and expanded to 23.21 mebibytes on 2026-12-30.
+
+In both desktop and server deployments, the runner looks for Node.js 22.14.0 or later in the same trusted installations it searches for agent tools.
+It starts a worker on demand without Docker.
+If discovery fails, the runner logs one warning and omits `design_session` from the connection.
+The server then uses the editor service.
+Windows uses the server editor.
+A plain `go build` also leaves out the engine.
+
+### What an agent can do on the runner
+
+The [tool module](../../deploy/openpencil-tools/tools.mjs) runs the editor's document tools on a recorded working `.fig` file.
+It supports text with the bundled fonts, inline artwork and pictures of a page or layer.
+The server editor still handles whole interface imports, `.pen` files and drawings kept on a branch.
+The runner supplies the drawing as bytes and restricts file reads to the worker bundle.
+Network access is disabled.
+The [worker build](../../deploy/openpencil-tools/build-session.mjs) replaces the upstream markup compiler with a reader for drawing elements, literal values and built-in drawing helpers.
+It rejects program statements.
+
+The caller of `runTool(graph, { tool, arguments, canSave })` owns the graph and serializes operations.
+The function returns a result or an error and a `changed` flag.
+The flag covers possible partial writes on failure, so the caller must discard or roll back a failed edit.
+The caller saves successful edits.
+The build compares tool permissions, a text edit and pictures of the same drawing against the server editor.
+
+A second agent can save a property edit on a different layer after one intervening isolated layer edit in the same warm worker.
+The final save still checks the exact file version used to prepare the edit.
+An external change, a structural edit, an older version or a cold worker requires a fresh read before a stale edit can proceed.
+
+### What the worker costs on large drawings
+
+On 2026-12-30, a Linux x64 check used Node.js 26.13.0 and the packaged worker.
+The first answer included process startup, opening the drawing and listing its pages.
+Each edit included exporting the whole drawing to the caller.
+The times exclude the server link and checkout write.
+
+| Drawing | First answer | Create a text layer | Two changes to its text | Peak resident memory |
+| --- | ---: | ---: | ---: | ---: |
+| Generated drawing with 400 screens and 40 layers per screen | 4.1 seconds | 5.4 seconds | 5.1 and 4.5 seconds | 509 mebibytes |
+| [Imported interface](../../docs/specs/2026-12-29-tidy-design-files.md) with 435 states of 86 screens | 46.4 seconds | 10.3 seconds | 6.4 and 5.8 seconds | 2.42 gibibytes |
+
+These are single runs, and other builds ran during the import check.
+The runner keeps at most two workers and closes each after two idle minutes.
+
+### Building and testing a development runner
+
+From the repository root, `bash deploy/build-runner.sh -o /tmp/lgtm-runner` builds a runner with the archive.
+The script uses Docker Buildx, jq and Go.
+To test a separate worker, export the bundle from the pinned editor build.
 
 ```sh
 source_ref=$(sed -n 's/^        openpencil: //p' deploy/compose.yaml)
-docker buildx build -f deploy/editor.Dockerfile --target design-worker \
+docker buildx build --platform linux/amd64 -f deploy/editor.Dockerfile --target design-worker \
   --build-context "openpencil=$source_ref" \
   --build-context integration=deploy/editor \
   --build-context openpencil_adapter=deploy/openpencil-tools \
   --output type=local,dest=out/design-worker third_party/open-pencil
 ```
 
-Install the whole output folder together outside the checkout.
-Set `LGTM_OPENPENCIL_WORKER` in the runner's environment to the absolute path of `openpencil-worker.mjs`.
-Keep Node.js on the runner's executable search path.
-The runner starts the helper on demand without Docker.
-Omit the variable to keep the existing editor service.
-The website and operations outside the helper's supported set still need that service.
-
-The [worker](../../deploy/openpencil-tools/session.mjs) supports listing pages, inspecting layers and bounds, creating pages and shapes, editing properties, setting fill, stroke or corner radius, and deleting layers.
-Text creation, direct text edits, imports and rendering stay on the existing path.
-The helper uses its bundled fonts and HarfBuzz when resizing frames can rewrap text.
-Each change is guarded by the version of the file that the agent read.
-A stale edit requires reading the current drawing and issuing a new operation.
-
-Run the two-actor test from the repository root against the exported helper.
+Keep the whole output folder together outside the project being edited.
+For development, `LGTM_OPENPENCIL_WORKER` overrides the embedded worker with an absolute path to the exported `openpencil-worker.mjs` or a standalone executable.
+The tests use a separate variable to select the exported worker.
 
 ```sh
-LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs" \
-  go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
+export LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs"
+go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
+bash deploy/test/with-postgres.sh -- go test -count=1 -run TestOpenPencilRunnerAgents ./src/server/integration/link
 ```
 
 ## Opening a smaller copy of an import

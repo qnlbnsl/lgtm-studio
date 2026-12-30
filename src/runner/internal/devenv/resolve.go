@@ -421,3 +421,22 @@ func (s *scan) find(name string, req requirement, selected []tool, compatible fu
 	}
 	return tool{}, fmt.Errorf("%s (%s): %s. Looked in %s", name, req, detail, s.locations(name))
 }
+
+// InstalledNode uses the agent's trusted installation search without consulting
+// a checkout or downloading a runtime.
+func InstalledNode(ctx context.Context, env []string, state, minimum string) (string, error) {
+	var req requirement
+	if err := req.add("Node.js", ">="+minimum); err != nil {
+		return "", err
+	}
+	scan, closeScan, err := newScan(ctx, "", env, state)
+	if err != nil {
+		return "", err
+	}
+	defer closeScan()
+	node, err := scan.find("node", req, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(node.bin, node.binary), nil
+}
