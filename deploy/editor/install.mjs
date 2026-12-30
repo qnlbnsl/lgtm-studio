@@ -306,3 +306,72 @@ insertAfter(exportNode, '  applySavedFields(context, node, nc, saved, localIdCou
 // A frame's flow starting point is kept with the layer's other raw fields, as its links are.
 replace('packages/fig/src/node-change/convert.ts', "  'prototypeInteractions',\n",
   "  'prototypeInteractions',\n  'prototypeStartingPoint',\n")
+
+// A Studio tab uses the editor's room binding, presence and history. Only
+// the runner keeps a copy. Public discovery and local room persistence are off.
+add('lgtm-design-room.ts', 'src/app/document/io/lgtm-design-room.ts')
+const workspace = 'src/views/WorkspaceView.vue'
+insertAfter(workspace, "import { useJoinRoom } from '@/app/collab/join'",
+  "import { startDesignRoom } from '@/app/document/io/lgtm-design-room'")
+replace(workspace, 'await openWebLinkFromLocation(window.location.search, stripWebLinkParams, {',
+  'const openFile = () => openWebLinkFromLocation(window.location.search, stripWebLinkParams, {')
+insertAfter(workspace, "        notify: (message, level) => (level === 'error' ? toast.error : toast.info)(message)\n      })",
+  '      if (!startDesignRoom(openFile)) await openFile()')
+replace(layout, "new URLSearchParams(window.location.search).has('lgtm_frame')",
+  "['lgtm_frame', 'lgtm_room'].some(key => new URLSearchParams(window.location.search).has(key))")
+replace(source, "import { designFiles } from '@/app/document/io/lgtm-design-file'",
+  "import { designFiles, liveDrawings } from '@/app/document/io/lgtm-design-file'")
+replace(source, '      const design = designFiles.get(state)', `      const room = liveDrawings.get(state)
+      if (room) return !room.pending.value
+      const design = designFiles.get(state)`)
+replace(source, '    hasUnsavedChanges: changes.hasUnsavedChanges,',
+  '    hasUnsavedChanges: () => liveDrawings.get(state)?.pending.value ?? changes.hasUnsavedChanges(),')
+replace(source, '    isEnabled: () => recoveryEnabled.value && !librariesMoved,',
+  '    isEnabled: () => !liveDrawings.has(state) && recoveryEnabled.value && !librariesMoved,')
+
+// Save As downloads a copy. A picker cannot bind a new file to a live room.
+const saveActions = 'src/app/document/io/save/actions.ts'
+insertAfter(saveActions, "import { downloadBlob } from '@/app/document/io/browser'",
+  "import { liveDrawings } from '@/app/document/io/lgtm-design-file'")
+insertAfter(saveActions, '  async function saveFigFileAs() {', `    if (liveDrawings.has(state)) {
+      await download(documentFileName(state.documentName, state.documentKind), await buildFigStream())
+      return true
+    }`)
+
+const rooms = 'src/app/collab/rooms.ts'
+for (const name of ['addSession', 'removeSession']) replace(rooms, 'function ' + name + '(', 'export function ' + name + '(')
+replace(rooms, '  if (!isRoomId(roomId)) return null', '  if (!transport || !isRoomId(roomId)) return null')
+replace('src/app/collab/use.ts', '      return shareDocument(store, roomId).roomId', '      return null')
+replace('src/app/collab/transport/index.ts',
+  '  usesTestTransport() ? joinTestCollabRoom(roomId) : joinTrysteroCollabRoom(roomId)',
+  "  { throw new Error('Public rooms are unavailable.') }")
+const session = 'src/app/collab/session.ts'
+insertAfter(session, '  holdsDocument?: boolean', '  studio?: boolean')
+insertAfter(session, '  holdsDocument = false,', '  studio = false,')
+replace(session, '    openSavedCopy,', '    openSavedCopy: studio ? undefined : openSavedCopy,')
+replace(session, 'name: identity.name.value, color: identity.color', 'name: studio ? undefined : identity.name.value, color: identity.color')
+
+const panel = 'src/components/collab-panel/CollabPanel.vue'
+add('LgtmRoomStatus.vue', 'src/components/collab-panel/LgtmRoomStatus.vue')
+const statusImport = "import LgtmRoomStatus from '@/components/collab-panel/LgtmRoomStatus.vue'"
+replace(panel, "import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'", statusImport)
+replace(panel, 'flex w-full items-center justify-end', 'flex w-full flex-wrap items-center justify-end')
+replace(panel, '    <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />', '')
+replace(panel, '    <CloudShareButton v-if="cloud" />\n    <CollabSharePopover v-else />', '    <LgtmRoomStatus />')
+const mobile = 'src/components/MobileHud/MobileHud.vue'
+replace(mobile, "import MobileShareButton from '@/components/MobileHud/MobileShareButton.vue'", statusImport)
+replace(mobile, '      <MobileShareButton />', '      <LgtmRoomStatus />')
+const homeSearch = ['src/components', 'home', 'search/HomeSearchActions.vue'].join('/')
+for (const compact of ['', 'compact ']) replace(homeSearch, `<HomeJoinRoom ${compact}:size="isTouch ? 'lg' : 'md'" />`, '')
+
+// Keep the editor's people list and point it at the selected layer.
+const rows = 'src/components/presence/rows.ts'
+replace(rows, '  name: string\n  color: Color', '  name: string\n  layer?: string\n  color: Color')
+insertAfter(rows, '      name: peer.name,', '      layer: peer.selection?.length ? pageName(peer.selection[0]) : undefined,')
+replace(rows, "page: agent.status !== 'idle' && agent.cursor ? pageName(agent.cursor.pageId) : undefined,",
+  "page: agent.selection?.length ? pageName(agent.selection[0]) : undefined,")
+const list = 'src/components/presence/PresenceList.vue'
+replace(list, '               ? `${person.name || common.you} (${common.youSuffix})`'.trim(),
+  '? common.you')
+insertAfter(list, '              : person.name\n          }}\n        </span>',
+  '        <span v-if="person.layer" :class="ui.status()">{{ person.layer }}</span>')

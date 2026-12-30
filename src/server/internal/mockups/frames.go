@@ -269,56 +269,16 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 	if err != nil || upstream.Host == "" || upstream.User != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The design editor is not available."))
 	}
-	// A project edits the checkout that recorded its newest mockups. A repository edits the
-	// repository agent's checkout. Both open the current file from the checkout they save to.
 	var file editorFile
 	err = s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		if _, err := resolveTarget(ctx, tx, t, false); err != nil {
-			return err
-		}
-		if t.projectID != "" {
-			m, err := selectMock(ctx, tx, t.key(), "", 0)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return errNotFound
-			}
-			if err != nil {
-				return err
-			}
-			if m.record.GetDesignFile() == "" {
-				return errNoDesign
-			}
-			file = editorFile{name: m.record.DesignFile, commit: m.record.Commit, read: m.place,
-				writer: m.place}
-			return nil
-		}
-		design, err := selectDesign(ctx, tx, t.repositoryID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errNotFound
-		}
-		if err != nil {
-			return err
-		}
-		// A kept import has no working copy in the opened folder.
-		if design.kept {
-			file = editorFile{name: design.record.File, commit: design.record.Commit, read: design.place}
-			return nil
-		}
-		writer, err := repositoryAgent(ctx, tx, t.repositoryID)
-		if errors.Is(err, errNoAgent) {
-			err = nil
-		}
-		file = editorFile{name: design.record.GetFile(), commit: design.record.GetCommit(), read: design.place, writer: writer}
+		var err error
+		file, err = resolveEditorFile(ctx, tx, t)
 		return err
 	})
 	if err != nil {
 		return nil, publicError(err)
 	}
 	filePath := "/files/" + path.Base(file.name)
-	switch strings.ToLower(path.Ext(filePath)) {
-	case ".fig", ".pen":
-	default:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
-	}
 	spec := display.Spec{Kind: display.KindEditor, Owner: file.owner(t)}
 	if req.Msg.RenewFrameId == nil {
 		spec.Handler = display.EditorPage(upstream, filePath, s.editorFile(t, file))
@@ -338,6 +298,43 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 	address.RawQuery = query.Encode()
 	frame.Url = address.String()
 	return connect.NewResponse(&webv1.OpenDesignEditorResponse{Frame: frame}), nil
+}
+
+// A project edits the checkout that recorded its newest mockups. A repository
+// edits its agent's checkout unless only the committed revision is available.
+func resolveEditorFile(ctx context.Context, tx *store.ReadTx, t target) (editorFile, error) {
+	var file editorFile
+	if _, err := resolveTarget(ctx, tx, t, false); err != nil {
+		return file, err
+	}
+	if t.projectID != "" {
+		m, err := selectMock(ctx, tx, t.key(), "", 0)
+		if err != nil {
+			return file, err
+		}
+		if m.record.GetDesignFile() == "" {
+			return file, errNoDesign
+		}
+		file = editorFile{name: m.record.DesignFile, commit: m.record.Commit, read: m.place, writer: m.place}
+	} else {
+		design, err := selectDesign(ctx, tx, t.repositoryID)
+		if err != nil {
+			return file, err
+		}
+		file = editorFile{name: design.record.File, commit: design.record.Commit, read: design.place}
+		if !design.kept {
+			file.writer, err = repositoryAgent(ctx, tx, t.repositoryID)
+			if err != nil && !errors.Is(err, errNoAgent) {
+				return file, err
+			}
+		}
+	}
+	switch strings.ToLower(path.Ext(file.name)) {
+	case ".fig", ".pen":
+		return file, nil
+	default:
+		return file, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
+	}
 }
 
 // editorFile is the design file of an editor frame: where it is read, and where a save goes.
