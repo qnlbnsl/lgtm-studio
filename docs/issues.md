@@ -4771,6 +4771,16 @@ It does not check that a line names the build of the candidate, the window size 
 What must hold: the evidence of a verification that needs a candidate names the build that was checked.
 Where: `CheckProductPass` in `src/server/internal/board/product_review.go`.
 
+## 2864. A post does not wake a lead without a model assignment
+
+Priority: P2. Area: agents.
+Found on 2026-12-30 by the test of the workflow `studio-change`. State: open.
+The owner can start a project on the default of a harness, or on a model that the Models settings do not know. The lead then has no model assignment.
+Studio saves a post to such a lead and refuses to wake it, also when the post requires an action. The author gets no error, and the answer only leaves the lead out of the agents that it woke.
+A handoff of a team lead therefore waits until the owner writes to the project lead.
+What must hold: a post that requires an action wakes such a lead, or the author gets a refusal.
+Where: `wakeBinding` in `src/server/internal/board/posts.go` and `SaveWake` in `src/server/internal/modelpolicy/messages.go`.
+
 ## 2880. The brief of an import reviewer does not say how to name a preview or a picture
 
 Priority: P3. Area: import.
