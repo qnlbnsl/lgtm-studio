@@ -33,14 +33,7 @@ func TestReadImportExtras(t *testing.T) {
 
 func TestReadImportExtrasSQLite(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations())
 	checkReadImportExtras(t, db)
 }
 
@@ -48,6 +41,7 @@ func seedImportLead(t *testing.T, db *store.Store) {
 	t.Helper()
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
+CREATE TABLE machines (id text, facts bytea);
 INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
 INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_extras_inventory)
 VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','head','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web"},{"name":"clients/mobile"}]}]}');
@@ -158,18 +152,11 @@ func (r *importStopRecorder) StopProject(_ context.Context, _ *store.Tx, id stri
 func TestSQLiteFinishImportReceipt(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "finish.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations())
 	seedImportLead(t, db)
-	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256)
- VALUES('project','repo','define',zeroblob(32))`)
+ VALUES('project','repo','define',zeroblob(32)); UPDATE projects SET import_end_requested=true WHERE id='project'`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -177,6 +164,11 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	stops := &importStopRecorder{}
 	f.part.SetRepositories(stops)
+	var ended []string
+	f.part.SetImportPreview(nil, func(_ context.Context, _ *store.Tx, project string) error {
+		ended = append(ended, project)
+		return nil
+	})
 	req := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "finish", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "Discovery was interrupted."}}}
 	for range 2 {
 		reply, err := f.call(t, req)
@@ -186,6 +178,9 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	}
 	if len(stops.stopped) != 1 || stops.stopped[0] != "project" {
 		t.Fatal(stops.stopped)
+	}
+	if len(ended) != 1 || ended[0] != "project" {
+		t.Fatal("finish_import ended the previews of", ended)
 	}
 	req.CallId = "again"
 	reply, err := f.call(t, req)
@@ -261,6 +256,7 @@ func TestFinishImportSettlesTheLesson(t *testing.T) {
 			}
 			exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES('project','repo','define',zeroblob(32))")
 			exec("CREATE TABLE IF NOT EXISTS chats(agent_id text PRIMARY KEY,repository_id text)")
+			exec("UPDATE projects SET import_end_requested=true WHERE id='project'")
 			exec("UPDATE session_report_settings SET enabled=$1,enabled_at=CURRENT_TIMESTAMP", !c.off)
 			if c.stopped {
 				exec("INSERT INTO session_closings(id,agent_id,project_id,repository_id,state,reason) VALUES('closing','lead','project','repo','interrupted','stopped')")

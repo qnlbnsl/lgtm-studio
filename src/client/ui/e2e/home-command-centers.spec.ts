@@ -60,7 +60,7 @@ homeTest('Home shows command center tabs over widgets, sorts Needs attention and
   await openHome(page, studio);
   const tabs = page.getByRole('navigation', { name: 'Command centers', ...exact });
   await expect(tabs.getByRole('link', { name: /^Default/ })).toHaveAttribute('aria-current', 'page');
-  await expect(tabs.getByRole('link', { name: 'Release watch by tomas-lind', ...exact })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Release watch by Example author', ...exact })).toBeVisible();
   await expect(tabs.getByRole('button', { name: 'New', ...exact })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Scope', ...exact }).getByRole('listitem')).toHaveText(['All repositories', 'Every type']);
   expect(await order(page)).toEqual(['Needs attention', 'Agents waiting on you', 'Coming up']);
@@ -97,7 +97,7 @@ homeTest('Home shows command center tabs over widgets, sorts Needs attention and
   await page.getByRole('button', { name: /^Widgets/ }).click();
   const panel = panelOf(page);
   await expect(panel.getByText('On this command center · 3', exact)).toBeVisible();
-  await expect(panel.getByText('From Release watch · by tomas-lind').first()).toBeVisible();
+  await expect(panel.getByText('From Release watch · by Example author').first()).toBeVisible();
   for (const name of ['Needs attention', 'Spend by repository']) {
     const entry = panel.getByRole('listitem').filter({ has: page.getByText(name, exact) });
     await expect(entry.getByText('Built in', exact)).toBeVisible();
@@ -328,8 +328,8 @@ homeTest('Change scope saves the repositories and request types of a command cen
   await expect(chips).toHaveText(['All repositories', 'Every type']);
 });
 
-homeTest('on a phone, Needs attention sorts from a menu and the Widgets panel keeps the keyboard', async ({ page, studio }, info) => {
-  test.skip(info.project.name !== 'phone', 'The column titles sort on a desk.');
+homeTest('in a narrow window, Needs attention sorts from a menu and the Widgets panel keeps the keyboard', async ({ page, studio }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page, studio);
   const attention = widget(page, 'Needs attention');
   const titles = attention.locator('tr.rq .rq-title .truncate');

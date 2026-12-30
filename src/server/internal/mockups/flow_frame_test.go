@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -56,8 +57,10 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+	listener := display.New(display.Options{})
 	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
 	svc := New(Options{Store: db, Display: listener, Machines: flowMachine{}})
 	req := &webv1.OpenDesignFlowFrameRequest{RepositoryId: "repo", Commit: commit, Screen: "Inbox", State: "Empty", Path: "flows/other.html"}
 	if _, err := svc.OpenDesignFlowFrame(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeNotFound {
@@ -74,7 +77,7 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 		t.Fatal(err)
 	}
 	frame := reply.Msg.GetFrame()
-	httpReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, frame.GetUrl(), nil)
+	httpReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+frame.GetUrl(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,11 +87,56 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != http.StatusOK || string(body) != "<h1>Recorded empty inbox</h1>" {
+	if err != nil || res.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), "<h1>Recorded empty inbox</h1>") {
 		t.Fatalf("The frame returned %d with %q and %v.", res.StatusCode, body, err)
 	}
 	if policy := res.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "sandbox allow-scripts allow-popups") {
 		t.Fatalf("The frame's Content Security Policy is %q.", policy)
+	}
+}
+
+// A flow and a preview of the same page can be open together. They serve its folder at different
+// paths, so each needs an address of its own.
+func TestAFlowAndAPreviewOfOnePageAnswerSideBySide(t *testing.T) {
+	t.Parallel()
+	listener := display.New(display.Options{})
+	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
+	s := New(Options{Display: listener})
+	const entry = "design/mockups/inbox/index.html"
+	p, commit := place{machine: "one", checkout: "/checkout"}, strings.Repeat("a", 40)
+	read := func(context.Context, string) ([]byte, error) { return []byte("<h1>Inbox</h1>"), nil }
+	s.saved.put(savedFileKey{p.machine, p.checkout, commit, entry}, []byte("<h1>Inbox</h1>"))
+	t.Cleanup(s.saved.drop)
+	bundle, suffix := mockPage(entry, read)
+	var addresses []string
+	for range 4 {
+		for _, open := range []struct {
+			handler http.Handler
+			suffix  string
+		}{{display.CommitPage(entry, read), ""}, {bundle, suffix}} {
+			frame, err := s.openPage(t.Context(), target{repositoryID: "repo"}, open.handler, p, commit, entry, open.suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			addresses = append(addresses, frame.GetUrl())
+		}
+	}
+	for range 10 {
+		for _, address := range addresses {
+			res, err := http.Get(server.URL + address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("The page at %s answered %d.", address, res.StatusCode)
+			}
+		}
+	}
+	if addresses[0] != addresses[2] || addresses[1] != addresses[3] || addresses[0] == addresses[1] {
+		t.Fatal("the pages do not share the addresses they should", addresses[:4])
 	}
 }
 
@@ -117,14 +165,20 @@ func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+	listener := display.New(display.Options{})
 	t.Cleanup(listener.Close)
+	server := httptest.NewServer(listener.Pages(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
 	svc := New(Options{Store: db, Display: listener, Machines: flowMachine{}})
 	reply, err := svc.OpenMockFrame(ctx, connect.NewRequest(&webv1.OpenMockFrameRequest{ProjectId: "project", ScreenId: "inbox"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reply.Msg.GetFrame().GetUrl(), nil)
+	again, err := svc.OpenMockFrame(ctx, connect.NewRequest(&webv1.OpenMockFrameRequest{ProjectId: "project", ScreenId: "inbox"}))
+	if err != nil || again.Msg.GetFrame().GetUrl() != reply.Msg.GetFrame().GetUrl() || !strings.HasSuffix(again.Msg.GetFrame().GetUrl(), "/empty.html") {
+		t.Fatalf("The second frame of the folder is %v with %v.", again.Msg.GetFrame(), err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+reply.Msg.GetFrame().GetUrl(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +188,7 @@ func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != http.StatusOK || string(body) != "<h1>Recorded empty inbox</h1>" {
+	if err != nil || res.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), "<h1>Recorded empty inbox</h1>") {
 		t.Fatalf("preview after cleanup: %d %v", res.StatusCode, err)
 	}
 }

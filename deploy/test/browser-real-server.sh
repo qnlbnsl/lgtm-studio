@@ -16,7 +16,7 @@ cd -- "$root"
 
 specs=("$@")
 if (( ${#specs[@]} == 0 )); then
-    specs=(src/client/ui/e2e/real-server/*.spec.ts)
+    specs=(src/client/ui/e2e/real-server/*.spec.ts src/client/ui/e2e/real-server/views/rest-gap-views.spec.ts)
 fi
 for spec in "${specs[@]}"; do
     [[ -f $spec && $spec != *[[:space:]]* ]] || { printf 'No spec file at %s.\n' "$spec" >&2; exit 2; }

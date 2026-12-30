@@ -37,12 +37,16 @@ func sameKey(got, want string) bool {
 	return len(got) == len(want) && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-// keyPathPrefix opens the path of a frame whose address carries its key in the path.
-const keyPathPrefix = "/lgtm-frame/"
+// keyPathPrefix opens the path of a frame on a display port whose address carries its key in the
+// path, and pagesPrefix the path of a frame that Pages serves.
+const (
+	keyPathPrefix = "/lgtm-frame/"
+	pagesPrefix   = "/frames/"
+)
 
-// takePathKey removes the prefix /lgtm-frame/<key> from the request's path and returns the key.
-func takePathKey(r *http.Request) (string, bool) {
-	rest, ok := strings.CutPrefix(r.URL.Path, keyPathPrefix)
+// takePathKey removes a prefix and the key after it from the request's path and returns the key.
+func takePathKey(r *http.Request, prefix string) (string, bool) {
+	rest, ok := strings.CutPrefix(r.URL.Path, prefix)
 	if !ok {
 		return "", false
 	}
@@ -163,6 +167,7 @@ func (g *guard) WriteHeader(status int) {
 		}
 		header.Set("Content-Type", "text/plain; charset=utf-8")
 		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Content-Security-Policy", pageSandbox)
 		g.w.WriteHeader(http.StatusBadGateway)
 		_, _ = g.w.Write([]byte(sentenceForbiddenCookie + "\n"))
 		return

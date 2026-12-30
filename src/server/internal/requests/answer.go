@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -64,7 +65,7 @@ func (s *Service) answer(ctx context.Context, key string, msg *webv1.AnswerReque
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		record, err := s.answerInWrite(ctx, tx, msg, "")
+		record, err := s.answerInWrite(ctx, tx, msg)
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +101,7 @@ func answerShape(msg *webv1.AnswerRequestRequest) bool {
 }
 
 // answerInWrite answers the request under the lock of its machine.
-func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.AnswerRequestRequest, extrasProject string) (*webv1.Request, error) {
+func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.AnswerRequestRequest) (*webv1.Request, error) {
 	var machineID string
 	err := tx.QueryRow(ctx, `SELECT machine_id FROM requests WHERE id = $1`, msg.GetRequestId()).Scan(&machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -124,17 +125,17 @@ func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.An
 	if !request.open {
 		return nil, errNotWaiting
 	}
-	// Scope answers are generated from the decision inside Finish. A direct
-	// Questions submission must never independently authorize a baseline.
+	// A scope choice that was asked too early keeps its place until the discovery has its results.
 	if request.byTool && request.kind == questionKind {
 		question, err := request.question()
 		if err != nil {
 			return nil, err
 		}
-		switch question.ImportChoice {
-		case "testing", "coverage", "design_source", "previews":
-			if extrasProject == "" || extrasProject != request.projectID {
-				return nil, errNotOffered
+		if kind := question.ImportChoice; kind == "products" || kind == "environment" {
+			if d, err := importscope.ReadDiscovery(ctx, tx, request.projectID); err != nil {
+				return nil, err
+			} else if !d.Settled {
+				return nil, errDiscoveryOpen
 			}
 		}
 	}
@@ -305,7 +306,8 @@ func judgeAnswer(request stored, msg *webv1.AnswerRequestRequest, level webv1.Pe
 
 // validAnswers checks the answers of a form: one for each question, chosen options that the
 // question offers without repeats, at most one option unless the question takes several, text only
-// where the question takes the owner's own text or has no options, and something in each answer.
+// where the question takes the owner's own text or has no options, and something in each answer. The
+// products checklist of an import takes selected options or the explicit none.
 func validAnswers(question *linkv1.QuestionAsked, answers *webv1.QuestionAnswers) bool {
 	if len(answers.GetAnswers()) != len(question.GetQuestions()) {
 		return false
@@ -331,7 +333,14 @@ func validAnswers(question *linkv1.QuestionAsked, answers *webv1.QuestionAnswers
 				return false
 			}
 		}
-		if len(a.GetOptions()) == 0 && strings.TrimSpace(a.GetText()) == "" {
+		if question.GetImportChoice() == "products" {
+			// The later steps follow the selected products, so a text alone leaves the checklist open.
+			if a.GetNone() == (len(a.GetOptions()) > 0) {
+				return false
+			}
+			continue
+		}
+		if a.GetNone() || len(a.GetOptions()) == 0 && strings.TrimSpace(a.GetText()) == "" {
 			return false
 		}
 	}

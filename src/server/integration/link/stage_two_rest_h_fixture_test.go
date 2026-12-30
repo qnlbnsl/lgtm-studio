@@ -233,14 +233,14 @@ func restHScreen(state *webv1.MockupState, id string) *webv1.MockScreen {
 	return nil
 }
 
-// openFrame opens a mockup frame and returns its address.
+// openFrame opens a mockup frame and returns its address at the server that answers the calls.
 func (f *restHFixture) openFrame(t *testing.T, request *webv1.OpenMockFrameRequest) string {
 	t.Helper()
 	reply := restARPC(t, "open a mockup frame", f.mockups.OpenMockFrame, request)
-	if reply.GetFrame().GetUrl() == "" {
-		t.Fatalf("OpenMockFrame returned no frame for %v.", request)
+	if !strings.HasPrefix(reply.GetFrame().GetUrl(), "/frames/") {
+		t.Fatalf("OpenMockFrame returned the address %q for %v.", reply.GetFrame().GetUrl(), request)
 	}
-	return reply.GetFrame().GetUrl()
+	return f.server.URL + reply.GetFrame().GetUrl()
 }
 
 // fetch reads an address of a frame with the cookies of earlier requests to it.

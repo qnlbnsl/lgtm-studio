@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/draw"
 	"image/png"
+	"math"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -23,16 +26,47 @@ type uiRegion struct {
 	Element         string
 	Scores          *pb.UiScores
 	Browser, Design []byte
+	// A picture supplies the element, so the comparators have nothing to measure. The lead decides.
+	Picture bool
 }
 type uiCheck struct {
+	links                  []uiLinkCheck
+	comparisons            []uiComparison
 	Missing                bool
-	digest                 []byte
+	digest, validDigest    []byte
 	Placement, Interaction bool
 	Renders                [][]byte
 	Regions                []uiRegion
+	// The layer that breaks the placement, and the layers that are pictures instead of drawings.
+	Problem, Pictures string
+	blocked           string
 }
 
-func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
+func frameLimitation(numbers []int) string {
+	if len(numbers) == 0 {
+		return ""
+	}
+	return "Studio blocked frame " + strings.ReplaceAll(frameNumbers(numbers), ",", ", frame ") + "."
+}
+
+type uiComparison struct {
+	Version string
+	Input   [32]byte
+	Regions []uiRegion
+}
+
+// Hash the exact inputs separately so a byte cannot move across a field
+// boundary. The runner fingerprints the actual code on the live replay.
+func comparisonInput(j *uiJob, design []byte) [32]byte {
+	h := sha256.New()
+	for _, data := range [][]byte{j.Capture.Browser, design, j.Capture.Spec, []byte(j.Kind)} {
+		sum := sha256.Sum256(data)
+		h.Write(sum[:])
+	}
+	return [32]byte(h.Sum(nil))
+}
+
+func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []byte) (uiCheck, error) {
 	var check uiCheck
 	if json.Unmarshal(raw, &check) != nil {
 		return check, errMachineReply
@@ -40,26 +74,45 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	if check.Missing {
 		return uiCheck{Missing: true}, nil
 	}
+	check.Problem, check.Pictures = uiSentence(check.Problem), uiSentence(check.Pictures)
 	if len(check.Renders) == 0 || len(check.Renders) > 2 || check.Placement && j.Kind == "component" && len(check.Renders) != 2 {
 		return check, errMachineReply
 	}
 	check.Regions = nil
+	var prior []uiComparison
+	if j.Capture.comparator != "" {
+		var saved []byte
+		err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, "SELECT comparisons FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&saved)
+		})
+		if err != nil {
+			return check, err
+		}
+		if json.Unmarshal(saved, &prior) != nil {
+			prior = nil
+		}
+	}
 	for index, design := range check.Renders {
 		if !uiPNG(design) {
 			return check, errMachineReply
 		}
-		data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
-		if err != nil {
-			return check, err
+		pair := uiComparison{Input: comparisonInput(j, design)}
+		if index < len(prior) && prior[index].Version != "" && prior[index].Version == j.Capture.comparator && prior[index].Input == pair.Input {
+			pair = prior[index]
+		} else {
+			data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
+			if err != nil {
+				return check, err
+			}
+			if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &pair); err != nil {
+				return check, err
+			}
 		}
-		var regions []uiRegion
-		if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &regions); err != nil {
-			return check, err
-		}
-		if regions == nil || len(regions) > 512 {
+		if pair.Regions == nil || len(pair.Regions) > 512 {
 			return check, errMachineReply
 		}
-		for _, r := range regions {
+		check.comparisons = append(check.comparisons, pair)
+		for _, r := range pair.Regions {
 			if index == 1 {
 				r.Element = "Instance · " + r.Element
 			}
@@ -69,7 +122,21 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	return check, nil
 }
 
-// Keep full-size crops for identity and shrink only the copy sent to the agent.
+// A sentence of the editor can name layers of the page.
+func uiSentence(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	if len(text) > 1024 {
+		text = strings.ToValidUTF8(text[:1024], "")
+	}
+	return text
+}
+
+// Two copies of this size fit into one answer to the agent.
+const uiCropBytes = 16 << 10
+
+// Keep full-size crops for identity and shrink only the copy sent to the agent, by no more than its
+// size needs. Every pixel of the copy is the average of those that it stands for, so that a line of
+// text or a thin border stays visible in it.
 func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if !uiPNG(data) {
 		return nil, errMachineReply
@@ -78,18 +145,52 @@ func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if err != nil || src.Bounds().Dx() != w || src.Bounds().Dy() != h {
 		return nil, errMachineReply
 	}
-	if len(data) <= 16<<10 {
+	if len(data) <= uiCropBytes {
 		return data, nil
 	}
-	dst := image.NewNRGBA(image.Rect(0, 0, min(w, 60), min(h, 60)))
-	for y := 0; y < dst.Rect.Dy(); y++ {
-		for x := 0; x < dst.Rect.Dx(); x++ {
-			dst.Set(x, y, src.At(x*w/dst.Rect.Dx(), y*h/dst.Rect.Dy()))
+	scale := min(0.95, 1.5*math.Sqrt(uiCropBytes/float64(len(data))))
+	for {
+		dst := shrink(src, max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale)))
+		var b bytes.Buffer
+		if err = png.Encode(&b, dst); err != nil || b.Len() <= uiCropBytes {
+			return b.Bytes(), err
+		}
+		scale *= 0.9
+	}
+}
+
+func shrink(src image.Image, w, h int) image.Image {
+	from := src.Bounds()
+	all, ok := src.(*image.NRGBA)
+	if !ok {
+		all = image.NewNRGBA(from)
+		draw.Draw(all, from, src, from.Min, draw.Src)
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		top, bottom := y*from.Dy()/h, max((y+1)*from.Dy()/h, y*from.Dy()/h+1)
+		for x := range w {
+			left, right := x*from.Dx()/w, max((x+1)*from.Dx()/w, x*from.Dx()/w+1)
+			var sum [4]int
+			for v := top; v < bottom; v++ {
+				for u := left; u < right; u++ {
+					for c := range sum {
+						sum[c] += int(all.Pix[v*all.Stride+u*4+c])
+					}
+				}
+			}
+			for c, value := range sum {
+				dst.Pix[y*dst.Stride+x*4+c] = byte(value / ((bottom - top) * (right - left)))
+			}
 		}
 	}
-	var b bytes.Buffer
-	err = png.Encode(&b, dst)
-	return b.Bytes(), err
+	return dst
+}
+
+// flaggedByAll tells whether all four measures mark a region. Only then the
+// comparison itself calls it a defect. A lead decides every other region.
+func flaggedByAll(s *pb.UiScores) bool {
+	return s.GetTolerant() > 0 && s.GetPixelmatch() > 0 && s.GetSsim() > 0 && s.GetLocal() > 0
 }
 
 func (r uiRegion) evidence() (string, string, string, error) {
@@ -105,11 +206,11 @@ func (r uiRegion) evidence() (string, string, string, error) {
 			count++
 		}
 	}
-	if count == 0 {
+	if count == 0 && !r.Picture {
 		return "", "", "", errMachineReply
 	}
 	verdict := "review"
-	if count == 4 {
+	if flaggedByAll(r.Scores) {
 		verdict = "defect"
 	}
 	scores, err := json.Marshal(r.Scores)
@@ -121,6 +222,15 @@ func (r uiRegion) evidence() (string, string, string, error) {
 	hash.Write(r.Design)
 	hash.Write(scores)
 	return hex.EncodeToString(hash.Sum(nil)), string(scores), verdict, nil
+}
+
+func (check *uiCheck) cacheData() (comparisons, links []byte, err error) {
+	comparisons, err = json.Marshal(check.comparisons)
+	if err != nil {
+		return nil, nil, err
+	}
+	links, err = json.Marshal(check.links)
+	return comparisons, links, err
 }
 
 func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCheck) error {
@@ -219,7 +329,11 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest)
+	saved, links, err := check.cacheData()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest)
 	if err != nil {
 		return err
 	}
@@ -242,18 +356,52 @@ var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIE
 
 func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
 	result := &pb.CheckUiItemResult{}
-	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk)
+	var problem, pictures, blocked, name, state string
+	var data []byte
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers,blocked_frames,component_name||route,state,link_checks FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures, &blocked, &name, &state, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return toolRefusal(errInvalid)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !result.PlacementOk {
-		result.Problems = append(result.Problems, "The frame, dimensions or component placements differ from the capture.")
+	if blocked != "" {
+		result.Problems = append(result.Problems, name+" · "+state+" — "+blocked+" This is a known limitation. Check the rest of the state.")
 	}
-	if !result.InteractionOk {
+	if !result.PlacementOk {
+		result.Problems = append(result.Problems, strings.TrimSpace("The frame, dimensions or component placements differ from the capture. "+problem))
+	}
+	if pictures != "" {
+		result.Problems = append(result.Problems, pictures)
+	}
+	var links []uiLinkCheck
+	if len(data) > 0 && json.Unmarshal(data, &links) != nil {
+		return nil, errUIScope
+	}
+	if !result.InteractionOk && len(links) == 0 {
 		result.Problems = append(result.Problems, "The preview state, click destination or prototype links differ from the recording.")
+	}
+	// Report failures first so even a long list of passing links cannot
+	// displace the reason from the first page. Continue with paired crops.
+	var pos uint32
+	for _, failures := range []bool{true, false} {
+		for _, link := range links {
+			text, field := link.AddressOnly, &result.AddressOnly
+			if failures {
+				text, field = link.Problem, &result.Problems
+			}
+			if text == "" {
+				continue
+			}
+			if pos >= offset {
+				if proto.Size(result)+len(text) > 40<<10 {
+					result.NextOffset = proto.Uint32(pos)
+					return &pb.CallToolResponse{Result: &pb.CallToolResponse_CheckUiItem{CheckUiItem: result}}, nil
+				}
+				*field = append(*field, text)
+			}
+			pos++
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT r.evidence_hash,r.element,r.x,r.y,r.width,r.height,r.rounds,e.browser_crop,e.design_crop,e.scores,e.verdict,e.reason
  FROM ui_regions r JOIN ui_evidence e ON e.repository_id=r.repository_id AND e.evidence_hash=r.evidence_hash
@@ -263,7 +411,6 @@ func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) 
 	}
 	defer rows.Close()
 	var last string
-	var pos uint32
 	for rows.Next() {
 		row := &pb.UiReviewEntry{Scores: &pb.UiScores{}}
 		var scores, verdict string
@@ -300,7 +447,7 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	if len(req.EvidenceHash) != 64 || reason == "" || len(reason) > 1024 || strings.ContainsRune(reason, 0) {
 		return toolRefusal(errInvalid)
 	}
-	rows, err := tx.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,r.rounds,e.verdict,e.reason
+	rows, err := tx.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,r.rounds,e.verdict,e.reason,e.scores
  FROM ui_regions r JOIN ui_evidence e ON r.repository_id=e.repository_id AND r.evidence_hash=e.evidence_hash
  JOIN ui_items i ON i.repository_id=r.repository_id AND i.item_key=r.item_key
  WHERE r.repository_id=$1 AND r.evidence_hash=$2 AND i.checked AND i.inventory_project=$3`, repo, req.EvidenceHash, project)
@@ -309,12 +456,12 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	}
 	keys := map[string]bool{}
 	var count uint32
-	var verdict, oldReason string
+	var verdict, oldReason, scores string
 	rounds := 3
 	for rows.Next() {
 		var key, cell, source string
 		var n int
-		if err = rows.Scan(&key, &cell, &source, &n, &verdict, &oldReason); err != nil {
+		if err = rows.Scan(&key, &cell, &source, &n, &verdict, &oldReason, &scores); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -335,7 +482,13 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	next := ""
 	switch req.Verdict {
 	case pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE:
-		if verdict == "review" {
+		// Any lead of the import may correct an explained defect, because the team that
+		// wrote it may be gone. A defect that all measures found stays.
+		var measured pb.UiScores
+		if err = json.Unmarshal([]byte(scores), &measured); err != nil {
+			return nil, err
+		}
+		if verdict == "review" || verdict == "defect" && !flaggedByAll(&measured) {
 			next = "false_positive"
 		}
 	case pb.UiVerdict_UI_VERDICT_DEFECT:
@@ -365,33 +518,101 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	return &pb.CallToolResponse{Result: &pb.CallToolResponse_DecideUiRegion{DecideUiRegion: &pb.DecideUiRegionResult{Locations: count, Verdict: req.Verdict}}}, nil
 }
 
-func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte) (*pb.CallToolResponse, error) {
+type uiReplay struct {
+	capture uiCapture
+	err     error
+}
+
+func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
+	var r uiReplay
+	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &r.capture)
+	return r
+}
+
+type checkOrigin struct {
+	publish func() error
+	locked  bool
+	list    string
+	index   int
+	replay  *uiReplay
+	slots   chan struct{}
+}
+
+func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte, origin checkOrigin) (*pb.CallToolResponse, error) {
 	// A replacement preview after integration supplies the comparison pixels
 	// too. Keep the original plan untouched for the final authorization.
 	comparison := *j
 	var live uiCapture
-	if req.GetCheckUiItem().GetPreviewId() != "" {
-		if err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &live); err != nil {
-			return pencilRefusal(err)
+	var rendered struct {
+		Interaction bool
+		Error       string
+	}
+	if json.Unmarshal(raw, &rendered) != nil {
+		return toolRefusal(errMachineReply)
+	}
+	if rendered.Error != "" {
+		return previewUnavailable(uiSentence(rendered.Error)), nil
+	}
+	replacement := req.GetCheckUiItem().GetPreviewId() != ""
+	// The current preview replay also attests to the comparator version.
+	// Without a version, both renders are always compared.
+	if replacement || rendered.Interaction {
+		if origin.replay == nil {
+			if origin.slots != nil {
+				origin.slots <- struct{}{}
+			}
+			r := s.replayUI(ctx, j)
+			if origin.slots != nil {
+				<-origin.slots
+			}
+			origin.replay = &r
 		}
+		if origin.replay.err != nil {
+			return uiWorkRefusal(origin.replay.err)
+		}
+		live = origin.replay.capture
 		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
 			return toolRefusal(errMachineReply)
 		}
-		comparison.Capture.Browser = live.Browser
-	}
-	check, err := s.compareUI(ctx, &comparison, raw)
-	if err != nil {
-		return pencilRefusal(err)
-	}
-	check.digest = base
-	if check.Interaction {
-		check.Interaction, err = s.uiInteractions(ctx, j, live)
-		if err != nil {
-			return pencilRefusal(err)
+		if bytes.Equal(live.Spec, j.Capture.Spec) && (replacement || bytes.Equal(live.Browser, j.Capture.Browser)) {
+			comparison.Capture.comparator = live.comparator
 		}
 	}
-	_, current, err := s.uiDocument(ctx, j)
-	if err != nil || !bytes.Equal(base, current) {
+	if replacement {
+		comparison.Capture.Browser = live.Browser
+		comparison.Capture.BlockedFrames = live.BlockedFrames
+	}
+	check, err := s.compareUI(ctx, c.repositoryID, &comparison, raw)
+	if err != nil {
+		return uiWorkRefusal(err)
+	}
+	check.digest = base
+	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
+	if check.Interaction {
+		check.Interaction, check.links, err = s.uiInteractions(ctx, j, live, origin.slots)
+		if err != nil {
+			return uiWorkRefusal(err)
+		}
+	}
+	// Publish only after rechecking the drawing under the save lock.
+	// A list that has yielded twice already holds it for the entire turn.
+	if origin.list != "" && !origin.locked {
+		if err := origin.publish(); err != nil {
+			return nil, err
+		}
+	} else if origin.list == "" {
+		unlock, err := s.lockUI(ctx, j)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
+	current, err := s.uiFileDigest(ctx, j)
+	if err != nil {
+		return uiWorkRefusal(err)
+	}
+	changed := !bytes.Equal(base, current)
+	if changed && (origin.list == "" || origin.locked) {
 		return pencilRefusal(errPencilChanged)
 	}
 	var reply *pb.CallToolResponse
@@ -400,6 +621,33 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		if e != nil || fresh != c {
 			return errUIScope
 		}
+		if stopping, e := agents.Stopping(ctx, tx, c.machine, c.agent, req.StartId); e != nil {
+			return e
+		} else if stopping {
+			return errUIStopping
+		}
+		if origin.list != "" && !origin.locked {
+			// While this check ran, only saves that proved the page unchanged
+			// could move valid_digest from the rendered file to the current one.
+			var valid bool
+			if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ui_items
+ WHERE repository_id=$1 AND item_key=$2 AND NOT checked AND checked_digest=$3 AND valid_digest=$4)`, c.repositoryID, j.Key, base, current).Scan(&valid); e != nil {
+				return e
+			}
+			changed = !valid
+		}
+		if changed {
+			// Store only reusable inputs and results, never a verdict or a
+			// list receipt for a stale drawing. Their hashes are checked again
+			// against the next render, live capture, launch and destinations.
+			comparisons, links, e := check.cacheData()
+			if e != nil {
+				return e
+			}
+			_, e = tx.Exec(ctx, `UPDATE ui_items SET comparisons=$3,link_checks=$4
+                WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$5 AND NOT checked`, c.repositoryID, j.Key, comparisons, links, c.projectID)
+			return e
+		}
 		again, e := uiPlan(ctx, tx, c, role, req)
 		if e == errUIMaster {
 			return e
@@ -407,12 +655,23 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		if e != nil || !sameUIPlan(j, again) {
 			return errUIScope
 		}
+		check.validDigest = current
 		if e = saveUICheck(ctx, tx, c.repositoryID, j.Key, check); e != nil {
 			return e
 		}
 		reply, e = uiPage(ctx, tx, c.repositoryID, j.Key, 0)
+		if e == nil && origin.list != "" {
+			data, _ := json.Marshal(uiResult(j.Key, reply))
+			_, e = tx.Exec(ctx, "INSERT INTO ui_list_results(list_id,ordinal,answer) VALUES ($1,$2,$3)", origin.list, origin.index, data)
+		}
 		return e
 	})
+	if changed {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errUIRecheck
+	}
 	if err != nil {
 		return uiRefusal(err)
 	}
@@ -428,73 +687,7 @@ func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *
 			return errUIScope
 		}
 		_, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked
-   AND ($3::bytea IS NULL OR checked_digest IS NULL OR checked_digest<>$3)`, c.repositoryID, j.Path, digest)
+   AND ($3::bytea IS NULL OR valid_digest IS NULL OR valid_digest<>$3)`, c.repositoryID, j.Path, digest)
 		return e
 	})
-}
-
-type uiDestination struct {
-	route string
-	state json.RawMessage
-}
-
-func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) (bool, error) {
-	var err error
-	replay := func(script *pb.UiPageScript, want uiDestination) bool {
-		var actual uiCapture
-		err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
-		return err == nil && actual.Landed == want.route && len(want.state) > 0 && bytes.Equal(actual.State, want.state)
-	}
-	if live.Browser != nil {
-		if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
-			return false, nil
-		}
-	} else if !replay(proto.Clone(j.Capture.Script).(*pb.UiPageScript), uiDestination{j.Capture.Landed, j.Capture.State}) {
-		return false, err
-	}
-	if len(j.destinations) == 0 {
-		return true, nil
-	}
-	var locators []string
-	var visit func(json.RawMessage) bool
-	visit = func(raw json.RawMessage) bool {
-		var n struct {
-			T, Locator, Of string
-			Children       []json.RawMessage
-		}
-		if json.Unmarshal(raw, &n) != nil {
-			return false
-		}
-		if n.T == "instance" {
-			if len(locators) >= len(j.Capture.Instances) || j.Capture.Instances[len(locators)].Key != n.Of || n.Locator == "" {
-				return false
-			}
-			locators = append(locators, n.Locator)
-		}
-		for _, child := range n.Children {
-			if !visit(child) {
-				return false
-			}
-		}
-		return true
-	}
-	if !visit(j.Capture.Spec) || len(locators) != len(j.Capture.Instances) {
-		return false, nil
-	}
-	verified := 0
-	for i, inst := range j.Capture.Instances {
-		dest, ok := j.destinations[inst.NodeId]
-		if !ok {
-			continue
-		}
-		script := proto.Clone(j.Capture.Script).(*pb.UiPageScript)
-		script.Clicks = append(script.Clicks, locators[i])
-		script.Instances = nil
-		script.Hover, script.Focus = "", ""
-		if !replay(script, dest) {
-			return false, err
-		}
-		verified++
-	}
-	return verified == len(j.destinations), nil
 }

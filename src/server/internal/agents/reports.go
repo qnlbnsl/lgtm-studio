@@ -8,11 +8,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -55,6 +57,25 @@ WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startI
 		return nil, err
 	}
 	return &lead, nil
+}
+
+// ApplyAgentStartInstalling saves the development tool that a start waits for, or the end of the wait.
+// The time limit of the start counts from this report (sweep.go). A repeated report changes nothing, so
+// that it cannot extend an installation.
+func (s *Service) ApplyAgentStartInstalling(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartInstalling) error {
+	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
+		report.GetTool() != "" && !validLeadReportText(report.GetTool(), 64) {
+		return nil
+	}
+	updated, err := tx.Exec(ctx, `
+UPDATE agents SET start_installing_tool = NULLIF($4, ''), start_installing_at = clock_timestamp()
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND state = 'starting' AND run_id IS NULL AND holds_folder
+    AND start_installing_tool IS DISTINCT FROM NULLIF($4, '')`,
+		report.AgentId, machineID, report.StartId, report.GetTool())
+	if err != nil || updated.RowsAffected() == 0 {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId)
 }
 
 // ApplyAgentStarted binds the producer once, inside the machine-locked report write. The same
@@ -176,6 +197,7 @@ UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
     context_observed_at = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_observed_at END,
     context_event_number = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_event_number END,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
+    idle_since = CASE WHEN chat_id IS NULL AND start_without_turn THEN clock_timestamp() END,
     chat_idle_since = CASE WHEN chat_id IS NOT NULL AND start_without_turn THEN clock_timestamp() END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
     start_without_turn = false, state_thread_revision = thread_revision, can_resume_session = $8,
@@ -186,8 +208,16 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err != nil {
 		return err
 	}
-	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+	// The owner may have ended the import while this start was in flight.
+	// Its acknowledgement cannot count as a request to resume the session.
+	stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
 		return err
+	}
+	if !stopping {
+		if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
 	}
 	if s.Workflows != nil {
 		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
@@ -250,6 +280,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	if reason == "other" && report.GetAdapterRefusal() == "" && report.GetErrorMessage() == agentreports.IdentityUnreadable && report.ObservedSelection == nil {
+		reason = "account_unreadable"
+	}
 	var retryResolution string
 	if s.modelPolicy != nil && (reason == "quota_exhausted" || reason == "account_blocked") {
 		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
@@ -261,9 +294,16 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			retryResolution = selection.Requested.Id
-			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, selection.Requested.Id, reason); err != nil {
 				return err
+			}
+			// Releasing the failed start consumes its stop intent.
+			stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+			if err != nil {
+				return err
+			}
+			if !stopping {
+				retryResolution = selection.Requested.Id
 			}
 		}
 	}
@@ -296,8 +336,8 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			if err != nil {
 				return err
 			}
-			if ended && reason == "worktree_refused" && report.ObservedSelection == nil {
-				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+			if ended && (reason == "worktree_refused" || reason == "account_unreadable" || reason == "account_check_died") && report.ObservedSelection == nil {
+				if err = s.modelPolicy.CancelUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
 			}
@@ -333,9 +373,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if errors.Is(err, errResumeSessionChanged) {
-			// A chat cannot take a retry on a different model or account.
-			// Keep the definitive failure and slot release from the old start.
+		if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
+			// The replacement could not start. End its reservation without
+			// rolling back the machine's report or the original slot release.
 			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
 			return err
 		}
@@ -489,7 +529,44 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 			return err
 		}
 	}
+	// The runner reports AgentStarted as soon as the harness took the goal, also when a stop has arrived
+	// meanwhile, and it writes no goal after a stop. So a stop that ends a start without that report ends
+	// it before any work. An end for another reason, such as a restart of the runner, can lose the report
+	// of an agent that worked. A start that reached its limit can have written its goal too.
+	// A start that a pause ended begins again with its assignment.
+	intent, err := readStopIntent(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
+		return err
+	}
+	if s.modelPolicy != nil && lead != nil && lead.runID == nil && lead.holdsFolder && report.Reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED && !intent.paused() {
+		if err := s.releaseUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+			return err
+		}
+	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false, "")
+}
+
+// unworkedStartLimit is the longest time from the command of a start to its end that proves that the
+// start had not reached its limit on the machine. Both times are the server's.
+const unworkedStartLimit = agentreports.StartLimit - 20*time.Second
+
+// releaseUnworkedStart ends the attempt of a start that a stop ended before any work, and releases its
+// assignment. A start that came near its limit keeps both.
+func (s *Service) releaseUnworkedStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
+	var early bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM link_commands
+    WHERE id = $1 AND transaction_timestamp() < created_at + $2::bigint * interval '1 microsecond')`,
+		startID, unworkedStartLimit.Microseconds()).Scan(&early); err != nil || !early {
+		return err
+	}
+	selection, err := s.modelPolicy.Selection(ctx, tx, agentID, startID)
+	if err != nil || selection == nil {
+		return err
+	}
+	if ended, err := s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.GetId()); err != nil || !ended {
+		return err
+	}
+	return s.modelPolicy.CancelUnworkedStart(ctx, tx, agentID, startID)
 }
 
 // clearRemovedWorktree forgets the worktree path of an agent whose current start reported that
@@ -537,12 +614,6 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
 		return err
 	}
-	if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
-		return err
-	}
-	if err := recordLeadFolderNeighbours(ctx, tx, agentID); err != nil {
-		return err
-	}
 	if intent != nil {
 		if err := s.deleteStopIntent(ctx, tx, machineID, agentID, startID); err != nil {
 			return err
@@ -558,6 +629,22 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 				return err
 			}
 			removedSignIn = !found
+		}
+	}
+	// The process has released its checkout, but the conversation keeps
+	// the exact folder reservation until it resumes or ends permanently.
+	keep := intent.paused() && !removedSignIn && (!startFailed || endsPaused(reason))
+	if keep && lead.final() {
+		if err := tx.QueryRow(ctx, "SELECT resume_mark IS NOT NULL AND failure_reason='paused' FROM agents WHERE id=$1", agentID).Scan(&keep); err != nil {
+			return err
+		}
+	}
+	if !keep {
+		if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
+			return err
+		}
+		if err := recordLeadFolderNeighbours(ctx, tx, agentID); err != nil {
+			return err
 		}
 	}
 	// A start that the new secret of its sign-in ended starts again on its saved conversation
@@ -586,7 +673,14 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if err := s.placesFreed(ctx, tx, machineID); err != nil {
 			return err
 		}
-		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
+		if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
+			return err
+		}
+		// An agent that a pause stopped, and that an inventory reported as gone, waits for this release.
+		if intent.paused() {
+			return s.resumeMarkedAgentsWhenReady(ctx, tx, machineID)
+		}
+		return nil
 	}
 
 	var note webv1.ThreadNoteKind
@@ -599,6 +693,12 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case removedSignIn:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGN_IN_REMOVED
+	case intent.paused() && (!startFailed || endsPaused(reason)):
+		reason = pausedReason
+		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+		if lead.activeTurn != nil {
+			note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED_DURING_TURN
+		}
 	case !startFailed && intent != nil && intent.ownerRequestedBy != nil:
 		state, reason, beforeStart = "stopped", "", false
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
@@ -614,6 +714,20 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
+	// An idle task worker with no remaining work has nothing to restart.
+	// Finish normally instead of reporting an unavailable model.
+	if lead.state == "idle" && reason != pausedReason && resumesByItself(reason) && s.modelPolicy != nil && s.WorkerBoard != nil {
+		var finished bool
+		if err := tx.QueryRow(ctx, `SELECT
+    EXISTS (SELECT FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2 AND task_id<>'')
+    AND NOT EXISTS (SELECT FROM tasks WHERE holder_agent_id=$1 AND state IN ('claimed','blocked'))
+    AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id=$1)`, agentID, startID).Scan(&finished); err != nil {
+			return err
+		}
+		if finished {
+			state, reason = "stopped", ""
+		}
+	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED {
 		message = ""
 	}
@@ -622,7 +736,7 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	}
 	// Only the report that released this start may act on its account. An old
 	// failure can otherwise invalidate the sign-in of a later start.
-	if startFailed && reason == "account_changed" {
+	if startFailed && (reason == "account_changed" || reason == "account_unreadable") {
 		if lead.signInID != nil && lead.signInRevision != nil && s.signIns.RecheckRegistry != nil {
 			if handled, err := s.signIns.RecheckRegistry(ctx, tx, s.commands, machineID, *lead.signInID, *lead.signInRevision); err != nil || handled {
 				return err
@@ -646,9 +760,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 }
 
 // resumesByItself reports whether an agent that failed for the stored reason resumes by itself:
-// after a restart of the machine, and after a new runner program could not keep it.
+// after a restart of the machine, after a new runner program could not keep it, and after a pause.
 func resumesByItself(reason string) bool {
-	return reason == "machine_restarted" || reason == "runner_updated"
+	return reason == "machine_restarted" || reason == "runner_updated" || reason == pausedReason
 }
 
 // RunChanged runs when a new runner process of the machine becomes its ready run. It fails no
@@ -670,10 +784,30 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	keepWaiting := false
+	if state == "failed" && endsPaused(reason) {
+		// The stop of a pause was on its way when the start ended otherwise.
+		var paused bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN agent_stop_intents i
+    ON i.agent_id = a.id AND i.machine_id = a.machine_id AND i.start_id = a.start_id
+    WHERE a.id = $1 AND i.owner_requested_by = $2)`, agentID, stopOwnerPaused).Scan(&paused); err != nil {
+			return err
+		}
+		if paused {
+			reason, subject = pausedReason, ""
+			if note == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED {
+				note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED
+			}
+		}
+	}
 	if state == "failed" && reason == "process_ended" && !held && s.modelPolicy != nil {
 		var err error
 		keepWaiting, err = s.keepCrashMessages(ctx, tx, agentID, beforeStart)
 		if err != nil {
+			return err
+		}
+	}
+	if state == "stopped" && s.WorkerBoard != nil {
+		if err := s.markFinished(ctx, tx, agentID); err != nil {
 			return err
 		}
 	}
@@ -682,6 +816,11 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	}
 	if state != "failed" && state != "stopped" {
 		return nil
+	}
+	if s.FinishPendingImport != nil {
+		if err := s.FinishPendingImport(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err
@@ -755,6 +894,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 	// The mark reads the active turn as it was before this write.
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
+    idle_since = CASE WHEN chat_id IS NULL AND $2 = 'idle' THEN clock_timestamp() END,
     chat_idle_since = CASE WHEN chat_id IS NOT NULL AND $2 = 'idle' THEN clock_timestamp() END,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
     start_without_turn = false,
@@ -784,7 +924,66 @@ WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 			return err
 		}
 	}
+	if state == "failed" || state == "stopped" {
+		if err := recordLedTeam(ctx, tx, agentID); err != nil {
+			return err
+		}
+		if err := recordPauseCount(ctx, tx, agentID); err != nil {
+			return err
+		}
+	}
 	return recordLeadReference(tx, refresh, "agents", "", agentID)
+}
+
+// markFinished checks a stopped agent's work before publishing either watch.
+func (s *Service) markFinished(ctx context.Context, tx *store.Tx, agentID string) error {
+	var team bool
+	err := tx.QueryRow(ctx, `UPDATE agents SET finished_start = CASE WHEN `+workDone+` THEN start_id END
+        WHERE id=$1 RETURNING role='team_lead' AND finished_start IS NOT NULL`, agentID).Scan(&team)
+	if err != nil || !team {
+		return err
+	}
+	// The board cannot see an outstanding question or a drawing still in progress.
+	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE id=$1 OR started_by_agent_id=$1", agentID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if waits, err := s.teamWaits(ctx, tx, ids); err != nil || !waits {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE agents SET finished_start=NULL WHERE id=$1", agentID)
+	return err
+}
+
+// workDone is the SQL condition that an agent, a row of the table agents, that stops has done its work: a
+// team lead whose sprints are done or wait only for their review, and a worker that filed a result
+// or handed in its report and holds no task. An agent that a person stopped is stopped.
+const workDone = `agents.owner_stopped_start IS DISTINCT FROM agents.start_id AND CASE
+    WHEN agents.role = 'team_lead' THEN EXISTS (SELECT 1 FROM teams tm WHERE tm.id = agents.id AND cardinality(tm.sprint_ids) > 0
+        ` + teamWorkClosed + noOpenTeamPost + `
+        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.id = ANY (tm.sprint_ids) AND s.phase_id <> 'done'
+            AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state = 'done')))
+    WHEN agents.role = 'explorer' THEN EXISTS (SELECT 1 FROM import_discovery d WHERE d.worker_id = agents.id AND d.state = 'reported')
+    WHEN agents.role IN ('builder', 'test_writer', 'reviewer') THEN NOT EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = agents.id)
+        AND (EXISTS (SELECT 1 FROM worker_retirements r WHERE r.agent_id = agents.id)
+            OR EXISTS (SELECT 1 FROM task_events e WHERE e.agent_id = agents.id AND e.kind = 5 AND e.outcome = 1))
+    ELSE false END`
+
+// recordLedTeam publishes the team of a team lead, whose shown state depends on its lead.
+func recordLedTeam(ctx context.Context, tx *store.Tx, agentID string) error {
+	var project string
+	err := tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id = $1 AND role = 'team_lead'", agentID).Scan(&project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "teams", Scope: project, Key: agentID, Change: store.Saved})
 }
 
 func appendLeadNote(ctx context.Context, tx *store.Tx, agentID string, turn int64, note webv1.ThreadNoteKind, refresh bool) error {
@@ -858,8 +1057,11 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		// report was dropped, and the agent stayed starting until the sweep.
 		return "worktree_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
-		// The identity check found another account or could not confirm the expected one.
+		// The identity check found another account.
 		return "account_changed"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED:
+		// The harness did not start or died during the identity check, which found no account.
+		return "account_check_died"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.
 		return "machine_restarted"

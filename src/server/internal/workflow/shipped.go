@@ -93,8 +93,8 @@ var (
 		"update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task", "list_tasks", "read_task", "post", "read_posts",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff",
 		"ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run",
-		"openpencil", "browser_tab"}
-	leadTools       = append(slices.Clone(teamLeadTools), "plan_sprint", "write_end_result", "move_project", "read_promoted_chat")
+		"openpencil", "browser_tab", "wait_for_work"}
+	leadTools       = append(slices.Clone(teamLeadTools), "plan_sprint", "write_end_result", "move_project", "read_promoted_chat", "pause_team")
 	mapTools        = []string{"map_find", "map_show", "map_path"}
 	repositoryTools = append(without(leadTools, "repair_checkout", "read_promoted_chat"), "start_project", "list_projects", "read_project",
 		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",
@@ -137,10 +137,10 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 		{Id: repositoryAgent, Name: "Repository agent", Purpose: "Looks after one repository and its projects", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT), Tools: repositoryTools},
 		{Id: "import-lead", Name: "Import lead", Purpose: "Leads the import of a repository", Label: "Lead", Prompt: roles.ImportLeadText(), Tools: append(importLead, mapTools...)},
 		{Id: "import-team-lead", Name: "Import team lead", Purpose: "Leads one part of an import", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD), Tools: append(importTeamLead, mapTools...)},
-		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(slices.Clone(importWorker), mapTools...)},
+		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(append(slices.Clone(importWorker), "capture_ui_page"), mapTools...)},
 		{Id: "import-test-writer", Name: "Import checker", Purpose: "Checks the assets of an import", Label: "Test writer", Prompt: roles.ImportCheckerText, Tools: importWorker},
 		{Id: "import-reviewer", Name: "Import reviewer", Purpose: "Reviews an import", Label: "Reviewer", Prompt: text(webv1.AgentRole_AGENT_ROLE_REVIEWER), Tools: importWorker},
-		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText},
+		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText, Tools: []string{"submit_discovery_report"}},
 		{Id: ProfileProjectChat, Name: "Project chat", Purpose: "Talks with the owner beside a project", Label: "Builder", Prompt: roles.ProjectChatText, Tools: []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", "browser_tab"}},
 		{Id: ProfileRepositoryChat, Name: "Repository chat", Purpose: "Talks with the owner about a repository", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT),
 			Tools: append(slices.DeleteFunc(slices.Clone(repositoryTools), func(tool string) bool {

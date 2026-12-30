@@ -33,6 +33,8 @@ func TestRunCoverageBelongsToTask(t *testing.T) {
 		{"all suites without a diff", files, runCoverage{passed: both}, true},
 		{"only unrelated files covered", []string{"api/ignored/x.go"}, runCoverage{known: true, changed: []string{"api/ignored/x.go", "web/main.ts"}, passed: web}, false},
 		{"failure outside the task", files, runCoverage{known: true, changed: mixed, passed: api, failed: web}, false},
+		{"verified old failure outside the task", files, runCoverage{known: true, changed: mixed, passed: api, failed: web, accepted: true}, true},
+		{"verified old failure missing a required suite", files, runCoverage{known: true, changed: mixed, failed: web, accepted: true}, false},
 		{"failure inside the task", files, runCoverage{known: true, changed: mixed, passed: web, failed: api}, true},
 		{"failure outside the assigned files", nil, runCoverage{known: true, changed: mixed, passed: api, failed: web}, false},
 	} {
@@ -63,6 +65,18 @@ func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
 		items:  map[string]map[string]int32{"unit/linux": {"pkg TestA": 1, "pkg TestB": 2}}}
 	if run.covers(d, paths[:1], paths[:1]) || !run.covers(d, paths[1:], paths[1:]) {
 		t.Fatal("The gate credited the wrong failure in the same suite.")
+	}
+	run.accepted = true
+	if !run.covers(d, paths[:1], paths[:1]) {
+		t.Fatal("A verified old failure hid the passing test for this task.")
+	}
+	run.items["unit/linux"]["pkg TestA"] = 3
+	if !run.covers(d, paths, paths) {
+		t.Fatal("A verified unchanged skip blocked an accepted run.")
+	}
+	run.accepted = false
+	if run.covers(d, paths, paths) {
+		t.Fatal("An unverified skip counted toward coverage.")
 	}
 }
 

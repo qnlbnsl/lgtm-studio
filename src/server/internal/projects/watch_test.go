@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -267,12 +268,9 @@ func requireProjectWatchSnapshot(t *testing.T, response *webv1.WatchRepositories
 
 func newProjectWatchStore(t *testing.T, trace pgx.QueryTracer) *store.Store {
 	t.Helper()
-	config := storetest.NewDatabase(t, "projects_watch")
+	config := migrated.NewDatabase(t, "projects_watch", auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 	config.ConnConfig.Tracer = trace
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatal("The watch fixture could not apply its migrations.")
-	}
 	return db
 }
 
@@ -389,7 +387,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		client, _ := serveProjectWatch(t, db, sessions, t.Context())
-		requireProjectWatchEnd(t, openProjectWatch(t, client), "opening without a verified session", "")
+		requireProjectWatchEnd(t, openProjectWatch(t, client), "opening without a verified session", "Sign in to continue.")
 	})
 
 	for _, reason := range []string{"expiry", "revocation"} {
@@ -420,7 +418,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 				return insertWatchRepository(ctx, tx, repo)
 			})
 			requireProjectWatchEnd(t, stream, reason, "Sign in again to reopen this watch.")
-			requireProjectWatchEnd(t, openProjectWatch(t, client), "reopening with a stale verifier", "")
+			requireProjectWatchEnd(t, openProjectWatch(t, client), "reopening with a stale verifier", "Sign in to continue.")
 		})
 	}
 }

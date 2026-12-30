@@ -444,15 +444,28 @@ func (r *Runner) expire(kept *prepared) {
 	}
 }
 
-// Stop stops a job. A job that the runner does not hold is already gone, and nothing happens.
-func (r *Runner) Stop(jobID string) {
+// Stop stops a job. The report of its end follows when its processes ended. It answers DONE when that report
+// will come, also for a job that the runner does not hold, because the server keeps the place of the job
+// until then. It answers FAILED when the runner cannot record the job.
+func (r *Runner) Stop(jobID string) linkv1.CommandOutcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.next != nil && r.next.id == jobID {
+	switch {
+	case r.next != nil && r.next.id == jobID:
 		r.stopLocked(r.next)
-	} else if r.job != nil && r.job.id == jobID {
+	case r.job != nil && r.job.id == jobID:
 		r.stopLocked(r.job)
+	case fileExists(r.folder("jobs", jobID)):
+		// The job still ends or was left by an earlier runner, and its report follows. A list that kept its
+		// folder was reported.
+	default:
+		if err := r.mark(jobID); err != nil {
+			r.logger.Warn("test_job_not_recorded", "job_id", jobID, "message", err.Error())
+			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		}
+		r.reportStopped(&job{r: r, id: jobID})
 	}
+	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 }
 
 // StopAll withdraws test work without shutting down the runner. Cancel the
@@ -485,6 +498,11 @@ func (r *Runner) stopLocked(j *job) {
 	} else {
 		r.job = nil
 	}
+	r.reportStopped(j)
+}
+
+// reportStopped reports the end of a job without a process, and forgets the job.
+func (r *Runner) reportStopped(j *job) {
 	r.jobs.Go(func() {
 		if j.end(faultStopped, "", time.Now()) {
 			_ = os.Remove(r.folder("jobs", j.id))

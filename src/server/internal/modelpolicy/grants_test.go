@@ -328,3 +328,38 @@ func TestReviewSameVendorOnlyGrant(t *testing.T) {
 		t.Fatal("The exception authorized another launch.")
 	}
 }
+
+// One review permission cannot authorize the replacement of a released process.
+func TestIdleReviewerKeepsItsSingleStart(t *testing.T) {
+	t.Parallel()
+	s, db := fixture(t)
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+	reviewTasks(t, db)
+	granted := reviewGrant(t, s, db)
+	run := reviewStart(t, s, db, "review-launch")
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		r, err := s.ResolveGranted(ctx, tx, run, granted, "work")
+		if err != nil {
+			return err
+		}
+		if err = s.BindAssignment(ctx, tx, "reviewer", "start", r); err != nil {
+			return err
+		}
+		if err = s.Observe(ctx, tx, "reviewer", "start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: r.Selection, Placement: r.Placement}); err != nil {
+			return err
+		}
+		ok, err := s.CanContinue(ctx, tx, "reviewer", "start")
+		if err != nil {
+			return err
+		}
+		if ok {
+			t.Error("The reviewer could release the only process the owner permitted.")
+		}
+		if _, err = s.ContinueResolution(ctx, tx, "reviewer", "start"); !errors.Is(err, ErrAssignment) {
+			t.Errorf("The second start returned %v, want a refusal.", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

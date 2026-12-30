@@ -190,6 +190,19 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 			return s.answerPermission(ctx, pending, control.id, acpPermission{session: control.startReport.session})
 		}
 	case acpSDKMessageMethod:
+		// A skill or workflow can start a helper without an Agent tool call.
+		// Keep only the fact of the start, never its raw prompt or identifier.
+		report := control.startReport
+		if !control.hasID && pending != nil && pending.proved && pending.output != nil && report.session == id &&
+			report.messageType == "system" && report.subtype == "task_started" && report.taskTitle != "" {
+			record, err := json.Marshal(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": id, "update": map[string]string{
+				"sessionUpdate": "tool_call", "toolCallId": newOutputItem(), "title": report.taskTitle, "status": "completed",
+			}}})
+			if err != nil {
+				return err
+			}
+			return pending.output.sink.Record(record)
+		}
 		if !control.hasID && pending.needsProof() {
 			s.handleStartReport(ctx, pending, control.startReport, id)
 			return nil
@@ -360,7 +373,7 @@ func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method 
 			if method == acpPermissionMethod {
 				return true, control.permission.read(&d, pending)
 			}
-			if pending.needsProof() && (control.method == acpSDKMessageMethod || control.method == "") {
+			if pending != nil && pending.turn != nil && (control.method == acpSDKMessageMethod || pending.needsProof() && control.method == "") {
 				return true, control.startReport.read(&d, pending.builtins)
 			}
 			if method == "auth/status_update" || method == "_auth/status_update" {
@@ -935,7 +948,8 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 
 // readOptions reads the request's options. It keeps the first sixteen with their names, and
 // finds the first option of the kind allow_once and the option of the kind reject_once that lets
-// the turn continue among all of them.
+// the turn continue among all of them. Both local and server denials use this choice.
+// Codex can offer both cancel and decline as reject_once. Only decline continues the turn.
 func (p *acpPermission) readOptions(d *acpDecoder) error {
 	if next, err := d.peek(); err != nil || next != '[' {
 		return d.value(2)
@@ -1077,19 +1091,10 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 // that it refuses by itself, which leaves the note "permission refused" in the thread. A request
 // outside an active proven turn is answered with the outcome cancelled.
 func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
-	allowed := s.allowsTool(pending, request)
-	if s.harness == openCodeHarness && !s.setup.globalChat && !allowed && request.allow != "" {
-		q := &s.requests
-		q.mu.Lock()
-		level, call := q.level, q.calls[request.callID]
-		q.mu.Unlock()
-		action := classifyPermission(&request, call)
-		// OpenCode has no native automatic reviewer. Like the other
-		// edit-mode adapters it sends commands to Studio for approval.
-		allowed = level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
-			action == linkv1.RequestAction_REQUEST_ACTION_READ ||
-			action == linkv1.RequestAction_REQUEST_ACTION_EDIT && level >= linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
-	}
+	// The start's own tools are allowed at every level. OpenCode's automatic approval depends on the
+	// level, so the write decides it again.
+	own := s.allowsTool(pending, request)
+	allowed := own || s.allowsOpenCode(&request)
 	if !s.setup.globalChat && !allowed && s.holdPermission(ctx, pending, id, &request) {
 		return nil
 	}
@@ -1105,14 +1110,6 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	unproved := active && !pending.proved
 	cancelling := active && pending.cancelled
 	s.mu.Unlock()
-	option := request.option
-	if allowed {
-		// A global chat without tools never gets here: allowsTool needs the start's own tool server,
-		// which only the dedicated Architecture agent has among global chats.
-		option = request.allow
-	} else if s.setup.globalChat {
-		option = ""
-	}
 	// The note "permission refused" reports a refusal that the runner decided by itself. An allowed
 	// call leaves no note, and neither does a request that a cancellation of the turn answers: the
 	// thread already shows the cancellation, and the agent was not refused (issue 2399). A
@@ -1124,6 +1121,13 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		cancelled := !active || !pending.proved || pending.cancelled
 		s.mu.Unlock()
 		outcome := map[string]string{"outcome": "cancelled"}
+		// The level is read here, because a change of it can pass while the answer waits (answerRequest).
+		// A global chat without tools never allows: allowsTool needs the start's own tool server,
+		// which only the dedicated Architecture agent has among global chats.
+		option := s.refusalOption(&request)
+		if own || allowed && s.allowsOpenCode(&request) {
+			option = request.allow
+		}
 		if !cancelled && option != "" {
 			outcome = map[string]string{"outcome": "selected", "optionId": option}
 		}
@@ -1146,6 +1150,23 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		return errACPFrame
 	}
 	return pending.output.sink.recordWithTitles(record, acpVisibleTitles{permission: []byte(request.title)})
+}
+
+// allowsOpenCode reports whether the runner approves a request of OpenCode by itself at the level of
+// now. OpenCode has no native automatic reviewer. Like the other edit-mode adapters it sends
+// commands to Studio for approval.
+func (s *acpSession) allowsOpenCode(request *acpPermission) bool {
+	if s.harness != openCodeHarness || s.setup.globalChat || request.allow == "" {
+		return false
+	}
+	q := &s.requests
+	q.mu.Lock()
+	level, call := q.level, q.calls[request.callID]
+	q.mu.Unlock()
+	action := classifyPermission(request, call)
+	return !s.levelRefuses(action, level) && (level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
+		action == linkv1.RequestAction_REQUEST_ACTION_READ ||
+		action == linkv1.RequestAction_REQUEST_ACTION_EDIT && level >= linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING)
 }
 
 type acpTurnOutput struct {

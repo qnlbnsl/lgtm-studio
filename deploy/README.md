@@ -60,8 +60,10 @@ Verify the real archive on a clean host before publication.
 ## Run this repository's checks by hand
 
 Open **Actions** in LGTM Studio, select a workflow and a machine, and start
-the run. Each workflow uses `workflow_dispatch` as its sole trigger on LGTM
-Studio and GitHub. LGTM Studio runs the committed workflow on the selected
+the run. Each workflow in the table uses `workflow_dispatch` as its sole trigger
+on LGTM Studio and GitHub. The workflow
+[Pull request checks](../.github/workflows/pull-request.yml) is the exception,
+because GitHub starts it for each pull request into `dev`. LGTM Studio runs the committed workflow on the selected
 machine, so commit the workflow files before testing them there.
 
 | Workflow | What it checks |
@@ -70,10 +72,10 @@ machine, so commit the workflow files before testing them there.
 | [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Interface checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
-| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
+| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop Playwright project, including the narrow-window tests. Set the repository variable `LGTM_TEST_PHONE` to `1` to include the phone project in the same job. The job uploads one report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
-| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. The `editor` job builds the editor and review browser images. It tests the review browser and compares website captures with editor drawings. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
@@ -98,9 +100,28 @@ counts from the reports. GitHub keeps the uploads on the run page.
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
-on its own. The everyday stack answers over Hypertext Transfer
-Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
-loopback port 8791. The old service keeps the ports 8787 and 8788.
+on its own. When such a restart fails, for example because the computer ran out
+of memory, Docker does not try again. The service `lgtm-stack.recover.service`
+then starts the container again. It looks at every container of the stack every
+15 seconds. When a start fails, it waits longer before the next try, up to 10
+minutes. It also connects a container to a network that Docker dropped after
+the failed restart. It never removes, creates or restarts a container, and it
+changes no data.
+
+A stop by you always wins. A container that you stopped by hand stays stopped,
+and so does a stack that you stopped. A failed container also stays down when
+you stopped or restarted any other container of the stack after the failure.
+The recovery writes that to its log, and it waits until you start the
+container with `docker start`.
+
+The recovery runs only while `lgtm-stack.service` runs. It cannot bring back a
+container or a network that was removed. Run
+`systemctl --user restart lgtm-stack.service` in that case. The restart creates
+the containers again and keeps the data.
+
+The everyday stack answers over Hypertext Transfer Protocol (HTTP) on the
+loopback port 8790 and over HTTP Secure (HTTPS) on the loopback port 8791. The
+old service keeps the ports 8787 and 8788.
 
 The data stays in two places. PostgreSQL, which also holds the OpenBao vault,
 keeps its files in the Docker volume `lgtm-stack_pgdata`. The keys, passwords,
@@ -125,8 +146,11 @@ deploy/stack-service.sh runner
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. A managed runner gets its update from the server when
-  it connects. Older local installations use the runner installer after the
-  server answers. Pass `--no-backup` to skip the backup. Pass `--no-runner`
+  it connects. The update uses the runner installer for an older local
+  installation, and for a managed runner of this computer whose link revision
+  differs from the new stack's. A runner of this computer that was stopped
+  before the update stays stopped, and the command says so.
+  Pass `--no-backup` to skip the backup. Pass `--no-runner`
   to skip the local installer. The server still manages enrolled runners.
   An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
@@ -158,7 +182,8 @@ The images are tagged `lgtm-stack`, so a test run that builds the tag `local`
 does not change them.
 
 Read the service's starts and stops with
-`journalctl --user -u lgtm-stack.service`. Read a container's output with
+`journalctl --user -u lgtm-stack.service`. Read each failure and each try of
+the recovery with `journalctl --user -u lgtm-stack.recover.service`. Read a container's output with
 `docker logs lgtm-stack-server-1`. Run `deploy/stack-service.sh remove` to
 stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
@@ -559,13 +584,24 @@ exercise SSH.
 
 ### Update a runner that the server does not manage
 
-The server updates an enrolled runner when it connects. A runner of an older
-local installation takes its update from `deploy/install-runner.sh`.
+The server updates a managed and approved runner when it connects. The service
+file of a managed runner sets `LGTM_MANAGED_RUNNER`. A runner of an older local
+installation takes its update from `deploy/install-runner.sh`.
 
 The server and the runner must speak the same revision of the link, which is
-revision 7 on 2026-12-24. The server refuses another revision with
-`link_revision_mismatch`, and the machine shows as offline until a matching
-runner connects. Update the stack first, and then the runner:
+revision 9 on 2026-12-25. The server never opens the link to another revision.
+It gives a managed runner of another revision only the signed update, and the
+runner installs it and starts again. It refuses every other runner with
+`link_revision_mismatch`. That runner stops, and the machine shows as offline
+until a matching runner connects. The Machines page does not show this reason.
+
+The signed update is the way for a managed runner on another computer. A runner
+of revision 7 allows 14 seconds for the download. When the download takes
+longer, for example over a slow network, that runner tries again without end
+and stays offline. Run the installer on that computer then, as in step 3.
+A managed runner that has stopped needs one start:
+`systemctl --user restart lgtm-runner.service` on Linux. For a runner that is not managed, update the stack first, and then the
+runner:
 
 1. Take a backup with `deploy/stack-service.sh backup`.
 2. Run `deploy/stack-service.sh update`. It also runs the runner's installer
@@ -702,7 +738,8 @@ stack answers every host name over plain HTTP. The server accepts a request
 whose origin names the host that it was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
-plain HTTP. The previews and the mockups open in frames on
+plain HTTP. The mockups open at the address of the server, below `/frames/`.
+The previews and the design editor open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
 server, so another computer reaches them too. A page over HTTPS keeps its
@@ -752,6 +789,11 @@ the other computers trust, and it forwards to one of the stack's loopback ports.
    	}
    }
    ```
+
+   The proxy must pass every path of the server, also `/frames/*`, which holds
+   the pages of the mockups. A proxy that lists the paths and leaves this one
+   out shows no screen. The proxy must keep the `Content-Security-Policy` header
+   of these answers, because it keeps an agent's page out of the website.
 
    A proxy that serves the stack under a path, such as
    `https://studio.example.net/lgtm`, removes that path before it forwards.
@@ -804,14 +846,15 @@ because it carries the interface.
    describes. The server refuses a sign-in from another origin.
 4. Pass the paths of the service to the stack, and serve the folder for every
    other path. With Caddy, the site reads as follows. Voice has a line of its
-   own because it is a WebSocket, which starts over HTTP/1.1.
+   own because it is a WebSocket, which starts over HTTP/1.1. The path `/frames/*`
+   holds the pages of the mockups and must reach the stack as well.
 
    ```text
    studio.example.net {
    	handle /lgtm.v1.Voice/Call {
    		reverse_proxy 127.0.0.1:8790
    	}
-   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
+   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/* /frames/*
    	handle @service {
    		reverse_proxy h2c://127.0.0.1:8790 {
    			flush_interval -1
@@ -826,8 +869,8 @@ because it carries the interface.
 
 The addresses inside the interface follow a `#`, so the web server needs no
 rule for them. Build and copy the folder again after each update of the stack.
-A page over HTTPS shows a preview only when the browser also reaches the HTTPS
-display ports of the stack.
+A page over HTTPS shows a preview or the design editor only when the browser also
+reaches the HTTPS display ports of the stack. The mockups need no display port.
 
 ## Find the published ports from another tool
 

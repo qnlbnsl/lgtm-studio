@@ -3,7 +3,6 @@ package settings
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,14 +16,7 @@ import (
 func TestSessionReportsDailyReview(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reports.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, Migrations())
 	service := NewService(db, nil, nil, ctx, Options{})
 	page := func(offset uint32) *v1.ListSessionReportsResponse {
 		t.Helper()
@@ -98,15 +90,7 @@ func TestSessionReportsSuggestionPagesAndLateEvidence(t *testing.T) {
 			ctx := t.Context()
 			var db *store.Store
 			if name == "SQLite" {
-				var err error
-				db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reports.db"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(db.Close)
-				if err = db.Migrate(ctx, Migrations()); err != nil {
-					t.Fatal(err)
-				}
+				db = migrated.OpenSQLite(t, Migrations())
 			} else {
 				db = migrated.NewStore(t, "report_pages", Migrations())
 			}
@@ -188,5 +172,22 @@ func TestSessionReportsSuggestionPagesAndLateEvidence(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestSessionUnreadableAccount(t *testing.T) {
+	problem, prevention := preventionFor("account_unreadable")
+	want, advice := preventionFor("account_changed")
+	if problem != want || prevention != advice {
+		t.Fatalf("Missing sign-in guidance: %s %s", problem, prevention)
+	}
+}
+
+// A harness that died during the account check is a process fault and not a sign-in fault.
+func TestSessionDiedAccountCheck(t *testing.T) {
+	problem, prevention := preventionFor("account_check_died")
+	want, advice := preventionFor("process_ended")
+	if problem != want || prevention != advice {
+		t.Fatalf("Missing guidance for a process: %s %s", problem, prevention)
 	}
 }

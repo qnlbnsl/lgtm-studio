@@ -1,0 +1,1 @@
+export{Ks as WidgetBody}from"../../../chunks/website.js";

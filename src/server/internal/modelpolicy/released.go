@@ -16,21 +16,43 @@ import (
 // and the account that it has. Only the credential and the inventory may be newer.
 
 // newestAssignment reads the assignment that the agent's process works or worked under last.
-func (s *Service) newestAssignment(ctx context.Context, q Querier, agent, start string) (*v1.ModelResolution, []byte, error) {
+func (s *Service) newestAssignment(ctx context.Context, q Querier, agent, start string) (*v1.ModelResolution, ResolveRequest, error) {
+	var original ResolveRequest
 	var data, request []byte
 	var bound, state string
 	err := q.QueryRow(ctx, `SELECT resolution,request,start_id,state FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, agent).Scan(&data, &request, &bound, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, ErrAssignment
+		return nil, original, ErrAssignment
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, original, err
 	}
 	if bound != start || state != "active" && state != "completed" {
-		return nil, nil, ErrAssignment
+		return nil, original, ErrAssignment
 	}
 	r := &v1.ModelResolution{}
-	return r, request, proto.Unmarshal(data, r)
+	if err = proto.Unmarshal(data, r); err != nil {
+		return nil, original, err
+	}
+	// A one-start permission cannot move to a second process. Keep that
+	// reviewer running until its work ends.
+	if r.UserModelGrantId != "" || r.ReviewExceptionGrantId != "" {
+		return nil, original, ErrAssignment
+	}
+	if err = json.Unmarshal(request, &original); err != nil {
+		return nil, original, err
+	}
+	if state == "active" && r.TaskId != "" {
+		held, err := s.ResumeTaskRequest(ctx, q, agent, r.TaskId)
+		if err != nil {
+			return nil, original, err
+		}
+		if held.ClassificationRevision != r.ClassificationRevision {
+			return nil, original, ErrAssignment
+		}
+		original.ResumeBlocked = held.ResumeBlocked
+	}
+	return r, original, nil
 }
 
 // CanContinue reports whether the assignment of the agent's running start can move to a later one.
@@ -53,7 +75,7 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
-	r, request, err := s.newestAssignment(ctx, tx, agent, start)
+	r, original, err := s.newestAssignment(ctx, tx, agent, start)
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +83,6 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 		return nil, err
 	}
 	if err = CheckRunner(ctx, tx, r.Placement.MachineId, false); err != nil {
-		return nil, err
-	}
-	var original ResolveRequest
-	if err = json.Unmarshal(request, &original); err != nil {
 		return nil, err
 	}
 	selected, src, err := s.exactSelection(ctx, tx, original, r, false)
@@ -80,7 +98,8 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 		return nil, err
 	}
 	original.LaunchID, original.AttemptID = out.AttemptId, out.AttemptId
-	if request, err = json.Marshal(original); err != nil {
+	request, err := json.Marshal(original)
+	if err != nil {
 		return nil, err
 	}
 	data, err := proto.Marshal(out)
@@ -132,16 +151,6 @@ func continued(ctx context.Context, q Querier, assignment string) (bool, error) 
 	var moved bool
 	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_released_starts WHERE assignment_id=$1)`, assignment).Scan(&moved)
 	return moved, err
-}
-
-// unobservedContinuation reports whether a start that goes on with a released session has not reported yet.
-func (s *Service) unobservedContinuation(ctx context.Context, q Querier, agent, start, assignment string) (bool, error) {
-	moved, err := continued(ctx, q, assignment)
-	if err != nil || !moved {
-		return false, err
-	}
-	selection, err := s.Selection(ctx, q, agent, start)
-	return selection != nil && !selection.ModelDiscrepancy && len(selection.Observations) == 0, err
 }
 
 // releasedStart reports whether a binding names an earlier start of its assignment, whose session the

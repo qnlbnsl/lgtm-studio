@@ -36,14 +36,14 @@ func testImportTakeover(t *testing.T, endedBeforeReview bool) {
 ALTER TABLE projects ADD COLUMN import_deliverables text, ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET import_request_id='import',import_deliverables='["Record the entry point"]' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
-ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false;
 UPDATE agents SET role='team_lead' WHERE id='builder-1';
 UPDATE agents SET started_by_agent_id='builder-1', branch='previous-work',state='working' WHERE id='builder-2';
 INSERT INTO agents VALUES
  ('next-lead','p1','m1','Next lead','builder','lead-1','claude','sonnet','medium','working'),
  ('next-builder','p1','m1','Next builder','builder','next-lead','claude','sonnet','medium','idle'),
  ('replacement','p1','m1','Replacement','builder','next-lead','claude','sonnet','medium','idle'),
- ('reviewer-1','p1','m1','Reviewer','reviewer','next-lead','codex','gpt','high','idle');`)
+ ('reviewer-1','p1','m1','Reviewer','reviewer','next-lead','codex','gpt','high','idle');`+progressItems)
 		if err != nil {
 			return err
 		}

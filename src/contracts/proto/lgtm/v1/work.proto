@@ -5,6 +5,7 @@ syntax = "proto3";
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/v1/agents.proto";
 import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 
@@ -16,7 +17,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // WorkService follows the work of projects and lets the owner act on it. Every call requires a
 // website session under the rules of AgentService. Each call that changes something requires
 // Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
-// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject,
+// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
 // DecideStatement and ApproveReviewRound.
 //
 // The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -74,6 +75,8 @@ service WorkService {
   // GetImportProgress counts the screens and the tests of an import project from the records the
   // server already keeps, and lists what the owner's answers left out of the import.
   rpc GetImportProgress(GetImportProgressRequest) returns (GetImportProgressResponse);
+  // EndImport previews the remaining work or confirms that preview for this session.
+  rpc EndImport(EndImportRequest) returns (EndImportResponse);
 
   // WatchTeams sends every team of a project, then each change.
   rpc WatchTeams(WatchTeamsRequest) returns (stream WatchTeamsResponse);
@@ -373,6 +376,24 @@ message Task {
   ModelResolution model_resolution = 44;
   // The acceptance checks on the current task.
   repeated AcceptanceCheck acceptance = 45;
+  // Failures Studio verified on the task's base before accepting this run.
+  repeated AcceptedTestFailure accepted_test_failures = 46;
+}
+
+// AcceptedTestFailure groups the failures also present on the base on one operating system.
+message AcceptedTestFailure {
+  // The key of the suite that ran.
+  string suite_key = 1;
+  // The operating system of both runs.
+  string os = 2;
+  // The names of the tests that failed in both runs.
+  repeated string tests = 3;
+  // The commit before the change of the task.
+  string base_commit = 4;
+  // The run of the suite on the base commit.
+  string base_run_id = 5;
+  // The run of the suite on the work of the task.
+  string run_id = 6;
 }
 
 // TaskEvent is one event in the history of a task.
@@ -770,7 +791,8 @@ message ImportProgressPart {
   string suite = 2;
   // The repository directory of the test files or screen source, when known.
   string directory = 3;
-  // Both screen counts use the full assigned inventory.
+  // The screens that are captured in the drawing, or without an Extras grid, that have a sample page.
+  // All screen counts use the full assigned inventory.
   ImportMeasure screens_recorded = 4;
   // The screens that passed browser verification.
   ImportMeasure screens_verified = 5;
@@ -819,6 +841,58 @@ message ImportProgressPart {
   // This part represents an assignment awaiting its inventory. Its total
   // remains unknown even when all recorded items have been verified.
   bool inventory_pending = 19;
+  // For a saved Extras grid, the screen has a capture or a sample page in the mockup record. The total
+  // is unknown without either, because no record then says whether the page exists.
+  ImportMeasure screens_built = 20;
+  // For a saved Extras grid, the component state has a capture, or its component has a demo in the
+  // mockup record.
+  ImportMeasure components_built = 21;
+}
+
+// ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
+// in the answer after all of its pages are recorded.
+message ImportBuildWork {
+  // The assignment that owns the screens or the standalone components.
+  string sprint_id = 1;
+  // The saved interface path that contains them.
+  string component = 2;
+  // Its tasks that are done, without the reviews and the dropped tasks. They stand for the built
+  // screens where no record says so. Absent for an assignment without screens.
+  ImportMeasure tasks = 3;
+}
+
+// ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
+message ImportReviewProgress {
+  // The sprint that builds the deliverable.
+  string sprint_id = 1;
+  // The number of the deliverable that a person sees.
+  uint32 number = 2;
+  // The short title that stays the same for the whole import.
+  string title = 3;
+  // The team that submitted the work.
+  string team_id = 4;
+  // The latest independent reviewer, even after the review ended.
+  string reviewer_id = 5;
+  // One of queued, running, blocked or done.
+  string state = 6;
+}
+
+// ImportDrawingWork describes one list of states or one page of links.
+message ImportDrawingWork {
+  // The team that asked for the list.
+  string team_id = 1;
+  // The agent that asked for the list.
+  string agent_id = 2;
+  // The name of the tool that the list runs.
+  string tool = 3;
+  // The current state or page, or the last one completed.
+  string key = 4;
+  // How many entries of the list are finished.
+  uint32 done = 5;
+  // How many entries the list has.
+  uint32 total = 6;
+  // One of queued, running or finished. Only the last completion is included.
+  string state = 7;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.
@@ -841,6 +915,40 @@ message GetImportProgressResponse {
   ImportMeasure components_verified = 8;
   // These assignments have no screens to verify. Their board status stands on its own.
   repeated string empty_screen_sprint_ids = 9;
+  // The assignments of the selected interface. A sprint in this list never counts as separate work.
+  repeated ImportBuildWork build_work = 10;
+  // One row for each approved deliverable, in the order of its sprint.
+  repeated ImportReviewProgress reviews = 11;
+  // One of queued, running, blocked or done. It is queued until the owner chooses the delivery, blocked after a
+  // refusal, and running while Studio publishes and the lead finishes. Only a complete import is done.
+  string delivery = 12;
+  // The lists that run or wait in the drawing, and the last finished one.
+  repeated ImportDrawingWork drawing = 13;
+}
+
+// EndImportRequest names the import and optionally confirms the current preview.
+message EndImportRequest {
+  // The current import project.
+  string project_id = 270;
+  // Leave empty for a preview. A changed remainder requires a new preview.
+  string confirmation = 271;
+}
+
+// EndImportResponse lists the outstanding assignments and selected parts.
+// A successful confirmation has an empty response.
+message EndImportResponse {
+  // The session and remainder to confirm.
+  string confirmation = 270;
+  // The map is unfinished.
+  bool architecture = 271;
+  // Verification or delivery is outstanding.
+  bool delivery = 272;
+  // Components awaiting interface verification.
+  repeated string interfaces = 273;
+  // Components awaiting test verification.
+  repeated string tests = 274;
+  // Names of unfinished assignments in board order.
+  repeated string assignments = 275;
 }
 
 // GetWorkflowRequest names a project.
@@ -894,11 +1002,20 @@ message Workflow {
   // project. A place joins a profile with what its agent may do in this workflow. No other field and
   // no role grants a start, a delegation, a result or an approval.
   repeated WorkflowAgent agents = 101;
-  // The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+  // The steps that the server runs itself, at most 32. A workflow has phases or steps, and not both.
   repeated WorkflowStep steps = 102;
   // The most agents that a run has at one time, over every delegation. Zero uses the server's
   // default. It is apart from the capacity of a machine.
   uint32 agent_limit = 103;
+  // The most test runs that the agents of a run have at one time. Zero sets no limit. This limit and the
+  // two below hold over the run and every run that its steps started.
+  uint32 test_limit = 200;
+  // The most action runs that the agents of a run have at one time. Zero sets no limit.
+  uint32 action_limit = 201;
+  // The most places that a run has at one time on other machines: its agents beside the machine of the
+  // project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+  // sets no limit.
+  uint32 runner_request_limit = 202;
 }
 
 // WorkflowAgent is one place of a workflow: a profile and its authority in this workflow.
@@ -970,7 +1087,8 @@ message WorkflowStep {
   string id = 1;
   // The step's name.
   string name = 2;
-  // The place whose agent does the step. Empty for a step that the owner decides.
+  // The place whose agent does the step. Empty for a step that the owner decides, and for a step that
+  // starts a workflow.
   string agent = 3;
   // What the agent does in this step, at most 11 kibibytes.
   string instructions = 4;
@@ -983,6 +1101,10 @@ message WorkflowStep {
   bool decision = 7;
   // The most attempts of the step. Zero means three.
   uint32 max_attempts = 8;
+  // The identifier of the workflow that the step starts. It is found in the order repository, global,
+  // shipped when the step begins. Its run works for the same project, and its result is the result of
+  // the step. Empty for a step of an agent or of the owner.
+  string workflow = 200;
 }
 
 // WorkflowPhase is one phase of a workflow.
@@ -1165,6 +1287,11 @@ message Team {
   // posts only to its lead or a paired worker. The owner reads every channel all the same. A new
   // team takes ServiceSettings.need_to_know. Stage 2, part 9, sprint I.
   bool need_to_know = 9;
+  // The pause of this team alone. Absent while there is none, also while the whole project is paused.
+  AgentPause pause = 280;
+  // True when the team finished its work and Studio stopped its lead for that. It is false again once
+  // the lead works again.
+  bool finished = 281;
 }
 
 // SetTeamNeedToKnowRequest turns a team's need-to-know on or off. Stage 2, part 9, sprint I.
@@ -1247,6 +1374,11 @@ message EndResult {
   repeated Statement statements = 6;
   // The next steps, at most 4,096 bytes.
   string next_steps = 7;
+  // True when the agreement comes from the saved Extras of the import, and not from a decision of its own.
+  bool agreed_by_extras = 8;
+  // The proposals and the declared cells outside the saved Extras of an import, one sentence for each, at most 16.
+  // Empty while the scope is not confirmed and after the agreement.
+  repeated string approval_reasons = 9;
 }
 
 // Statement is one numbered statement of an end result.
@@ -1273,6 +1405,13 @@ message Statement {
   bool pending = 10;
   // The owner excluded this statement. A lead cannot change or remove it.
   bool dropped_by_owner = 11;
+  // True when the import lead declared a cell that the saved Extras do not import now.
+  bool outside_extras = 12;
+  // The identity used in chat and approvals. An amendment keeps its own decision
+  // number but names the original deliverable here.
+  uint32 deliverable_number = 13;
+  // The short title of that deliverable.
+  string deliverable_title = 14;
 }
 
 // EarlierWording is an earlier text of a statement.

@@ -45,11 +45,11 @@ func idleReleaseOf(ctx context.Context, tx *store.Tx, agentID string) (string, e
 // quietAgents holds for an agent, aliased a, that has done nothing since $2 and has nothing open that its
 // process still needs. $1 is its machine, $3 the run mode ACP, and $4 and $5 the states of a tool call
 // that has not ended.
-const quietAgents = `a.machine_id = $1 AND a.state = 'idle' AND a.active_turn IS NULL AND a.start_id IS NOT NULL
-    AND a.idle_release IS NULL AND a.can_resume_session AND a.session_id IS NOT NULL AND a.holds_folder
+var quietAgents = `a.machine_id = $1 AND a.state = 'idle' AND a.active_turn IS NULL AND a.start_id IS NOT NULL
+    AND a.idle_release IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND a.can_resume_session AND a.session_id IS NOT NULL AND a.holds_folder
     AND a.chat_id IS NULL AND a.start_mode = $3 AND NOT a.writer_closed AND a.handoff_mode IS NULL
     AND a.sign_in_renewal IS NULL AND a.requested_model_id IS NULL AND a.requested_level IS NULL
-    AND a.created_at <= $2 AND a.started_at <= $2 AND (a.last_output_at IS NULL OR a.last_output_at <= $2)
+    AND coalesce(a.idle_since, a.started_at) <= $2 AND (a.last_output_at IS NULL OR a.last_output_at <= $2)
     AND a.run_id = (SELECT m.admitted_run_id FROM link_machines m WHERE m.machine_id = a.machine_id)
     AND NOT EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
         AND (i.began_at > $2 OR i.turn_opened_at > $2))
@@ -66,7 +66,7 @@ SELECT DISTINCT a.machine_id FROM agents a
 WHERE a.idle_release = $1
     OR a.idle_release = $2 AND (a.idle_next IS NOT NULL OR EXISTS (SELECT FROM agent_waiting_messages q WHERE q.agent_id = a.id))
     OR a.idle_release IS NULL AND a.state = 'idle' AND a.can_resume_session AND a.chat_id IS NULL
-        AND coalesce(a.last_output_at, a.started_at) <= $3`, idleReleasing, idleReleased, now.Add(-s.limits.Idle))
+        AND coalesce(a.idle_since, a.started_at) <= $3`, idleReleasing, idleReleased, now.Add(-s.limits.Idle))
 	if err != nil {
 		return nil, err
 	}
@@ -106,20 +106,9 @@ ORDER BY a.id`, machineID, idleReleasing); err != nil {
 		return err
 	}
 
-	// The parts of test runs and actions are installed in every server, but not in every test of this package.
-	var hasRuns bool
-	if err := tx.QueryRow(ctx, "SELECT to_regclass('test_runs') IS NOT NULL AND to_regclass('action_runs') IS NOT NULL").Scan(&hasRuns); err != nil {
-		return err
-	}
-	noOpenRuns := ""
-	if hasRuns {
-		noOpenRuns = `
-    AND NOT EXISTS (SELECT FROM test_runs r WHERE r.agent_id = a.id AND r.finished_at IS NULL)
-    AND NOT EXISTS (SELECT FROM action_runs r WHERE r.starter_agent_id = a.id AND r.ended_at IS NULL)`
-	}
 	cutoff := now.Add(-s.limits.Idle)
 	if rows, err = tx.Query(ctx, `
-SELECT a.id, a.start_id, a.owner_harness_default, `+usageLimitedTurn+` FROM agents a WHERE `+quietAgents+noOpenRuns+`
+SELECT a.id, a.start_id, a.owner_harness_default, `+usageLimitedTurn+` FROM agents a WHERE `+quietAgents+`
 ORDER BY a.id`, machineID, cutoff, modeACP, linkv1.ToolStatus_TOOL_STATUS_PENDING, linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS); err != nil {
 		return err
 	}
@@ -137,6 +126,9 @@ ORDER BY a.id`, machineID, cutoff, modeACP, linkv1.ToolStatus_TOOL_STATUS_PENDIN
 			return nil
 		}
 		if waiting, err := s.requestWaiting(ctx, tx, agent.AgentID, cutoff); err != nil || waiting {
+			return err
+		}
+		if pending, err := s.runsPending(ctx, tx, []string{agent.AgentID}, nil); err != nil || pending {
 			return err
 		}
 		if s.modelPolicy != nil && !agent.OwnerDefault {
@@ -189,6 +181,11 @@ func (s *Service) idleProcessEnded(ctx context.Context, tx *store.Tx, machineID,
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
 		return true, err
 	}
+	if paused, err := agentPaused(ctx, tx, agentID); err != nil {
+		return true, err
+	} else if paused {
+		return true, recordPauseCount(ctx, tx, agentID)
+	}
 	return true, s.wakeWaitingAgents(ctx, tx, machineID, agentID, true)
 }
 
@@ -233,6 +230,7 @@ func (s *Service) wakeIdle(ctx context.Context, tx *store.Tx, machineID, agentID
 	var startID string
 	err := tx.QueryRow(ctx, `
 SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.state = 'idle' AND a.handoff_mode IS NULL
+    AND NOT `+projects.PausedAgent("a")+`
     AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id)`, agentID, idleReleased).Scan(&startID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

@@ -141,7 +141,8 @@ async function fixture(t, role = 'single') {
     : { LGTM_DESKTOP_ROLE: role } });
   if (role !== 'client') {
     settings.url.port = await freePort();
-    settings.serverURL.port = await freePort();
+    // The system can offer the port that it just got back.
+    do settings.serverURL.port = await freePort(); while (settings.serverURL.port === settings.url.port);
     await mkdir(join(resources, 'editor'), { recursive: true });
     await writeFile(join(resources, 'editor/index.html'), 'editor');
     if (process.env.STUDIO_TEST_WEB) await cp(process.env.STUDIO_TEST_WEB, join(resources, 'web'), { recursive: true });
@@ -411,6 +412,35 @@ test('failed enrollment rolls back the server and hosting without leaking diagno
   assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'server stopped']);
   assert.deepEqual((await f.auth()).sort(), ['issue 1', 'issue 2', 'revoke 1', 'revoke 2']);
   await assert.rejects(fetch(f.settings.url));
+});
+
+test('a folder that the runner refuses is named with its permissions, and the server is not blamed', async t => {
+  const f = await fixture(t);
+  const program = join(f.settings.resources, 'bin/lgtm-runner');
+  const original = await readFile(program);
+  const fail = record => writeFile(program, `#!/bin/sh\ncat >&2 <<'END'\nprivate_fixture\n${JSON.stringify(record)}\nEND\nexit 1\n`);
+  const refusal = { level: 'ERROR', msg: 'join_failed', code: 'folder_refused', folder: '/home/some one', permissions: '775', foreign: false };
+  const named = 'The local runner refused the folder “/home/some one”. Its permissions are 775, so other users can change it. Remove their access, then retry.';
+  await fail(refusal);
+  await assert.rejects(f.start(), { message: named });
+  await fail({ ...refusal, permissions: '750' });
+  await assert.rejects(f.start(), /permissions are 750, so other users can open it/);
+  await fail({ ...refusal, permissions: undefined });
+  await assert.rejects(f.start(), /“\/home\/some one”\. Other users can use it/);
+  await fail({ ...refusal, foreign: true });
+  await assert.rejects(f.start(), /“\/home\/some one”\. It belongs to another user\.$/);
+  await fail({ ...refusal, code: 'state_open_failed' });
+  await assert.rejects(f.start(), { message: `The local runner could not open its folder “${f.settings.runnerDir}”.` });
+  // Any other failure, and a folder that is not one, keep the general sentence.
+  for (const record of [{ ...refusal, code: 'token_refused' }, { ...refusal, folder: 'private_fixture' }, { ...refusal, folder: '/a\u202eb' }]) {
+    await fail(record);
+    await assert.rejects(f.start(), /Check the server and invitation/);
+  }
+  // An enrolled runner says the same when a folder changed since.
+  await writeFile(program, original);
+  await (await f.start()).stop();
+  await fail({ ...refusal, msg: 'runner_start_failed' });
+  await assert.rejects(f.start(), { message: named });
 });
 
 test('an interrupted approval retries with the existing enrollment', async t => {

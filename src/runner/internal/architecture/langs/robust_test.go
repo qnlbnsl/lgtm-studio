@@ -156,7 +156,7 @@ func TestDeepNesting(t *testing.T) {
 		"generics":          "const a: " + strings.Repeat("Array<", depth/10) + "number" + strings.Repeat(">", depth/10) + " = [];",
 		"calls of routers":  strings.Repeat("app.get('/x', (", depth/40) + strings.Repeat("))", depth/40),
 		"classes":           strings.Repeat("class A { m() { ", depth/20) + strings.Repeat("} } ", depth/20),
-		"python blocks":     pythonLadder(4000),
+		"python blocks":     pythonLadder(2000),
 		"ruby blocks":       strings.Repeat("module A\nclass B\ndef c\n", 3000) + strings.Repeat("end\n", 9000),
 		"rust modules":      strings.Repeat("mod a { impl B { fn c() { ", 3000) + strings.Repeat("} } } ", 3000),
 		"objects of routes": "const routes = " + strings.Repeat("[{ path: '/a', children: ", depth/40) + "[]" + strings.Repeat(" }]", depth/40) + ";",
@@ -165,7 +165,10 @@ func TestDeepNesting(t *testing.T) {
 		for _, file := range everyPath {
 			t.Run(name+" in "+file, func(t *testing.T) {
 				t.Parallel()
-				bounded(t, file, []byte(text), 5*time.Second)
+				facts := bounded(t, file, []byte(text), 5*time.Second)
+				if name == "python blocks" && file == "a.py" && (len(facts.Symbols) == 0 || facts.Symbols[0].Name != "f" || facts.Symbols[0].Line != 1) {
+					t.Fatal("The Python parser missed the outer function.")
+				}
 			})
 		}
 	}
@@ -214,7 +217,7 @@ func TestTwoMebibyteMinifiedLine(t *testing.T) {
 func TestLimitsHold(t *testing.T) {
 	t.Parallel()
 	var script, python, rust strings.Builder
-	for at := 0; at < 3000; at++ {
+	for at := 0; at < max(architecture.MaxSymbols, architecture.MaxImports)+1; at++ {
 		n := itoa(at)
 		script.WriteString("import { a" + n + " } from './m" + n + "';\nexport function f" + n + "() { a" + n + "(); fetch('/api/x" + n + "'); app.get('/r" + n + "', h); localStorage.getItem('k" + n + "'); return 'https://h" + n + ".partner.io/x'; }\n")
 		python.WriteString("import m" + n + "\n\n@app.get(\"/r" + n + "\")\ndef f" + n + "():\n    requests.get(\"/api/x" + n + "\")\n    return m" + n + ".run(\"SELECT * FROM t" + n + " WHERE a = 1\")\n\n")

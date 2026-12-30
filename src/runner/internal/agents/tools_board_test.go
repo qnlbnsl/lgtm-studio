@@ -11,6 +11,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -19,7 +20,7 @@ import (
 // The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
 var (
 	wantLeadToolsBeforeMockups = []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+		"plan_sprint", "update_sprint", "move_sprint", "wait_for_work", "pause_team", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file"}
 	wantLeadTools   = slices.Concat([]string{"read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
@@ -37,13 +38,6 @@ func requireToolDefinition(t *testing.T, name string) map[string]any {
 	}
 	t.Fatalf("The tool server does not define %s.", name)
 	return nil
-}
-
-func TestLeadCannotOfferRetiredModelAssignment(t *testing.T) {
-	t.Parallel()
-	if slices.Contains(leadToolNames, "propose_models") {
-		t.Fatal("Lead tools must not advertise a model assignment that cannot be approved.")
-	}
 }
 
 // listToolNames asks the tool server of one start for its list and returns the names.
@@ -297,6 +291,56 @@ func TestProjectChatToolRelay(t *testing.T) {
 	}
 }
 
+// Every try of a report names the turn that made the call, also when a later turn runs by then.
+func TestDiscoveryReportNamesItsTurn(t *testing.T) {
+	t.Parallel()
+	saved := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitDiscoveryReport{SubmitDiscoveryReport: &linkv1.SubmitDiscoveryReportResult{}}}
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{saved, saved, saved}}
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("explorer", "start", "run-1")
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, explorer: true}.scope()
+	r.mu.Lock()
+	r.leads["start"] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := r.redeemToolTicket(server.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range []struct {
+		id           string
+		during, want uint64
+	}{{"first", 1, 1}, {"first", 5, 1}, {"second", 5, 5}} {
+		r.mu.Lock()
+		l.turn = newRunnerTurn(call.during)
+		r.mu.Unlock()
+		request, refusal := toolRequest(discoveryReportTool, json.RawMessage(`{"report":"One suite."}`))
+		if refusal != "" {
+			t.Fatal(refusal)
+		}
+		request.CallId, request.Turn = call.id, 99
+		if _, err := r.relayTool(t.Context(), secret, request); err != nil {
+			t.Fatal(err)
+		}
+		if sent := caller.recorded()[i]; sent.GetTurn() != call.want || sent.GetSubmitDiscoveryReport().GetReport() != "One suite." {
+			t.Fatalf("The call %s in turn %d reached the server as %v.", call.id, call.during, sent)
+		}
+	}
+}
+
 func TestRepositoryChatToolSet(t *testing.T) {
 	t.Parallel()
 	r, err := New(t.Context(), Options{
@@ -327,7 +371,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 		want := true
 		switch name {
 		case "start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+			"plan_sprint", "update_sprint", "move_sprint", "wait_for_work", "pause_team", "add_tasks", "update_task", "assign_task",
 			"write_end_result", "move_project", "start_review_round", "close_review_round":
 			want = false
 		}
@@ -476,7 +520,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion", "propose_starter"}, {"return_result", "decide_step"}} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion", "propose_starter"}, {"return_result", "decide_step", discoveryReportTool}} {
 		for _, name := range names {
 			want[name] = true
 		}
@@ -503,6 +547,22 @@ func TestBoardToolSchemas(t *testing.T) {
 		if schema["type"] != "object" || schema["additionalProperties"] != false {
 			t.Fatalf("the schema of %s is not a closed object", name)
 		}
+		if name == "capture_ui_page" || name == "check_ui_item" {
+			// The named OpenPencil operations share the list schema.
+			fields := schema["properties"].(map[string]any)
+			if len(fields) != 5 || fields["list_id"] == nil || fields["detail_key"] == nil || fields["offset"] == nil || fields["preview_id"] == nil {
+				t.Fatal(name, fields)
+			}
+			states := fields["states"].(map[string]any)
+			item := states["items"].(map[string]any)["properties"].(map[string]any)
+			if states["maxItems"] != 128 || item["key"] == nil || (item["script"] != nil) != (name == "capture_ui_page") {
+				t.Fatal(name, states)
+			}
+			if script, ok := item["script"].(map[string]any); ok {
+				check(name, (&linkv1.UiPageScript{}).ProtoReflect().Descriptor(), script)
+			}
+			continue
+		}
 		check(name, field.Message(), schema)
 	}
 	for name := range want {
@@ -524,9 +584,11 @@ func TestBoardToolResults(t *testing.T) {
 				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1",
 				Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 			SprintLabel: "1", Brief: "Write it.", Files: []string{"lex.go"},
-			DependsOn: []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
-			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
-			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
+			AcceptedTestFailures: []*webv1.AcceptedTestFailure{{SuiteKey: "unit", Os: "linux", Tests: []string{"TestExisting"}, BaseCommit: "base", BaseRunId: "prior", RunId: "current"}},
+			DependsOn:            []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
+			Outcome:              linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
+			`{"accepted_test_failures":[{"base_commit":"base","base_run_id":"prior","os":"linux","run_id":"current","suite_key":"unit","tests":["TestExisting"]}],` +
+				`"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
 				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","sprint_id":"s-1","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{

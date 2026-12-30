@@ -300,6 +300,38 @@ message Agent {
   // The highest permission level that the agent's profile and its place in the workflow allow. The
   // server refuses a higher one. Unspecified when they set no limit.
   PermissionLevel highest_level = 100;
+  // True while the agent is stopped only because its sign-in got a new secret. The server starts it
+  // again without the owner once the machine has checked that secret.
+  bool renewing_sign_in = 101;
+  // True when a pause of the project or of the team stopped the agent. Its state is
+  // AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
+  // that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
+  bool paused = 280;
+  // True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
+  bool finished = 281;
+  // Independent import reviews form a separate team in the project tree.
+  // The assignment sprint identifies the row across changes of reviewer.
+  string review_team_id = 102;
+  // The development tool that the machine installs before this agent starts. Present only while the
+  // agent is starting and the installation runs.
+  optional string installing_tool = 103;
+}
+
+// AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
+// starts until it ends.
+message AgentPause {
+  // When the pause began.
+  google.protobuf.Timestamp paused_at = 1;
+  // The lead that paused its team. Absent when a person paused.
+  optional string by_agent_id = 2;
+  // How many agents the pause stops, and its end starts again. A pause of the whole project leaves out the
+  // agents of a team that has its own pause.
+  uint32 agents = 3;
+  // How many of them have stopped.
+  uint32 stopped = 4;
+  // The machines of the agents that have not stopped yet, ordered by identifier. A stop waits for a
+  // machine that is not connected, which its Runner shows.
+  repeated string runner_ids = 5;
 }
 
 // AgentHandoff is the last requested handoff of an agent.
@@ -443,6 +475,10 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
   // A restart could not reuse the saved model assignment.
   AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
+  // Two account readings returned no identity before launch.
+  AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
+  // The harness did not start or died during the account check. It says nothing about the account.
+  AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED = 182;
 }
 
 // WatchThreadRequest selects the thread of one agent.

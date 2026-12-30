@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, test } from 'vitest';
 import { agentsOfTeam, agentsOfProject, workerArchive } from '../src/worker-history';
 import type { Agent, State } from '../src/types';

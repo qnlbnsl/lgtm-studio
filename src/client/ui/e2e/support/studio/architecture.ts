@@ -431,14 +431,14 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         const required = (saved.reader().info()['counts'] as { files?: number } | undefined)?.files ?? 0;
         if (switches.describing && required > 0) {
           // The graph is saved at once, and the agent describes its files in batches of 40.
-          const sentence = `${required} of ${required} files and routes still have no accepted description.`;
+          const sentence = `${required} of ${required} important files and routes still have no accepted description.`;
           saved.analysed = { analysis: Analysis.PARTIAL, incompleteSentence: sentence, descriptionsDone: 0, descriptionsRequired: required };
           Object.assign(job, { graphId: saved.id, stage: Stage.DESCRIBING, analysis: Analysis.PARTIAL, incompleteSentence: sentence, descriptionsDone: 0, descriptionsRequired: required });
           for (let done = Math.min(40, required); ; done = Math.min(done + 40, required)) {
-            repo.plan!.push({ stage: Stage.DESCRIBING, activity: `The agent describes the files and routes: ${done} of ${required}.`, described: done });
+            repo.plan!.push({ stage: Stage.DESCRIBING, activity: `The agent describes the important files and routes: ${done} of ${required}.`, described: done });
             if (done >= required) break;
           }
-          job.activity = `The agent describes the files and routes: 0 of ${required}.`;
+          job.activity = `The agent describes the important files and routes: 0 of ${required}.`;
           tell(repo);
           soon(1, () => tick(repo, job));
           return;
@@ -454,7 +454,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       const saved = repo.graphs.find((one) => one.id === job.graphId)!;
       const left = job.descriptionsRequired - step.described;
       job.descriptionsDone = step.described;
-      job.incompleteSentence = left > 0 ? `${left} of ${job.descriptionsRequired} files and routes still have no accepted description.` : '';
+      job.incompleteSentence = left > 0 ? `${left} of ${job.descriptionsRequired} important files and routes still have no accepted description.` : '';
       saved.analysed = { analysis: Analysis.PARTIAL, incompleteSentence: job.incompleteSentence, descriptionsDone: step.described, descriptionsRequired: job.descriptionsRequired };
     }
     job.stage = step.stage; job.activity = step.activity; job.updatedAt = timestampFromMs(Date.now());

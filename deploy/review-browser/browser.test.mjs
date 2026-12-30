@@ -454,6 +454,35 @@ test('a playing stream provides progression evidence separately from a pause con
   assert.deepEqual(view.changes, [false, true])
 })
 
+test('a blocked frame survives a second click that closes it or opens another page', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.setHeader('Content-Security-Policy', "frame-src blob: data:")
+    if (req.url.endsWith('/next')) return res.end('<p>Next page</p>')
+    res.end(`<button onclick="toggle()">Preview</button><a href="next">Next</a>
+      <script>
+        function toggle() {
+          const frame = document.querySelector('iframe')
+          if (frame) return frame.remove()
+          const preview = document.createElement('iframe')
+          preview.src = 'https://external.invalid/frame?private'
+          document.body.append(preview)
+        }
+      </script>`)
+  })
+  for (const second of ['button', 'a']) {
+    const report = await inspect('demo', ['button', second])
+    assert.deepEqual(report.changes, [true, true])
+    assert.equal(report.before.frames, undefined)
+    assert.equal(report.after.frames, undefined)
+    assert.equal(report.after.text, second === 'button' ? report.before.text : 'Next page')
+    assert.deepEqual(report.frames.blocked, [1])
+    assert.equal(report.runtimeFailure, undefined)
+    assert.deepEqual(report.errors, [])
+    assert.doesNotMatch(JSON.stringify(report), /external\.invalid|private/)
+  }
+})
+
 test('managed and saved previews inspect local frames without trusting a rendered toolbar', async t => {
   const requests = []
   const { inspect } = await fixture(t, (req, res) => {
@@ -470,6 +499,7 @@ test('managed and saved previews inspect local frames without trusting a rendere
       <iframe id="plan"></iframe><iframe src="data:text/html,%3Cp%3ERequests%3C/p%3E"></iframe>
       <script>
         const plan = document.getElementById('plan')
+        if (location.pathname.includes('empty')) console.error('Framing a page violates the following Content Security Policy directive')
         plan.src = ${req.url.includes('blocked') ? "'https://external.invalid/frame?private'" :
           req.url.includes('empty') ? "'data:text/html,%3Cp%3E%3C/p%3E'" :
             "URL.createObjectURL(new Blob(['<h1>Sidebar</h1>'], { type: 'text/html' }))"}
@@ -484,9 +514,12 @@ test('managed and saved previews inspect local frames without trusting a rendere
     const empty = await inspect(entry + '-empty', [], options)
     assert.equal(empty.before.text, 'Plan toolbar')
     assert.equal(empty.before.frames.populated, 1)
+    assert.equal(empty.before.frames.blocked, undefined)
     assert.equal(empty.runtimeFailure, true)
     const blocked = await inspect(entry + '-blocked', [], options)
-    assert.equal(blocked.runtimeFailure, true)
+    assert.deepEqual(blocked.before.frames.blocked, [2])
+    assert.equal(blocked.runtimeFailure, undefined)
+    assert.deepEqual(blocked.errors, [])
     assert.doesNotMatch(JSON.stringify(blocked), /external\.invalid|private/)
   }
   const nested = await inspect('nested', ['button'], first)
@@ -495,4 +528,216 @@ test('managed and saved previews inspect local frames without trusting a rendere
   assert.equal(nested.after.frames.populated, 0)
   assert.equal(nested.runtimeFailure, true)
   assert.equal(requests.length, 7)
+})
+
+test('a click that opens a slow page waits for its content and reports a page that never finishes', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    if (req.url.endsWith('/late.js')) {
+      await wait(1500)
+      res.setHeader('Content-Type', 'text/javascript')
+      return res.end(`setTimeout(() => { document.body.innerHTML = '<button onclick="this.textContent=1">Arrived</button>' }, 700)`)
+    }
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/slow')) {
+      await wait(1200)
+      return res.end('<body><script src="late.js"></script></body>')
+    }
+    if (req.url.endsWith('/forward')) return res.end('<body><script>location.replace("slow")</script></body>')
+    if (req.url.endsWith('/never')) return res.end('<body></body>')
+    res.end('<a id="slow" href="slow">Slow</a><a id="forward" href="forward">Forward</a><a id="never" href="never">Never</a><a id="hash" href="#part">Part</a>')
+  })
+  for (const link of ['#slow', '#forward']) {
+    const report = await inspect('start', [link, 'button'])
+    assert.equal(report.completed, 2, link)
+    assert.deepEqual(report.changes, [true, true])
+    assert.equal(report.after.text, '1')
+    assert.deepEqual(report.errors, [])
+  }
+  const single = await inspect('start', ['#slow'])
+  assert.equal(single.after.text, 'Arrived')
+  const began = Date.now()
+  const hash = await inspect('start', ['#hash'])
+  assert.equal(hash.completed, 1)
+  assert.deepEqual(hash.errors, [])
+  assert.ok(Date.now() - began < 4000, 'a link inside the page must not wait for another page')
+  const never = await inspect('start', ['#never', 'button'], { style_selector: 'body', style_properties: ['color'] })
+  assert.equal(never.completed, 1)
+  assert.match(never.errors.join(' '), /page that click 1 opened did not finish loading/)
+  assert.match(never.styleError, /did not finish/)
+})
+
+test('an opened page counts only when it is visible, in saved and live previews', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    const name = req.url.split('/').pop()
+    if (name === 'stuck.js') return
+    res.setHeader('Content-Type', 'text/html')
+    if (name === 'answer') await wait(2300)
+    if (name === 'forward') return res.end('<p>Between</p><script>setTimeout(() => location.replace("answer"), 350)</script>')
+    if (name === 'stuck') return res.end('<html><head><script src="stuck.js"></script></head></html>')
+    if (name === 'hidden') return res.end('<input type="hidden"><div role="main"></div><script>setTimeout(() => { document.querySelector("div").textContent = "Drawn" }, 1100)</script>')
+    if (name === 'answer') return res.end('<p>Answered</p>')
+    if (name === 'icon') return res.end('<div role="button" style="width:20px;height:20px;background:red"></div>')
+    if (name === 'setup') return res.end(`<p>First</p><script>
+      setTimeout(() => { document.body.dataset.stateReady = 'false'; document.body.innerHTML = '' }, 300)
+      setTimeout(() => { document.body.innerHTML = '<p>Set up</p>'; document.body.dataset.stateReady = 'true' }, 1500)</script>`)
+    res.end(`<a id="answer" href="answer">1</a><a id="hidden" href="hidden">2</a><a id="forward" href="forward">3</a><a id="stuck" href="stuck">4</a><a id="icon" href="icon">5</a><a id="setup" href="setup">6</a>
+      <script>if (location.search) for (let n = 0; n < 8; n++) setTimeout(() => { throw new Error('fault ' + n) })</script>`)
+  })
+  const cases = [{}, { ...first, live: true }]
+  for (const { live, ...options } of cases) {
+    for (const [link, text] of [['#answer', 'Answered'], ['#hidden', 'Drawn'], ['#forward', 'Answered'], ['#setup', 'Set up'], ['#icon', '']]) {
+      const report = await inspect('start', [link], options)
+      assert.equal(report.completed, 1, link + ' ' + !!live)
+      assert.equal(report.after.text, text)
+      assert.deepEqual(report.errors, [])
+    }
+  }
+  const stuck = await inspect('start?faults', ['#stuck'])
+  assert.equal(stuck.completed, 1)
+  assert.match(stuck.errors.join(' '), /page that click 1 opened did not finish loading/)
+  assert.doesNotMatch(stuck.errors.join(' '), /Click 2 failed/)
+})
+
+test('the first page may take longer than four seconds, and one that never finishes is reported', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, async (req, res) => {
+    const name = req.url.split('/').pop()
+    if (name === 'missing.js') return res.writeHead(502).end()
+    res.setHeader('Content-Type', 'text/html')
+    if (name === 'late') return res.end(`<body data-state="open" data-state-how="controls"><p>First</p><script>
+      setTimeout(() => { document.body.innerHTML = '<button onclick="this.textContent=1">Ready</button>'; document.body.dataset.stateReady = 'true' }, 6000)</script>`)
+    if (name === 'broken') return res.end('<body></body><script src="missing.js"></script>')
+    res.end('<body></body>')
+  })
+  const late = await inspect('late', ['button'])
+  assert.equal(late.before.text, 'Ready')
+  assert.equal(late.completed, 1)
+  assert.equal(late.after.text, '1')
+  assert.deepEqual(late.errors, [])
+  const never = await inspect('never', ['button'])
+  assert.equal(never.completed, 0)
+  assert.match(never.errors.join(' '), /requested preview state did not finish loading/)
+  const began = Date.now()
+  const broken = await inspect('broken')
+  assert.equal(broken.loadFailure.type, 'script')
+  assert.ok(Date.now() - began < 7000, 'a page whose files failed must not use the whole wait')
+})
+
+// Read the size from the frame header of a baseline JPEG.
+function jpegSize(data) {
+  for (let at = 2; at < data.length; at += 2 + data.readUInt16BE(at + 2)) {
+    if (data[at + 1] === 0xc0) return { width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5) }
+  }
+}
+
+test('a page of many colours returns the same view at the largest scale that fits', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/quiet')) return res.end('<p>Quiet</p>')
+    if (req.url.endsWith('/map')) return res.end(`<style>
+      body { margin: 0; display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; font: 14px sans-serif }
+      div { height: 70px; color: white }
+    </style><body>${Array.from({ length: 200 }, (_, i) => `<div style="background: linear-gradient(${i * 13}deg, hsl(${i * 37}, 80%, 40%), hsl(${i * 91}, 80%, 30%))">
+      Module ${i} connects to ${i * 7 % 200} and holds ${i * 3} files</div>`).join('')}</body>`)
+    res.end(`<style>body{margin:0}canvas{display:block}</style><canvas width="1440" height="950"></canvas><script>
+      const c = document.querySelector('canvas').getContext('2d')
+      const view = c.createImageData(1440, 950)
+      let seed = 1
+      for (let i = 0; i < view.data.length; i++) {
+        seed = Math.imul(seed, 48271) + 11 | 0
+        view.data[i] = i % 4 === 3 ? 255 : seed >>> 24
+      }
+      c.putImageData(view, 0, 0)
+    </script>`)
+  })
+  const scales = {}
+  for (const [entry, options] of [['map', {}], ['noise', {}], ['noise', first]]) {
+    const report = await inspect(entry, [], { ...options, screenshot: true })
+    assert.equal(report.screenshotOmitted, undefined)
+    const jpeg = Buffer.from(report.screenshot, 'base64')
+    assert.ok(jpeg.length <= 32 * 1024)
+    assert.ok(report.screenshotScale > 0 && report.screenshotScale < 1)
+    assert.deepEqual(jpegSize(jpeg), {
+      width: Math.round(1440 * report.screenshotScale), height: Math.round(950 * report.screenshotScale),
+    })
+    scales[entry] = report.screenshotScale
+  }
+  assert.ok(scales.map > scales.noise, JSON.stringify(scales))
+  const quiet = await inspect('quiet', [], { screenshot: true })
+  assert.equal(quiet.screenshotScale, undefined)
+  assert.equal(jpegSize(Buffer.from(quiet.screenshot, 'base64')).width, 1440)
+})
+
+test('the main area comes before a long sidebar, and an open dialog before both', { timeout: 45000 }, async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    const name = req.url.split('/').pop()
+    const links = Array.from({ length: 60 }, (_, i) => `<div><a href="#${i}">Sidebar entry number ${i}</a></div>`).join('')
+    const main = name === 'form'
+      ? '<main><h1>Form</h1>' + '<input placeholder="Field">'.repeat(30) + '</main>'
+      : `<${name === 'role' ? 'div role="main"' : 'main'}><h1>Orders</h1><p>${'Main text. '.repeat(name === 'long' ? 200 : 4)}</p>
+        <button id="open" onclick="document.querySelector('dialog').showModal()">Open</button>
+        <button id="side" onclick="document.querySelector('nav b').textContent = 'Changed'">Side</button>
+        <button id="dead">Dead</button>
+        ${name === 'long' ? '<script>let n = 0; JSON.stringify = () => String(n++)</script>' : ''}
+        <dialog><p>Delete the order?</p><button>Confirm</button></dialog></${name === 'role' ? 'div' : 'main'}>`
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<nav><b>Projects</b><button>New</button>${links}</nav>${name === 'plain' ? '<h1>Orders</h1>' : main}
+      <div role="dialog" aria-hidden="true">Closed drawer</div>`)
+  })
+  for (const name of ['main', 'role']) {
+    const { before, after, changes } = await inspect(name, ['#open'])
+    assert.match(before.text, /^Orders\s+Main text\./)
+    assert.match(before.text, /Main text\.\s+Open Side Dead\s+Projects\s*New\s+Sidebar entry number 0\n/)
+    assert.equal(before.text.length, 1250)
+    assert.deepEqual(before.controls.slice(0, 5), ['button Open', 'button Side', 'button Dead', 'button New', 'a Sidebar entry number 0'])
+    assert.equal(before.controls.length, 24)
+    assert.match(after.text, /^Delete the order\?\s+Confirm\s+Orders/)
+    assert.equal(after.text.match(/Delete the order/g).length, 1)
+    assert.deepEqual(after.controls.slice(0, 2), ['button Confirm', 'button Open'])
+    assert.deepEqual(changes, [true])
+  }
+  // The reported text is full of main text. The change is in the sidebar.
+  const long = await inspect('long', ['#side', '#dead'])
+  assert.doesNotMatch(long.after.text, /Changed/)
+  assert.deepEqual(long.changes, [true, false])
+  // Studio asks for a working interaction only if the report names a control.
+  const form = await inspect('form')
+  assert.match(form.before.text, /^Form/)
+  assert.ok(form.before.controls.slice(0, 4).includes('button New'))
+  const plain = await inspect('plain')
+  assert.match(plain.before.text, /^Projects/)
+  assert.equal(plain.before.controls[0], 'button New')
+})
+
+test('content that is still loading gets a short time, and a lasting loading state is a normal view', { timeout: 60000 }, async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    const name = req.url.split('/').pop()
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (name === 'busy') return res.end(`<main aria-busy="true">Shell</main><script>
+      setTimeout(() => { const m = document.querySelector('main'); m.textContent = 'Loaded'; m.removeAttribute('aria-busy') }, 1500)</script>`)
+    if (name === 'frame') return res.end(`<h1>Sample</h1><iframe srcdoc="<p>Loading…</p><script>
+      setTimeout(() => { document.querySelector('p').textContent = 'Embedded sample' }, 1500)</script>"></iframe>`)
+    if (name === 'click') return res.end(`<p hidden>Loading...</p><button>Show</button><div></div><script>
+      document.querySelector('button').onclick = () => {
+        document.querySelector('div').innerHTML = '<p><span>Loading</span>...</p>'
+        setTimeout(() => { document.querySelector('div').textContent = 'Shown' }, 1500)
+      }</script>`)
+    if (name === 'moved') return res.end('<p>Loading…</p><script>setTimeout(() => location.replace("arrived"), 700)</script>')
+    if (name === 'arrived') return res.end('<body><script>setTimeout(() => { document.body.innerHTML = "<p>Arrived</p>" }, 700)</script></body>')
+    res.end('<p>Loading…</p><button onclick="this.textContent += 1">Count</button>')
+  })
+  for (const options of [{}, first]) {
+    assert.equal((await inspect('busy', [], options)).before.text, 'Loaded')
+    assert.deepEqual((await inspect('frame', [], options)).before.frames.samples, ['Embedded sample'])
+    assert.match((await inspect('click', ['button'], options)).after.text, /Shown/)
+    const moved = await inspect('moved', [], options)
+    assert.equal(moved.before.text, 'Arrived')
+    assert.deepEqual(moved.errors, [])
+  }
+  const began = Date.now()
+  const lasting = await inspect('lasting', ['button', 'button', 'button'])
+  assert.ok(Date.now() - began < 7000, 'known loading content must not hold every click')
+  assert.match(lasting.before.text, /^Loading…/)
+  assert.deepEqual(lasting.changes, [true, true, true])
+  assert.deepEqual(lasting.errors, [])
+  assert.equal(lasting.runtimeFailure, undefined)
 })

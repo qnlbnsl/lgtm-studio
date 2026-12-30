@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,9 +17,19 @@ import (
 // whether the folder is gone, is not a Git repository or holds another repository. A lead in its
 // own worktree starts a worker on a new branch from that worktree.
 
+func refusalFixture(t *testing.T) *runnerFixture {
+	t.Helper()
+	return newRunnerFixture(t, acpFixtureBuild{}, 1, func(o *Options) {
+		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
+			t.Error("A refused start reached the adapter.")
+			return adapterLaunch{}, errGuardAdapter
+		}
+	})
+}
+
 func TestStartInAFolderOfAnotherRepositoryFails(t *testing.T) {
 	t.Parallel()
-	f := newRunnerFixture(t, buildACPFixture(t), 1)
+	f := refusalFixture(t)
 	dir := f.repo(t, "lead")
 	// The folder has a commit, because a folder without one is accepted for any saved roots.
 	f.git(t, dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -36,7 +47,7 @@ func TestStartInAFolderOfAnotherRepositoryFails(t *testing.T) {
 
 func TestStartInAGoneFolderFails(t *testing.T) {
 	t.Parallel()
-	f := newRunnerFixture(t, buildACPFixture(t), 1)
+	f := refusalFixture(t)
 	dir := f.repo(t, "lead")
 	first := rootCommitForTest(t, dir)
 	if err := os.RemoveAll(dir); err != nil {
@@ -54,7 +65,7 @@ func TestStartInAGoneFolderFails(t *testing.T) {
 
 func TestStartWithoutAFolderTargetFails(t *testing.T) {
 	t.Parallel()
-	f := newRunnerFixture(t, buildACPFixture(t), 1)
+	f := refusalFixture(t)
 	dir := f.repo(t, "lead")
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
 	command.GetStartAgent().FolderTarget = &linkv1.FolderTarget{}

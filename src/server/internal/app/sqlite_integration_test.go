@@ -19,38 +19,29 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	migratedstore "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -92,19 +83,17 @@ func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
 	}
 }
 
+func sqliteServicePath(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	migratedstore.SQLiteFile(t, path, migrations()...)
+	return path
+}
+
 func sqliteMigrate(t *testing.T, db *store.Store) {
 	t.Helper()
 	ctx := t.Context()
-	parts := []store.Migrations{
-		auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(),
-		connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(),
-		requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(),
-		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
-		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
-		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
-		architecture.Migrations(),
-	}
+	parts := migrations()
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		for _, part := range parts {
@@ -161,6 +150,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage,
 	})
 	leads.SetModelPolicy(policy)
+	leads.SetSignIns(signins.AgentHooks(nil))
 	state.SetCommandPolicy(leads.CheckCommandModel)
 	repos.SetAgentLifecycle(leads)
 	library := &roles.Library{}
@@ -210,8 +200,11 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	maps, err := architecture.New(architecture.Options{Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx})
 	sqliteCheck(t, err)
 	leads.SetMapConsent(maps.MapForAgents)
+	work.StopImport = leads.StopProjectAgents
+	work.CancelImportMap = maps.CancelImport
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
+	files.SetModelPolicy(policy)
 	files.SetStartImport(repos.StartImport, testruns.StageImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })
@@ -221,7 +214,8 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
-		Architecture: maps,
+		Work:         board.NewService(work, workflows, sessions, follower, ctx),
+		Architecture: maps, SignIns: signins.NewService(signins.Options{Store: db, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: ctx}),
 	})
 	server.Start()
 	return &projectApp{
@@ -230,6 +224,12 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		machines: lgtmv1connect.NewRunnerServiceClient(owner, url),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
+		tryQueue: func(ctx context.Context) error {
+			tools.SetWorkflows(workflows)
+			tools.SetFirstStart(repos.LaunchFirst)
+			workflows.FirstCancelled = leads.CancelFirstStart
+			return tools.TryQueue(ctx, db, leads)
+		},
 	}
 }
 

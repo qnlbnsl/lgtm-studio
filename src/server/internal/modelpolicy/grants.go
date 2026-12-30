@@ -37,6 +37,8 @@ type ReviewPermission struct {
 // without a task names its subject and its classification.
 type ReviewAsk struct {
 	Lead, Project, Task, Subject string
+	Sprint, Label                string
+	Statement                    int32
 	WorkArea                     v1.ModelWorkArea
 	Complexity                   linkv1.WorkerComplexity
 	Capabilities                 []v1.ModelCapability

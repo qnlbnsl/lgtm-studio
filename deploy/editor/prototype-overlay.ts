@@ -1,9 +1,9 @@
-import type { Canvas } from 'canvaskit-wasm'
+import type { Canvas } from '@open-pencil/canvaskit'
 
 import { listPrototypeLinks } from '@open-pencil/scene-graph'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
-import type { SkiaRenderer } from '#core/canvas/renderer'
+import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import type { RotationPreview } from '#core/geometry'
 
 const LINE_WIDTH = 2

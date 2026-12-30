@@ -12,6 +12,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -30,6 +31,29 @@ const (
 	crashRestartMessage = "The harness's process died, and LGTM Studio started it again on this conversation. " +
 		"Commands and tool calls that were running then were stopped. Check their effects, then continue the work where it stopped."
 )
+
+// StallNotice is the notice of a worker that is working and has stored no output for the stall's
+// time. The Agents part's stall watch notices the stall, once in each turn.
+func StallNotice(who string, stall time.Duration) string {
+	return who + " has written nothing for " + StallSpan(stall) + "."
+}
+
+// StallSpan writes the stall's time in whole minutes, or in seconds when it is shorter than a
+// minute or not a whole number of minutes.
+func StallSpan(stall time.Duration) string {
+	if stall >= time.Minute && stall%time.Minute == 0 {
+		minutes := int64(stall / time.Minute)
+		if minutes == 1 {
+			return "1 minute"
+		}
+		return strconv.FormatInt(minutes, 10) + " minutes"
+	}
+	seconds := max(int64(stall/time.Second), 1)
+	if seconds == 1 {
+		return "1 second"
+	}
+	return strconv.FormatInt(seconds, 10) + " seconds"
+}
 
 // StallEventKind is the kind of an event of the stall watch that the Teams part tells a lead.
 type StallEventKind int
@@ -64,9 +88,14 @@ type StallEvent struct {
 	Stalls int
 }
 
+// RunPending reports whether one of the agents is waiting for a run or its result message. A run that only
+// needs machines that are away brings no result.
+type RunPending func(ctx context.Context, tx *store.Tx, agentIDs, away []string) (bool, error)
+
 // StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
 // so that this package imports neither the Settings part nor the Board part.
 type StallHooks struct {
+	PendingRuns []RunPending
 	// Watch reads the service's settings of the stall watch. Without it the sweep follows the rule
 	// of sprint 7 alone: a worker that stays silent for Limits.Stall is told to its lead.
 	Watch func(ctx context.Context, q machines.Querier) (*webv1.StallWatch, error)
@@ -155,7 +184,7 @@ func (r stallRules) silenceThreshold() time.Duration {
 
 // stallMachines returns the machines on which the stall watch may have something to do at the
 // supplied time, or at the database's time when it is nil.
-func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
+func (s *Service) stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
 	if !rules.on {
 		// The messages that wait for an account's usage leave without the stall watch. Issue 134.
 		rules = stallRules{}
@@ -164,6 +193,12 @@ func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now 
 	arms := []string{`
 SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` + usageWaitingAgents}
 	args := []any{now}
+	if s.WorkerBoard != nil {
+		arms = append(arms, "\nSELECT a.machine_id"+unfiledWork)
+		if s.requests.Supervised {
+			arms = append(arms, "\nSELECT DISTINCT machine_id FROM work_recoveries", "\nSELECT DISTINCT machine_id FROM ("+recoveryWork+") candidates")
+		}
+	}
 	if threshold := rules.silenceThreshold(); threshold > 0 {
 		args = append(args, threshold.Microseconds())
 		arms = append(arms, `
@@ -237,7 +272,7 @@ func crashCandidates(at string, enabled bool) string {
 		condition += " OR " + recentCrash(at)
 	}
 	return `a.state = 'failed' AND a.failure_reason = 'process_ended' AND NOT a.holds_folder
-    AND a.resume_mark IS NULL AND ` + undecidedStart + " AND (" + condition + ")"
+    AND a.resume_mark IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND ` + undecidedStart + " AND (" + condition + ")"
 }
 
 // keepCrashMessages runs before the report clears the active turn. Only a
@@ -286,8 +321,11 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if !machine.RunsAgents {
+		return nil
+	}
 	if !rules.on {
-		// Only the waiting messages and the queues of crashed agents are handled then.
+		// Filing, waiting messages and crash queues are independent of the silence timers.
 		rules = stallRules{}
 	}
 	type watch struct {
@@ -297,6 +335,7 @@ func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machine
 	return sweepEach(ctx, tx, "stall watch", []watch{
 		{"usage holds", func(tx *store.Tx) error { return s.releaseUsageHolds(ctx, tx, machine.ID) }},
 		{"silent agents", func(tx *store.Tx) error { return s.watchSilence(ctx, tx, machine, checkedAt, rules) }},
+		{"unfiled work", func(tx *store.Tx) error { return s.watchUnfiled(ctx, tx, machine.ID, checkedAt) }},
 		{"assigned work", func(tx *store.Tx) error { return s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules) }},
 		{"usage limits", func(tx *store.Tx) error { return s.watchUsageLimits(ctx, tx, machine, checkedAt, rules) }},
 		{"crashed programs", func(tx *store.Tx) error { return s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules) }},
@@ -359,7 +398,7 @@ SELECT a.id, a.active_turn, a.role, a.started_by_agent_id, coalesce(p.kind = 're
 FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
 LEFT JOIN agent_stalls st ON st.agent_id = a.id AND st.turn = a.active_turn
-WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
     AND NOT (`+terminalDialogExemption+`)
 ORDER BY a.id`, machine.ID)
 	if err != nil {
@@ -570,10 +609,11 @@ JOIN LATERAL (
     SELECT ev.number, ev.at FROM task_events ev WHERE ev.task_id = t.id AND ev.kind IN ($4, $5)
     ORDER BY ev.number DESC LIMIT 1
 ) e ON true
-WHERE a.machine_id = $1 AND t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL
     AND a.state IN ('starting', 'working', 'idle')
     AND e.at <= $2::timestamptz - $3::bigint * interval '1 microsecond'
     AND (a.last_output_at IS NULL OR a.last_output_at < e.at)
+    AND NOT EXISTS (SELECT FROM task_filing_reminders r WHERE r.task_id = t.id AND r.event_number = e.number)
     AND NOT EXISTS (SELECT FROM task_assignment_stalls s WHERE s.task_id = t.id AND s.event_number = e.number)
 ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED), int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED))
@@ -591,6 +631,19 @@ ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 		return err
 	}
 	return sweepEach(ctx, tx, "assigned work", tasks, func(t unstarted) string { return t.TaskID }, func(tx *store.Tx, task unstarted) error {
+		if s.WorkerBoard != nil && s.requests.Supervised {
+			var sprint string
+			if err := tx.QueryRow(ctx, "SELECT sprint_id FROM tasks WHERE id=$1", task.TaskID).Scan(&sprint); err != nil {
+				return err
+			}
+			work := stalledWork{Kind: "task", Sprint: sprint, Task: task.TaskID, Worker: task.HolderID}
+			if waits, err := s.waitsOnPurpose(ctx, tx, work, checkedAt); err != nil || waits {
+				return err
+			}
+			if wait, err := s.recoveryWait(ctx, tx, work, checkedAt); err != nil || wait {
+				return err
+			}
+		}
 		waiting, err := s.requestWaiting(ctx, tx, task.HolderID, checkedAt.Add(-rules.assigned))
 		if err != nil {
 			return err
@@ -621,7 +674,7 @@ func (s *Service) watchUsageLimits(ctx context.Context, tx *store.Tx, machine ma
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.last_turn, coalesce(w.tries, 0), w.turn = a.last_turn
 FROM agents a LEFT JOIN agent_usage_waits w ON w.agent_id = a.id
-WHERE a.machine_id = $1 AND a.state = 'idle' AND `+usageLimitedTurn+`
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'idle' AND `+usageLimitedTurn+`
     AND (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
         AND i.kind = 'note' AND i.note_kind = 3) <= $2::timestamptz - $3::bigint * interval '1 microsecond'
 ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
@@ -707,6 +760,29 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 	}
 	gateClosed := false
 	return sweepEach(ctx, tx, "crashed program", agents, func(a crashed) string { return a.ID }, func(tx *store.Tx, agent crashed) error {
+		if s.WorkerBoard != nil && s.requests.Supervised {
+			// Recovery alone owns an unstarted claim. Crash recovery may
+			// continue a saved session only if that work can still run.
+			var sprint, task string
+			var before, stopped bool
+			err := tx.QueryRow(ctx, `SELECT coalesce(
+ (SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),
+ (SELECT r.sprint_id FROM import_reviews r WHERE r.worker_id=a.id LIMIT 1),''),
+ coalesce((SELECT t.id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),''),a.failure_before_start, a.owner_stopped_start IS NOT DISTINCT FROM a.start_id
+ FROM agents a WHERE a.id=$1`, agent.ID).Scan(&sprint, &task, &before, &stopped)
+			if err != nil || stopped || sprint != "" && before {
+				return err
+			}
+			if sprint != "" {
+				work := stalledWork{Sprint: sprint, Task: task, Worker: agent.ID}
+				if waits, err := s.waitsOnPurpose(ctx, tx, work, checkedAt); err != nil || waits {
+					return err
+				}
+				if wait, err := s.recoveryWait(ctx, tx, work, checkedAt); err != nil || wait {
+					return err
+				}
+			}
+		}
 		// A saved session may have disappeared since the crash report. The owner's messages wait for
 		// the next start in every case. What Studio or another agent sent is given up.
 		canRestart := enabled && agent.InWindow
@@ -780,13 +856,42 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 	})
 }
 
-const protectImportTeam = `    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
-        WHERE sp.id=ANY(tm.sprint_ids) AND sp.project_id=tm.project_id AND sp.phase_id IN ('verify','collect')
+// protectImportTeam keeps the team until the import sprint ends, and any team whose work waits on purpose.
+const protectImportTeam = `    AND NOT EXISTS (SELECT FROM work_waits ww WHERE ww.sprint_id = ANY(tm.sprint_ids))
+    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
+        WHERE sp.id=ANY(tm.sprint_ids) AND sp.project_id=tm.project_id AND sp.phase_id <> 'done'
         AND project.import_request_id IS NOT NULL AND NOT project.deleted AND NOT project.archived)
 `
 
+// teamWorkClosed is shared by the idle watch and the finished status of a team.
+const teamWorkClosed = protectImportTeam + `
+    AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.started_by_agent_id = tm.id AND (w.state NOT IN ('idle', 'stopped', 'failed') OR w.resume_mark IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM workflow_queued_starts q WHERE q.lead_agent_id=tm.id AND q.state='waiting')
+    AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state NOT IN ('done', 'dropped'))
+    AND NOT EXISTS (SELECT 1 FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle' AND (
+        m.handoff_mode IS NOT NULL OR m.sign_in_renewal IS NOT NULL OR EXISTS (SELECT 1 FROM agent_waiting_messages q WHERE q.agent_id = m.id)
+        OR EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id = m.id)))
+`
+
+const noOpenTeamPost = ` AND NOT EXISTS (SELECT 1 FROM posts p JOIN agents a ON a.id=p.author_agent_id
+     WHERE (a.id=tm.id OR a.started_by_agent_id=tm.id) AND p.status=2 AND NOT p.purged)`
+
+// A team waiting on an answer or an asynchronous job still has open work.
+func (s *Service) teamWaits(ctx context.Context, tx *store.Tx, ids []string) (bool, error) {
+	waits, err := s.waitsOf(ctx, tx, ids, ids)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		if len(waits[id]) > 0 {
+			return true, nil
+		}
+	}
+	return s.recoveryRunsPending(ctx, tx, ids)
+}
+
 // watchIdleTeams closes each team of the machine whose lead and living workers have all been idle
-// for the idle time, whose sprints have no queued or claimed task, and none of whose idle agents
+// for the idle time, whose sprints have no open task, and none of whose idle agents
 // has a message or a notice that waits, for example for its account's reset (issue 134): its
 // agents stop, workers first, and its branch stays. The project lead hears of it. A team lead's start is closed once.
 func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
@@ -795,21 +900,15 @@ func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine mach
 	}
 	eligible := `
 FROM teams tm JOIN agents l ON l.id = tm.id
-WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
+WHERE l.machine_id = $1 AND NOT ` + pausePending("l") + ` AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
     AND l.start_id IS NOT NULL
-` + protectImportTeam + `    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
-    AND NOT EXISTS (SELECT FROM agents w WHERE w.started_by_agent_id = tm.id AND w.state NOT IN ('idle', 'stopped', 'failed'))
-    AND NOT EXISTS (SELECT FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state IN ('queued', 'claimed'))
-    AND NOT EXISTS (SELECT FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle' AND (
-        EXISTS (SELECT FROM agent_waiting_messages q WHERE q.agent_id = m.id AND NOT q.dispatched)
-        OR EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id = m.id)))
+` + teamWorkClosed + `    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
     AND (SELECT max(GREATEST(m.started_at, m.last_output_at,
             (SELECT max(coalesce(i.turn_opened_at, i.began_at)) FROM thread_items i WHERE i.agent_id = m.id)))
         FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')
         <= $2::timestamptz - $3::bigint * interval '1 microsecond'`
 	if s.WorkerBoard != nil {
-		eligible += ` AND NOT EXISTS (SELECT 1 FROM posts p JOIN agents a ON a.id=p.author_agent_id
-     WHERE (a.id=tm.id OR a.started_by_agent_id=tm.id) AND p.status=2 AND NOT p.purged)`
+		eligible += noOpenTeamPost
 	}
 	rows, err := tx.Query(ctx, `
 SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
@@ -861,9 +960,18 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		if err != nil {
 			return err
 		}
+		members := append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID})
+		ids := make([]string, 0, len(members))
+		for _, member := range members {
+			ids = append(ids, member.ID)
+		}
+		// A queued drawing list can outlive the turn that submitted it.
+		if pending, err := s.teamWaits(ctx, tx, ids); err != nil || pending {
+			return err
+		}
 		// Each agent files the closing report that it owes and stops after that turn. The lead comes
 		// last, so that the team stays idle for the next sweep while a worker cannot be asked yet.
-		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+		for _, agent := range members {
 			if waits = tx.Changes() >= sweepChanges; waits {
 				break
 			}

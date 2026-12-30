@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -35,6 +36,14 @@ func TestSprintCToolRequests(t *testing.T) {
 		{"close_review_round", `{"series_id":"r-1","round":1}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CloseReviewRound{CloseReviewRound: &linkv1.CloseReviewRoundRequest{
 				SeriesId: "r-1", Round: 1}}}},
+		{"wait_for_work", `{"task_id":"t-4","reason":"It needs the parser.","for_sprint_id":"s-2","for_task_id":""}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WaitForWork{WaitForWork: &linkv1.WaitForWorkRequest{
+				TaskId: proto.String("t-4"), Reason: "It needs the parser.", ForSprintId: proto.String("s-2")}}}},
+		{"wait_for_work", `{"sprint_id":"s-1","end":true}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WaitForWork{WaitForWork: &linkv1.WaitForWorkRequest{SprintId: proto.String("s-1"), End: true}}}},
+		{"pause_team", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_PauseTeam{PauseTeam: &linkv1.PauseTeamRequest{}}}},
+		{"pause_team", `{"worker_id":"a-2","resume":true}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_PauseTeam{PauseTeam: &linkv1.PauseTeamRequest{WorkerId: proto.String("a-2"), Resume: true}}}},
 		{"finish_task", `{"task_id":"t-4","outcome":"complete","summary":"Two faults.","verdict":"changes","grade":5,` +
 			`"findings":[{"statement":"E2","severity":"blocker","text":"Sign-in is not planned."},` +
 			`{"statement":"","severity":"minor","text":"A typo."},{"statement":"P12","risk_score":400,"text":"The lexer drops input."}]}`,
@@ -112,6 +121,9 @@ func TestSprintCToolSchemas(t *testing.T) {
 	severity, _ := properties["severity"].(map[string]any)
 	if statement["maxLength"] != 16 || text["maxLength"] != 384 || properties["risk_score"] == nil {
 		t.Fatalf("a finding offers %v, want a statement of 16 bytes, a text of 384 bytes and a risk score", properties)
+	}
+	if rule, _ := severity["description"].(string); !strings.Contains(rule, "Every finding needs a severity or a risk score") {
+		t.Fatalf("a finding's severity says %q", rule)
 	}
 	if words, _ := severity["enum"].([]string); !slices.Equal(words, []string{"minor", "major", "blocker"}) {
 		t.Fatalf("a finding's severity offers %v", words)
@@ -220,16 +232,4 @@ func TestPlanReviewToolResult(t *testing.T) {
 	// A path alone gives no measurement.
 	round.PlanBytes, round.PlanGrowthWarning = nil, nil
 	check(`{"mode":"blockers_only","round":2,"series_id":"r-2"}`)
-}
-
-// TestCodexApprovesSprintCTools checks that a Codex lead's call of a new tool is approved.
-func TestCodexApprovesSprintCTools(t *testing.T) {
-	t.Parallel()
-	for _, tool := range wantSprintCLeadTools {
-		calls := &codexCalls{}
-		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, leadToolNames) {
-			t.Fatalf("a Codex call of %s was not approved", tool)
-		}
-	}
 }

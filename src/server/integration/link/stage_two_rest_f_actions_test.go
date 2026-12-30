@@ -490,7 +490,7 @@ func TestStageTwoRestF5MergeEvidence(t *testing.T) {
 	reviewer := partThreeAText(f.work.succeeded(t, leadStart, "reviewer"), "worker_id")
 	reviewerStart, _ := f.startAgentOf(t, reviewer)
 	f.writeArguments(t, reviewerStart, "reviewed-args", map[string]any{"task_id": task, "outcome": "complete",
-		"summary": "The feature works.", "verdict": "pass", "grade": 8})
+		"summary": f.work.passedProduct(t, project, sprintID, "The feature works."), "verdict": "pass", "grade": 8})
 	if state := partThreeAText(f.work.succeeded(t, reviewerStart, "reviewed"), "state"); state != "done" {
 		t.Fatalf("The reviewer's finish_task left the review task %q, want done.", state)
 	}

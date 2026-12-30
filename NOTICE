@@ -39,7 +39,7 @@ where the code lives in LGTM Studio, and where the licence text is.
 
 - OpenPencil (https://github.com/open-pencil/open-pencil)
   Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors. MIT License.
-  Pinned source: cb717376a6252b0387f95d1e8bf33a0b196eb9bf.
+  Pinned source: 67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294.
   The deployed editor image contains the patched browser distribution, its
   licence and generated dependency notices. The integration patches and
   bundled font licences are described in third_party/open-pencil/README.md.

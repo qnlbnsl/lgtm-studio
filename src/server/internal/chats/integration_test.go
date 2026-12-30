@@ -2,7 +2,6 @@ package chats_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -55,21 +55,14 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	return seedFixture(t, migrated.NewStore(t, "chats", agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations()))
+	return seedFixture(t, migrated.NewStore(t, "chats", machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations()))
 }
 
 // newSQLiteFixture makes the same fixture on SQLite in the process, so its tests run without a
 // PostgreSQL server.
 func newSQLiteFixture(t *testing.T) *fixture {
 	t.Helper()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chats.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), chats.Migrations())
 	return seedFixture(t, db)
 }
 
@@ -567,17 +560,9 @@ func TestChatConcurrentApprovalOnlyPromotesOnce(t *testing.T) {
 
 func TestPullReviewHistoryOnDesktop(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
 	// A chat of the Architecture page refers to its repository, so the Chats part needs the tables
 	// of the Projects part (decision of 2026-12-15).
-	if err := db.Migrate(ctx, agents.Migrations(), projects.Migrations(), chats.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), agents.Migrations(), projects.Migrations(), chats.Migrations())
 	f := &fixture{t: t, db: db, openings: make(map[string]string)}
 	f.service = chats.New(db, f, f)
 	review := repoID + "/42/" + strings.Repeat("a", 40) + "/" + strings.Repeat("b", 40)

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>What the browser, a script or another document paints, on a page that loads no font</title>
+<style>
+  :root { --warm: #edbda8; --cool: #b3d1b3; }
+  body { margin: 0; padding: 20px; font: 14px/20px system-ui; color: #1d2433; background: #fff; }
+  body > div { position: relative; width: max-content; margin-bottom: 24px; padding: 12px; }
+  .row { display: flex; gap: 12px; align-items: center; }
+  .frames iframe { width: 180px; height: 70px; margin-right: 12px; }
+  .card { border: 1px solid #d5dae3; border-radius: 10px; box-shadow: 0 2px 6px rgba(20, 30, 60, 0.2); }
+  .edge i { display: block; width: 44px; height: 24px; background: #f4f6fa; }
+  .spinner { width: 9px; height: 9px; border: 2px solid rgba(36, 87, 214, 0.3); border-top-color: #2457d6; border-radius: 50%; }
+  .accent { width: 90px; padding: 8px; border: 1px solid #b9c1cf; border-left: 4px solid #2457d6; border-radius: 6px; }
+  .log { display: grid; grid-template-columns: 90px 60px auto; gap: 4px 10px; font: 13px/1.55 ui-monospace, monospace; }
+  summary { list-style: none; }
+  .log strong { text-transform: uppercase; color: #b3261e; }
+</style>
+<div id="frames" class="frames"><b>Before</b><br>
+  <iframe class="card" title="The old design" srcdoc="<style>body{margin:10px;font:13px sans-serif;background:#eef3ff}button{border:0;background:#2457d6;color:#fff;padding:6px}</style>Name <button>Save</button>"></iframe>
+  <iframe title="The new design" src="/framed"></iframe><span>and after</span></div>
+<div id="frame-only" style="padding:0"><iframe class="card" title="Only a frame" style="display:block" src="/framed"></iframe></div>
+<div id="buttons" class="row"><button>Try again</button><button disabled>Not now</button><button style="color:#b3261e">Remove the whole list</button></div>
+<div id="raised" class="row edge"><i style="border:4px outset #5b6475"></i><i style="border:3px inset #000"></i><i style="border:4px groove #2457d6"></i><i style="border:3px ridge #b9c1cf"></i>
+  <button style="background:#eef3ff">Own colour</button><button style="border-color:#2457d6">Own border</button></div>
+<fieldset id="fields-native" style="width:200px;margin:0 0 24px">A group of fields</fieldset>
+<div id="canvas" class="row"><canvas width="120" height="60" style="width:60px;height:30px;border-radius:6px" title="Usage"></canvas><span>A canvas</span></div>
+<div id="spinner" class="row"><span>Starting</span><i class="spinner"></i><span class="accent">Two colours</span></div>
+<div id="waves"><svg width="200" height="100" viewBox="0 0 400 200" fill="none">
+  <defs>
+    <linearGradient id="wave"><stop stop-color="var(--cool)"/><stop offset=".5" stop-color="#2457d6"/><stop offset="1" stop-color="var(--warm)"/></linearGradient>
+    <linearGradient id="fall" href="#wave" x1="0" y1="0" x2="0" y2="100%"/>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="330" cy="60" r="50"><stop stop-color="#b3261e"/><stop offset="1" stop-color="#b3261e" stop-opacity=".1"/></radialGradient>
+  </defs>
+  <g stroke="url(#wave)" stroke-width="1.6" transform=""><path d="M10 60C100 0 160 140 250 60"/><path opacity=".5" transform="rotate(180 130 120)" d="M10 110C100 60 160 190 250 110"/></g>
+  <circle cx="330" cy="60" r="50" fill="url(#glow)"/><rect x="290" y="130" width="90" height="60" rx="8" fill="url(#fall)"/></svg></div>
+<div id="machine"><h3 style="margin:0;font-size:16px">Studio could not reach the office</h3><p style="margin:4px 0">Check the first office: AVATAR, To, “fi” and 1234567890…</p><em>In italic letters</em></div>
+<div id="log" class="log"><span>09:00:00.120</span><strong>warn</strong><span>GET /health 204 · 1.2ms</span><span>09:00:00.240</span><strong>error</strong><span style="white-space:pre">connect refused
+    at Socket.afterConnect [as oncomplete] (node:net:1611:16) → ok</span></div>
+<div id="folded" style="width:260px"><details><summary>Closed</summary>Plain words <p>Hidden words</p><button>Hidden</button></details><p style="margin:0">Below the closed one</p>
+  <details open><summary>Open</summary>Shown words <p style="margin:0">and more of them</p></details><p style="margin:0">Below the open one</p></div>
+<script>
+  const c = document.querySelector('canvas').getContext('2d');
+  c.fillStyle = '#d5e0f8'; c.fillRect(0, 0, 120, 60); c.fillStyle = '#2457d6';
+  [20, 44, 30, 52].forEach((h, i) => c.fillRect(10 + i * 27, 60 - h, 18, h));
+</script>
+</html>

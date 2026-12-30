@@ -3,26 +3,19 @@ package settings_test
 import (
 	"context"
 	"crypto/sha256"
-	"path/filepath"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestSessionReportsSuccessAfterTransfer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reports.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, agents.Migrations(), settings.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, agents.Migrations(), settings.Migrations())
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

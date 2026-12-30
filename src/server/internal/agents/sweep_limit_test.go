@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"maps"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
@@ -39,18 +38,12 @@ func onBothDatabases(t *testing.T, test func(*sweepFixture)) {
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
+			parts := append(workersParts(), settings.Migrations(), chats.Migrations(), board.Migrations(), terminals.Migrations())
 			var db *store.Store
 			if engine == "SQLite" {
-				var err error
-				if db, err = store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "sweep.sqlite")); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(db.Close)
+				db = migrated.OpenSQLite(t, parts...)
 			} else {
-				db = openRecordsStore(t, storetest.NewDatabase(t, "agents_sweep"))
-			}
-			if err := db.Migrate(t.Context(), append(workersParts(), settings.Migrations(), chats.Migrations(), board.Migrations(), terminals.Migrations())...); err != nil {
-				t.Fatal(err)
+				db = migrated.NewStore(t, "agents_sweep", parts...)
 			}
 			f := &sweepFixture{leadRecordsFixture: &leadRecordsFixture{db: db, registry: machines.NewRegistry()}, t: t, sqlite: engine == "SQLite"}
 			f.commands = &actionCommandsDouble{State: link.NewState(db, f.registry, link.NewHub()), streams: map[string]string{}, held: map[string]bool{}}
@@ -96,10 +89,12 @@ func (f *sweepFixture) sweep() {
 	}
 }
 
-func (f *sweepFixture) agents(count int, machine, state string) (ids []string) {
+func (f *sweepFixture) agents(count int, machine, state string) []string {
 	f.t.Helper()
-	for range count {
-		ids = append(ids, f.seedCountLead(f.t, machine, state, true))
+	// Bound each write even when several SQLite fixtures are running under the race detector.
+	ids := make([]string, 0, count)
+	for len(ids) < count {
+		ids = append(ids, f.seedCountLeads(f.t, machine, state, true, min(16, count-len(ids)))...)
 	}
 	return ids
 }
@@ -368,11 +363,10 @@ func TestSweepOfManyAgents(t *testing.T) {
 func TestRemovalOfManyTerminals(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(f *sweepFixture) {
-		for _, agent := range f.agents(manyAgents, f.machine, "working") {
-			f.exec("UPDATE agents SET terminal_id=$2 WHERE id=$1", agent, "terminal-"+agent)
-			f.exec(`INSERT INTO terminals(id,name,place_kind,place_id,checkout_kind,checkout_id,machine_id,folder_label,state,opened_at,agent_id,owner_revision)
-SELECT terminal_id,'Builder','project',project_id,'agent',id,machine_id,name,'open',clock_timestamp(),id,1 FROM agents WHERE id=$1`, agent)
-		}
+		f.agents(manyAgents, f.machine, "working")
+		f.exec("UPDATE agents SET terminal_id='terminal-' || id WHERE machine_id=$1", f.machine)
+		f.exec(`INSERT INTO terminals(id,name,place_kind,place_id,checkout_kind,checkout_id,machine_id,folder_label,state,opened_at,agent_id,owner_revision)
+SELECT terminal_id,'Builder','project',project_id,'agent',id,machine_id,name,'open',clock_timestamp(),id,1 FROM agents WHERE machine_id=$1`, f.machine)
 		f.apply(func(ctx context.Context, tx *store.Tx) error {
 			if err := f.registry.Delete(ctx, tx, f.machine); err != nil {
 				return err

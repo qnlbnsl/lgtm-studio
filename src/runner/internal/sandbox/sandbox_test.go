@@ -136,6 +136,11 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 	}
 	defer plan.Close()
 
+	// Bubblewrap shows a Git config that says that the main checkout is hidden (issue 2572).
+	configSource, configKind := "", RowData
+	if platformKind != KindBubblewrap {
+		configSource, configKind = filepath.Join(l.gitFolder, "config"), RowBind
+	}
 	want := []struct {
 		target, source string
 		kind           RowKind
@@ -156,7 +161,7 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 		{l.worktree, "", RowBindFD, true},
 		{l.gitFolder, l.gitFolder, RowBind, true},
 		{filepath.Join(l.gitFolder, "worktrees"), filepath.Join(l.gitFolder, "worktrees"), RowBind, false},
-		{filepath.Join(l.gitFolder, "config"), filepath.Join(l.gitFolder, "config"), RowBind, false},
+		{filepath.Join(l.gitFolder, "config"), configSource, configKind, false},
 		{filepath.Join(l.gitFolder, "hooks"), filepath.Join(l.gitFolder, "hooks"), RowBind, false},
 		{l.spec.HarnessFolder, l.spec.HarnessFolder, RowBind, true},
 		{l.spec.CodexSessionFolder, l.spec.CodexSessionFolder, RowBind, true},

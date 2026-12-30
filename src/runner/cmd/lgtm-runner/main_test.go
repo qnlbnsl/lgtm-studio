@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,22 @@ func TestVersionPrintsVersion(t *testing.T) {
 		if out.String() != v+"\n" {
 			t.Fatalf("version %q: stdout %q, want %q", v, out.String(), v+"\n")
 		}
+	}
+}
+
+// deploy/stack-service.sh reads both numbers.
+func TestLinkRevisionPrintsTheRevisionOfTheSource(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("../../../contracts/linkrevision/revision.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"link-revision"}, &out, &errOut); code != 0 {
+		t.Fatalf("return code %d, want 0", code)
+	}
+	if line := "\nconst Current = " + out.String(); !strings.Contains(string(source), line) {
+		t.Errorf("the source of the revision has no line %q", line)
 	}
 }
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_DEFAULTS, layoutBoard, nearestCard, type BoardLayout, type LaidCard, type LayoutInput } from '../src/screens/architecture/board/layout';
 

@@ -9,7 +9,9 @@ import { Icon } from '../../lib';
 import * as act from '../../actions';
 import { questionFeedback } from '../../answer-feedback';
 import { t } from '../../texts';
-import { chosenParts, countedBy, productsOf, productsRequest, sharing, skipsProducts, type Product, type ProductsView } from './products-logic';
+import { reopenProducts } from '../../server/settings';
+import { reason } from '../../server/sync';
+import { checklistClosed, chosenParts, countedBy, productsOf, productsRequest, sharing, skipsProducts, type Product, type ProductsView } from './products-logic';
 import { ProductsMap, useProductsGraph, type Placed } from './products-map';
 import '../../css/import-products.css';
 
@@ -51,11 +53,27 @@ function ProductCard({ products, product, index, chosen, held, placed, locked, t
 
 export function ProductsStep({ s, project, next }: StepProps) {
   const view = productsOf(s, project);
-  if (!view) return <section class="ic-products icp" aria-label={t('import_center.products.title')}>
+  if (!view) return <section class="ic-products icp icp-empty" aria-label={t('import_center.products.title')}>
     <h2>{t('import_center.products.title')}</h2>
-    <p class="muted" role="status">{t('import_center.products.waiting')}</p>
+    {checklistClosed(s, project) ? <ClosedChecklist project={project} />
+      : <p class="muted" role="status">{t('import_center.products.waiting')}</p>}
   </section>;
   return <ProductQuestion key={view.request.id} s={s} project={project} next={next} view={view} />;
+}
+
+function ClosedChecklist({ project }: Pick<StepProps, 'project'>) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const reopen = async () => {
+    setBusy(true); setError('');
+    try { await reopenProducts(project.id); } catch (e) { setError(reason(e)); }
+    setBusy(false);
+  };
+  return <>
+    <p class="muted" role="status">{t('import_center.products.closed')}</p>
+    {error && <p class="icp-error" role="alert">{error}</p>}
+    <button type="button" class="btn primary" disabled={busy} onClick={reopen}>{t('import_center.products.reopen')}</button>
+  </>;
 }
 
 // Remount for each request so neither picks nor submission feedback can cross questions.
@@ -84,12 +102,13 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
     if (!now.delete(i)) now.add(i);
     setDraft(now);
   };
-  const go = async () => {
+  const none = view.none || !!saved?.none;
+  const go = async (without = false) => {
     if (settled) { next(); return; }
-    if (locked || !chosen.size) return;
+    if (locked || !without && !chosen.size) return;
     setSending(true); setFailed(false);
     let ok: boolean;
-    const sent = act.answerQuestions(view.request.id, [{ options: [...chosen].sort((a, b) => a - b) }]);
+    const sent = act.answerQuestions(view.request.id, [without ? { options: [], none: true } : { options: [...chosen].sort((a, b) => a - b) }]);
     ok = sent ? await sent.catch(() => false) : false;
     if (!mounted.current || productsRequest(s, project)?.id !== request.id) return;
     setSending(false);
@@ -102,6 +121,7 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
         <header>
           <h2>{t('import_center.products.header')}</h2>
           <p class="muted">{t('import_center.products.summary', { repo: repo?.name ?? project.name, count: products.length })}{sharedAll > 0 && ' ' + t('import_center.products.shares', { count: sharedAll })}</p>
+          {none && <p class="icp-saved">{t('import_center.products.none_chosen')}</p>}
           {text && <p class="icp-saved">{t('import_center.products.saved', { text })}</p>}
         </header>
         <ul class="icp-cards">
@@ -114,8 +134,9 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
       <footer class="icp-foot">
         <span class="muted icp-sum">{t('import_center.products.selected', { chosen: chosen.size, total: products.length, parts: parts.paths.length, shared: parts.shared })}</span>
         {feedback.feedback ?? (failed && <span class="icp-error" role="alert">{t('import_center.products.not_sent')}</span>)}
-        <button type="button" class="btn primary" disabled={waiting} onClick={go}>
-          {t('import_center.products.continue', { count: chosen.size })}<Icon name="arrow-right" size={14} />
+        {!settled && <button type="button" class="btn ghost" disabled={locked} onClick={() => go(true)}>{t('import_center.products.none')}</button>}
+        <button type="button" class="btn primary" disabled={waiting} onClick={() => go()}>
+          {none ? t('import_center.step.extras') : t('import_center.products.continue', { count: chosen.size })}<Icon name="arrow-right" size={14} />
         </button>
       </footer>
     </div>

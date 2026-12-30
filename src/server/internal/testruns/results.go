@@ -61,9 +61,10 @@ func (p *Part) testsListed(ctx context.Context, tx *store.Tx, machineID string, 
 		if job.StopRequested {
 			fault, state = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED, "stopped"
 		}
+		// A stopped job can report a page of its list before its end.
 		if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, ended_at = clock_timestamp() WHERE id = $1`,
-			job.ID, state, fault.String(), milliseconds(listed.GetPrepareMilliseconds())); err != nil {
+UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, left_running = $5, ended_at = clock_timestamp() WHERE id = $1`,
+			job.ID, state, fault.String(), milliseconds(listed.GetPrepareMilliseconds()), job.StopRequested); err != nil {
 			return err
 		}
 		return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault.String())
@@ -160,6 +161,15 @@ ON CONFLICT DO NOTHING`, job.ID, result.GetItem(), outcome, milliseconds(result.
 // testPartEnded ends a part and decides its leg.
 func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	ended := event.GetTestPartEnded()
+	// The test run went on without this job, or it was stopped. Only this report says that nothing of the job
+	// runs any more, so its place is free now.
+	tag, err := tx.Exec(ctx, "UPDATE test_jobs SET left_running = false WHERE id = $1 AND machine_id = $2 AND left_running", ended.GetJobId(), machineID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() > 0 {
+		p.kick()
+	}
 	job, found, err := readSentJob(ctx, tx, machineID, ended.GetJobId(), "part")
 	if err != nil {
 		return err
@@ -305,8 +315,8 @@ func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Set
 		if job.StopRequested {
 			state, fault = "stopped", linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
 		}
-		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = $2, fault = $3, ended_at = clock_timestamp() WHERE id = $1`,
-			job.ID, state, fault.String()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = $2, fault = $3, left_running = $4, ended_at = clock_timestamp() WHERE id = $1`,
+			job.ID, state, fault.String(), settlement.Outcome != link.OutcomeUnsupported); err != nil {
 			return err
 		}
 		if kind == "part" {
@@ -317,6 +327,26 @@ func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Set
 	// A previous page may already be waiting on the runner. Stop that attempt before
 	// sending a replacement, even if the same machine is the only one available.
 	return p.replaceJob(ctx, tx, job, true, nil)
+}
+
+// stopSettled acts on the answer of a runner to the stop of a job. A runner that took the stop still ends the
+// processes of the job, and it reports the end of each stopped job, also of one that it does not have. The job
+// keeps its place until then. A stop that the runner did not take is sent again. A runner that runs no tests
+// has nothing of the job.
+func (p *Part) stopSettled(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	var change string
+	switch settlement.Outcome {
+	case link.OutcomeDone:
+		return nil
+	case link.OutcomeUnsupported:
+		change = "left_running = false"
+	default:
+		change = "stop_sent = false"
+	}
+	_, err := tx.Exec(ctx, "UPDATE test_jobs SET "+change+" WHERE id = $1 AND machine_id = $2 AND (left_running OR stop_requested AND state IN ('sent', 'moved'))",
+		settlement.Command.GetStopTestJob().GetJobId(), settlement.MachineID)
+	p.kick()
+	return err
 }
 
 // machineRemoved puts the jobs of a removed machine back in the queue. It runs in the removed
@@ -341,5 +371,7 @@ ORDER BY j.run_id, j.id`, machineID)
 	if len(jobs) > 0 {
 		p.kick()
 	}
-	return nil
+	// Nothing reports the end of a job there any more.
+	_, err = tx.Exec(ctx, "UPDATE test_jobs SET left_running = false WHERE machine_id = $1 AND left_running", machineID)
+	return err
 }

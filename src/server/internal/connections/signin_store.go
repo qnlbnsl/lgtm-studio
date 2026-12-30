@@ -185,7 +185,11 @@ func (s *Service) signInEmail(ctx context.Context, token string, user signInUser
 			}
 		}
 	}
-	return strconv.FormatInt(user.ID, 10) + "+" + user.Login + "@" + noReplyDomain
+	return noReplyAddress(user.ID, user.Login)
+}
+
+func noReplyAddress(id int64, login string) string {
+	return strconv.FormatInt(id, 10) + "+" + login + "@" + noReplyDomain
 }
 
 // signIn is the stored sign-in.
@@ -430,6 +434,8 @@ func (s *Service) fetchSignInInstallations(ctx context.Context, loginKey string)
 type signInCover struct {
 	loginKey string
 	identity *linkv1.GitIdentity
+	// public is the identity with the login instead of the person's name.
+	public *linkv1.GitIdentity
 }
 
 // coveringSignIn reads, without asking GitHub, whether an installation of the stored sign-in that
@@ -440,41 +446,87 @@ func coveringSignIn(ctx context.Context, q settings.Querier, repository string) 
 		return signInCover{}, false, nil
 	}
 	var cover signInCover
-	var name, email string
+	var name, login string
+	var id int64
 	err := q.QueryRow(ctx, `
-SELECT s.login_key, s.author_name, s.author_email
+SELECT s.login_key, s.author_name, a.login, coalesce(a.user_id, 0)
 FROM github_sign_ins s
 JOIN github_accounts a ON a.login_key = s.login_key AND a.via = 'sign_in' AND NOT a.refused
 JOIN github_sign_in_installations i ON i.login_key = s.login_key
 WHERE i.account_key = lower($1) AND (i.all_repositories OR lower($2) = ANY (i.repositories))
-ORDER BY i.installation_id LIMIT 1`, owner, repository).Scan(&cover.loginKey, &name, &email)
+ORDER BY i.installation_id LIMIT 1`, owner, repository).Scan(&cover.loginKey, &name, &login, &id)
 	if isNoRows(err) {
 		return signInCover{}, false, nil
 	}
 	if err != nil {
 		return signInCover{}, false, err
 	}
-	cover.identity = &linkv1.GitIdentity{Name: name, Email: email, Sign: true}
+	// A commit can become public, so it never carries the person's own address.
+	cover.identity = &linkv1.GitIdentity{Name: name, Email: noReplyAddress(id, login), Sign: true}
+	cover.public = &linkv1.GitIdentity{Name: login, Email: noReplyAddress(id, login), Sign: true}
 	return cover, true, nil
 }
 
-// SignInIdentity replaces the identity of a Git choice with the person's GitHub name and verified
-// address, and turns signing on, when the person's sign-in covers the choice's repository. It asks
+// SignInIdentity replaces the identity of a Git choice with the person's GitHub name and
+// GitHub's no-reply address, and turns signing on, when the person's sign-in covers the choice's repository. It asks
 // GitHub nothing, so a start of an agent can call it in its write.
 func SignInIdentity(ctx context.Context, q settings.Querier, choice settings.GitChoice) (settings.GitChoice, error) {
-	if choice.Repository == "" {
-		return choice, nil
+	cover, ok, err := mountedSignIn(ctx, q, choice.Repository)
+	if ok {
+		choice.Identity = cover.identity
+	}
+	return choice, err
+}
+
+// mountedSignIn is coveringSignIn for a caller whose database may lack the tables of the sign-in.
+func mountedSignIn(ctx context.Context, q settings.Querier, repository string) (signInCover, bool, error) {
+	if repository == "" {
+		return signInCover{}, false, nil
 	}
 	var mounted bool
 	if err := q.QueryRow(ctx, "SELECT to_regclass('github_sign_ins') IS NOT NULL").Scan(&mounted); err != nil || !mounted {
+		return signInCover{}, false, err
+	}
+	return coveringSignIn(ctx, q, repository)
+}
+
+// GitChoice is settings.Git with the person's sign-in, which answers first for a repository that it
+// covers. Whoever asks for the account of a repository uses it, because settings.Git knows only the
+// accounts of a token and of an App.
+func GitChoice(ctx context.Context, q settings.Querier, projectID string, remotes ...string) (settings.GitChoice, error) {
+	choice, err := settings.Git(ctx, q, projectID, remotes...)
+	if err != nil {
 		return choice, err
 	}
-	cover, ok, err := coveringSignIn(ctx, q, choice.Repository)
-	if err != nil || !ok {
-		return choice, err
+	return SignInIdentity(ctx, q, choice)
+}
+
+// PublicIdentity is the identity of GitChoice with GitHub's no-reply address, or nil when no account
+// is connected for the repository.
+func PublicIdentity(ctx context.Context, q settings.Querier, projectID, remote string) (*linkv1.GitIdentity, error) {
+	choice, err := settings.Git(ctx, q, projectID, remote)
+	if err != nil {
+		return nil, err
 	}
-	choice.Identity = cover.identity
-	return choice, nil
+	cover, ok, err := mountedSignIn(ctx, q, choice.Repository)
+	if ok {
+		return cover.public, err
+	}
+	return choice.Identity, err
+}
+
+// MissingAccount says why no account is connected for a repository, named "owner/name".
+func MissingAccount(ctx context.Context, q settings.Querier, repository string) (string, error) {
+	in, found, err := readSignIn(ctx, q)
+	switch {
+	case err != nil:
+		return "", err
+	case found && in.refused:
+		return errSignInEnded.Error(), nil
+	case found:
+		return "The GitHub App of the sign-in is not installed for " + repository + ".", nil
+	}
+	return "No GitHub account is connected for " + repository + ".", nil
 }
 
 // signInCredential returns a token of the sign-in for the repository, named "owner/name", when the

@@ -383,6 +383,35 @@ func TestBusyRunnerAndStop(t *testing.T) {
 	}
 }
 
+// The server keeps the place of a stopped job until its end is reported. The runner therefore reports the end of
+// a job that never reached it or that it already forgot, once for each stop, and nothing stays on its disk.
+func TestStopOfAJobThatTheRunnerDoesNotHave(t *testing.T) {
+	t.Parallel()
+	state, rec := t.TempDir(), newRecorder()
+	r := testRunner(t, state, nil, rec, nil)
+	id := newID()
+	if got := r.Stop(id); got != outcomeDone {
+		t.Fatalf("The stop was answered %v.", got)
+	}
+	if ended := rec.ended(t, id, 5*time.Second); ended.GetFault() != faultStopped {
+		t.Fatalf("The job ended with %v.", ended.GetFault())
+	}
+	waitFor(t, func() bool { return !fileExists(filepath.Join(state, "tests", "jobs", id)) })
+
+	// The end of a job that is still on its way is not reported before the job ended.
+	if err := r.mark(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Stop(id); got != outcomeDone {
+		t.Fatalf("The stop was answered %v.", got)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if n := len(rec.events); n != 1 {
+		t.Errorf("The runner sent %d reports, want one.", n)
+	}
+}
+
 func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
 	t.Parallel()
 	rec := newRecorder()

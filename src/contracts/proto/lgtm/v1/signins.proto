@@ -143,6 +143,9 @@ message SignInMachine {
   HarnessDescription description = 7;
   // The account is verified and the machine is still preparing its chat profile.
   bool profile_pending = 8;
+  // The sign-in works here by the last check, and the provider refused the same secret on another
+  // machine after that check. A new check on this machine answers whether it still works.
+  bool refused_elsewhere = 100;
 }
 
 // RegistryCheckFailure identifies a verification step without sending provider output.
@@ -335,6 +338,9 @@ message RemoveSignInResponse {}
 message CheckSignInRequest {
   // The identifier of the sign-in.
   string sign_in_id = 1;
+  // The only machine that checks it. Absent for every machine that holds it. A machine that is
+  // offline or does not hold it gets `failed_precondition`.
+  optional string runner_id = 100;
 }
 
 // CheckSignInResponse is the empty receipt of a check.

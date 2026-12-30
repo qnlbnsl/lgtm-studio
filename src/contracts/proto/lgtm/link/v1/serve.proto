@@ -42,6 +42,8 @@ message ServeRequest {
 message ServeOpen {
   // True when the machine supports the GitRemote call and the PushCheckout command.
   bool git_remote = 1;
+  // The runner can prepare an edit in OpenPencil and commit it after permission is rechecked.
+  bool design_session = 2;
 }
 
 // ServeResponse is one frame from the server on the service stream.
@@ -153,7 +155,12 @@ message MachineCall {
     CommitSetup commit_setup = 48;
     TerminalImage terminal_image = 49;
     TerminalView terminal_view = 50;
-    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 51
+    PrepareDesign prepare_design = 51;
+    CommitDesign commit_design = 52;
+    // Release this exact proposal without touching the file. A separate call keeps
+    // a runner that lacks this operation from treating a discard as a save.
+    CommitDesign discard_design = 53;
+    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
     // to 59 stay free for other work.
     ArchitectureCall architecture = 60;
   }
@@ -244,6 +251,10 @@ message CallReply {
     GitCommitReply commit_setup = 48;
     TerminalImageReply terminal_image = 49;
     lgtm.v1.ReportTerminalViewResponse terminal_view = 50;
+    PreparedDesign prepare_design = 51;
+    WriteFileReply commit_design = 52;
+    // The proposal was discarded or already gone.
+    EntryDone discard_design = 53;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -258,6 +269,8 @@ message CallError {
   // The name of a file that the runner left beside the target of a refused write. It holds an edit that
   // another program saved during the write. Empty otherwise.
   string kept_file = 200;
+  // The repository-relative file the agent must restore or correct for a preview.
+  string preview_path = 201;
 }
 
 // CallErrorKind is the fixed kind of a failed call.
@@ -1081,6 +1094,8 @@ message HttpExchange {
   UiPageScript capture = 6;
   // Compare paired renders in the request body without navigating.
   bool compare_ui = 7;
+  // On a capture, click this locator after the source script settles and return the landing state.
+  string link_click = 8;
   // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
   bool websocket = 120;
 }
@@ -1116,6 +1131,8 @@ message ResolveObjects {
   string commit = 1;
   // The paths, at most 600.
   repeated string paths = 2;
+  // For a preview page, return a digest of the page and its local dependencies.
+  bool preview_dependencies = 3;
 }
 
 // ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
@@ -1289,6 +1306,10 @@ message RepositoryScan {
   bool setup_only = 1;
   // Scan the committed tree of the import source, independently of the index and working files.
   bool import_snapshot = 2;
+  // Refuse the scan as changed when the checkout's branch does not contain this commit.
+  string contains_commit = 283;
+  // Read only the saved setup at this exact local commit, without switching branches.
+  string setup_commit = 284;
 }
 
 // CommitSetup is limited to the versioned Studio document.
@@ -1319,6 +1340,9 @@ message CommitSetup {
   bytes asset_index = 14;
   // Require a committed repository guide before completing a direct import.
   bool require_guide = 15;
+  // The size of the bytes that follow the call. They hold a CommitSetup with the screens, the asset
+  // paths and the asset index, which are then empty here. Zero when the call alone carries them.
+  uint64 assets_size = 280;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.
@@ -1370,4 +1394,36 @@ message UiText {
   string property = 1;
   // The exact text including an empty string.
   string value = 2;
+}
+
+// PrepareDesign runs one tool against a recorded drawing. It never writes the checkout.
+// The server supplies the actor from the authenticated agent and the path from the design record.
+message PrepareDesign {
+  string path = 1;
+  string actor = 2;
+  string tool = 3;
+  string arguments_json = 4;
+  // Empty for reads. Changes require the 32-byte digest of the file the agent inspected.
+  bytes base_sha256 = 5;
+}
+
+// PreparedDesign keeps the file on the runner. A read has no token or updated digest.
+message PreparedDesign {
+  string result_json = 1;
+  bytes base_sha256 = 2;
+  // A short-lived, single-use reference to the proposed snapshot.
+  string token = 3;
+  bytes updated_sha256 = 4;
+  // A screened tool refusal of at most 1024 bytes. It accompanies only the base digest.
+  string tool_error = 5;
+}
+
+// CommitDesign is a changing call. The server rechecks authority before sending it.
+// The runner verifies all fields against the proposal and the checkout against the base.
+message CommitDesign {
+  string path = 1;
+  string actor = 2;
+  string token = 3;
+  bytes base_sha256 = 4;
+  bytes updated_sha256 = 5;
 }

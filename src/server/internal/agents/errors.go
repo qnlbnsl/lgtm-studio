@@ -7,6 +7,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -64,7 +65,7 @@ func agentActionWriteError(err error) error {
 	case errors.Is(err, errChatPromoting), errors.Is(err, errChatMachine), errors.Is(err, errChatCapacity), errors.Is(err, errChatIsolation), errors.Is(err, errGlobalChatAction),
 		errors.Is(err, errResumeSessionChanged), errors.Is(err, errChatParent), errors.Is(err, errChoiceUnavailable),
 		errors.Is(err, errModeChanging), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable),
-		errors.Is(err, errUsageHeld), errors.Is(err, errHandoffUnavailable):
+		errors.Is(err, errUsageHeld), errors.Is(err, projects.ErrPaused), errors.Is(err, errHandoffUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errActionEnded):
 		return connect.NewError(connect.CodeFailedPrecondition, errActionEnded)

@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -123,15 +124,12 @@ type mergeFixture struct {
 
 func newMergeFixture(t *testing.T) *mergeFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "project_merges_test")
+	config := migrated.NewDatabase(t, "project_merges_test", auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), notify.Migrations())
 	db, err := store.Open(t.Context(), config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The merge fixture could not open Store.")
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), notify.Migrations()); err != nil {
-		t.Fatalf("The merge fixture could not apply the server migrations: %v", err)
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The merge observer could not connect.")
@@ -152,7 +150,10 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 		if machine, err = registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: public, HostName: "Merge fixture", TokenID: token}); err != nil {
 			return err
 		}
-		return registry.SetApproved(ctx, tx, machine.ID, "Merge fixture")
+		if err := registry.SetApproved(ctx, tx, machine.ID, "Merge fixture"); err != nil {
+			return err
+		}
+		return registry.NoteReady(ctx, tx, machine.ID)
 	}); err != nil {
 		t.Fatal("The merge fixture could not register its machine.")
 	}

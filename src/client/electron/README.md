@@ -88,6 +88,14 @@ A local, compose or client profile keeps starting in the background, and the tra
 A dedicated profile has no tray, so Escape quits Studio, except on macOS, where the Dock reopens it.
 Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
 
+## When the window has no website
+
+If the website does not load, or answers with 404 or a server error, the window says that Studio could not reach it and offers “Try again”.
+The window says the same when a script of the website is missing, or when the website has shown nothing two minutes after it loaded.
+If the app was moved or replaced while it runs, some of its interface files are gone, and the window says so.
+It then offers “Restart Studio”, or “Quit Studio” when no app is left at the old place.
+“Reload” in the View menu loads the website again, also from these pages.
+
 ## Close the window or quit Studio
 
 Closing a window with a managed role hides it and leaves the services running.
@@ -130,7 +138,9 @@ An explicit `local` choice starts a separate workspace.
 Changing profiles never transfers the database, protected secrets or runner identity.
 
 Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
-The launch window test, `launch.test.mjs`, also needs the root dependencies of the repository for Playwright.
+The launch window and browser agent tests need the root dependencies of the repository for Playwright.
+Run `pnpm exec playwright install chromium` at the repository root before the browser agent test.
+The launch window test also needs the Electron runtime and a non-loopback network interface.
 The test `calls.test.mjs` compares the calls of the desktop with the generated contract. `pnpm --filter @lgtm/api test` runs it too.
 Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
 The Windows fixtures simulate the runner program and its guest status.

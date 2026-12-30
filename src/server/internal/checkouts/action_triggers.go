@@ -89,12 +89,20 @@ func (s *fileService) updateTriggers(ctx context.Context, req *connect.Request[w
 	} else if len(m.ActionTriggers) != 1 || !studioevents.Contains(inv.ActionTriggers, m.ActionTriggers[0]) {
 		return nil, setupChanged()
 	}
+	var saved string
+	if m.Action == "save_triggers" {
+		saved = s.committedSetup(ctx, c, out.Commit)
+	}
 	err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-action-approval:' || $1::text, 0))", repo); err != nil {
 			return err
 		}
 		if m.Action == "save_triggers" {
-			_, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE repository_id=$1", repo)
+			if _, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE repository_id=$1", repo); err != nil || saved == "" {
+				return err
+			}
+			// Only the triggers of the applied file changed, so its screens stay as they are.
+			_, err := tx.Exec(ctx, "UPDATE repository_imports SET setup_object=$2 WHERE repository_id=$1 AND setup_object=$3", repo, saved, inv.SetupObject)
 			return err
 		}
 		item := m.ActionTriggers[0]

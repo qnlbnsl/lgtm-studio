@@ -76,6 +76,7 @@ func testWaitingApproval(t *testing.T) {
 	// Accept an operation while approved, then prepare a waiting Welcome for a
 	// retained report carrying that exact operation and command identity.
 	approve(t, page, id, "Waiting replay fixture")
+	execute(t, db, "UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1", id)
 	script := pairedScript{server: server, opts: opts, id: id, db: db}
 	approved := script.attempt(t, newPairedID(), 1)
 	requirePairedWelcome(t, approved, 0)

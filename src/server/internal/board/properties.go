@@ -52,7 +52,7 @@ WITH previous AS (
 SELECT p.statement_number, p.source_path FROM previous p JOIN test_runs r
   ON r.selection->'Logic' ? p.source_path
 WHERE (r.id = $2 OR r.id = (SELECT run_id FROM test_task_runs WHERE task_id = $3))
-  AND r.class = 'check' AND r.state = 'passed' AND r.test_files <> '{}'
+  AND r.class = 'check' AND (r.state='passed' OR r.accepted_failures<>'[]') AND r.test_files <> '{}'
   AND r.logic_hashes->>p.source_path IS DISTINCT FROM 'git-deleted'
   AND r.logic_hashes->>p.source_path IS DISTINCT FROM p.source_sha256
   AND NOT EXISTS (
@@ -107,7 +107,7 @@ JOIN sprints s ON s.id=t.sprint_id AND s.project_id=t.project_id
 JOIN project_stages stage ON stage.project_id=t.project_id AND stage.end_result_agreed
 JOIN end_result_statements e ON e.project_id=t.project_id AND e.revision<=stage.agreed_revision
 JOIN test_property_ledger l ON l.parent_id=a.run_id AND l.repository_id=s.repository_id
-JOIN test_runs r ON r.id=a.run_id AND r.class='check' AND r.state='passed'
+JOIN test_runs r ON r.id=a.run_id AND r.class='check' AND (r.state='passed' OR r.accepted_failures<>'[]')
 WHERE t.id=ANY($1) AND t.state='done' AND NOT e.removed AND NOT e.exclusion
   AND l.proof_state='passed' AND l.edit_state='caught'
   AND encode(l.source_sha256,'hex')=r.logic_hashes->>l.source_path
@@ -139,7 +139,7 @@ FROM latest p CROSS JOIN LATERAL (
     FROM tasks t JOIN test_task_runs a ON a.task_id=t.id
     JOIN test_runs r ON r.id=a.run_id
     WHERE t.project_id=p.project_id AND t.state='done' AND a.admitted_at>p.admitted_at
-      AND r.class='check' AND r.state='passed' AND r.test_files <> '{}'
+      AND r.class='check' AND (r.state='passed' OR r.accepted_failures<>'[]') AND r.test_files <> '{}'
       AND r.selection->'Logic' ? p.source_path
     ORDER BY a.admitted_at DESC, a.run_id DESC LIMIT 1
 ) next

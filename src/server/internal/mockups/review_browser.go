@@ -118,7 +118,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	if s.previewLoads.paused(key) {
 		return previewUnavailable(pausedMessage), nil
 	}
-	handler, suffix := s.previewPage(entry, saved)
+	handler, suffix := s.previewPage(entry, saved, true)
 	report, err := s.inspectBrowser(ctx, t, handler, suffix, req, map[string]any{
 		"agent": fmt.Sprintf("%x", sha256.Sum256([]byte(key.agent))),
 	})
@@ -168,9 +168,10 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	fragment, err := json.Marshal(struct {
 		Commit      string          `json:"commit"`
 		Entry       string          `json:"entry"`
+		State       string          `json:"state,omitempty"`
 		Browser     json.RawMessage `json:"browser"`
 		Observation string          `json:"observation"`
-	}{saved.record.Commit, entry, report, observation})
+	}{saved.record.Commit, entry, req.GetState(), report, observation})
 	if err != nil {
 		return nil, err
 	}

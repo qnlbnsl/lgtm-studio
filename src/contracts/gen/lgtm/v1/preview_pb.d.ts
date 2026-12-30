@@ -625,6 +625,11 @@ export enum PreviewFailureReason {
    * @generated from enum value: PREVIEW_FAILURE_REASON_BROWSER = 16;
    */
   BROWSER = 16,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_RUNNER_UPDATE = 17;
+   */
+  RUNNER_UPDATE = 17,
 }
 
 /**

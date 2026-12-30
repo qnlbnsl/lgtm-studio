@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,6 +23,92 @@ type checkResult struct {
 
 const partialBrowserReview = "Continue the remaining browser checks."
 
+// A standalone last line always goes straight to the verdict decoder.
+// For a verdict after prose, only fences span lines.
+func verdictLine(answer string) string {
+	answer = strings.TrimSpace(answer)
+	start := strings.LastIndexByte(answer, '\n') + 1
+	line := strings.TrimSpace(answer[start:])
+	if !strings.HasSuffix(line, "}") {
+		return ""
+	}
+	// Walk back from the closing brace, ignoring braces in JSON strings.
+	// Earlier examples and path parameters can contain their own braces.
+	depth, quoted := 0, false
+	i := len(line) - 1
+	for ; i >= 0; i-- {
+		if line[i] == '"' {
+			j := i - 1
+			for j >= 0 && line[j] == '\\' {
+				j--
+			}
+			if (i-j)%2 == 1 {
+				quoted = !quoted
+			}
+		}
+		if quoted {
+			continue
+		}
+		switch line[i] {
+		case '}':
+			depth++
+		case '{':
+			depth--
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	if i < 0 {
+		return ""
+	}
+	if i == 0 {
+		return line
+	}
+	var fence string
+	for text := range strings.SplitSeq(answer[:start]+line[:i], "\n") {
+		text = strings.TrimSpace(text)
+		if fence != "" {
+			if strings.HasPrefix(text, fence) && strings.Trim(text, fence[:1]) == "" {
+				fence = ""
+			}
+		} else if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
+			fence = text[:len(text)-len(strings.TrimLeft(text, text[:1]))]
+		}
+	}
+	if fence != "" {
+		return ""
+	}
+	var quote, prev rune
+	for _, r := range line[:i] {
+		if quote != 0 {
+			if r == quote && prev != '\\' {
+				quote = 0
+			}
+		} else {
+			switch r {
+			case '`', '"':
+				quote = r
+			case '\'':
+				if prev == 0 || prev == ' ' || prev == ':' {
+					quote = r
+				}
+			case '“':
+				quote = '”'
+			case '‘':
+				quote = '’'
+			case '«':
+				quote = '»'
+			}
+		}
+		prev = r
+	}
+	if quote != 0 {
+		return ""
+	}
+	return line[i:]
+}
+
 func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
 	var verdict struct {
 		Pass        *bool             `json:"pass"`
@@ -32,8 +117,7 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 		Unavailable string            `json:"unavailable"`
 		Findings    []json.RawMessage `json:"findings"`
 	}
-	answer = strings.TrimSpace(answer)
-	d := json.NewDecoder(strings.NewReader(answer[strings.LastIndexByte(answer, '\n')+1:]))
+	d := json.NewDecoder(strings.NewReader(verdictLine(answer)))
 	d.DisallowUnknownFields()
 	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || len(verdict.Findings) > 64 {
 		return false, "The reviewer did not submit the assigned checklist. Retry the review using the required verdict.", true
@@ -110,6 +194,9 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 		if strings.ContainsAny(r.ID+r.Evidence, "\r\n\x00") {
 			return false, "Each result must be a single line.", true
 		}
+		if !slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return c.Id == r.ID }) {
+			return false, fmt.Sprintf("Incomplete review. %q is not an assigned check. Retry with the assigned checks.", cut(r.ID, 64)), true
+		}
 		lines = append(lines, r.ID+": "+r.Evidence)
 	}
 	if err := acceptance.Evidence(checks, strings.Join(lines, "\n")); err != nil {
@@ -143,7 +230,7 @@ func importExclusions(ctx context.Context, q querier, project string) (string, e
 
 // Check stored records in addition to the independent review. A report cannot
 // invent a test run or relabel a different screen as an agreed deliverable.
-func validateImportRecords(ctx context.Context, q querier, project string, checks []*acceptance.Check) (string, error) {
+func validateImportRecords(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
 	var tree string
 	var screens map[string]bool
 	linked, standalone := acceptance.ComponentChecks(checks)
@@ -184,8 +271,25 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				return "", err
 			}
 			var record linkv1.RecordMocksRequest
-			if err != nil || proto.Unmarshal(raw, &record) != nil || len(record.Screens) == 0 && (!standalone || linked) {
+			if err != nil || proto.Unmarshal(raw, &record) != nil {
 				return "Record the approved mockup inventory before completion.", nil
+			}
+			inventory, err := importStageOutput(ctx, q, sprint, "inventory")
+			if err != nil {
+				return "", err
+			}
+			assigned, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
+			if err != nil {
+				return "", err
+			}
+			// The teams of the assigned screens can record them after the shared components.
+			elsewhere := assigned != nil && len(assigned) == 0 && len(record.Components) > 0
+			if len(record.Screens) == 0 && (!standalone || linked) && !elsewhere {
+				return "Record the approved mockup inventory before completion.", nil
+			}
+			share, err := readMockShare(ctx, q, project, sprint, inventory, checks, assigned, &record)
+			if err != nil {
+				return "", err
 			}
 			screens = make(map[string]bool, len(record.Screens))
 			views := make(map[string]bool)
@@ -201,16 +305,12 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				screens[s.Id] = true
 			}
 			if linked || standalone {
-				ids, err := importscope.StandaloneComponents(ctx, q, project)
-				if err != nil {
-					return "", err
-				}
-				if reason := acceptance.ComponentCoverage(&record, true, ids); reason != "" {
+				if reason := share.linkGap(&record); reason != "" {
 					return reason, nil
 				}
 			}
 			for _, f := range record.Fields {
-				if f.Match == linkv1.FieldMatch_FIELD_MATCH_UNCHECKED || f.Match == linkv1.FieldMatch_FIELD_MATCH_UNSPECIFIED {
+				if share.coversField(f) && (f.Match == linkv1.FieldMatch_FIELD_MATCH_UNCHECKED || f.Match == linkv1.FieldMatch_FIELD_MATCH_UNSPECIFIED) {
 					return "Check every recorded mockup field against the contract.", nil
 				}
 			}

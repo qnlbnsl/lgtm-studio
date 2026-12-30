@@ -11,6 +11,10 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck && tsc --noEmit",
     "test": "pnpm --filter @lgtm/api test && vitest run",
+    "test:launch": "node --test src/client/electron/launch.test.mjs",
+    "test:python": "python3 deploy/test/candidate_test.py && python3 scripts/test-remote.py && python3 -m unittest discover -s scripts/preflight",
+    "test:tools": "node --test deploy/openpencil-tools/*.test.mjs deploy/test/editor-save.test.mjs tools/ui-capture/compare-local.test.mjs",
+    "test:ui-capture": "node --test tools/ui-capture/fidelity.test.mjs",
     "test:browser": "playwright test --config src/client/ui/playwright.config.ts",
     "check": "pnpm check:private && pnpm typecheck && pnpm test && pnpm test:browser",
     "check:private": "node scripts/check-private.mjs"

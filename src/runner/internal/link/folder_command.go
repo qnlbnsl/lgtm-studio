@@ -227,7 +227,9 @@ func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
 		pack := action.PackTestSource
 		if action == nil || pack == nil || !validLinkCommandID(pack.GetRunId()) ||
 			!commandString(pack.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(pack.FirstCommit, commitLimit) ||
-			!commandString(pack.GetBranch(), worktreeBranchMax) {
+			!commandString(pack.GetBranch(), worktreeBranchMax) ||
+			(pack.Commit != "" && (!validTreeID(pack.Commit) || pack.MergeTarget != "")) ||
+			(pack.MergeTarget != "" && !commandString(pack.MergeTarget, worktreeBranchMax)) {
 			return 0, ErrInvalidCommand
 		}
 		return folderPack, nil
@@ -417,6 +419,9 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 		return folders.MergeResult{Refusal: refusal}, nil
 	}
 	done := &linkv1.MergeDone{MergeCommit: sync.GetCommit(), BranchHead: sync.GetCommit()}
+	if sync.GetFetchOnly() {
+		return folders.MergeResult{Done: done}, nil
+	}
 	folders.IncludeMergePaths(ctx, folders.FindGit(), checkout.Path, done, opts.SafeKey)
 	return folders.MergeResult{Done: done}, nil
 }
@@ -525,15 +530,22 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 			return fault(testsource.ErrUnreadable)
 		}
 	}
-	commit, err := testsource.BranchCommit(ctx, main.Path, request.GetBranch(), opts)
-	if err != nil {
-		return fault(err)
+	commit := request.GetCommit()
+	if commit == "" {
+		commit, err = testsource.BranchCommit(ctx, main.Path, request.GetBranch(), opts)
+		if err != nil {
+			return fault(err)
+		}
 	}
 	source, err := testsource.Snapshot(ctx, main.Path, commit, opts)
 	if err != nil {
 		return fault(err)
 	}
 	defer source.Remove()
+	source.BaseCommit = ""
+	if request.GetMergeTarget() != "" {
+		source.BaseCommit = testsource.MergeBase(ctx, main.Path, commit, request.GetMergeTarget(), opts)
+	}
 	if err := testsource.Upload(ctx, sender, source, testsource.RunOwner(request.GetRunId())); err != nil {
 		return fault(err)
 	}
@@ -591,6 +603,7 @@ func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 		source := result.Source
 		if result == nil || source == nil || !validTreeID(source.GetTreeId()) ||
 			source.Commit != nil && !validTreeID(source.GetCommit()) ||
+			source.BaseCommit != "" && !validTreeID(source.BaseCommit) ||
 			source.Definition != nil && !validReportString(source.GetDefinition(), testsource.DefinitionLimit) ||
 			len(source.GetMarkers()) > sourceMarkersMax || len(source.GetChangedPaths()) > changedPathsMax ||
 			!source.GetChangedPathsKnown() && len(source.GetChangedPaths()) != 0 ||

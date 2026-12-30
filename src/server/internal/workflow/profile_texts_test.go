@@ -30,7 +30,8 @@ func TestShippedPromptsNameTheirOwnTools(t *testing.T) {
 		}
 		for _, line := range strings.Split(p.GetPrompt(), "\n") {
 			if strings.Contains(line, "The project lead keeps") || importing && strings.HasPrefix(line, "- For ordinary projects only.") ||
-				p.GetId() == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For interface cells set to Now during Import,")) {
+				p.GetId() == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For interface cells set to Now during Import,")) ||
+				p.GetId() == "builder" && strings.HasPrefix(line, "When an import task names interface items,") {
 				continue
 			}
 			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")
@@ -48,5 +49,33 @@ func TestShippedPromptsNameTheirOwnTools(t *testing.T) {
 				t.Errorf("No shipped profile has the tool %s.", tool)
 			}
 		}
+	}
+}
+
+func TestShippedImportAndCheckoutTools(t *testing.T) {
+	t.Parallel()
+	check := func(profile string, want bool, tools ...string) {
+		t.Helper()
+		p := shippedProfile(profile)
+		if p == nil {
+			t.Fatalf("Missing shipped profile %s.", profile)
+		}
+		for _, tool := range tools {
+			if slices.Contains(p.Tools, tool) != want {
+				t.Errorf("Profile %s has the wrong grant for %s. Expected %t.", profile, tool, want)
+			}
+		}
+	}
+	for _, id := range []string{"lead", "team-lead", "import-lead", "import-team-lead", "builder", "import-builder", "import-reviewer", "import-test-writer", repositoryAgent, ProfileProjectChat} {
+		check(id, id == "import-lead" || id == "import-team-lead", "record_ui_inventory", "check_ui_item", "decide_ui_region", "add_ui_flow")
+		check(id, id == "import-lead" || id == "import-team-lead" || id == "import-builder", "capture_ui_page")
+		check(id, id == "lead" || id == "team-lead" || id == "import-lead" || id == "import-team-lead", "repair_checkout")
+	}
+	for _, id := range []string{"import-lead", "import-team-lead", "import-builder", "import-reviewer", "import-test-writer"} {
+		check(id, id == "import-lead", "run_tests", "read_test_run", "finish_import")
+	}
+	check("import-lead", true, "write_end_result", "ask_owner", "start_worker")
+	for _, id := range []string{"import-lead", "lead"} {
+		check(id, id == "import-lead", "start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up")
 	}
 }

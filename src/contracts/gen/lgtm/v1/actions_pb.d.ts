@@ -156,7 +156,7 @@ export declare const ListActionsResponseSchema: GenMessage<ListActionsResponse>;
  */
 export declare type ActionFile = Message<"lgtm.v1.ActionFile"> & {
   /**
-   * A mixed file may support a manual run even when some triggers are unsupported.
+   * True when nobody can start the file by hand. A file with an unsupported trigger can still allow it.
    *
    * @generated from field: bool manual_unavailable = 130;
    */
@@ -589,7 +589,8 @@ export declare type ActionRun = Message<"lgtm.v1.ActionRun"> & {
   state: RunState;
 
   /**
-   * A fixed sentence about the end. Empty before the end.
+   * A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+   * run back. Empty otherwise.
    *
    * @generated from field: string reason = 9;
    */

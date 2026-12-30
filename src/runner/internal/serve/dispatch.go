@@ -13,6 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
@@ -33,7 +35,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 		return true
 	}
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
+	case *linkv1.MachineCall_CommitDesign, *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
 		*linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef, *linkv1.MachineCall_GitResolve,
 		*linkv1.MachineCall_GitFinishMerge, *linkv1.MachineCall_CreateEntry, *linkv1.MachineCall_MoveEntry,
 		*linkv1.MachineCall_DeleteEntry, *linkv1.MachineCall_RestoreArchived:
@@ -45,7 +47,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 // sprintA says whether the runner of sprint A answers a call's kind.
 func sprintA(machineCall *linkv1.MachineCall) bool {
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
+	case *linkv1.MachineCall_DiscardDesign, *linkv1.MachineCall_PrepareDesign, *linkv1.MachineCall_CommitDesign, *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
 		*linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStatus, *linkv1.MachineCall_GitDiff,
 		*linkv1.MachineCall_GitLog, *linkv1.MachineCall_GitShowCommit, *linkv1.MachineCall_GitStage,
 		*linkv1.MachineCall_GitDiscard, *linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef,
@@ -117,6 +119,18 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 			s.inputFailed(c, err)
 			return
 		}
+	}
+	if setup := machineCall.GetCommitSetup(); setup.GetAssetsSize() > 0 {
+		data, err := c.receiveInput(min(setup.AssetsSize, importlimits.SetupBytes))
+		assets := new(linkv1.CommitSetup)
+		if err == nil && (uint64(len(data)) != setup.AssetsSize || proto.Unmarshal(data, assets) != nil) {
+			err = errBadInput
+		}
+		if err != nil {
+			s.inputFailed(c, err)
+			return
+		}
+		setup.Screens, setup.AssetPaths, setup.AssetIndex = assets.Screens, assets.AssetPaths, assets.AssetIndex
 	}
 	entry, first := s.receipts.begin(id)
 	if !first {
@@ -365,6 +379,12 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 	done := &linkv1.GitDone{}
 	entryDone := &linkv1.EntryDone{}
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_CommitDesign:
+		written, err := s.commitDesign(opened, kind.CommitDesign)
+		if err != nil {
+			return failed(err)
+		}
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_CommitDesign{CommitDesign: written}}
 	case *linkv1.MachineCall_CommitSetup:
 		x, err := opened.CommitSetup(ctx, kind.CommitSetup)
 		if err != nil {
@@ -456,6 +476,19 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	defer opened.Close()
 	ctx := c.ctx
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_DiscardDesign:
+		if _, err := s.designs.take(opened.Path, kind.DiscardDesign); err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_DiscardDesign{DiscardDesign: &linkv1.EntryDone{}}})
+	case *linkv1.MachineCall_PrepareDesign:
+		prepared, err := s.prepareDesign(ctx, opened, kind.PrepareDesign)
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_PrepareDesign{PrepareDesign: prepared}})
 	case *linkv1.MachineCall_RepositoryScan:
 		scan := opened.RepositoryScan
 		if r := kind.RepositoryScan; r.GetTriggerBranch() != "" || r.GetTriggerCommit() != "" {
@@ -466,10 +499,16 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 			}
 			send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 			return
+		} else if commit := kind.RepositoryScan.GetSetupCommit(); commit != "" {
+			scan = func(ctx context.Context) (*webv1.RepositoryInventory, error) { return opened.SetupAt(ctx, commit) }
 		} else if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
 		} else if kind.RepositoryScan.GetImportSnapshot() {
 			scan = opened.ImportSnapshot
+		}
+		if commit := kind.RepositoryScan.GetContainsCommit(); commit != "" && !opened.Contains(ctx, commit) {
+			failed(checkout.MissingBase())
+			return
 		}
 		x, err := scan(ctx)
 		if err != nil {
@@ -482,7 +521,14 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		if slices.Contains(x.Settings, ".lgtm/tests.json") {
 			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)
 		}
+		index := x.AssetIndex
+		if len(index) > importlimits.InlineBytes {
+			x.AssetIndex, x.AssetIndexSize = nil, uint64(len(index))
+		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
+		if x.AssetIndexSize > 0 {
+			c.finishBytes(0, index)
+		}
 	case *linkv1.MachineCall_ListFolder:
 		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath(), kind.ListFolder.Commit)
 		if err != nil {

@@ -60,6 +60,12 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `connections.proto` | `ConnectionService` | Connected GitHub accounts, the person's GitHub sign-in through the device flow, and a search of their repositories |
 | `streams.proto` | `StreamService` | One shared stream that carries several watches of a page, so that a page on HTTP/1.1 keeps connections free for its other calls |
 | `signins.proto` | `SignInService` | The sign-ins of each harness that the server holds, their attempts on a machine, and the methods each harness offers |
+| `agents.proto` | `AgentService` | The agents and their threads, the choices of each harness on a machine, and the actions of the owner on an agent |
+| `addons.proto` | `AddonService`, `HomeService` | The add-ons of a server, the callers of their tools, and the command centers of Home |
+| `browser_forward.proto` | `BrowserForwardService` | A page of a development server that the desktop browser reads through the runner of an agent |
+| `diagnostics.proto` | `DiagnosticsService` | The private diagnostics that a signed-in session records |
+| `model_defaults.proto` | | The records of the shared model policy, which `SettingsService` reads and saves |
+| `voice_call.proto` | | The frames of a voice call between a signed-in page and the server |
 | `attachments.proto` | `AttachmentService` | The pictures and files that the owner attaches to a message |
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
@@ -75,7 +81,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract is at revision 3. A server lists what it answers in
+The website contract is at revision 4. A server lists what it answers in
 `GetServerResponse.services`, and the interface offers only that. Entries are case-sensitive, fully
 qualified Protocol Buffers service names without slashes or method suffixes. The interface ignores
 unknown entries. Revision 3 ended the sample server and its `sample` field.
@@ -84,7 +90,7 @@ unknown entries. Revision 3 ended the sample server and its `sample` field.
 
 | File | Service | What it covers |
 |---|---|---|
-| `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the two calls beside the stream |
+| `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the calls beside the stream for start instructions, tools, sign-ins, attachments, push tokens, start files, start secrets, test sources and session backups |
 | `commands.proto` | | Commands the server sends, machine standing, and the results the runner sends back |
 | `events.proto` | | Ordered reports from the runner, their acknowledgements, and heartbeats |
 | `folders.proto` | | Folder inspection and scanning, child folder listing, empty repository creation, cloning, merging, pushing and the machine's signing key, with facts or fixed refusals |
@@ -115,10 +121,10 @@ and the frame `EndNow` keep their numbers in every version.
 - A change that breaks an older website raises the `contract` number that `GetServer` returns. The interface and the server each name the revision they speak.
 - On 2026-12-09, `CreatePostRequest` gained the repeated `continuations` field at number 9 for the recipient bindings shown by the agent watch. The website contract stayed at revision 1. An older website may omit the field and still store a post. A governed recipient requires its exact binding before the post can wake it. A missing binding retains the post and records the refused wake. The link source did not change, so its frozen revision and hashes stay the same. These rules apply in every deployment mode.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
-- The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
+- The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. The contract has no call `WatchMap`. `ArchitectureService` offers `WatchArchitecture`.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 7. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the runner defines link revision 7. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 9. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the runner defines link revision 9. Both peers require an exact match. The calls beside the stream, such as `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -213,11 +219,11 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
 - Serve the page of a mockup as untrusted content. The page is an agent's output.
-- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
+- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The server gives each frame a port of its own. The website shows it in a frame with a sandbox, and the frame keeps an origin only when its address has another origin than the website. The server also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet
 
-Most of the website's records are not in the contract yet. Issue 1613 lists them.
+On 2026-11-25, most of the website's records were not in the contract yet. Issue 1613 listed them and is closed. The tables above list the services that exist now.
 
 ## The staged Models contract
 
@@ -239,13 +245,14 @@ A legacy text-only reply cannot satisfy a governed generation request.
 Each encoded launch policy is limited to 2,048 bytes.
 The full existing command and machine-call limits still apply.
 
-The scoped settings and grant procedures are declarations for later stages.
-They remain unimplemented in this stage.
+In stage 1, the scoped settings and grant procedures were declarations for later stages.
+`SettingsService` now implements `WatchModelDefaults` and `SetModelDefaults`.
 Older settings writes must preserve absent model defaults after storage is implemented.
 Legacy model-row writes must translate into the new scope store after migration.
 They must not continue writing an independent preference.
 A matching request-key replay returns its original result after current disclosure-access checks.
-Atomic grant consumption, attention history, continuation validation and discrepancy recovery require later storage and enforcement work.
+In stage 1, atomic grant consumption, attention history, continuation validation and discrepancy recovery still required storage and enforcement work.
+[The model settings guide](../server/internal/modelpolicy/README.md) describes what the server does now.
 
 On 2026-12-12, revision 4 gained proposal details on `write_end_result` and paged statement decisions on `read_task`.
 The website sends each pending decision with the revision the owner read.
@@ -488,3 +495,146 @@ Field 100 of `StartWorkerRequest` names a place of the workflow, and fields 100 
 `CreateProjectRequest.without_repository` makes a project whose files live in a private folder on its machine.
 A response never carries the identifier of that folder, so the test settings take a project instead.
 The rules are the same in every deployment mode.
+These changes raise the link to revision 8 and the website contract to revision 4.
+A server or a runner of revision 7 is refused before work starts, and a website of revision 3 names the difference instead of connecting.
+
+On 2026-12-25, field 200 of `StopAgent`, `may_refuse`, marks a stop that nobody asked for.
+The runner refuses such a stop while the terminal of the agent holds unsent text.
+A runner now reports the end of a stopped test job also when it does not have that job.
+These changes raise the link to revision 9, and the website contract stays at revision 4.
+A managed and approved runner of another revision gets its signed update, and then its link is refused.
+
+On 2026-12-25, an amendment to link revision 9 added field 102 of the tool calls, `submit_discovery_report`.
+An explorer of an import hands in its report with it, and the server saves the report and marks the part reported in one write.
+The report stays when the turn is cancelled or errors afterwards.
+`ReadWorkerResult.last_answer` carries the report to the import lead.
+When a later turn of the explorer answered, `last_answer` carries that answer, and field 22, `discovery_report`, carries the report.
+Field 141 of the tool calls, `turn`, names the turn that handed the report in, so a late call never replaces a newer report.
+The rules are the same in every deployment mode.
+
+On 2026-12-26, an amendment to link revision 9 added the scope of a statement and two fields to `WriteEndResultResult`.
+Field 8 of `StatementSpec`, `scope`, declares what a statement of a direct import covers.
+A `StatementScope` names the repository guide, the original design and up to 512 cells, and a `StatementCell` is one component of the saved inventory with one extra.
+The server refuses a statement of a direct import without a scope, except an exclusion or a proposal.
+Field 3, `approved_by_extras`, tells the import lead that its confirmed scope lies inside the saved Extras and that the import has started.
+Field 4, `owner_decides`, names what the saved Extras do not approve, and the import then waits for the owner.
+Fields 8 and 9 of `EndResult` give the website the same two facts, `agreed_by_extras` and `approval_reasons`.
+Field 12 of `Statement`, `outside_extras`, marks a statement that declares a cell which the saved Extras do not import now.
+The rules are the same in every deployment mode.
+
+On 2026-12-27, an amendment to link revision 9 added field 288 of `RecordUiInventoryRequest`, `nothing_to_draw`.
+It holds the reason why a selected interface path has nothing to draw.
+A request with this field names only its cell, and its result holds no item.
+The server refuses the field when its records hold a screen or an interface component of the path, and it names them.
+The rules are the same in every deployment mode.
+
+On 2026-12-28, an amendment to link revision 9 changed `add_ui_flow` to save a list of clicks on one captured screen.
+The same revision also accepts `pages` instead of the top-level `screen_key` and `links`.
+Each of the 1 to 32 entries gives a distinct `screen_key` and its own `links`.
+The reply lists the pages in request order, each with its key and either the saved links or a refusal sentence.
+Each entry in `links` names one unique `layer_name` on the page or one placed component by `instance_id`.
+The server saves each screen’s entire list together and returns the source and destination nodes in request order.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.
+
+On 2026-12-29, an amendment to link revision 9 added the optional design session capability in every deployment mode.
+A runner with the Agents role and an installed OpenPencil helper sets field 2 of `ServeOpen`.
+Call 51 prepares a tool result against the current drawing and keeps any proposed edit on the runner.
+A refused tool returns its screened explanation without a proposal.
+The server rechecks permission, checkout and revision before sending changing call 52.
+The runner checks the actor, path, base and proposed digests before saving and records the reply for a retry.
+When the server abandons a proposal before saving, call 53 releases it using the same identity checks.
+The runner also expires unanswered proposals if either side disconnects.
+A runner without the capability continues using the existing editor service.
+
+### Stalls, waits and pauses
+
+On 2026-12-29, an amendment to link revision 9 added two tool calls for the leads.
+Field 110 of the tool calls, `wait_for_work`, records that a task or a sprint waits on purpose for other work of the project, or ends that wait.
+Field 111, `pause_team`, stops every agent of a team of the caller at once, or starts again exactly the agents that the pause stopped.
+Fields 110 and 111 of `WorkerSummary` and of `ReadWorkerResult`, `paused` and `finished`, tell a lead why a stopped worker stopped.
+On the website contract, `PauseProject` and `ResumeProject` do the same for a project or for one team of it.
+`Project.pause`, `Team.pause` and `Agent.paused` show a pause, and `Team.finished` and `Agent.finished` show work that is done.
+`Project.stall` is the one stall notice of a project, and `Project.waits` lists the waits.
+A stall notice is not a request, so it takes no answer.
+Each piece of stalled work names its cause and the one action that a person can take, and `ActOnStalledWork` carries that action out.
+Work of the kind `DELIVERY`, and a review with the cause `OTHER`, waits for the owner in Deliverables.
+`StalledWork.revision` names the assignment and the starts that the notice shows.
+The call sends that revision back, and the server refuses work that was assigned, started, stopped or paused since then.
+`AgentPause` counts the agents of the pause and those that have stopped, and names the machines of the others.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.
+
+### Import progress and deliverable numbers
+
+On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number and short title of each deliverable.
+Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
+Editing the requirement or renaming the sprint leaves the deliverable title unchanged.
+An amendment names the original deliverable and keeps its own statement number for the decision.
+A request to use the same vendor for an import review names the submitted sprint and its statement.
+If one team submits several deliverables, the request and the reviewer select the lowest number in Verify.
+
+Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
+A review has one row per sprint, even when another reviewer must take over.
+Field 102 of `Agent` groups these rows in the review team.
+The agent that started the reviewer still controls its work.
+The drawing list names the team, the current state or page, and the number processed.
+A finished entry shows the most recent completion.
+Only a complete import finishes the delivery step.
+These rules apply in every deployment mode.
+
+### How the repository shows a finished import
+
+On 2026-12-29, link revision 9 gained three fields for import results.
+In every deployment mode, `ResolveObjects.preview_dependencies` includes local files in the digest of each preview page.
+The runner follows static references in pages, stylesheets and scripts without running the code.
+The setup records the dependencies and the Git object of each file.
+The runner resolves paths inside the same folders as the preview frame.
+A folder reference includes its index page when one exists.
+A clear reference to a missing or inaccessible local file blocks delivery.
+A bare stylesheet import counts as local only when the file exists relative to the stylesheet.
+An unresolved template, a package name or a script the parser cannot read does not block delivery.
+The agent receives the repository path in `CallError.preview_path`.
+A file outside the folders served by the preview gets a different refusal from a missing file.
+If the reference leaves the repository, the same field carries the reference for the agent to correct.
+
+The runner checks the same files when it reads the setup.
+A missing or changed file leaves only the affected previews out of the restored record.
+The server compares `RepositoryInventory.stale_assets` separately from the setup file so it also notices a repair.
+Only the original folder can refresh previews when the setup file is unchanged.
+That refresh leaves the saved setup commit, newer records and trigger approvals alone.
+Returning from a feature branch restores the previews that match again.
+The drawing depends on the design contract, tokens and other recorded inputs.
+The introduction and the navigation guide in the design folder describe how to review the product.
+Changes to those guides leave the drawing current.
+When a drawing input changes, the same drawing stays available with `DesignFile.outdated` set to true.
+The field `uncommitted` still describes changes to the drawing in the working folder.
+
+On 2026-12-29, Studio separated the display of a verified result from the delivery of an import.
+Only the owner can end an import with delivery still open.
+The import stays partial so the owner can retry delivery.
+Studio shows its verified result when delivery is the only remaining work.
+When a finished import stays on its branch, `RepositoryScan.setup_commit` reads the verified commit in the original repository.
+The server can then show the drawing and previews without switching branches or changing the working folder.
+A newer repository record takes precedence.
+A temporary read failure keeps the result pending.
+A permanent refusal or a missing commit ends the automatic attempt for that result.
+The next delivery can still arrive as a squash.
+
+### Tool installations and the account check
+
+On 2026-12-29, an amendment to link revision 9 added field 65 of `Event`, `agent_start_installing`.
+A runner sends an `AgentStartInstalling` before it installs a development tool for a start.
+It sends the report once more with an empty `tool` when the start no longer waits.
+The server counts the time limit of the start from the last report, and gives an installation ten more minutes.
+Field 103 of `Agent`, `installing_tool`, gives the website the name of the tool while the start waits.
+The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and its website value `AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED`.
+The reason says that the harness did not start or died during the account check, and it says nothing about the account.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.
+
+### Resuming an idle session
+
+On 2026-12-30, an amendment to link revision 9 added field 220 of `AgentStarted`, `can_resume_session`.
+The runner sets it when the harness can reopen the session.
+In every deployment mode, the server keeps the process running when this field is absent or false.

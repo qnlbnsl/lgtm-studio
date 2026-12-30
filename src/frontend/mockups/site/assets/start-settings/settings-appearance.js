@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`light`,`/settings?section=appearance`);var{settingsWorkspace:r}=await e(async()=>{let{settingsWorkspace:e}=await import(`./chunk-start-settings.js`);return{settingsWorkspace:e}},[],import.meta.url);await n(r(`appearance`,`default`));

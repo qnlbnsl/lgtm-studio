@@ -158,7 +158,7 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, showChannel, un
         {taskId && <a class="link mono" href={href(task ? taskPath(task) : `/p/${pid}/task/${taskId}`)} title={task?.title}>
           <Icon name="list-checks" size={11} />{task?.label || tx('board.messages.task')}
         </a>}
-        {p.wakeRefused && <span class="delivery waiting stalled" role="status">{tx('messages.reply_word.refused')}</span>}
+        {p.wakeRefusal && <span class="delivery waiting stalled" role="status">{p.wakeRefusal}</span>}
         {grouped && <ReplyWord s={s} p={p} now={now} />}
       </div>}
       <div class="row">
@@ -715,10 +715,10 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   const now = useNow(15_000);
   const [history, setHistory] = useState(false);
   const [view, setView] = useState(() => persist('agentsView', 'lanes')); const [team, setTeam] = useState<Id | null>(null);
-  const [receipt, setReceipt] = useState<{ id: Id; name: string; refused: boolean }>();
+  const [receipt, setReceipt] = useState<{ id: Id; name: string; refusal?: string }>();
   const send: Nudge = async (agent) => {
     const post = await work.nudgeAgent(store.state, agent);
-    if (post) setReceipt({ id: post.id, name: agent.name, refused: post.wakeOutcomes.some((outcome) => outcome.refusal !== 0) });
+    if (post) setReceipt({ id: post.id, name: agent.name, refusal: work.wakeRefusal(post) });
   };
   const pick = (v: string) => { setView(v); remember('agentsView', v); };
   const all = agentsOfProject(s, project.id); const teams = s.teams.filter((t) => t.project === project.id);
@@ -769,7 +769,7 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
       </>} items={[{ label: tx('messages.agents_tab.all_teams'), checked: !filter, onSelect: () => setTeam(null) }, { sep: true }, { label: noTeam, checked: filter === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: filter === t.id, onSelect: () => setTeam(t.id) }))]} />
       <span class="grow" />
       {receipt && <span role="status"><a class="link" href={href(`/p/${project.id}/message-board/post/${receipt.id}`)}>
-        {receipt.refused ? tx('messages.reply_word.refused') : tx('messages.roster.question_queued', { name: receipt.name })}
+        {receipt.refusal ?? tx('messages.roster.question_queued', { name: receipt.name })}
       </a></span>}
     </div>
     {!agents.length ? <Empty title={filter ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />

@@ -215,6 +215,9 @@ INSERT INTO end_result_statements VALUES ($1, 2, false)`, f.project)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if record := f.request(t, team); record.GetSprintId() != "sprint-1" || record.GetStatement() != 1 {
+		t.Fatal(record)
+	}
 	reviews.changed = true
 	f.answer(t, "changed", team, accept)
 	if len(reviews.granted) != 1 || len(told) != 6 || strings.Contains(told[5], "user_model_grant_id") || !strings.Contains(told[5], "ask again") {
@@ -230,7 +233,11 @@ type reviewPermissions struct {
 }
 
 func (r *reviewPermissions) AskReview(_ context.Context, _ *store.Tx, agent, project string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error) {
-	return &modelpolicy.ReviewAsk{Lead: agent, Project: project, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(), Permission: r.permission}, nil
+	ask := &modelpolicy.ReviewAsk{Lead: agent, Project: project, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(), Permission: r.permission}
+	if ask.Subject != "" {
+		ask.Sprint, ask.Statement, ask.Label = "sprint-1", 1, "1. Capture pages"
+	}
+	return ask, nil
 }
 
 func (r *reviewPermissions) AllowReview(_ context.Context, _ *store.Tx, ask *modelpolicy.ReviewAsk, request string) (string, bool, error) {

@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -18,8 +19,11 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -104,7 +108,7 @@ func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + st
 const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
+    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false),
     t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
@@ -263,9 +267,13 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 			return checked, invalid("The paired build task must belong to this project.")
 		}
 	}
-	if err := checkFiles(spec.GetFiles()); err != nil {
+	files, err := taskFiles(spec.GetFiles())
+	if err != nil {
 		return checked, err
 	}
+	// The caller's message is a part of its request, which stays as it was sent.
+	checked.spec = proto.CloneOf(spec)
+	checked.spec.Files = files
 	if len(spec.GetDependsOn()) > maxTaskDepends {
 		return checked, invalid("A task depends on at most 32 tasks.")
 	}
@@ -343,23 +351,49 @@ func setTestsTask(ctx context.Context, tx *store.Tx, taskID string, testsTaskID 
 	return err
 }
 
-func checkFiles(files []string) error {
+// taskFiles returns the files of a task in the one spelling of the repository.
+func taskFiles(files []string) ([]string, error) {
 	if len(files) > maxTaskFiles {
-		return invalid("A task names at most 64 files.")
+		return nil, invalid("A task names at most 64 files.")
 	}
-	total := 0
-	seen := map[string]bool{}
+	const each = "Each file of a task must be one nonblank line of at most 1,024 bytes, named once."
+	named, err := repositoryFiles(files, each)
+	if err != nil {
+		return nil, err
+	}
+	if len(named) < len(files) {
+		return nil, invalid(each)
+	}
+	if size(files) > maxFilesBytes {
+		return nil, invalid("The files of a task hold at most 8,192 bytes together.")
+	}
+	return named, nil
+}
+
+// repositoryFiles returns each file once, by its path from the root of the repository. It refuses a name that
+// is no line of text with the sentence, and one that can stand for another file.
+func repositoryFiles(files []string, sentence string) ([]string, error) {
+	var named []string
+	for _, file := range files {
+		if !validLine(file, maxPathBytes) {
+			return nil, invalid(sentence)
+		}
+		name, ok := importpaths.File(file)
+		if !ok {
+			return nil, invalid("Name each file by its path from the root of the repository, with / between the folders. \"" + file + "\" is no such path.")
+		}
+		if !slices.Contains(named, name) {
+			named = append(named, name)
+		}
+	}
+	return named, nil
+}
+
+func size(files []string) (total int) {
 	for _, file := range files {
 		total += len(file)
-		if !validLine(file, maxPathBytes) || seen[file] {
-			return invalid("Each file of a task must be one nonblank line of at most 1,024 bytes, named once.")
-		}
-		seen[file] = true
 	}
-	if total > maxFilesBytes {
-		return invalid("The files of a task hold at most 8,192 bytes together.")
-	}
-	return nil
+	return total
 }
 
 // insertTask stores a new task in a sprint and returns its identifier and number.
@@ -602,6 +636,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	spec = checked.spec
 	if req.DependsOn != nil {
 		if err := checkNoCycle(ctx, tx, task.ID, checked.dependsOn); err != nil {
 			return nil, err
@@ -771,6 +806,11 @@ func readTaskResult(ctx context.Context, q querier, task taskRow) (*linkv1.ReadT
 		HandoffNote: task.HandoffNote,
 	}
 	if task.Outcome != nil {
+		evidence := &webv1.Task{}
+		if err := addTaskTestRuns(ctx, q, []string{task.ID}, map[string]*webv1.Task{task.ID: evidence}); err != nil {
+			return nil, err
+		}
+		result.AcceptedTestFailures = evidence.AcceptedTestFailures
 		outcome := linkv1.TaskOutcome(*task.Outcome)
 		result.Outcome = &outcome
 	}
@@ -892,9 +932,25 @@ func holdsClaim(ctx context.Context, q querier, agentID string) (bool, error) {
 var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER,
 	"The worker already holds a claimed task. A worker holds one task at a time.")
 
+// ErrTaskPaused lets the caller retry the same assignment without a permanent refusal.
+var ErrTaskPaused = &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, Sentence: projects.ErrPaused.Error(), Passes: true}
+
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	// The project lock orders claims and transfers with a pause. An old
+	// holder waiting for a resume keeps its task until its writer returns.
+	if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR SHARE", task.ProjectID); err != nil {
+		return err
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id IN ($1,$2)
+ AND (a.resume_mark IS NOT NULL OR `+projects.PauseCovers("a")+`))`, worker.ID, deref(task.Holder)).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting {
+		return ErrTaskPaused
+	}
 	// The task must still be as the checks read it. Another worker may have taken it since.
 	tag, err := tx.Exec(ctx, `
 UPDATE tasks SET state = 'claimed', holder_agent_id = $2
@@ -930,7 +986,7 @@ WHERE id = $1 AND state = $3 AND coalesce(holder_agent_id, '') = $4`, task.ID, w
 	if err := addEvent(ctx, tx, task.ID, e); err != nil {
 		return err
 	}
-	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
+	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, false, "Started.")
 }
 
 func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, files []string) error {
@@ -938,6 +994,9 @@ func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, fil
 		return nil
 	}
 	reason, err := b.beforeEdit(ctx, q, task.ProjectID, files)
+	if unanswered := (*importscope.Unanswered)(nil); errors.As(err, &unanswered) {
+		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: unanswered.Sentence, Passes: true}
+	}
 	if err != nil {
 		return err
 	}
@@ -1262,6 +1321,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		b.WriteString(repair)
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		b.WriteString("You may use Studio tools, including finish_task, at Read only and in plan mode. Filing changes Studio records and leaves the checkout unchanged. File the verdict or report what blocks you with finish_task before your last answer.\n")
 		instructions, err := productReviewInstructions(ctx, q, task.ID)
 		if err != nil {
 			return "", err
@@ -1333,13 +1393,9 @@ func kindWord(kind linkv1.TaskKind) string {
 // checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
 // project off, because a commit is then the only record of the work. An assignment that may not write
 // leaves no work.
-func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+func checkWorkSaved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
 	if task.ReadOnlyBoundary {
 		return nil
-	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
-		return err
 	}
 	if importing {
 		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
@@ -1383,13 +1439,9 @@ func checkHeadKnown(req *linkv1.FinishTaskRequest) error {
 // uncommitted, so the text of the agent alone is never the record of a change. A review that names
 // a commit claims to have read it there, so it needs the same proof, also with tests turned off. The
 // work of an import passed checkObservedHead before.
-func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
+func checkWorkObserved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if importing || req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil
-	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
-		return err
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
 		return invalid("The runner did not find this commit as the head of a clean checkout. Check out the commit that you reviewed, or finish the review without a commit.")
@@ -1434,27 +1486,37 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	case len(req.GetFilesChanged()) > maxChangedFiles:
 		return nil, invalid("A finish names at most 256 changed files.")
 	}
-	total := 0
-	for _, file := range req.GetFilesChanged() {
-		total += len(file)
-		if !validLine(file, maxPathBytes) {
-			return nil, invalid("Each changed file must be one nonblank line of at most 1,024 bytes.")
-		}
-	}
-	if total > maxFilesBytes {
+	if size(req.GetFilesChanged()) > maxFilesBytes {
 		return nil, invalid("The changed files hold at most 8,192 bytes together.")
 	}
+	changed, err := repositoryFiles(req.GetFilesChanged(), "Each changed file must be one nonblank line of at most 1,024 bytes.")
+	if err != nil {
+		return nil, err
+	}
+	// The receipt of the call holds the hash of the request as it was sent.
+	req = proto.CloneOf(req)
+	req.FilesChanged = changed
 	if err := checkReviewFinish(task, req); err != nil {
+		return nil, err
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
 		return nil, err
 	}
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
-		if err := checkWorkSaved(ctx, tx, task, req); err != nil {
+		if err := checkWorkSaved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
+		}
+		if importing && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary {
+			// checkWorkSaved also binds any named commit to the observed head.
+			if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetHeadCommit()); err != nil {
+				return nil, err
+			}
 		}
 		state = stateDone
 	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
@@ -1471,10 +1533,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if commitForm.MatchString(req.GetHeadCommit()) {
 		task.HeadCommit = req.HeadCommit
 	}
-	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
+	verified, summary, err := reviewedChecks(ctx, tx, task, worker.ID, req)
 	if err != nil {
 		return nil, err
 	}
+	req.Summary = summary
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
@@ -1485,7 +1548,7 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err != nil {
 			return nil, err
 		}
-		if err := checkWorkObserved(ctx, tx, task, req); err != nil {
+		if err := checkWorkObserved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
@@ -1548,16 +1611,24 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 	}
 	if tested != nil {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
+INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms, accepted_failures, base_commit)
+ SELECT $1,id,$3,$4,CASE WHEN $5 THEN accepted_failures ELSE '[]' END,$6 FROM test_runs WHERE id=$2
 ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
+    accepted_failures=EXCLUDED.accepted_failures,base_commit=EXCLUDED.base_commit,
     test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms, admitted_at = clock_timestamp()`,
-			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
+			task.ID, tested.RunID, tested.TestMS, tested.WallMS, len(tested.Accepted) > 0, req.GetBaseCommit()); err != nil {
 			return nil, err
 		}
 	}
 	outcome := req.GetOutcome()
+	commit := req.Commit
+	if importing && req.GetCommit() != req.GetHeadCommit() {
+		// A blocker or handoff can name a commit the runner did not see.
+		// Only a verified commit is evidence of a contribution.
+		commit = nil
+	}
 	if err := addEvent(ctx, tx, task.ID, event{
-		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: req.Commit,
+		kind: webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED, agent: &worker, outcome: &outcome, commit: commit,
 		note: req.GetSummary(),
 	}); err != nil {
 		return nil, err
@@ -1571,7 +1642,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		checks := verdictCheck(task.ID)
 		acceptance.Set(checks, "verified", worker.ID, task.ID)
 		for _, c := range checks {
-			c.Evidence = cut(req.GetSummary(), 1024)
+			c.Evidence = excerpt(req.GetSummary(), 1024, task.ID)
 		}
 		if err := saveChecks(ctx, tx, task.ID, checks, false); err != nil {
 			return nil, err
@@ -1628,7 +1699,10 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 			detail = "Check the newly ready work or advance the sprint. " + detail
 		}
 	}
-	if err := b.taskPost(ctx, tx, task, worker, kind, detail); err != nil {
+	// The author hears a request for changes, and nobody else has work from it. The lead can read it,
+	// and the findings of a pass, in the channel.
+	forLead := task.SubjectID != nil && (req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES || len(req.GetFindings()) > 0)
+	if err := b.taskPost(ctx, tx, task, worker, kind, forLead, detail); err != nil {
 		return nil, err
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
@@ -1713,7 +1787,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	if err != nil {
 		return "", err
 	}
-	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, linkSpec, checked.dependsOn, true)
+	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, checked.spec, checked.dependsOn, true)
 	if err != nil {
 		return "", err
 	}
@@ -1738,7 +1812,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 const taskSelect = `
 SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
     t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
+    coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false), t.outcome, t.summary, t.commit, t.files_changed,
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round,
@@ -1846,17 +1920,20 @@ func addTaskTestRuns(ctx context.Context, q querier, ids []string, tasks map[str
 	if err != nil || !installed {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT task_id, run_id FROM test_task_runs WHERE task_id = ANY($1)`, ids)
+	rows, err := q.Query(ctx, `SELECT task_id, run_id,accepted_failures FROM test_task_runs WHERE task_id = ANY($1)`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var taskID, runID string
-		if err := rows.Scan(&taskID, &runID); err != nil {
+		var taskID, runID, accepted string
+		if err := rows.Scan(&taskID, &runID, &accepted); err != nil {
 			return err
 		}
 		tasks[taskID].TestRunId = &runID
+		if err := json.Unmarshal([]byte(accepted), &tasks[taskID].AcceptedTestFailures); err != nil {
+			return err
+		}
 	}
 	return rows.Err()
 }
@@ -1925,4 +2002,30 @@ SELECT EXISTS (
 		seen[c] = true
 	}
 	return nil
+}
+
+// ReplaceFailedClaim transfers the locked claim to a fresh process in the
+// same seat. Keep the task wording and vendor, and record the new assignment
+// so a reminder for the first process cannot count against its replacement.
+func ReplaceFailedClaim(ctx context.Context, tx *store.Tx, task, agent, start string) (int, error) {
+	worker, err := ReadAgent(ctx, tx, agent)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tasks SET state='queued',holder_agent_id=NULL
+ WHERE id=$1 AND state='claimed' AND holder_agent_id=$2 AND EXISTS (
+ SELECT 1 FROM agents WHERE id=$2 AND start_id=$3 AND state='failed'
+ AND failure_before_start AND NOT holds_folder AND resume_mark IS NULL)`, task, agent, start)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() != 1 {
+		return 0, modelpolicy.ErrAssignment
+	}
+	var revision int
+	if err = tx.QueryRow(ctx, `UPDATE tasks SET state='claimed',holder_agent_id=$2
+ WHERE id=$1 AND state='queued' RETURNING last_event_number`, task, agent).Scan(&revision); err != nil {
+		return 0, err
+	}
+	return revision + 1, addEvent(ctx, tx, task, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, agent: &worker, withSeat: true})
 }

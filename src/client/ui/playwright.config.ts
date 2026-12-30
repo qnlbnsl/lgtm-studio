@@ -26,10 +26,10 @@ export default defineConfig({
     actionTimeout: realServer ? 30_000 : 6000,
     ...(realServer && { baseURL: `http://127.0.0.1:${process.env.LGTM_REAL_SERVER_PORT}` }),
   },
-  projects: realServer
-    ? [{ name: 'desktop', use: { viewport: { width: 1440, height: 900 } } }]
-    : [
-      { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
-      { name: 'phone', use: { viewport: { width: 390, height: 844 } } },
-    ],
+  projects: [
+    { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
+    ...(!realServer && process.env.LGTM_TEST_PHONE === '1'
+      ? [{ name: 'phone', use: { viewport: { width: 390, height: 844 } } }]
+      : []),
+  ],
 });

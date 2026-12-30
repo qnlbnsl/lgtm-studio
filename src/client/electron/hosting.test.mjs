@@ -113,6 +113,29 @@ test('website access gates browser requests while health and the installer remai
   assert.equal((await read(url, '/')).status, 502);
 });
 
+test('a recorded page is forwarded without credentials and never gains the origin of the website', async t => {
+  const frame = '/frames/' + 'k'.repeat(52) + '/';
+  let authorized = 0;
+  const { url, server } = await fixture(t, (req, res) => {
+    assert.equal(req.url, frame + 'style.css?v=1');
+    assert.equal(req.headers.cookie, undefined);
+    res.writeHead(200, { 'content-security-policy': "default-src 'none'; sandbox allow-scripts" }).end('page');
+  }, { authorize: (_call, forward) => { authorized++; return forward(); } });
+  const page = await read(url, frame + 'style.css?v=1', { headers: { cookie: 'lgtm_session=owner' } });
+  assert.equal(page.body, 'page');
+  assert.equal(page.headers['content-security-policy'], "default-src 'none'; sandbox allow-scripts");
+  assert.equal(authorized, 0);
+  for (const path of ['/frames/', '/frames/index.html', frame + '../../index.html']) {
+    const refused = await read(url, path);
+    assert.equal(refused.status, 404, path);
+    assert.match(refused.headers['content-security-policy'], /^sandbox /, path);
+  }
+  server.disabled = true;
+  const off = await read(url, frame);
+  assert.equal(off.status, 503);
+  assert.match(off.headers['content-security-policy'], /^sandbox /);
+});
+
 test('the browser proxy retains credentials, origin, status and separate cookies', async t => {
   const cookies = ['lgtm_session=fixture; HttpOnly; SameSite=Strict', 'previous=; Max-Age=0'];
   const { url, checks } = await fixture(t, async (req, res) => {

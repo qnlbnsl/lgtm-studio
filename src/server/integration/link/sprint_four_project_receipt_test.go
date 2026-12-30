@@ -192,6 +192,7 @@ func testPairedProjectInterruption(t *testing.T) {
 
 	f.probe.arm(t)
 	approve(t, f.page, f.id, "Interruption fixture")
+	execute(t, f.db, "UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1", f.id)
 	first := startRunnerExpecting(t, f.opts, 1)
 	leg := receive(t, f.relay.legs, "the original stream with a held startup scan")
 	state := waitForCommand(t, leg, stateAction, 0)

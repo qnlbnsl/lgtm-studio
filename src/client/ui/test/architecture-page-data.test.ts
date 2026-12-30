@@ -127,7 +127,7 @@ describe('reading a graph in parts', () => {
     const reader = graphReader(scope, 'g1');
     expect(graphReader(scope, 'g1')).toBe(reader);
     await Promise.all([reader.graph('repo'), reader.graph('repo')]);
-    await reader.graph('repo');
+    expect((await reader.graph('repo')).info?.id).toBe('g1');
     expect(getGraph).toHaveBeenCalledTimes(1);
     const query = { itemId: 'a:web', page: 0, hiddenKinds: [], hiddenStatuses: [] };
     expect(reader.boardNow(query)).toBeUndefined();
@@ -160,6 +160,12 @@ describe('reading a graph in parts', () => {
     expect(graphReader(scope, 'g1')).not.toBe(before);
     await graphReader(scope, 'g1').board(query);
     expect(getBoard).toHaveBeenCalledTimes(3);
+    // A batch of descriptions raises the watched version, and a caller with an older one shares the newer reader.
+    const described = graphReader(scope, 'g1', 2n);
+    await described.board(query);
+    expect(getBoard).toHaveBeenCalledTimes(4);
+    expect(graphReader(scope, 'g1', 2n)).toBe(described);
+    expect(graphReader(scope, 'g1', 1n)).toBe(described);
   });
 
   it('joins the parts of an export under the name that the server gave', async () => {
@@ -307,6 +313,7 @@ describe('which view the page shows', () => {
     expect(failureText(job({ state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.AGENT, failureSentence: 'The turn ended without a plan.' })))
       .toBe('The Architecture agent did not finish its answer. The turn ended without a plan.');
     expect(failureText(job({ state: ArchitectureJobState.CANCELLED }))).toBe('You cancelled this analysis. Nothing was saved from it.');
+    expect(failureText(job({ state: ArchitectureJobState.CANCELLED, graphId: 'g1' }))).toBe('The analysis was cancelled');
     expect(costText(job({ useAgent: false }))).toBe('No agent, no cost');
     expect(costText(job({ useAgent: true, tokens: 12_400n, priced: false }))).toBe('12K tokens, not priced');
     expect(costText(job({ useAgent: true, tokens: 2_500_000n, priced: true, estimatedUsdMicros: 3_400_000n, stage: ArchitectureJobStage.PLANNING }))).toBe('2.5M tokens, about $3');
@@ -481,15 +488,14 @@ describe('the list of Design pages', () => {
     expect(pages[0]!.hidesRowInFocus).toBe(true);
     offers.mockRestore();
   });
-
-  it('reads a graph without its lists as a graph', () => {
-    expect(create(ArchitectureGraphSchema, { info: { id: 'g1' } }).info?.id).toBe('g1');
-  });
 });
 
 describe('how far the agent got', () => {
   const info = (fields: Parameters<typeof create<typeof ArchitectureGraphInfoSchema>>[1]) => create(ArchitectureGraphInfoSchema, fields);
-  it('reads an older saved graph by its flag, and never calls it incomplete', () => {
+  it('uses the review flag when a graph has no analysis and never calls it incomplete', () => {
+    const blueprint = info({ blueprint: true, agentReviewed: true });
+    expect(analysisOf(blueprint)).toBe(ArchitectureAnalysis.COMPLETE);
+    expect(incompleteView(blueprint)).toBeNull();
     expect(analysisOf(info({ agentReviewed: true }))).toBe(ArchitectureAnalysis.COMPLETE);
     expect(analysisOf(info({ agentReviewed: false }))).toBe(ArchitectureAnalysis.SCAN_ONLY);
     expect(incompleteView(info({ agentReviewed: true }))).toBeNull();
@@ -498,9 +504,9 @@ describe('how far the agent got', () => {
   it('names a folder map and a partial map with the reason of the server', () => {
     const folders = info({ analysis: ArchitectureAnalysis.FOLDERS, incompleteSentence: 'The agent could not start on the chosen runner and account.' });
     expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen runner and account.' });
-    const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 files and routes still have no accepted description.' });
+    const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 important files and routes still have no accepted description.' });
     expect(incompleteView(partial)?.title).toBe('Map available · Descriptions incomplete');
-    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 files and routes.');
+    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 important files and routes.');
     expect(incompleteView(info({ analysis: ArchitectureAnalysis.COMPLETE, agentReviewed: true }))).toBeNull();
   });
 });

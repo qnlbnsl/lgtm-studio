@@ -21,6 +21,8 @@ const StartEndedForModeChange = "mode_change"
 // writes. Each field is optional. A hook runs in the caller's transaction, under the lock of the
 // agent's machine, and its error rolls the write back.
 type RequestHooks struct {
+	// Supervised is true when the sweep brings stalled work back and lists it for the owner.
+	Supervised bool
 	// TurnEnded runs in the write that applies TurnEnded, before a waiting message begins the next
 	// turn. It closes the open requests of the start's turn as "turn ended".
 	TurnEnded func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error
@@ -34,6 +36,8 @@ type RequestHooks struct {
 	// Waiting reports whether the agent has an open request, or one that closed after since. The
 	// stall sweep skips a worker that waits, and a worker whose wait ended within its stall.
 	Waiting func(ctx context.Context, tx *store.Tx, agentID string, since time.Time) (bool, error)
+	// AutomaticRefusal checks who refused the last permission of a cancelled turn.
+	AutomaticRefusal func(context.Context, *store.Tx, string, int64) (bool, error)
 	// WorkerLevel returns the worker level of the permission settings, which a worker gets when its
 	// lead names no level. The lead's effective level caps it.
 	WorkerLevel func(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel, error)

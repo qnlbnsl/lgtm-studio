@@ -2,8 +2,7 @@ package linktest
 
 // Item 4 of the plan go-s5-stack-checks proves replay, backpressure and the
 // filtered output boundary on the real server, the real runner and the
-// scripted agent. The paired scenarios stop with one marked skip until the
-// parts they wait for land. The controls under "Control" run today.
+// scripted agent.
 
 import (
 	"bufio"
@@ -22,7 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
+
 	"slices"
 	"strings"
 	"sync"
@@ -1253,43 +1252,6 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 // so this file assembles the same parts: the real server, the relay, a tap of
 // the server's side of the link, the real runner and the scripted agent.
 
-// sprintFiveOutputRunnerFixture mirrors the fields of runnertest.RunnerFixture that
-// the plan fixes. attachSprintFiveOutputRunner copies it by field name.
-type sprintFiveOutputRunnerFixture struct {
-	HelperExecutable string
-	AdapterPath      string
-	AdapterSHA256    [32]byte
-	ScriptDirectory  string
-	SignInPath       string
-	BufferBytes      int
-	Checkpoint       func(context.Context, string, string, string, uint64) error
-}
-
-// attachSprintFiveOutputRunner sets runnertest.Options.Runner when Runner item 9 has
-// published it, and reports false while the field is absent.
-func attachSprintFiveOutputRunner(t *testing.T, opts *runnertest.Options, fixture sprintFiveOutputRunnerFixture) bool {
-	t.Helper()
-	field := reflect.ValueOf(opts).Elem().FieldByName("Runner")
-	if !field.IsValid() {
-		return false
-	}
-	if field.Kind() != reflect.Pointer || field.Type().Elem().Kind() != reflect.Struct {
-		t.Fatal("runnertest.Options.Runner is not a pointer to the fixture the plan fixes.")
-	}
-	value := reflect.New(field.Type().Elem())
-	source := reflect.ValueOf(fixture)
-	for i := range source.NumField() {
-		name := source.Type().Field(i).Name
-		target := value.Elem().FieldByName(name)
-		if !target.IsValid() || !target.CanSet() || target.Type() != source.Field(i).Type() {
-			t.Fatalf("runnertest.RunnerFixture lacks the field %s with the type the plan fixes.", name)
-		}
-		target.Set(source.Field(i))
-	}
-	field.Set(value)
-	return true
-}
-
 type sprintFiveCheckpoint struct {
 	name, agentID, id string
 	number            uint64
@@ -1384,21 +1346,21 @@ type sprintFiveOutputOptions struct {
 }
 
 type sprintFiveOutputFixture struct {
-	modelsOnce  sync.Once
-	server      *servertest.Server
-	page        lgtmv1connect.RunnerServiceClient
-	projects    lgtmv1connect.ProjectServiceClient
-	agents      lgtmv1connect.AgentServiceClient
-	relay       *relay
-	tap         *sprintFiveOutputTap
-	opts        runnertest.Options
-	db          *pgx.Conn
-	id          string
-	home        string
-	scripts     string
-	marks       string
-	signIn      string
-	runner      bool
+	modelsOnce sync.Once
+	server     *servertest.Server
+	page       lgtmv1connect.RunnerServiceClient
+	projects   lgtmv1connect.ProjectServiceClient
+	agents     lgtmv1connect.AgentServiceClient
+	relay      *relay
+	tap        *sprintFiveOutputTap
+	opts       runnertest.Options
+	db         *pgx.Conn
+	id         string
+	home       string
+	scripts    string
+	marks      string
+	signIn     string
+
 	runnerLog   *sprintFiveOutputCapture
 	serverLog   *sprintFiveOutputCapture
 	acks        *sprintFiveAckGate
@@ -1466,13 +1428,13 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 		t.Fatal("Could not write the description scenario.")
 	}
 
-	if reflect.ValueOf(f.opts).FieldByName("Runner").IsValid() {
+	{
 		agent := buildSprintFiveOutputAgent(t)
 		data, err := os.ReadFile(agent)
 		if err != nil {
 			t.Fatal("Could not read the scripted agent for its digest.")
 		}
-		f.runner = attachSprintFiveOutputRunner(t, &f.opts, sprintFiveOutputRunnerFixture{
+		f.opts.Runner = &runnertest.RunnerFixture{
 			HelperExecutable: buildSprintFiveOutputHelper(t),
 			AdapterPath:      agent,
 			AdapterSHA256:    sha256.Sum256(data),
@@ -1480,7 +1442,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 			SignInPath:       f.signIn,
 			BufferBytes:      options.bufferBytes,
 			Checkpoint:       f.checkpoints.record,
-		})
+		}
 	}
 
 	token := issueToken(t, f.page, f.relay.address)
@@ -1639,14 +1601,8 @@ func (f *sprintFiveOutputFixture) cleanupGroups(t *testing.T) {
 	}
 }
 
-// requireSprintFiveOutputBoundary stops a scenario with one marked skip until
-// the parts it waits for are built.
 func (f *sprintFiveOutputFixture) requireBoundary(t *testing.T) {
 	t.Helper()
-	if !f.runner {
-		// Skip marked by the item 4 test writer.
-		t.Skip("Waits for Runner item 9: runnertest.Options.Runner with the scripted adapter and the output checkpoints, in the joint revision 3 cutover.")
-	}
 	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
@@ -1656,10 +1612,6 @@ func (f *sprintFiveOutputFixture) requireBoundary(t *testing.T) {
 			return
 		}
 		err = watch.Err()
-	}
-	if connect.CodeOf(err) == connect.CodeUnimplemented {
-		// Skip marked by the item 4 test writer.
-		t.Skip("Waits for Agents item 9: the Agent service and the project creation composed into the server, in the joint revision 3 cutover.")
 	}
 	t.Fatal("The Agent service did not answer the protected collection watch.")
 }

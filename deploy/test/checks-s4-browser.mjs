@@ -91,8 +91,8 @@ async function repositories(browser, origin, scratch, website) {
   try {
     const { page, answers } = await openPage(await browser.newContext(), origin, website);
     const info = await connectRemote(page, origin);
-    requireObservation(info.contract === 3 && info.services?.includes(projectService),
-      'The server did not advertise the repository service at web contract revision 3.');
+    requireObservation(info.contract === 4 && info.services?.includes(projectService),
+      'The server did not advertise the repository service at web contract revision 4.');
     status = 26;
     await login(page, process.env.LGTM_WEB_PASSWORD);
     await page.waitForFunction(() => {

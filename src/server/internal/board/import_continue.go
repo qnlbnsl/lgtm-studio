@@ -36,14 +36,19 @@ func pendingImportAction(ctx context.Context, q querier, project string) (text, 
 	if err != nil {
 		return "", "", err
 	}
-	if phase == "queued" && !blocked {
-		return fmt.Sprintf("Deliverable %d is queued. Call start_worker with role team_lead and sprint_id %s. Use the approved goal for this sprint. Keep completed deliverables intact.", number, id), id, nil
+	title, err := importTitle(ctx, q, project, number)
+	if err != nil {
+		return "", "", err
 	}
-	return fmt.Sprintf("Deliverable %d is in %s (sprint_id %s). Wait for this deliverable before delivery.", number, phase, id), "", nil
+	if phase == "queued" && !blocked {
+		return fmt.Sprintf("Deliverable %d. %s is queued. Call start_worker with role team_lead and sprint_id %s. Use the approved goal for this sprint. Keep completed deliverables intact.", number, title, id), id, nil
+	}
+	return fmt.Sprintf("Deliverable %d. %s is in %s (sprint_id %s). Wait for this deliverable before delivery.", number, title, phase, id), "", nil
 }
 
 // ContinueImport runs after a successful lead turn. A cancelled, paused or
-// failed turn is never a signal to restart work. One reminder per unfinished
+// failed turn is never a signal to restart work. An open question of the project
+// stops it. One reminder per unfinished
 // step prevents a lead that cannot act from billing an endless loop of turns.
 func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) error {
 	var projectID string
@@ -60,6 +65,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	}
 	if err != nil {
 		return err
+	}
+	// The list will send its own completion notice. Do not start another
+	// final pass between its submission and its first check.
+	if b.UIListPending != nil {
+		if waiting, e := b.UIListPending(ctx, tx, []string{lead}); e != nil || waiting {
+			return e
+		}
 	}
 	p, found, err := readProject(ctx, tx, projectID)
 	if err != nil || !found {
@@ -86,6 +98,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  AND NOT EXISTS(SELECT 1 FROM import_reviews r WHERE r.sprint_id=s.id)
  AND NOT EXISTS(SELECT 1 FROM import_browser_waits bw WHERE bw.sprint_id=s.id AND bw.waiting>0 AND bw.submission=(SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id=s.id AND o.phase_id='collect'))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
+ AND NOT EXISTS(SELECT 1 FROM work_waits ww WHERE ww.sprint_id=s.id AND ww.task_id='' AND `+OpenWait+`)
  AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
  AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
  AND (v.text LIKE $2 OR v.text LIKE $3))
@@ -119,6 +132,14 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 			return err
 		}
 		if base != "" {
+			merged, missing, err := mergedImportBase(ctx, tx, p.ID)
+			if err != nil || missing != "" {
+				return err
+			}
+			if merged != "" {
+				next = "In the import worktree, " + integrateMerge(merged) + " Then call move_project to delivery. Do not ask the owner for Git work."
+				break
+			}
 			next = "Reconcile the guide with the refreshed map at " + base + ", then call move_project to delivery. Do not ask the owner for Git work."
 			break
 		}
@@ -149,6 +170,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		next = "Start a replacement team for sprint_id " + id + ". Resolve any blocker and have it submit its evidence with move_sprint to verify."
 	default:
 		return nil
+	}
+	if id != "" {
+		title, err := importTitle(ctx, tx, p.ID, number)
+		if err != nil {
+			return err
+		}
+		next = fmt.Sprintf("Deliverable %d. %s. %s", number, title, next)
 	}
 	message := fmt.Sprintf("Continue the approved import. %s Reuse prior decisions and permissions. Ask only if genuinely blocked. [Import step %d.%d]", next, number, revision)
 	var sent bool
@@ -204,6 +232,27 @@ func pendingWorkflowDelivery(ctx context.Context, q querier, p postRow) (bool, e
 		}
 		return key == importStepKey(fields[1], phase, revision), err
 	}
+	if strings.HasPrefix(key, "supervisor/task/") || strings.HasPrefix(key, "unfiled/") {
+		// A queued repair belongs only to the original, still open claim.
+		var event int
+		var sprint string
+		err := q.QueryRow(ctx, `SELECT s.id,coalesce((SELECT max(e.number) FROM task_events e
+ WHERE e.task_id=t.id AND e.kind IN (3,4,8)),0)
+ FROM tasks t JOIN sprints s ON s.id=t.sprint_id JOIN agents a ON a.id=t.holder_agent_id
+ WHERE t.id=$1 AND t.state='claimed' AND a.id=$2 AND s.phase_id NOT IN ('paused','done','queued')
+ AND a.owner_stopped_start IS DISTINCT FROM a.start_id AND a.cancel_requested_turn IS DISTINCT FROM a.last_turn`, deref(p.TaskID), deref(p.Author)).Scan(&sprint, &event)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if held, err := ReviewOnHold(ctx, q, sprint); held || err != nil {
+			return false, err
+		}
+		id := fmt.Sprintf("%s/%d", deref(p.TaskID), event)
+		return key == "unfiled/"+id || key == "supervisor/task/"+id+"/"+p.ToAgents[0], nil
+	}
 	if strings.HasPrefix(key, "task/") {
 		return pendingTaskDelivery(ctx, q, p)
 	}
@@ -217,7 +266,7 @@ func repairTeam(ctx context.Context, q querier, p project, sprint string) (strin
 		return "", err
 	}
 	var active bool
-	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state NOT IN ('stopped','failed'))", team).Scan(&active); err != nil || !active {
+	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND (state NOT IN ('stopped','failed') OR resume_mark IS NOT NULL))", team).Scan(&active); err != nil || !active {
 		return "", err
 	}
 	return team, nil

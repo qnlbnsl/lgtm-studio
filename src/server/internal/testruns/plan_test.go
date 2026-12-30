@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -405,11 +404,7 @@ func TestLearnedMemoryAcrossRunners(t *testing.T) {
 	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkLearnedMemory(t, newFixtureFromStore(t, db))
+		checkLearnedMemory(t, newSQLiteFixture(t))
 	})
 	t.Run("Postgres", func(t *testing.T) {
 		t.Parallel()
@@ -468,11 +463,7 @@ func TestContinuousMemoryPressure(t *testing.T) {
 	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkMemoryWait(t, newFixtureFromStore(t, db))
+		checkMemoryWait(t, newSQLiteFixture(t))
 	})
 	t.Run("Postgres", func(t *testing.T) {
 		t.Parallel()

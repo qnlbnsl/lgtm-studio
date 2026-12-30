@@ -39,13 +39,14 @@ func TestFinishedTasksRemainSilentAndExplorerHandsOffOnce(t *testing.T) {
 		})
 	}
 	exec("The stand-in tables could not be made", `
-CREATE TABLE import_discovery(worker_id text,state text,project_id text);
+CREATE TABLE import_discovery(worker_id text,state text,project_id text,detail text NOT NULL DEFAULT '');
 CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text NOT NULL, resolved_path text NOT NULL);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL,
-    start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint, checkout_folder_id text);
+    start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint, checkout_folder_id text, resume_mark text, sign_in_renewal text, finished_start text);
+CREATE TABLE project_pauses(project_id text,team_id text,paused_at timestamptz,by_agent_id text);
 CREATE TABLE thread_items (agent_id text NOT NULL, number bigint NOT NULL, turn bigint NOT NULL, kind text NOT NULL,
     began_at timestamptz NOT NULL, text text NOT NULL DEFAULT '', PRIMARY KEY (agent_id, number));
 INSERT INTO repository_folders VALUES ('f1', 'm1', '/work/sample');
@@ -127,7 +128,7 @@ UPDATE agents SET last_answer_turn = 1 WHERE id = 'builder-1'`)
 			WorkerID: "builder-1", LeadID: "lead-1", Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
 	})
 
-	// The explorer has no tools. It must hand off the saved report exactly
+	// The explorer ended with a text answer. Studio must hand off the saved report exactly
 	// once, including when a second observer replays the completion.
 	exec("The discovery could not be started", `
 INSERT INTO agents (id,project_id,machine_id,name,role,started_by_agent_id,harness,state,last_answer_turn)

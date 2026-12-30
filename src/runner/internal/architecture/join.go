@@ -124,6 +124,7 @@ func (j *joiner) join(ctx context.Context) *linkv1.ArchitectureScan {
 	joinLock.Lock()
 	defer joinLock.Unlock()
 
+	resolveContracts(j.files)
 	j.prepare()
 	found := j.runResolvers()
 	j.resolveImports()

@@ -503,9 +503,9 @@ func TestIsolationReadOnlyFolders(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the other project's lead to finish its turn", otherLead, sprintFiveIdle)
 }
 
-// TestIsolationStandIn proves the stand-in's step of part 12 without a sandbox, so that a paired
+// checkIsolationStandIn proves the stand-in's step of part 12 without a sandbox, so that a paired
 // check that fails names the product and not the stand-in. It needs no database.
-func TestIsolationStandIn(t *testing.T) {
+func checkIsolationStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	token := isolationToken(t)

@@ -386,6 +386,13 @@ export declare type TestSource = Message<"lgtm.link.v1.TestSource"> & {
    * @generated from field: repeated uint32 deleted_path_indices = 8;
    */
   deletedPathIndices: number[];
+
+  /**
+   * Merge base of the tested commit and the delivery branch.
+   *
+   * @generated from field: string base_commit = 9;
+   */
+  baseCommit: string;
 };
 
 /**
@@ -648,7 +655,8 @@ export declare type TestBudgetException = Message<"lgtm.link.v1.TestBudgetExcept
 export declare const TestBudgetExceptionSchema: GenMessage<TestBudgetException>;
 
 /**
- * StopTestJob stops a job.
+ * StopTestJob stops a job. The runner answers when it took the stop. TestPartEnded follows when no process of
+ * the job runs any more, also for a job that the runner does not have.
  *
  * @generated from message lgtm.link.v1.StopTestJob
  */
@@ -709,6 +717,20 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * Pack this exact commit instead of the branch head for a comparison run.
+   *
+   * @generated from field: string commit = 6;
+   */
+  commit: string;
+
+  /**
+   * For a project run, report the common ancestor with this target branch.
+   *
+   * @generated from field: string merge_target = 7;
+   */
+  mergeTarget: string;
 };
 
 /**

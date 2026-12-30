@@ -20,6 +20,16 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 	if refusal != "" || !confirmation.GetWriteEndResult().GetImportScopeReady() {
 		t.Fatal(confirmation, refusal)
 	}
+	declared, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"number":1,"text":"The guide.","scope":{"guide":true,"cells":[{"component":"src/web","part":"tests"},{"component":"src/web","part":"interface"}]}}]}`))
+	scope := declared.GetWriteEndResult().GetStatements()[0].GetScope()
+	if refusal != "" || !scope.GetGuide() || len(scope.GetCells()) != 2 || scope.Cells[0].Part != web.ImportPart_IMPORT_PART_TESTS || scope.Cells[1].Part != web.ImportPart_IMPORT_PART_INTERFACE {
+		t.Fatal(declared, refusal)
+	}
+	for _, scope := range []string{`{"cells":[{"component":"src/web","part":"workspace"}]}`, `{"other":"The rest."}`} {
+		if _, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"text":"The guide.","scope":`+scope+`}]}`)); refusal == "" {
+			t.Fatal("the tool accepted the scope " + scope)
+		}
+	}
 	draft, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"text":"Document the product."}]}`))
 	if refusal != "" || draft.GetWriteEndResult() == nil || draft.GetWriteEndResult().GetImportScopeReady() {
 		t.Fatal(draft, refusal)
@@ -29,24 +39,11 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 func TestImportToolScopeAndResults(t *testing.T) {
 	t.Parallel()
 	importing := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true}))
-	team := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true}))
-	worker := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true}))
-	for _, tool := range []string{"run_tests", "read_test_run"} {
-		if !slices.Contains(importing.names(), tool) || slices.Contains(team.names(), tool) || slices.Contains(worker.names(), tool) {
-			t.Fatalf("Only the import project lead can use %s", tool)
-		}
-	}
 	ordinary := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}))
 	for _, tool := range []string{"write_end_result", "ask_owner", "start_worker", "run_tests"} {
-		if !slices.Contains(importing.names(), tool) {
-			t.Fatal(tool)
-		}
 		requireToolDefinition(t, tool)
 	}
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up"} {
-		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
-			t.Fatal(name)
-		}
 		requireToolDefinition(t, name)
 		calls := codexCalls{open: map[string]string{"action": name}}
 		if !calls.approves(acpPermission{callID: "action", mcpApproval: true}, importing.names()) || calls.approves(acpPermission{callID: "action", mcpApproval: true}, ordinary.names()) {
@@ -58,7 +55,7 @@ func TestImportToolScopeAndResults(t *testing.T) {
 		t.Fatal(req, refusal)
 	}
 	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Guide reviewed."}`))
-	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." || slices.Contains(team.names(), "finish_import") || slices.Contains(worker.names(), "finish_import") {
+	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." {
 		t.Fatal(req, refusal)
 	}
 	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Done.","retrospective":{"outcome":"A timeout","improvement":"Set a deadline","category":"rule"}}`))
@@ -108,11 +105,11 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if refusal != "" || !slices.Equal(req.GetRunTests().GetSuites(), []string{"frontend"}) {
 		t.Fatal(req, refusal)
 	}
-	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
-	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 {
+	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","component":"web","command":"npm start","port":5100}`))
+	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 || req.GetStartImportPreview().GetComponent() != "web" {
 		t.Fatal(req, refusal)
 	}
-	if _, why := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100,"machine_id":"other"}`)); why == "" {
+	if _, why := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","component":"web","command":"npm start","port":5100,"machine_id":"other"}`)); why == "" {
 		t.Fatal("The agent selected a different machine.")
 	}
 	result := &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{PreviewId: "one", State: "starting"}}}

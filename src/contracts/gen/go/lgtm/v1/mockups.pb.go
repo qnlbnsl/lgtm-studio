@@ -392,13 +392,15 @@ func (x *OpenDesignFlowFrameResponse) GetFrame() *MockupFrame {
 type MockupFrame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The address of the page. The server gives each open frame a display port of its own, from the
-	// range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default. The address is
-	// <scheme>://<display host>:<port>/lgtm-frame/<key>/ for a mockup or a flow, because its sandbox
-	// sends no cookie with the page's assets, and <scheme>://<display host>:<port>/?lgtm_frame=<key>
-	// for the design editor. The display host is the host of the public address, or 127.0.0.1
-	// without one. A page of an agent must be shown in a frame with
-	// `sandbox="allow-scripts allow-popups"`.
+	// The address of the page. For a mockup or a flow it is the path /frames/<key>/<file>, and the
+	// website puts the address of its own calls in front of it. The pages of one folder at one commit
+	// have the same key within a session, so the browser fetches the files they share once. A page
+	// posts the message "lgtm-frame-painted" to its parent when it has drawn something. Every answer below that path carries a
+	// sandbox without an origin, and the page must be shown in a frame with
+	// `sandbox="allow-scripts allow-popups"`. The design editor needs an origin of its own, so its
+	// address is <scheme>://<display host>:<port>/?lgtm_frame=<key> on a display port from the range
+	// that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default. The display host is the host of the
+	// public address, or 127.0.0.1 without one.
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// When the address stops working. A page that is already open keeps working.
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
@@ -2195,7 +2197,9 @@ type DesignFile struct {
 	// Families with an unavailable or substituted face in the editor image.
 	MissingFontFamilies []string `protobuf:"bytes,9,rep,name=missing_font_families,json=missingFontFamilies,proto3" json:"missing_font_families,omitempty"`
 	// Supporting files and directories at the recorded commit.
-	SourcePaths   []string `protobuf:"bytes,10,rep,name=source_paths,json=sourcePaths,proto3" json:"source_paths,omitempty"`
+	SourcePaths []string `protobuf:"bytes,10,rep,name=source_paths,json=sourcePaths,proto3" json:"source_paths,omitempty"`
+	// A supporting source changed or disappeared while the drawing itself stayed intact.
+	Outdated      bool `protobuf:"varint,11,opt,name=outdated,proto3" json:"outdated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2298,6 +2302,13 @@ func (x *DesignFile) GetSourcePaths() []string {
 		return x.SourcePaths
 	}
 	return nil
+}
+
+func (x *DesignFile) GetOutdated() bool {
+	if x != nil {
+		return x.Outdated
+	}
+	return false
 }
 
 // DesignFlow is one state of a screen in the design file.
@@ -2871,7 +2882,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\x0eDesignFileList\x12)\n" +
-	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xae\x03\n" +
+	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xca\x03\n" +
 	"\n" +
 	"DesignFile\x12\x16\n" +
 	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x12\n" +
@@ -2887,7 +2898,8 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\vuncommitted\x18\b \x01(\bR\vuncommitted\x122\n" +
 	"\x15missing_font_families\x18\t \x03(\tR\x13missingFontFamilies\x12!\n" +
 	"\fsource_paths\x18\n" +
-	" \x03(\tR\vsourcePathsB\x0e\n" +
+	" \x03(\tR\vsourcePaths\x12\x1a\n" +
+	"\boutdated\x18\v \x01(\bR\boutdatedB\x0e\n" +
 	"\f_modified_at\"N\n" +
 	"\n" +
 	"DesignFlow\x12\x16\n" +

@@ -1,6 +1,7 @@
 type BuildDesign = () => Uint8Array | Promise<Uint8Array>
 
 interface DesignFile {
+  readonly notice?: string
   save(revision: number, build: BuildDesign): Promise<boolean>
 }
 
@@ -21,6 +22,9 @@ export function frameDesignFile(url: URL, response: Response, origin: string): D
       !url.searchParams.get('lgtm_frame') || response.headers.get('Lgtm-Design-File') !== '1') {
     return null
   }
+  const notice = response.headers.get('Lgtm-Design-Read-Only') === '1'
+    ? 'This revision is read-only. Use Save As to keep your edits in a copy.'
+    : undefined
   const href = url.href
   const pencilImport = /\.pen$/i.test(url.pathname)
   let etag = response.headers.get('ETag') ?? ''
@@ -52,7 +56,9 @@ export function frameDesignFile(url: URL, response: Response, origin: string): D
   }
 
   return {
+    notice,
     async save(revision, build) {
+      if (notice) throw new Error(notice)
       if (saving) return false
       if (pencilImport) throw new Error('This version of OpenPencil cannot save .pen files.')
       if (!etagPattern.test(etag)) throw new Error('The design file has no version to save against.')

@@ -1,3 +1,5 @@
+import { statementDeliverable, teamHold } from '../project-run';
+import { DeliverableTag } from './import-center/plan';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -6,7 +8,7 @@ import { RunMode } from '@lgtm/api/harness_settings';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
 import { Icon, cx, dayLabel, href, useNow } from '../lib';
 import {
-  agentOf, teamName, machineOf, pendingProposals, importRetries, proposalRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
+  agentOf, projectOf, teamOf, teamName, machineOf, pendingProposals, sprintDeliverable, importRetries, proposalRoute, resultRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
@@ -74,6 +76,8 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
   [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
+  [AgentFailureReason.ACCOUNT_UNREADABLE]: tx('usage.live.account_changed'),
+  [AgentFailureReason.ACCOUNT_CHECK_DIED]: tx('mission.lead_failure.account_check_died'),
   [AgentFailureReason.ISOLATION_UNAVAILABLE]: tx('mission.lead_failure.isolation_unavailable'),
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
   [AgentFailureReason.MODEL_UNAVAILABLE]: tx('mission.lead_failure.model_unavailable'),
@@ -311,15 +315,20 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const statements = importProject && proposal !== undefined ? projectStage(importProject.id)?.endResult?.statements : undefined;
   const pending = statements?.find(x => x.number === proposal && x.pending);
   const summary = pending && statements ? proposalSummary(pending, amendmentOf(pending, statements)) : undefined;
+  const tag = pending && statementDeliverable(agent.project, pending.number);
+  const { paused } = agent;
+  const heldProject = agent.role === 'team-lead' ? projectOf(s, agent.project) : undefined;
+  const heldTeam = heldProject && teamOf(s, agent.team);
+  const hold = heldTeam && teamHold(s, heldProject, heldTeam);
   const awaitingDecision = (retry || proposal !== undefined) && !wait && !working && !starting && !actions.sending && !stopping && !disconnected && record?.state === AgentState.IDLE;
-  const word = awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
+  const word = paused ? tx('pause.word') : hold && !working ? [tx('team_run.on_hold'), hold.until && tx('team_run.until', { work: hold.until })].filter(Boolean).join(' ') : awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
     : stopping ? progress
     : starting ? tx('mission.state_word.starting')
     : actions.sending ? tx('messages.roster.sending')
     : request && request.kind === 'question' ? tx('chats.waiting')
     : progress ?? stateWord(record, agent);
   const unconfirmed = tool !== undefined && record?.state === AgentState.IDLE;
-  const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
+  const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? paused ? agent : shown : a) };
   const retained = retainedAgent(scope, agent.id)?.agent;
   useSignIns(retained?.signInId ? scope : null);
   const interactive = retained?.runMode === RunMode.INTERACTIVE;
@@ -401,14 +410,15 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label={tx('chat.real_agent_thread.import_review_paused')} aria-live="polite">
-        <div class="row"><strong class="grow">{tx('chat.real_agent_thread.review_paused_name', { name: retry.name })}</strong>
-          <a class="btn sm" href={href(`/p/${importProject.id}/end-result`)}>{tx('chat.real_agent_thread.details')}</a></div>
+        <div class="row"><DeliverableTag d={sprintDeliverable(s, retry)} /><strong class="grow">{tx('chat.real_agent_thread.review_paused')}</strong>
+          <a class="btn sm" href={href(resultRoute(importProject.id))}>{tx('chat.real_agent_thread.details')}</a></div>
         {tx('chat.real_agent_thread.allow_one_more_fix_and_review')}
       </section>}
     {!readOnly && !hideComposer && summary && pending && importProject &&
-      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: pending.number })} aria-live="polite">
+      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: tag?.number ?? pending.number })} aria-live="polite">
         <div class="row">
-          <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>
+          {tag ? <><DeliverableTag d={tag} /><strong class="grow">{tx('chats.waiting')}</strong></>
+            : <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>}
           {proposals.length > 1 && <button type="button" class="btn sm" onClick={() => selectProposal(proposals[(index + 1) % proposals.length])}>
             {tx('chat.real_agent_thread.next_index_proposals', { index: index + 1, proposals: proposals.length })}
           </button>}

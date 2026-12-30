@@ -28,9 +28,13 @@ func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 	return newDatabase(t, schema, func(context.Context, *pgx.Conn, *pgxpool.Config) (string, error) { return "template0", nil })
 }
 
-// Template is a database that a test process prepares once. Each test gets a copy, so the tests that run
-// side by side do not each repeat the preparation. The disposable server keeps the template until it ends.
+// Template is a database that is prepared once. Each test gets a copy, so the tests that run side by side do
+// not each repeat the preparation. The disposable server keeps the template until it ends. Without a Key, each
+// test process makes its own.
 type Template struct {
+	// Key names the contents. All processes at one disposable server share the template of a key. The pool runs
+	// each test in a process of its own, so templates of their own would fill the server's memory disk.
+	Key func() (string, error)
 	// Prepare makes the contents. It closes its connections before it returns.
 	Prepare func(context.Context, *pgxpool.Config) error
 
@@ -41,7 +45,13 @@ type Template struct {
 // NewDatabase is the package's NewDatabase with the template's contents, in the public schema.
 func (p *Template) NewDatabase(t testing.TB) *pgxpool.Config {
 	t.Helper()
-	return newDatabase(t, "public", p.prepared)
+	return p.NewDatabaseIn(t, "public")
+}
+
+// NewDatabaseIn is NewDatabase with the template's contents in the named schema.
+func (p *Template) NewDatabaseIn(t testing.TB, schema string) *pgxpool.Config {
+	t.Helper()
+	return newDatabase(t, schema, p.prepared)
 }
 
 // prepared returns the template's name, and makes it for the first test.
@@ -51,8 +61,35 @@ func (p *Template) prepared(ctx context.Context, conn *pgx.Conn, config *pgxpool
 	if p.name != "" {
 		return p.name, nil
 	}
-	name := "lgtm_template_" + strings.ToLower(rand.Text())
+	key := strings.ToLower(rand.Text())
+	if p.Key != nil {
+		var err error
+		if key, err = p.Key(); err != nil {
+			return "", err
+		}
+	}
+	name := "lgtm_template_" + key
 	quoted := pgx.Identifier{name}.Sanitize()
+	if p.Key != nil {
+		if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1, hashtext($2))", templateLock, name); err != nil {
+			return "", err
+		}
+		// The end of the session frees the lock too, when the context is over.
+		defer func() { _, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock($1, hashtext($2))", templateLock, name) }()
+		// A finished template takes no connections. One that does was left by a process that ended too early.
+		var unfinished bool
+		err := conn.QueryRow(ctx, "SELECT datallowconn FROM pg_database WHERE datname = $1", name).Scan(&unfinished)
+		if err == nil && !unfinished {
+			p.name = name
+			return name, nil
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoted+" WITH (FORCE)"); err != nil {
+			return "", err
+		}
+	}
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quoted+" TEMPLATE template0"); err != nil {
 		return "", err
 	}
@@ -129,12 +166,13 @@ func newDatabase(t testing.TB, schema string, template func(context.Context, *pg
 		t.Fatal("The PostgreSQL fixture database is unavailable.")
 	}
 	defer closeConnection(setup)
-	createSchema := "CREATE SCHEMA "
-	if schema == "public" {
-		// The template database already contains the public schema.
-		createSchema += "IF NOT EXISTS "
+	// Every template database contains the public schema, and a prepared one has its contents there. The schema of
+	// the fixture takes them along under its own name, and leaves an empty public schema as a new database has it.
+	createSchema := "CREATE SCHEMA IF NOT EXISTS public"
+	if schema != "public" {
+		createSchema = "ALTER SCHEMA public RENAME TO " + quotedSchema + "; CREATE SCHEMA public"
 	}
-	if _, err := setup.Exec(ctx, createSchema+quotedSchema); err != nil {
+	if _, err := setup.Exec(ctx, createSchema); err != nil {
 		t.Fatal("The PostgreSQL fixture schema could not be created.")
 	}
 	return app
@@ -150,7 +188,9 @@ func SkipWithoutDatabase(t testing.TB) {
 }
 
 const (
-	poolSize = 8
+	// templateLock is the first key of the locks that let one process prepare a shared template.
+	templateLock = 1646
+	poolSize     = 8
 	// Budget the pool, the page reader, the maintenance session and two
 	// observers. Bound live copies of template0 on the 8 GiB memory disk too.
 	connectionsPerDatabase = poolSize + 4

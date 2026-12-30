@@ -74,15 +74,16 @@ func Estimate(inv *web.RepositoryInventory) []*web.ImportPartEstimate {
 		entry(web.ImportPart_IMPORT_PART_GUIDE, "", 0, guideMinutesLow, guideMinutesHigh),
 		entry(web.ImportPart_IMPORT_PART_WORKSPACE, "", 0, workspaceMinutesLow, workspaceMinutesHigh),
 	}
-	// A component whose files were not all read has no estimate for tests or screens, which differs from a measured zero.
+	// A component whose test files were not all read has no estimate for tests, which differs from a measured zero.
+	// The same holds for its screens, and neither part depends on the other.
 	for _, c := range inv.GetComponents() {
-		if n := c.GetTests(); n > 0 && !c.GetCountsPartial() {
+		if n := c.GetTests(); n > 0 && !c.GetTestsPartial() {
 			out = append(out, entry(web.ImportPart_IMPORT_PART_TESTS, c.GetName(), n,
 				max(1, ceil(testMinutesPer100Low*float64(n)/100)), max(1, ceil(testMinutesPer100High*float64(n)/100))))
 		}
 	}
 	for _, c := range inv.GetComponents() {
-		if n := c.GetScreens(); n > 0 && !c.GetCountsPartial() {
+		if n := c.GetScreens(); n > 0 && !c.GetScreensPartial() {
 			out = append(out, entry(web.ImportPart_IMPORT_PART_INTERFACE, c.GetName(), n, n*screenMinutesLow, n*screenMinutesHigh))
 		}
 	}

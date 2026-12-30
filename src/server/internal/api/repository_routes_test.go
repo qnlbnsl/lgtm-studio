@@ -15,10 +15,8 @@ import (
 
 // Stage 1, part 5: the calls of the repositories in full reach the Projects service. An unrouted
 // call would be answered by the router's own placeholder instead of the service.
-func TestRepositoryRoutes(t *testing.T) {
-	t.Parallel()
-	fixture := newSessionDatabase(t)
-	token := issueTestSession(t, fixture.sessions)
+func checkRepositoryRoutes(t *testing.T, fixture sessionDatabase, token string) {
+	t.Helper()
 	server := startHTTP2(t, projectRouter(t, fixture, &projectRouterProbe{}))
 	client := webrpc.NewProjectServiceClient(server.Client(), server.URL)
 	calls := map[string]func(context.Context) error{
@@ -48,6 +46,18 @@ func TestRepositoryRoutes(t *testing.T) {
 		},
 		"DeclineMerge": func(ctx context.Context) error {
 			_, err := client.DeclineMerge(ctx, withSession(connect.NewRequest(&webv1.DeclineMergeRequest{}), token))
+			return err
+		},
+		"PauseProject": func(ctx context.Context) error {
+			_, err := client.PauseProject(ctx, withSession(connect.NewRequest(&webv1.PauseProjectRequest{}), token))
+			return err
+		},
+		"ResumeProject": func(ctx context.Context) error {
+			_, err := client.ResumeProject(ctx, withSession(connect.NewRequest(&webv1.ResumeProjectRequest{}), token))
+			return err
+		},
+		"ActOnStalledWork": func(ctx context.Context) error {
+			_, err := client.ActOnStalledWork(ctx, withSession(connect.NewRequest(&webv1.ActOnStalledWorkRequest{}), token))
 			return err
 		},
 		"ReadBaseBranch": func(ctx context.Context) error {

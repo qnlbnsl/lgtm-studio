@@ -94,6 +94,7 @@ export function importWorkspace(): StudioServer {
       folderId: `${repositoryId}-${runnerId}`, leadAgentId: id + '-lead', branch: 'import/' + names[id], mergeTarget: 'master',
       kind: ProjectKind.IMPORT, importRequestId: 'request-' + id, archived: false, settings: {},
       importDiscovery: scouts[id].map(([part, state, detail, workerId]) => ({ part, state, detail, workerId, jobId: part === 'architecture' ? 'job-' + id : '' })),
+      importDiscoverySettled: id !== 'importbilling',
       importChoices: id === 'importlgtm' ? [{ kind: 'products', answered: true, productLabels: lgtmProducts.map((p) => p.label) }] : [],
     });
     const agent = (agentId: string, role: AgentRole, name: string, state = AgentState.IDLE) => server.save(AgentService.method.watchAgents, {
@@ -139,6 +140,11 @@ export function importWorkspace(): StudioServer {
     server.save(WorkService.method.watchProjectStages, { id: projectId, phaseId: 'import' } as { id: string });
     return { extras };
   });
+  // The specs give these calls their effect.
+  server.answer(ArchitectureService.method.decideImportDiscovery, () => ({}));
+  server.answer(RequestService.method.reopenImportChoice, () => ({}));
+  server.answer(RequestService.method.answerRequest, () => ({}));
   server.answer(WorkService.method.getImportProgress, () => ({}));
+  server.answer(WorkService.method.endImport, () => ({}));
   return server;
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
@@ -62,7 +63,7 @@ const (
 var (
 	errBrowserLost           = errors.New("The browser action was not confirmed. Check the tab before trying again.")
 	errToolsUnreachable      = errors.New("The LGTM Studio runner could not be reached, so the call did not run.")
-	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
+	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call. Check the current state before repeating an action.")
 	errToolsRefused          = errors.New("Studio could not confirm the tool result. Check the current state before repeating an action.")
 	errToolScope             = errors.New("This tool is not available to this agent. Check the session's tool list and send any missing capability to the lead.")
 	ErrToolFilterBlocked     = errors.New("The runner blocked the request before sending it. Check for sensitive text or an unsupported field. Do not retry the same arguments.")
@@ -342,12 +343,27 @@ func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 	return l.toolScope, nil
 }
 
+// reportTurnLocked returns the turn in which a call of submit_discovery_report first reached the runner.
+// Runner.mu is held.
+func (l *lead) reportTurnLocked(call string) uint64 {
+	turn, seen := l.reportTurns[call]
+	if !seen {
+		if l.reportTurns == nil {
+			l.reportTurns = make(map[string]uint64)
+		}
+		turn = l.turn.number
+		l.reportTurns[call] = turn
+	}
+	return turn
+}
+
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
 // run come from the secret, never from the call.
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
 	var agent, start, run, folder, closing string
+	var turn uint64
 	var checkout *folders.Reserved
 	var scope toolScope
 	if l != nil {
@@ -355,6 +371,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		agent, start, run = l.agent, l.id, l.run
 		if l.turn != nil {
 			closing = l.turn.closing
+			if call.GetSubmitDiscoveryReport() != nil {
+				turn = l.reportTurnLocked(call.GetCallId())
+			}
 		}
 		if l.checkout != nil {
 			folder = l.checkout.Path
@@ -370,7 +389,14 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	if call.GetArchitecture() == nil && scope.toolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
-		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
+		if field == nil {
+			return nil, errToolScope
+		}
+		name := string(field.Name())
+		if tool := agentactions.UIListTool(call.GetOpenpencil()); tool != "" {
+			name = tool
+		}
+		if !slices.Contains(scope.names(), name) {
 			return nil, errToolScope
 		}
 	}
@@ -393,6 +419,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_SubmitDiscoveryReport:
+		request.Tool, request.Turn = tool, turn
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_BrowserTab:
@@ -414,7 +442,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
 		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
-		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_WaitForWork, *linkv1.CallToolRequest_PauseTeam:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_StartProject:
@@ -435,7 +464,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// The runner names the tree of the finish's commit, for the gate of rule 57 of the testing
 		// runner. A commit that the checkout does not hold has no tree, and the server decides.
 		finish := proto.CloneOf(tool.FinishTask)
-		if err := observeFinish(ctx, folder, finish); err != nil {
+		if err := observeFinish(ctx, folder, scope, finish); err != nil {
 			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 		}
 		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
@@ -452,14 +481,14 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		tests.Source = nil
 		tests.SourcePreparationFailure = ""
 		if _, linked := r.opts.Tools.(testsource.Sender); linked {
-			if err := r.prepareTestSource(ctx, folder, agent, start, scope.importLead, tests); err != nil {
+			if err := r.prepareTestSource(ctx, folder, agent, start, scope, tests); err != nil {
 				return nil, err
 			}
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
 	case *linkv1.CallToolRequest_FinishImport, *linkv1.CallToolRequest_ReadImportExtras, *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
+	case *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
 		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
@@ -512,7 +541,8 @@ var errFinishCheckout = errors.New("The runner could not read your checkout. Fin
 
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
-func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
+func observeFinish(ctx context.Context, folder string, scope toolScope, finish *linkv1.FinishTaskRequest) error {
+	finish.BaseCommit = testsource.MergeBase(ctx, folder, finish.GetCommit(), scope.testBaseBranch, testsource.Options{Git: findWorktreeGit()})
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
@@ -520,7 +550,7 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 		return nil
 	}
 	if git := findWorktreeGit(); git != "" {
-		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git})
+		files, err := testsource.UnreportedChanges(ctx, folder, scope.worktreeStartPoint, testsource.Options{Git: git, BaseBranch: scope.testBaseBranch})
 		if err != nil {
 			return errFinishCheckout
 		}
@@ -599,9 +629,9 @@ const testSourceFolder = "test-sources"
 
 // A failed snapshot never grants execution. Relay only a fixed reason for a
 // pinned import request so the server can record the attempt before returning.
-func (r *Runner) prepareTestSource(ctx context.Context, folder, agent, start string, importing bool, tests *linkv1.RunTestsRequest) error {
-	source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
-	return attachTestSource(ctx, tests, importing, source, err)
+func (r *Runner) prepareTestSource(ctx context.Context, folder, agent, start string, scope toolScope, tests *linkv1.RunTestsRequest) error {
+	source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit(), scope.testBaseBranch)
+	return attachTestSource(ctx, tests, scope.importLead, source, err)
 }
 
 func attachTestSource(ctx context.Context, tests *linkv1.RunTestsRequest, importing bool, source *linkv1.TestSource, err error) error {
@@ -623,7 +653,7 @@ func attachTestSource(ctx context.Context, tests *linkv1.RunTestsRequest, import
 // packTestSource snapshots the agent's checkout, or the named commit of it, makes sure that the
 // server holds the source, and returns the source of the call. An error is the sentence that the
 // agent reads, and no run is made.
-func (r *Runner) packTestSource(ctx context.Context, folder, agent, start, commit string) (*linkv1.TestSource, error) {
+func (r *Runner) packTestSource(ctx context.Context, folder, agent, start, commit, target string) (*linkv1.TestSource, error) {
 	sender, ok := r.opts.Tools.(testsource.Sender)
 	if !ok {
 		return nil, errToolsNoLink
@@ -635,7 +665,7 @@ func (r *Runner) packTestSource(ctx context.Context, folder, agent, start, commi
 	if err := os.MkdirAll(scratch, 0o700); err != nil {
 		return nil, testsource.ErrUnreadable
 	}
-	source, err := testsource.Snapshot(ctx, folder, commit, testsource.Options{TempDir: scratch})
+	source, err := testsource.Snapshot(ctx, folder, commit, testsource.Options{TempDir: scratch, BaseBranch: target})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, errToolsNoAnswer

@@ -3,7 +3,6 @@ package testruns
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -81,11 +80,7 @@ func TestImportRegistersSettingsWithoutRunning(t *testing.T) {
 
 func TestSQLiteImportValidatesSettings(t *testing.T) {
 	t.Parallel()
-	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := newFixtureFromStore(t, s)
+	f := newSQLiteFixture(t)
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		return RegisterDefinition(ctx, tx, f.repository, "{}")
 	})

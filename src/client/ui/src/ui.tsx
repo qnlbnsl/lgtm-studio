@@ -11,7 +11,7 @@ import {
 } from './lib';
 import {
   agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, HARNESSES, machineOf,
-  routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
+  resultRoute, routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
@@ -660,7 +660,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const brief = askedBrief(r);
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
   const grant = brief && (brief.reviewer || brief.grant !== LeadGrantKind.UNSPECIFIED);
-  const importKind = brief && r.record.body.case === 'question' ? r.record.body.value.importChoice : '';
   const [picks, setPicks] = useState<number[][]>(() => {
     const form = r.record.body.case === 'question' ? r.record.body.value : null;
     return questions.map((q, i) => i === 0 && form?.importChoice && brief
@@ -668,7 +667,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   });
   const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
   const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
-  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
+  // The products of an import need a selection or the explicit none. A text alone settles nothing.
+  const products = r.record.body.case === 'question' && r.record.body.value.importChoice === 'products';
+  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !products && !!texts[i]?.trim());
   const accept = !!recommended && picks[0]?.length === 1 && !texts[0]?.trim() &&
     (picks[0][0] === -1 || recommended.id === 'option:' + picks[0][0]);
   const pick = (i: number, option: number, multiple: boolean) => {
@@ -691,15 +692,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
       void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
     }
   };
-  if (['testing', 'coverage', 'design_source', 'previews'].includes(importKind)) {
-    const settings = importKind === 'testing' && questions[0]?.options[1]?.description;
-    return <div class="srq-form col">
-      <a href={`#/p/${r.project}/center/extras`}>{tx('import_center.extras.question_link')}</a>
-      {settings && settings.includes('\n') && <details><summary>{tx('import_center.extras.test_settings')}</summary>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto">{settings.split('\n').slice(1).join('\n')}</pre>
-      </details>}
-    </div>;
-  }
   return <form class="srq-form col" onSubmit={send} aria-busy={pending || undefined}>
     {questions.map((q, i) => {
       const own = q.ownText || !q.options.length;
@@ -722,7 +714,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
           placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
       </fieldset>;
     })}
-    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button>
+      {products && <button type="button" class="btn ghost" disabled={locked}
+        onClick={() => void act.answerQuestions(r.id, [{ options: [], none: true, ...(texts[0]?.trim() && { text: texts[0].trim() }) }])}>{tx('import_center.products.none')}</button>}</div>
     {feedback}
   </form>;
 }
@@ -787,7 +781,7 @@ export function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{tx('ui.brief_card.asked_by_agent_label', { agent_label: agentLabel(s, a, { withTeam: true }) })}</span></>}
       {blocks && <span>{tx('ui.brief_card.blocks', { blocks })}</span>}
       {askedSprint && <a class="link" href={href(`/p/${r.project}/sprint/${askedSprint.id}`)}>{tx('ui.brief_card.sprint', { label: askedSprint.label, name: askedSprint.name })}</a>}
-      {asked?.statement !== undefined && <a class="link" href={href(`/p/${r.project}/end-result`)}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
+      {asked?.statement !== undefined && <a class="link" href={href(resultRoute(r.project))}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
       {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
     {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich mode="active" text={r.body} pid={r.project} /></section>}
@@ -1309,9 +1303,16 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   </>;
 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
+  // Resume belongs to the whole project while it is paused, so the box holds no action of its own.
+  if (a.paused) return <div class={cx('composer-wrap', center && 'center')}>
+    <div class="composer-state"><Icon name="pause" class="muted" /><div class="txt"><b>{tx('pause.agent', { name: a.name })}</b></div></div>
+  </div>;
   if ((a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
-    const refusedSignIn = leadActions.refusedSignIn;
+    // The harness can refuse the account although the failure only says that Studio could not verify it.
+    const lapsed = failed && machineId ? signIns.rows.find((x) => x.id === leadActions.signInId && x.enabled && (
+      x.registryId ? registryIssue(x, machineId) === 'auth' : [SignInMachineState.REFUSED, SignInMachineState.SIGNED_OUT].includes(stateOn(x, machineId)))) : undefined;
+    const refusedSignIn = leadActions.refusedSignIn ?? lapsed?.id;
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
       : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
     // Each sentence keeps its own element, so the reason can be read and found by itself.
@@ -1325,9 +1326,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
           {why.length > 0 && <small>{why}</small>}
         </div>
-        {failed && machineName && leadActions.signedOut && <button type="button" class="btn"
+        {failed && machineName && (leadActions.signedOut || lapsed) && <button type="button" class="btn"
           onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
-          {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
+          {tx('service.sub_row.sign_in')}
         </button>}
         <button type="button" class="btn primary" disabled={!!account || !leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />
@@ -1485,11 +1486,11 @@ export function StateWord({ status }: { status: Status }) { return <span class={
 export { go };
 
 // ---- the real project lead ------------------------------------------------------
-export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread): LeadActions {
+export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread | undefined): LeadActions {
   const binding = useMemo(() => {
     const lifetime = { visible: true };
     // The binding reads the thread itself, so a latch is released from the view that the watch has just changed.
-    const read = bindRealLeadActions(scope, agentId, () => thread.read(), () => lifetime.visible);
+    const read = bindRealLeadActions(scope, agentId, thread && (() => thread.read()), () => lifetime.visible);
     return { lifetime, read };
   }, [scope, agentId, thread]);
   useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);

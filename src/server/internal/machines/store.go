@@ -29,26 +29,34 @@ const (
 
 // Errors of the registry. Each crosses the store unwrapped.
 var (
-	ErrNoMachine   = store.NewDomainError("No machine has that id.")
-	ErrNameTaken   = store.NewDomainError("Another machine already has that name.")
-	ErrNotWaiting  = store.NewDomainError("This machine does not wait for approval.")
-	ErrInvalidName = store.NewDomainError("A machine needs a name of 1 to 64 characters.")
+	// ErrAgentLimitReached refuses another agent on a machine that runs its most agents. A place
+	// becomes free when one of them ends.
+	ErrAgentLimitReached = store.NewDomainError("The machine has reached its agent limit.")
+	// ErrAccountRefused refuses an agent because its account is signed out or has no usage left, so
+	// that no other agent of the account can start either.
+	ErrAccountRefused = store.NewDomainError("The account cannot answer.")
+	ErrNoMachine      = store.NewDomainError("No machine has that id.")
+	ErrNameTaken      = store.NewDomainError("Another machine already has that name.")
+	ErrNotWaiting     = store.NewDomainError("This machine does not wait for approval.")
+	ErrInvalidName    = store.NewDomainError("A machine needs a name of 1 to 64 characters.")
 	// ErrNoRole refuses a machine without a role, stage 2, part 11.
 	ErrNoRole = store.NewDomainError("A machine needs at least one role.")
 )
 
 // Machine is the stored record of one machine.
 type Machine struct {
-	ID               string
-	PublicKey        []byte
-	HostName         string
-	Name             string
-	Approval         Approval
-	StateRevision    int64
-	HostsServer      bool
-	TokenID          string
-	JoinedAt         time.Time
-	ApprovedAt       *time.Time
+	ID            string
+	PublicKey     []byte
+	HostName      string
+	Name          string
+	Approval      Approval
+	StateRevision int64
+	HostsServer   bool
+	TokenID       string
+	JoinedAt      time.Time
+	ApprovedAt    *time.Time
+	// ReadyAt is when the machine was ready for work for the first time. Absent until then.
+	ReadyAt          *time.Time
 	Facts            []byte
 	Harnesses        []byte
 	HarnessesScanned bool
@@ -106,7 +114,7 @@ func NewRegistry() *Registry { return &Registry{} }
 
 const machineColumns = `id, public_key, host_name, name, approval, state_revision, hosts_server,
 token_id, joined_at, approved_at, facts, harnesses, harnesses_scanned, last_seen_at, last_address,
-isolation, isolation_at, runs_agents, runs_tests, runs_previews, test_slots, test_tools, test_memory_cap, owner_agent_limit`
+isolation, isolation_at, runs_agents, runs_tests, runs_previews, test_slots, test_tools, test_memory_cap, owner_agent_limit, ready_at`
 
 func scanMachine(row pgx.Row) (Machine, error) {
 	var m Machine
@@ -114,7 +122,7 @@ func scanMachine(row pgx.Row) (Machine, error) {
 	if err := row.Scan(&m.ID, &m.PublicKey, &m.HostName, &m.Name, &m.Approval, &m.StateRevision,
 		&m.HostsServer, &m.TokenID, &m.JoinedAt, &m.ApprovedAt, &m.Facts, &m.Harnesses,
 		&m.HarnessesScanned, &m.LastSeenAt, &m.LastAddress, &m.Isolation, &m.IsolationAt,
-		&m.RunsAgents, &m.RunsTests, &m.RunsPreviews, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &ownerLimit); err != nil {
+		&m.RunsAgents, &m.RunsTests, &m.RunsPreviews, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &ownerLimit, &m.ReadyAt); err != nil {
 		return Machine{}, err
 	}
 	if ownerLimit != nil {
@@ -420,6 +428,17 @@ func (r *Registry) ApplyHarnesses(ctx context.Context, tx *store.Tx, id string, 
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE machines SET harnesses = $2, harnesses_scanned = true WHERE id = $1`, id, data)
+	return err
+}
+
+// Starting reports whether an approved machine has not finished its first start.
+func (m Machine) Starting() bool {
+	return m.Approval == ApprovalApproved && m.ApprovedAt != nil && m.ReadyAt == nil
+}
+
+// NoteReady ends the first start of a machine.
+func (r *Registry) NoteReady(ctx context.Context, tx *store.Tx, id string) error {
+	_, err := tx.Exec(ctx, `UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1`, id)
 	return err
 }
 

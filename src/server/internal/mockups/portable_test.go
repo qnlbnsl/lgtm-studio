@@ -2,7 +2,6 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -42,19 +42,12 @@ func (portableMachine) Online(string) bool { return true }
 
 func TestPortableComponentRestore(t *testing.T) {
 	t.Parallel()
-	checkPortableComponentRestore(t, migrated.NewStore(t, "portable_components", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+	checkPortableComponentRestore(t, migrated.NewStore(t, "portable_components", machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
 }
 
 func TestSQLitePortableComponentRestore(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "portable.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	checkPortableComponentRestore(t, db)
 }
 
@@ -100,6 +93,9 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 					inv := &web.RepositoryInventory{Head: head, Summary: "Saved setup", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, Design: design.GetFile(), AssetIndex: index}
 					return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}
 				}
+				if stat := req.Call.GetStatFile(); stat.GetPath() == "kit.fig" && stat.GetCommit() == head {
+					return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_StatFile{StatFile: &link.FileInfo{Size: 1, Sha256: make([]byte, 32)}}}}
+				}
 				lookup := req.Call.GetResolveObjects()
 				if lookup.GetCommit() != head {
 					t.Fatal("wrong revision", req.Call)
@@ -111,7 +107,8 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 				return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: objects}}}
 			}}
 			service := checkouts.New(db, machine, machinecalls.NewReceipts(db), nil)
-			service.SetImportAssets(New(Options{Machines: machine}).ImportAssets)
+			assets := New(Options{Machines: machine})
+			service.SetImportAssets(assets.ImportAssets, assets.AdoptAssets)
 			ref := &web.CheckoutRef{Place: &web.CheckoutRef_FolderId{FolderId: repo}}
 			req := connect.NewRequest(&web.RepositorySetupRequest{Checkout: ref, Head: head, Action: "restore"})
 			if design == nil {
@@ -137,7 +134,7 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 					t.Errorf("restored Button preview resolved to %q", page)
 				}
 				if design != nil {
-					drawing, err := selectDesign(ctx, tx, repo)
+					drawing, err := selectStoredDesign(ctx, tx, repo)
 					design.Commit = head
 					if err != nil || !proto.Equal(drawing.record, design) {
 						t.Errorf("restored drawing: %v, %v", drawing.record, err)
@@ -148,5 +145,109 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestSetupOfAnEarlierVersionIsAdopted(t *testing.T) {
+	t.Parallel()
+	checkAppliedSetup(t, migrated.NewStore(t, "applied_setup", machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+}
+
+func TestSQLiteSetupOfAnEarlierVersionIsAdopted(t *testing.T) {
+	t.Parallel()
+	checkAppliedSetup(t, migrated.OpenSQLite(t, machines.Migrations(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+}
+
+// The screens of a setup that an earlier version applied stand as drafts. The next read approves that
+// revision and records nothing new. A newer revision and an edited guide stay as they are.
+func checkAppliedSetup(t *testing.T, db *store.Store) {
+	ctx := t.Context()
+	head := strings.Repeat("a", 40)
+	mock := &link.RecordMocksRequest{Commit: head, Screens: []*link.MockScreenRecord{
+		{Id: "home", Name: "Home", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "home.html"},
+		{Id: "cart", Name: "Cart", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "cart.html"},
+	}}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		for _, sql := range []string{
+			`CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text)`,
+			`CREATE TABLE studio_action_triggers (repository_id text,folder_id text,branch text,setup_object text,event text,path text,workflow_sha256 text,revision text)`,
+		} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+		for _, repo := range []string{"repo", "newer"} {
+			for _, sql := range []string{
+				`INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ($1,$1,'main',true)`,
+				`INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES ($1,$1,'machine','/'||$1)`,
+				`INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ($1,$1,'ready','` + head + `')`,
+				`INSERT INTO chat_read_ups VALUES ($1,'Written by hand.')`,
+			} {
+				if _, err := tx.Exec(ctx, sql, repo); err != nil {
+					return err
+				}
+			}
+			c := caller{target: target{repositoryID: repo}, place: place{machine: "machine", checkout: "/" + repo}}
+			objects := map[string]string{"home.html": strings.Repeat("c", 40), "cart.html": strings.Repeat("c", 40)}
+			if _, err := saveMocks(ctx, tx, c, mock, objects); err != nil {
+				return err
+			}
+			if repo == "newer" {
+				c.agent = "agent"
+				if _, err := saveMocks(ctx, tx, c, mock, objects); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	machine := portableMachine{func(_ string, req machinecalls.Request) machinecalls.Result {
+		if scan := req.Call.GetRepositoryScan(); scan == nil || !scan.SetupOnly {
+			t.Errorf("read more than the setup: %v", req.Call)
+		}
+		inv := &web.RepositoryInventory{Head: head, Branch: "main", Summary: "Saved setup", SetupObject: strings.Repeat("e", 40),
+			SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, Screens: []string{"home.html", "cart.html"}}
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}
+	}}
+	service := checkouts.New(db, machine, machinecalls.NewReceipts(db), nil)
+	assets := New(Options{Machines: machine})
+	service.SetImportAssets(assets.ImportAssets, assets.AdoptAssets)
+	for _, repo := range []string{"repo", "repo", "newer"} {
+		got, err := service.Files().RepositorySetup(ctx, connect.NewRequest(&web.RepositorySetupRequest{
+			Checkout: &web.CheckoutRef{Place: &web.CheckoutRef_FolderId{FolderId: repo}}, SetupOnly: true}))
+		if err != nil || got.Msg.State != "ready" || got.Msg.Commit != head || got.Msg.SetupProblem != "" || got.Msg.SavedSetupDiffers {
+			t.Fatal(got, err)
+		}
+		if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			state, err := readMocks(ctx, tx, target{repositoryID: repo})
+			if err != nil {
+				return err
+			}
+			revision, status := uint32(1), web.MockStatus_MOCK_STATUS_APPROVED
+			if repo == "newer" {
+				revision, status = 2, web.MockStatus_MOCK_STATUS_DRAFT
+			}
+			if state.Revision != revision || (state.ApprovedAt != nil) != (repo == "repo") || len(state.Screens) != 2 {
+				t.Errorf("%s: revision %d, approved at %v, screens %v", repo, state.Revision, state.ApprovedAt, state.Screens)
+			}
+			for _, screen := range state.Screens {
+				if screen.Status != status {
+					t.Errorf("%s: screen %v", repo, screen)
+				}
+			}
+			var body, object string
+			if err := tx.QueryRow(ctx, `SELECT u.body,i.setup_object FROM chat_read_ups u
+ JOIN repository_imports i ON i.repository_id=u.repository_id WHERE u.repository_id=$1`, repo).Scan(&body, &object); err != nil {
+				return err
+			}
+			if body != "Written by hand." || object != strings.Repeat("e", 40) {
+				t.Errorf("%s: guide %q, setup %q", repo, body, object)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

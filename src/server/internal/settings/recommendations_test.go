@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,15 +21,7 @@ func TestRecommendations(t *testing.T) {
 			ctx := t.Context()
 			var db *store.Store
 			if engine == "SQLite" {
-				var err error
-				db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "scope.db"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(db.Close)
-				if err = db.Migrate(ctx, Migrations()); err != nil {
-					t.Fatal(err)
-				}
+				db = migrated.OpenSQLite(t, Migrations())
 			} else {
 				db = migrated.NewStore(t, "recommendations", Migrations())
 			}

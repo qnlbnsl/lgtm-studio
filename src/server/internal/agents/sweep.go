@@ -3,12 +3,14 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -87,14 +89,13 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 		if rules, err = s.readStallRules(ctx, tx); err != nil {
 			return err
 		}
-		watched, err := stallMachines(ctx, tx, rules, now)
+		watched, err := s.stallMachines(ctx, tx, rules, now)
 		if err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
 SELECT machine_id FROM agents
-WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
-    AND coalesce(idle_woken_at, created_at) <= COALESCE($1::timestamptz, statement_timestamp()) - interval '8 minutes'
+WHERE `+overdueStart("COALESCE($1::timestamptz, statement_timestamp())")+`
 UNION
 SELECT machine_id FROM agent_stop_intents
 UNION
@@ -158,8 +159,33 @@ ORDER BY machine_id`, now)
 			result = errAgentSweep
 		}
 	}
+	if s.WorkerBoard != nil && s.requests.Supervised {
+		if err := s.watchProjects(ctx, at); err != nil {
+			sweepFailed(ctx, "projects", "", err)
+			result = errAgentSweep
+		}
+	}
 	return result
 }
+
+// startLimit is the time of a start on its machine, from its creation or from its last report of an
+// installation. A start that waits for the installation of a tool has the time of the installation as well,
+// because the runner ends the installation itself with its own reason.
+const startLimit = 8 * time.Minute
+
+// overdueStart holds for a starting agent whose start did not finish in time at the moment of the SQL
+// expression at.
+func overdueStart(at string) string {
+	before := func(limit time.Duration) string {
+		return fmt.Sprintf("%s - interval '%d minutes'", at, int(limit.Minutes()))
+	}
+	return `state = 'starting' AND start_id IS NOT NULL AND holds_folder
+    AND (start_installing_tool IS NULL AND coalesce(start_installing_at, idle_woken_at, created_at) <= ` + before(startLimit) + `
+        OR start_installing_at <= ` + before(startLimit+agentreports.ToolInstallLimit) + `)`
+}
+
+// lateStart is a start past its time limit, with the tool that it still installs.
+type lateStart struct{ AgentID, StartID, Installing string }
 
 type stopTarget struct {
 	AgentID string
@@ -240,24 +266,27 @@ func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.
 			checkedAt = *now
 		}
 		rows, err := tx.Query(ctx, `
-SELECT id, start_id FROM agents
-WHERE machine_id = $1 AND state = 'starting' AND start_id IS NOT NULL AND holds_folder
-    AND coalesce(idle_woken_at, created_at) <= $2::timestamptz - interval '8 minutes'
+SELECT id, start_id, coalesce(start_installing_tool, '') FROM agents
+WHERE machine_id = $1 AND NOT `+pausePending("agents")+` AND `+overdueStart("$2::timestamptz")+`
 ORDER BY id`, machineID, checkedAt)
 		if err != nil {
 			return err
 		}
-		overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stopTarget])
+		overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[lateStart])
 		if err != nil {
 			return err
 		}
-		if err := sweepEach(ctx, tx, "start deadline", overdue, stopTarget.id, func(tx *store.Tx, lead stopTarget) error {
-			return s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1)
+		if err := sweepEach(ctx, tx, "start deadline", overdue, func(l lateStart) string { return l.AgentID }, func(tx *store.Tx, lead lateStart) error {
+			message := ""
+			if lead.Installing != "" {
+				message = "The installation of the development tool " + lead.Installing + " did not finish in time."
+			}
+			return s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1, message)
 		}); err != nil {
 			return err
 		}
 		if s.modelPolicy != nil {
-			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
+			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND NOT `+pausePending("a")+` AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
 			if err != nil {
 				return err
 			}
@@ -280,6 +309,11 @@ ORDER BY id`, machineID, checkedAt)
 		held, err := s.actionMachineHeld(ctx, tx, machine)
 		if err != nil || !held {
 			return err
+		}
+		if machine.RunsAgents && s.WorkerBoard != nil && s.requests.Supervised {
+			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
+				return err
+			}
 		}
 		type part struct {
 			name string
@@ -440,6 +474,7 @@ SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.
     WHERE a.id = n.lead_id AND a.run_id IS DISTINCT FROM m.admitted_run_id)
 FROM agent_waiting_notices n
 WHERE n.machine_id = $1 AND ($2 = '' OR n.lead_id = $2)
+ AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=n.lead_id AND `+pausePending("a")+`)
 ORDER BY n.id`, machineID, leadID)
 	if err != nil {
 		return false, err
@@ -571,6 +606,9 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 			if out.Refusal != 0 {
 				return noticeRetired, nil
 			}
+			if out.Validation == nil {
+				return noticePending, modelpolicy.ErrAssignment
+			}
 			origin.Binding = out.Binding
 		} else {
 			b, err := s.modelPolicy.Binding(ctx, tx, notice.LeadID)
@@ -692,6 +730,9 @@ func (s *Service) pendingStops(ctx context.Context, tx *store.Tx, machineID stri
 			return nil, err
 		}
 	}
+	if err := s.dropPauseStops(ctx, tx, machineID); err != nil {
+		return nil, err
+	}
 	rows, err = tx.Query(ctx, `
 SELECT i.agent_id, i.start_id FROM agent_stop_intents i
 WHERE i.machine_id = $1 AND i.command_id IS NULL
@@ -721,8 +762,12 @@ func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID 
 	if err != nil {
 		return err
 	}
+	intent, err := readStopIntent(ctx, tx, machineID, stop.AgentID, stop.StartID)
+	if err != nil {
+		return err
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep}},
+		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep, MayRefuse: intent.mayRefuse()}},
 	}, s.limits.Stop)
 	if err != nil {
 		return err

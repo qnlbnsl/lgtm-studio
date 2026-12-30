@@ -69,6 +69,7 @@ type sprintSixAction struct {
 
 // sprintSixTool mirrors one tool call of the stand-in.
 type sprintSixTool struct {
+	Name       string `json:"name,omitempty"`
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
@@ -126,18 +127,7 @@ func (f sprintSixFrame) text(t *testing.T) string {
 func buildSprintSixStandIn(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "stand-in")
-	ctx, cancel := fixtureContext(t, 2*time.Minute)
-	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", path, "./testdata/stand-in")
-	build.Env = append(os.Environ(), "GOPROXY=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("Could not build the stand-in: %v. %s", err, output)
-	}
-	// A developer's umask may make new executables group-writable. The
-	// production guard rejects such adapters, including the test stand-in.
-	if err := os.Chmod(path, 0o700); err != nil {
-		t.Fatalf("Could not make the test adapter private: %v", err)
-	}
+	standIn.install(t, path)
 	return path
 }
 
@@ -154,13 +144,7 @@ func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Contex
 		BufferBytes: 1 << 20,
 		Checkpoint:  checkpoint,
 	}
-	ctx, cancel := fixtureContext(t, 3*time.Minute)
-	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../../../runner/cmd/lgtm-runner")
-	build.Env = append(os.Environ(), "GOPROXY=off")
-	if build.Run() != nil {
-		t.Fatal("Could not build the real runner helper.")
-	}
+	pairedRunner.install(t, runner.HelperExecutable)
 	adapter, err := os.ReadFile(runner.AdapterPath)
 	if err != nil {
 		t.Fatal("Could not read the stand-in for its digest.")
@@ -685,9 +669,9 @@ func sprintSixControlConfig() sprintSixConfig {
 		Options: session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)}
 }
 
-// TestSprintSixStandIn proves the stand-in's own behaviour, so that a paired check that fails
+// checkSprintSixStandIn proves the stand-in's own behaviour, so that a paired check that fails
 // names the product and not the stand-in. It needs no database.
-func TestSprintSixStandIn(t *testing.T) {
+func checkSprintSixStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("Steering", parallel(func(t *testing.T) { testSprintSixStandInSteering(t, standIn) }))

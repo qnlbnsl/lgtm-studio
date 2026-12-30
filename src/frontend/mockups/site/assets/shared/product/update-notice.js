@@ -1,0 +1,1 @@
+export{_x as UpdateNotice}from"../chunks/website.js";

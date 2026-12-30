@@ -12,6 +12,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 func TestStageTwoRestAProxyKeepsServeOpen(t *testing.T) {
@@ -20,9 +21,18 @@ func TestStageTwoRestAProxyKeepsServeOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config = regexp.MustCompile(`(?m)#.*$`).ReplaceAll(config, nil)
 	route := regexp.QuoteMeta(linkv1connect.LinkServiceServeProcedure)
 	if !regexp.MustCompile(`(?m)^\s*timeouts\s+` + route + `\s*\{\s*read_timeout\s+10m\s*\}`).Match(config) {
 		t.Error("The service stream needs the same ten-minute proxy read timeout as the link that owns it.")
+	}
+	attach := regexp.QuoteMeta(lgtmv1connect.TerminalServiceAttachTerminalProcedure)
+	if regexp.MustCompile(`(?m)^\s*timeouts\s+[^{\n]*(` + attach + `|/lgtm\.v1\.\*)`).Match(config) {
+		t.Error("A timeout would end a quiet terminal attachment.")
+	}
+	if !regexp.MustCompile(`@server\s+path\s+(?:\S+\s+)*/lgtm\.v1\.\*\s`).Match(config) ||
+		!regexp.MustCompile(`handle\s+@server\s*\{\s*reverse_proxy\s+h2c://server:8080\s*\{[^}]*\bflush_interval\s+-1\s`).Match(config) {
+		t.Error("The terminal proxy must flush immediately.")
 	}
 }
 

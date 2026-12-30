@@ -12,7 +12,7 @@ import { PERSONAL, matches, savedChoice } from './sites.mjs';
 import { watchUpdates } from './updates.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
-import { packagedInterface, serveChoice } from './hosting.mjs';
+import { interfacePresent, packagedInterface, serveChoice } from './hosting.mjs';
 import { fingerprint, needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
@@ -21,6 +21,7 @@ import { startSingleNode } from './single-node.mjs';
 import { personalLogs } from './service-logs.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getServer, signIn as signInCall } from './calls.mjs';
@@ -92,19 +93,27 @@ async function signIn(contents) {
   }
 }
 
-/** Resolves true once the website has mounted and painted its first screen, or false if a navigation interrupted it. */
+/**
+ * Resolves 'painted' once the website has mounted and painted its first screen, 'missing' if one of its scripts did
+ * not load, 'empty' if it has mounted nothing after two minutes, or '' if a navigation interrupted it.
+ */
 async function painted(contents) {
   try {
     return await contents.executeJavaScriptInIsolatedWorld(SIGN_IN_WORLD, [{ code: `
       new Promise(resolve => {
+        const end = performance.now() + 120000;
+        const failed = file => file.name.startsWith(location.origin + '/') && /\\.m?js$/.test(new URL(file.name).pathname) &&
+          (!file.responseStatus || file.responseStatus >= 400);
         function check() {
-          if (!document.querySelector('#app > *')) requestAnimationFrame(check);
-          else requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+          if (document.querySelector('#app > *')) requestAnimationFrame(() => requestAnimationFrame(() => resolve('painted')));
+          else if (performance.getEntriesByType('resource').some(failed)) resolve('missing');
+          else if (performance.now() > end) resolve('empty');
+          else setTimeout(check, 50);
         }
         check();
       })` }]);
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -147,7 +156,7 @@ function createWindow(show, launch, previous) {
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
-    ownAddress: current.owns, shell, retry: () => loadStudio(win, current),
+    ownAddress: current.owns, shell, retry: () => loadStudio(win, current), restart: () => { void explain(win); restartStudio(); },
     attachPopup(child) {
       loopback?.frames(child.webContents);
       attachBrowser(child, browser, current.owns, blocked);
@@ -175,7 +184,21 @@ function createWindow(show, launch, previous) {
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
   let justSignedIn = false;
+  // An answer without a website, such as 404, is a finished load with an empty white page.
+  let empty = false;
+  contents.on('did-navigate', (_event, address, status) => {
+    if (current.owns(address)) explained.delete(win);
+    empty = current.owns(address) && (status === 404 || status >= 500);
+    if (empty) void explain(win);
+    // Reload on the page that explains a failure tries the website again.
+    else if (address.startsWith('data:') && !explained.delete(win)) loadStudio(win, current);
+  });
+  // Every way to load the website ends here when it fails, also Reload. Another load that takes over is no failure.
+  contents.on('did-fail-load', (_event, code, _text, address, main) => {
+    if (main && code !== -3 && current.owns(address)) void explain(win);
+  });
   contents.on('did-finish-load', async () => {
+    if (empty) return;
     if (!personal && !desktop) {
       if (justSignedIn) justSignedIn = false;
       else {
@@ -185,12 +208,17 @@ function createWindow(show, launch, previous) {
         if (outcome === 'signed in') { justSignedIn = true; contents.reload(); return; }
       }
     }
-    if (handingOff || win.isDestroyed()) return;
+    if (win.isDestroyed()) return;
     // The offline page hands off at once, so its retry button is reachable.
     if (ownAddress(contents.getURL())) {
-      progress('Opening workspace');
-      if (!await painted(contents) || handingOff) return;
+      if (!handingOff) progress('Opening workspace');
+      const result = await painted(contents);
+      if (win.isDestroyed()) return;
+      // The page itself arrived, but the window would stay empty.
+      if (result === 'missing' || result === 'empty') void explain(win, result === 'missing');
+      if (result !== 'painted') return;
     }
+    if (handingOff) return;
     progress('Ready', 'ready');
     handOff();
   });
@@ -200,13 +228,35 @@ function createWindow(show, launch, previous) {
 }
 
 function loadStudio(win, current) {
-  void win.loadURL(current.url.href).catch(() => {
-    if (win.isDestroyed() || stopping.signal.aborted) return;
-    const offline = '<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px">' +
-      '<h2>Studio could not reach the website</h2><p>Check the server and your connection.</p>' +
-      '<button onclick="location.href=\'about:blank#retry\'">Try again</button></main>';
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offline)).catch(() => {});
-  });
+  explained.delete(win);
+  // did-fail-load explains a failure.
+  void win.loadURL(current.url.href).catch(() => {});
+}
+
+/** The windows whose explanation is on its way. */
+const explained = new WeakSet();
+
+/** Says in the window why it has no website, with the one action that can help. */
+async function explain(win, incomplete = false) {
+  if (explained.has(win)) return;
+  explained.add(win);
+  const gone = Boolean(root) && (incomplete || !await interfacePresent(root));
+  // A load that started meanwhile replaces the explanation.
+  if (win.isDestroyed() || stopping.signal.aborted || !explained.has(win)) return;
+  const [title, text, action, label] = !gone
+    ? ['Studio could not reach the website', 'Check the server and your connection.', 'retry', 'Try again']
+    : existsSync(process.execPath)
+      ? ['The files of LGTM Studio were replaced', 'The interface that this window used is gone. A restart opens the installed version.', 'restart', 'Restart Studio']
+      : ['LGTM Studio was moved or removed', 'The interface that this window used is gone. LGTM Studio opens again from its new location.', 'restart', 'Quit Studio'];
+  const page = '<meta name="color-scheme" content="light dark"><title>LGTM Studio</title>' +
+    `<main style="font:16px system-ui;padding:24px"><h2>${title}</h2><p>${text}</p>` +
+    `<button onclick="location.href='about:blank#${action}'">${label}</button></main>`;
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page)).catch(() => {});
+}
+
+/** Ends the app after the usual question about running work, and starts the installed version if there is one. */
+function restartStudio() {
+  tray.quit(() => { if (existsSync(process.execPath)) app.relaunch(); });
 }
 
 /** Ends every window of an installation that the person left, with its microphone, previews and streams. */

@@ -63,7 +63,7 @@ function fixture() {
     calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
   };
   const state = {
-    settings: { revision: 3n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED } as Record<string, unknown> & { revision: bigint },
+    settings: { revision: 3n, removeAgentCredits: false, squashImports: true, publicAddress: '', githubAs: GithubAs.UNSPECIFIED } as Record<string, unknown> & { revision: bigint },
     effective: 'https://127.0.0.1:8443',
     updates: [UpdateCheck.NO_SOURCE, UpdateCheck.NEWER],
     restartReply: Promise.resolve(),
@@ -238,6 +238,11 @@ settingsTest('Defaults, Remote access, Git messages and Connections read and wri
   expect(first.body.baseRevision).toBe(3n);
   expect(first.key, 'A change carries a request key.').toMatch(/^[0-9a-f]{32}$/);
   expect(settingsSaved(site.server)[0]).toMatchObject({ removeAgentCredits: true });
+  const squash = page.getByRole('switch', { name: 'Squash import commits', ...exact });
+  await expect(squash).toHaveAttribute('aria-checked', 'true');
+  await squash.click();
+  await expect(squash).toHaveAttribute('aria-checked', 'false');
+  expect(settingsSaved(site.server)[1]).toMatchObject({ removeAgentCredits: true, squashImports: false });
 
   // Remote access: without a public address, the page shows the forwarding of its own port to the server's machine.
   await page.goto(`${site.origin}/#/settings?section=remote`);

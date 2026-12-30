@@ -12,6 +12,7 @@ rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintR
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
 rpc lgtm.v1.WorkService.GetImportProgress lgtm.v1.GetImportProgressRequest lgtm.v1.GetImportProgressResponse
+rpc lgtm.v1.WorkService.EndImport lgtm.v1.EndImportRequest lgtm.v1.EndImportResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
 rpc lgtm.v1.WorkService.SetTeamNeedToKnow lgtm.v1.SetTeamNeedToKnowRequest lgtm.v1.SetTeamNeedToKnowResponse
 rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
@@ -138,6 +139,7 @@ message lgtm.v1.Task
   43 reviewed_subject_id string
   44 model_resolution lgtm.v1.ModelResolution
   45 acceptance lgtm.v1.AcceptanceCheck repeated
+  46 accepted_test_failures lgtm.v1.AcceptedTestFailure repeated
   reserved 12-12
   reserved points
 message lgtm.v1.TaskEvent
@@ -286,6 +288,28 @@ enum lgtm.v1.ImportProgressPart.TestingStage
   3 TESTING_STAGE_DEFERRED
   4 TESTING_STAGE_DOCUMENTATION
   5 TESTING_STAGE_DOCUMENTED
+message lgtm.v1.AcceptedTestFailure
+  1 suite_key string
+  2 os string
+  3 tests string repeated
+  4 base_commit string
+  5 base_run_id string
+  6 run_id string
+message lgtm.v1.ImportReviewProgress
+  1 sprint_id string
+  2 number uint32
+  3 title string
+  4 team_id string
+  5 reviewer_id string
+  6 state string
+message lgtm.v1.ImportDrawingWork
+  1 team_id string
+  2 agent_id string
+  3 tool string
+  4 key string
+  5 done uint32
+  6 total uint32
+  7 state string
 message lgtm.v1.ImportProgressPart
   1 sprint_id string
   2 suite string
@@ -306,6 +330,12 @@ message lgtm.v1.ImportProgressPart
   17 shared_components string repeated
   18 suite_components string repeated
   19 inventory_pending bool
+  20 screens_built lgtm.v1.ImportMeasure
+  21 components_built lgtm.v1.ImportMeasure
+message lgtm.v1.ImportBuildWork
+  1 sprint_id string
+  2 component string
+  3 tasks lgtm.v1.ImportMeasure
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
@@ -316,6 +346,20 @@ message lgtm.v1.GetImportProgressResponse
   7 components_recorded lgtm.v1.ImportMeasure
   8 components_verified lgtm.v1.ImportMeasure
   9 empty_screen_sprint_ids string repeated
+  10 build_work lgtm.v1.ImportBuildWork repeated
+  11 reviews lgtm.v1.ImportReviewProgress repeated
+  12 delivery string
+  13 drawing lgtm.v1.ImportDrawingWork repeated
+message lgtm.v1.EndImportRequest
+  270 project_id string
+  271 confirmation string
+message lgtm.v1.EndImportResponse
+  270 confirmation string
+  271 architecture bool
+  272 delivery bool
+  273 interfaces string repeated
+  274 tests string repeated
+  275 assignments string repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse
@@ -338,6 +382,9 @@ message lgtm.v1.Workflow
   101 agents lgtm.v1.WorkflowAgent repeated
   102 steps lgtm.v1.WorkflowStep repeated
   103 agent_limit uint32
+  200 test_limit uint32
+  201 action_limit uint32
+  202 runner_request_limit uint32
 message lgtm.v1.WorkflowPhase
   1 id string
   2 name string
@@ -397,6 +444,8 @@ message lgtm.v1.Team
   7 deleted bool
   8 created_at google.protobuf.Timestamp
   9 need_to_know bool
+  280 pause lgtm.v1.AgentPause
+  281 finished bool
 message lgtm.v1.SetTeamNeedToKnowRequest
   1 team_id string
   2 on bool
@@ -428,6 +477,8 @@ message lgtm.v1.EndResult
   5 agreed_at google.protobuf.Timestamp optional
   6 statements lgtm.v1.Statement repeated
   7 next_steps string
+  8 agreed_by_extras bool
+  9 approval_reasons string repeated
 message lgtm.v1.Statement
   1 number uint32
   2 text string
@@ -440,6 +491,9 @@ message lgtm.v1.Statement
   9 can_defer bool optional
   10 pending bool
   11 dropped_by_owner bool
+  12 outside_extras bool
+  13 deliverable_number uint32
+  14 deliverable_title string
 message lgtm.v1.EarlierWording
   1 revision uint32
   2 text string
@@ -680,6 +734,7 @@ message lgtm.v1.WorkflowStep
   6 after string repeated
   7 decision bool
   8 max_attempts uint32
+  200 workflow string
 enum lgtm.v1.AgentFolder
   0 AGENT_FOLDER_UNSPECIFIED
   1 AGENT_FOLDER_OWN

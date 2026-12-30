@@ -167,8 +167,17 @@ rules_pass_contract_paths_on() {
             [[ $(cat "$work/body") == "HTTP/2.0 POST $path "* ]] || return 1
     done
     request POST /lgtm.v2.X && [[ $status == 404 ]] &&
-        request GET /frames/x && [[ $status == 404 ]] &&
-        upstream_saw_no_paths /lgtm.link.v1.LinkService/Join /lgtm.v2.X /frames/x
+        request GET /framesets/x && [[ $status == 404 ]] &&
+        upstream_saw_no_paths /lgtm.link.v1.LinkService/Join /lgtm.v2.X /framesets/x
+}
+
+# The recorded pages pass without a sign-in, because their key is their pass. An answer without a
+# sandbox of the server's gets one here.
+rules_pass_and_isolate_frames() {
+    request GET /frames/key/style.css && [[ $status == 200 ]] &&
+        [[ $(cat "$work/body") == "HTTP/2.0 GET /frames/key/style.css "* ]] &&
+        grep -iq '^content-security-policy: sandbox allow-scripts allow-popups allow-forms' "$work/headers" &&
+        ! grep -iq 'allow-same-origin' "$work/headers"
 }
 
 rules_keep_status_and_body() {
@@ -283,6 +292,7 @@ fi
 
 check rules_serve_no_website
 check rules_pass_contract_paths_on
+check rules_pass_and_isolate_frames
 check rules_keep_status_and_body
 check rules_keep_host_and_set_forwarded_proto
 check rules_serve_every_host_name

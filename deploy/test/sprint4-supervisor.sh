@@ -34,7 +34,7 @@ native_supervisor_observe() {
         native_open_stack "$manager" "$candidate" || return 1
         native_observation=$(native_read_stack | native_reduce_observation "$name")
     else
-        # The integrated candidate needs native process, transport and store collectors.
+        reason="The $manager fixture has no live collector for $name."
         return 1
     fi
 }
@@ -417,7 +417,7 @@ native_report_case() {
 native_run_case() {
     local manager=$1 name=$2 candidate=$3
     native_supervisor_observe "$manager" "$name" "$candidate" >/dev/null 2>&1 ||
-        { native_reject 'The fixture did not collect the required observation.'; return 1; }
+        { native_reject "${reason:-The fixture did not collect the required observation.}"; return 1; }
     "$name"
 }
 
@@ -452,8 +452,9 @@ native_assertions() (
     return "$status"
 )
 
-native_skip() {
-    printf '1..0 # SKIP %s\n' "$1"
+native_missing() {
+    printf 'Bail out! %s\n' "$1" >&2
+    return 1
 }
 
 native_manager_entry() {
@@ -479,7 +480,7 @@ native_live() {
     local candidate=$1 manager tool unit log sessions
     local bin state reason='' native_observation=''
     [[ $EUID != 0 && ${HOME:-} =~ ^/[a-zA-Z0-9._/+@-]+$ && -d $HOME && -O $HOME ]] ||
-        { native_skip 'The native cases need a logged-in disposable user with an owned home folder.'; return 0; }
+        { native_missing 'The native cases need a logged-in disposable user with an owned home folder.'; return 1; }
     bin=$HOME/.local/bin/lgtm-runner
     state=$HOME/.local/state/lgtm-runner
     case $(uname -s) in
@@ -490,21 +491,21 @@ native_live() {
             sessions=$(loginctl show-user "$EUID" --property=Sessions --value 2>/dev/null) || sessions=''
             [[ -n $sessions ]] && systemctl --user show-environment >/dev/null 2>&1 &&
                 command -v journalctl >/dev/null 2>&1 ||
-                { native_skip 'A logged-in systemd user manager and user journal are required.'; return 0; }
+                { native_missing 'A logged-in systemd user manager and user journal are required.'; return 1; }
             ;;
         Darwin)
             manager=launchd
             unit=$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist
             log=$HOME/Library/Logs/lgtm-runner.log
             launchctl print "gui/$EUID" >/dev/null 2>&1 ||
-                { native_skip 'A logged-in launchd graphical user domain is required.'; return 0; }
+                { native_missing 'A logged-in launchd graphical user domain is required.'; return 1; }
             ;;
-        *) native_skip 'The native cases require Linux with systemd or macOS with launchd.'; return 0 ;;
+        *) native_missing 'The native cases require Linux with systemd or macOS with launchd.'; return 1 ;;
     esac
-    ((BASH_VERSINFO[0] >= 4)) || { native_skip 'The live fixture needs Bash 4 or newer.'; return 0; }
+    ((BASH_VERSINFO[0] >= 4)) || { native_missing 'The live fixture needs Bash 4 or newer.'; return 1; }
     for tool in docker flock curl jq go git python3; do
         command -v "$tool" >/dev/null 2>&1 ||
-            { native_skip "The live fixture needs $tool."; return 0; }
+            { native_missing "The live fixture needs $tool."; return 1; }
     done
     if ! native_fixture_preflight "$(native_manager_entry "$manager")" "$bin" "$unit" "$log" "$state" >/dev/null 2>&1; then
         printf '%s\n' 'The native fixture refused a prepared stack or an unsafe installer destination.' >&2
@@ -527,7 +528,7 @@ case "$#:${1:-}" in
         if [[ ${LGTM_SPRINT4_LIVE:-} == 1 ]]; then
             native_live "$1"
         else
-            native_skip 'Set LGTM_SPRINT4_LIVE=1 on the disposable native host to run the installed cases.'
+            native_missing 'Set LGTM_SPRINT4_LIVE=1 on the disposable native host to run the installed cases.'
         fi
         ;;
     *) printf 'Usage: bash deploy/test/sprint4-supervisor.sh <candidate-commit> or --assertions\n' >&2; exit 2 ;;

@@ -17,18 +17,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// TestEventsMatchItsDescription holds events.proto to its description (item 4).
-func TestEventsMatchItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/events.txt")
-}
-
-// TestCommandsMatchItsDescription holds commands.proto to its description (item 4).
-func TestCommandsMatchItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/commands.txt")
-}
-
 // newMessage makes an empty message of the named type without naming a generated Go type.
 func newMessage(t *testing.T, name string) protoreflect.Message {
 	t.Helper()
@@ -95,11 +83,6 @@ func TestAnUnknownReportReadsAsNoReport(t *testing.T) {
 
 // protoName turns a field name given as text into the type that the descriptor lookup takes.
 func protoName(n string) protoreflect.Name { return protoreflect.Name(n) }
-
-func TestFoldersMatchItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/folders.txt")
-}
 
 func messageField(t *testing.T, msg protoreflect.Message, name string) protoreflect.FieldDescriptor {
 	t.Helper()

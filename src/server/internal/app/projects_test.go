@@ -64,6 +64,10 @@ type projectApp struct {
 	link     linkv1connect.LinkServiceClient
 	// limits reaches the server on every start, also after a restart.
 	limits Limits
+	// gitHub is the address of a stand-in for GitHub. Empty means GitHub.
+	gitHub string
+	// tryQueue tries every waiting start once. The assembled server does so by itself.
+	tryQueue func(context.Context) error
 }
 
 // projectShortFolderWait replaces the production folder wait of 25 seconds in a case that waits for it to end.
@@ -81,7 +85,14 @@ func startProjectAppWithTrace(t *testing.T, tracer pgx.QueryTracer) *projectApp 
 
 func startProjectAppWith(t *testing.T, tracer pgx.QueryTracer, limits Limits) *projectApp {
 	t.Helper()
+	return startProjectAppOn(t, tracer, limits, "")
+}
+
+// startProjectAppOn starts the application with a stand-in for GitHub at the given address.
+func startProjectAppOn(t *testing.T, tracer pgx.QueryTracer, limits Limits, gitHub string) *projectApp {
+	t.Helper()
 	cfg, obs := appConfig(t)
+	cfg.GitHubAppClientID = gitHubClient(gitHub)
 	cfg.Postgres.ConnConfig.Tracer = tracer
 	owner := appClient(t)
 	owner.Timeout = 35 * time.Second
@@ -92,6 +103,7 @@ func startProjectAppWith(t *testing.T, tracer pgx.QueryTracer, limits Limits) *p
 		session:  lgtmv1connect.NewSessionServiceClient(owner, cfg.PublicURL),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, cfg.PublicURL),
 		limits:   limits,
+		gitHub:   gitHub,
 	}
 	f.start(t)
 	signIn(t, owner, cfg)
@@ -100,7 +112,7 @@ func startProjectAppWith(t *testing.T, tracer pgx.QueryTracer, limits Limits) *p
 
 func (f *projectApp) start(t *testing.T) {
 	t.Helper()
-	server, err := StartWithLinkSeams(t.Context(), f.cfg, nil, LinkSeams{Limits: f.limits})
+	server, err := StartWithLinkSeams(t.Context(), f.cfg, nil, LinkSeams{Limits: f.limits, GitHubAPI: f.gitHub, GitHubWeb: f.gitHub})
 	if err != nil {
 		t.Fatal("The assembled application did not start.")
 	}
@@ -156,7 +168,7 @@ func (f *projectApp) join(t *testing.T) *machinetest.Machine {
 	return peer
 }
 
-type projectLinkStream = connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
+type projectLinkStream = SprintFiveAppStream
 
 type projectPeer struct {
 	token  string
@@ -403,7 +415,7 @@ func testProjectAppGuards(t *testing.T) {
 	public := lgtmv1connect.NewSessionServiceClient(&http.Client{Transport: f.http.Transport}, f.cfg.PublicURL)
 	for i, session := range []lgtmv1connect.SessionServiceClient{public, f.session} {
 		got, err := session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
-		if err != nil || got.Msg.GetContract() != 3 || got.Msg.GetSignedIn() != (i == 1) {
+		if err != nil || got.Msg.GetContract() != 4 || got.Msg.GetSignedIn() != (i == 1) {
 			t.Fatal("Discovery did not preserve the real server's revision and session state.")
 		}
 		count := 0

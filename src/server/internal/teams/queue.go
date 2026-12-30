@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -15,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -57,15 +59,16 @@ func (p *Part) placeStart(ctx context.Context, tx *store.Tx, callerID string, re
 	return caller, request, nil
 }
 
-// startWork names what a start is for. Two starts for the same work are one waiting start.
-func startWork(r *linkv1.StartWorkerRequest) string {
+// startWork names what a start is for and who asked. Two starts that an agent asks for with the same work
+// are one waiting start. Those of two agents wait apart, so the end of one agent leaves the start of the other.
+func startWork(asker string, r *linkv1.StartWorkerRequest) string {
 	switch {
 	case r.GetTaskId() != "":
-		return "task:" + r.GetTaskId()
+		return "task:" + r.GetTaskId() + ":" + asker
 	case r.GetSprintId() != "":
-		return "sprint:" + r.GetSprintId()
+		return "sprint:" + r.GetSprintId() + ":" + asker
 	}
-	sum := sha256.Sum256([]byte(r.GetAgent() + "\x00" + r.GetDiscoveryPart() + "\x00" + r.GetReviewedSubjectId() + "\x00" + r.GetTask()))
+	sum := sha256.Sum256([]byte(asker + "\x00" + r.GetAgent() + "\x00" + r.GetDiscoveryPart() + "\x00" + r.GetReviewedSubjectId() + "\x00" + r.GetTask()))
 	return "text:" + hex.EncodeToString(sum[:])
 }
 
@@ -80,7 +83,7 @@ func (p *Part) waitTurn(ctx context.Context, tx *store.Tx, caller *workflow.Assi
 		return err
 	}
 	for _, w := range waiting {
-		if w.Work == startWork(request) {
+		if w.Work == startWork(caller.AgentID, request) {
 			return nil
 		}
 		if w.Place == request.GetAgent() {
@@ -101,7 +104,7 @@ func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, r
 		return nil, err
 	}
 	id, reason, err := p.workflows.Enqueue(ctx, tx, workflow.QueuedStart{RunID: full.RunID, MachineID: machineID, LeadID: req.GetAgentId(),
-		Place: full.Agent, Work: startWork(request), Request: kept, Reason: full.Reason})
+		Place: full.Agent, Work: startWork(req.GetAgentId(), request), Request: kept, Reason: full.Reason})
 	if err != nil {
 		return nil, err
 	}
@@ -112,17 +115,23 @@ func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, r
 
 // RunQueue starts the agents that wait for a place, until the context ends. The queue is stored, so
 // a restart of the server continues it.
-func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Service, report func(error)) {
+func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Service, report func(error), passes <-chan chan error) {
 	ticker := time.NewTicker(queueInterval)
 	defer ticker.Stop()
+	var reply chan error
 	for {
-		if err := p.TryQueue(ctx, db, service); err != nil && ctx.Err() == nil {
+		err := p.TryQueue(ctx, db, service)
+		if reply != nil {
+			reply <- err
+			reply = nil
+		} else if err != nil && ctx.Err() == nil {
 			report(err)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case reply = <-passes:
 		}
 	}
 }
@@ -132,7 +141,7 @@ func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Se
 func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
 	var waiting []workflow.QueuedStart
 	var finished, revoked []string
-	if err := p.workflows.ReleaseAgents(ctx); err != nil {
+	if err := p.workflows.Release(ctx); err != nil {
 		return err
 	}
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -162,51 +171,115 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 			failed = err
 		}
 	}
-	// After one start of a place found no room, the younger ones of that place keep their order. A
-	// machine that takes no start now holds back its own starts and those of no other machine.
-	full, closed := map[string]string{}, map[string]string{}
+	round := queueRound{part: p, db: db, service: service, full: map[string]string{}, closed: map[string]string{}}
+	// A start that asks a machine keeps its place, and so do the younger ones behind it, whose own questions
+	// are asked with it. The starts of the other places do not wait for the answers.
+	var asking []askingStart
+	behind := map[string]bool{}
 	for _, w := range waiting {
-		key := w.RunID + "\x00" + w.Place
-		reason := cmp.Or(closed[w.MachineID], full[key])
-		if reason != "" && reason == w.Reason {
-			continue
-		}
-		known := reason != ""
-		var away bool
-		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			if reason != "" {
-				return p.workflows.KeepWaiting(ctx, tx, w, reason)
-			}
-			var err error
-			if reason, err = service.LockForStart(ctx, tx, w.MachineID); err != nil {
-				return err
-			}
-			if away = reason != ""; away {
-				return p.workflows.KeepWaiting(ctx, tx, w, reason)
-			}
-			reason, err = p.tryStart(ctx, tx, service, w)
-			return err
-		}); err != nil {
+		_, _, isStep := w.StepOf()
+		ctx, questions := link.WithQuestions(ctx)
+		switch err := round.try(ctx, w, questions, !isStep && behind[placeOf(w)]); {
+		case errors.Is(err, errQueueAsks):
+			asking = append(asking, askingStart{w, questions})
+			behind[placeOf(w)] = true
+		case err != nil:
 			failed = err
-			continue
 		}
-		switch {
-		case known || reason == "":
-		case away:
-			closed[w.MachineID] = reason
-		default:
-			full[key] = reason
+	}
+	var answers sync.WaitGroup
+	for _, a := range asking {
+		answers.Go(func() { a.questions.Answer(ctx) })
+	}
+	answers.Wait()
+	for _, a := range asking {
+		// A question that comes up only now is asked in the next round.
+		if err := round.try(a.questions.In(ctx), a.start, a.questions, false); err != nil {
+			failed = err
 		}
 	}
 	return failed
 }
 
+// askingStart is a waiting start that is tried again after the machines answered its questions.
+type askingStart struct {
+	start     workflow.QueuedStart
+	questions *link.Questions
+}
+
+// errQueueAsks rolls a try back, because it needs an answer of a machine first.
+var errQueueAsks = store.NewDomainError("the waiting start asks a machine first")
+
+func placeOf(w workflow.QueuedStart) string { return w.RunID + "\x00" + w.Place }
+
+// queueRound tries the waiting starts once. After one start of a place found no room, the younger ones of
+// that place keep their order. The start of a step has none, because each one can go to another machine. A
+// machine that takes no start now holds back its own starts and those of no other machine.
+type queueRound struct {
+	part         *Part
+	db           *store.Store
+	service      *agents.Service
+	full, closed map[string]string
+}
+
+// try starts one waiting agent if its rules allow it. With onlyAsk it changes nothing and only learns what the
+// start has to ask.
+func (r queueRound) try(ctx context.Context, w workflow.QueuedStart, questions *link.Questions, onlyAsk bool) error {
+	p, key := r.part, placeOf(w)
+	reason := r.closed[w.MachineID]
+	_, _, isStep := w.StepOf()
+	if !isStep {
+		reason = cmp.Or(reason, r.full[key])
+	}
+	if reason != "" && reason == w.Reason {
+		return nil
+	}
+	known := reason != ""
+	var away, alone bool
+	if err := r.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if reason != "" {
+			return p.workflows.KeepWaiting(ctx, tx, w, reason)
+		}
+		var err error
+		if reason, err = r.service.LockForStart(ctx, tx, w.MachineID); err != nil {
+			return err
+		}
+		if away = reason != ""; away {
+			return p.workflows.KeepWaiting(ctx, tx, w, reason)
+		}
+		reason, alone, err = p.tryStart(ctx, tx, r.service, w)
+		if onlyAsk || questions.Open() {
+			return errQueueAsks
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	switch {
+	case known || reason == "":
+	case away:
+		r.closed[w.MachineID] = reason
+	case !alone && !isStep:
+		r.full[key] = reason
+	}
+	return nil
+}
+
 // tryStart starts one waiting agent in the caller's write, which holds the lock of the machine. It
-// returns the reason when there is still no place. A start that the rules no longer allow ends, and its lead hears why.
-func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (string, error) {
+// returns the reason when there is still no place, and alone when that reason holds back no other start. A
+// start that the rules no longer allow ends, and its lead hears why.
+func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (reason string, alone bool, err error) {
 	still, err := workflow.StillWaiting(ctx, tx, &w)
 	if err != nil || !still {
-		return "", err
+		return "", false, err
+	}
+	// Keep every request in order, including workers and workflow steps. Recheck
+	// the caller's authority only when the pause ends.
+	if paused, err := projects.LeadPaused(ctx, tx, w.LeadID); err != nil {
+		return "", false, err
+	} else if paused {
+		reason := projects.ErrPaused.Error()
+		return reason, true, p.workflows.KeepWaiting(ctx, tx, w, reason)
 	}
 	var agentID, name string
 	err = tx.Savepoint(ctx, func(child *store.Tx) error {
@@ -218,15 +291,15 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	switch {
 	case errors.As(err, &full):
 		reason := full.Reason
-		if reason == workflow.MachineFull {
-			if reason, err = service.MakeRoom(ctx, tx, w.RunID, w.MachineID); err != nil {
-				return "", err
+		if full.Full.Reason != "" {
+			if reason, err = service.MakeRoom(ctx, tx, w.RunID, w.MachineID, full.Full); err != nil {
+				return "", false, err
 			}
 		}
-		return reason, p.workflows.KeepWaiting(ctx, tx, w, reason)
+		return reason, full.Alone, p.workflows.KeepWaiting(ctx, tx, w, reason)
 	case errors.Is(err, link.ErrAgentStartsNotReady):
 		const later = "The machine is not ready for a start."
-		return later, p.workflows.KeepWaiting(ctx, tx, w, later)
+		return later, false, p.workflows.KeepWaiting(ctx, tx, w, later)
 	}
 	_, _, isStep := w.StepOf()
 	// The server itself asks for a step and for the first start of a project, and nobody else does it again.
@@ -234,26 +307,36 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	if err != nil {
 		sentence, refused := refusalSentence(err)
 		if !refused {
-			return "", err
+			return "", false, err
 		}
 		if passes(err) || own && !refusedByWorkflow(err) {
 			// A shortage of accounts, models or files can pass.
 			if own && !refusedByWorkflow(err) {
-				if sentence, err = workflow.StartProblem(ctx, tx, w, sentence); err != nil {
-					return "", err
+				at := w
+				at.MachineID = agents.RefusedMachine(err, w.MachineID)
+				if sentence, err = workflow.StartProblem(ctx, tx, at, sentence); err != nil {
+					return "", false, err
 				}
 			}
-			return sentence, p.workflows.KeepWaiting(ctx, tx, w, sentence)
+			return sentence, unanswered(err), p.workflows.KeepWaiting(ctx, tx, w, sentence)
+		}
+		if refusal := (*workflow.Refusal)(nil); errors.As(err, &refusal) {
+			w.Failure = refusal.Failure
+		}
+		if req := new(linkv1.CallToolRequest); !own && proto.Unmarshal(w.Request, req) == nil {
+			if err := discoveryWaits(ctx, tx, w.LeadID, req.GetStartWorker(), sentence); err != nil {
+				return "", false, err
+			}
 		}
 		if err := p.workflows.EndWaiting(ctx, tx, w, "refused", sentence, ""); err != nil || own {
-			return "", err
+			return "", false, err
 		}
-		return "", service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start of "+w.Place+" that waited was refused. "+sentence)
+		return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start of "+w.Place+" that waited was refused. "+sentence)
 	}
 	if err := p.workflows.EndWaiting(ctx, tx, w, "started", "", agentID); err != nil || own {
-		return "", err
+		return "", false, err
 	}
-	return "", service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start that waited began. The agent is "+name+", with the worker_id "+agentID+".")
+	return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start that waited began. The agent is "+name+", with the worker_id "+agentID+".")
 }
 
 func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (id, name string, err error) {
@@ -268,8 +351,8 @@ func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.S
 		if err != nil {
 			return "", "", err
 		}
-		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, Step: step, Attempt: attempt,
-			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, StartPoint: prepared.Branch, Queued: true})
+		started, err := service.StartWorker(ctx, tx, w.MachineID, agents.WorkerStart{LeadID: w.LeadID, Agent: w.Place, RunID: w.RunID, Step: step, Attempt: attempt,
+			Task: prepared.Message, ReviewedSubjectID: prepared.Subject, AssignmentLabel: prepared.Name, StartPoint: prepared.Branch, StartPointAgent: prepared.BranchAgent, Queued: true})
 		return started.ID, started.Name, err
 	}
 	req := &linkv1.CallToolRequest{}
@@ -290,7 +373,14 @@ var errNoFirstStart = errors.New("the first start of a project has no launcher")
 func passes(err error) bool {
 	var own *workflow.Refusal
 	var worker *agents.WorkerRefusal
-	return errors.As(err, &own) && own.Passes || errors.As(err, &worker) && worker.Passes
+	return errors.As(err, &own) && own.Passes || errors.As(err, &worker) && worker.Passes || unanswered(err)
+}
+
+// unanswered reports whether a start waits for the answer of a machine about its own task, which holds
+// back no other start.
+func unanswered(err error) bool {
+	var work *board.Refusal
+	return errors.As(err, &work) && work.Passes
 }
 
 // refusedByWorkflow reports whether the run itself refuses a start, which another try does not change.

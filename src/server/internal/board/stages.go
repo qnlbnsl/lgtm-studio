@@ -108,6 +108,7 @@ func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID str
 		return nil, err
 	}
 	if p.Import {
+		steps = importPathBrief + steps
 		if err := seedImport(ctx, tx, p.ID); err != nil {
 			return nil, err
 		}
@@ -155,6 +156,11 @@ INSERT INTO opening_stages (start_id, agent_id, turn, phase_id) VALUES ($1, $2, 
 		return err
 	}
 	return recordStage(tx, projectID)
+}
+
+// EndProject ends the runs of a project that the owner deletes.
+func (b *Board) EndProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	return b.workflows.EndProject(ctx, tx, projectID)
 }
 
 // CancelWaiting ends every start of a project that waits for a place, because the owner archives it.
@@ -297,6 +303,7 @@ type output struct {
 	localMerged   bool
 	githubQueued  bool
 	githubBlocked bool
+	githubProblem string
 	text          string
 	url           *string
 	byOwner       bool
@@ -365,6 +372,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
 	to *webv1.WorkflowPhase, out output, heading string,
 ) error {
+	var problem string // Why the delivery of an import was refused.
 	if !p.Import && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
 		reason, err := projectCompletionHold(ctx, tx, stage)
 		if err != nil {
@@ -405,6 +413,11 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 				heading = "Studio queued the verified import for GitHub. Wait for merge confirmation. Do not push or ask for another approval."
 			} else if out.githubBlocked {
 				heading = "The import is verified locally. Check the GitHub account and base branch before retrying delivery."
+				problem = "Studio could not queue a pull request. The verified import is still on its branch."
+				if out.githubProblem != "" {
+					problem = out.githubProblem
+					heading = "The import is verified locally. Studio did not queue a pull request. " + out.githubProblem
+				}
 			} else if out.localMerged {
 				to = workflow.Phase(w, "handover")
 				heading = "Studio verified the import and fast-forwarded the selected local base."
@@ -414,16 +427,23 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					return err
 				}
 				if local {
-					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
+					problem = "The local merge could not finish. The verified import is still on its branch."
+					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Deliverables."
 				}
 			}
 			// Delivery verifies the assets. The lead ends the session with finish_import.
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp() WHERE project_id = $1`,
-		p.ID, to.GetId()); err != nil {
+UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp(), delivery_problem = $3 WHERE project_id = $1`,
+		p.ID, to.GetId(), problem); err != nil {
 		return err
+	}
+	if p.Import {
+		// The bell reads the owner's next step from the project.
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: p.ID, Change: store.Saved}); err != nil {
+			return err
+		}
 	}
 	if out.text != "" || out.url != nil || out.overridden {
 		if _, err := tx.Exec(ctx, `
@@ -452,6 +472,9 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	}
 	if !found {
 		return "", notFound
+	}
+	if err := checkImportActive(ctx, tx, p); err != nil {
+		return "", err
 	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {

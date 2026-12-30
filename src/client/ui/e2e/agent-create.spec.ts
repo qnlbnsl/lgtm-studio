@@ -49,7 +49,7 @@ function choices(runnerId: string, models = [model, alternate]): MessageInitShap
 }
 
 // A saved lead level adds the permission settings of the Requests service to the rig.
-async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLevel) {
+async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLevel, tls = false) {
   const machines = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
@@ -64,7 +64,7 @@ async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLeve
   const authorized = (context: HandlerContext) =>
     (context.requestHeader.get('cookie') ?? '').split(/; */).includes(cookie);
   const server = await serveAgentServer({
-    pageOrigin,
+    pageOrigin, tls,
     routes(router) {
       router.service(SessionService, {
         getServer(_request, context) {
@@ -72,7 +72,7 @@ async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLeve
             services: [ProjectService.typeName, AgentService.typeName, ...(savedLeadLevel ? [RequestService.typeName] : [])] };
         },
         signIn(_request, context) {
-          context.responseHeader.set('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict');
+          context.responseHeader.set('Set-Cookie', cookie + '; Path=/; HttpOnly; ' + (tls ? 'SameSite=None; Secure' : 'SameSite=Strict'));
           return { result: SignInResult.SIGNED_IN };
         },
       });
@@ -99,11 +99,12 @@ type RepositoryFixture = typeof existing;
 type ProjectCall = Peer['makeProject']['calls'][number];
 type RepositoryCall = Peer['makeRepo']['calls'][number];
 
-const creationTest = test.extend<{ rig: { web: string; peer: Peer } }>({
-  rig: async ({ website }, use) => {
+const creationTest = test.extend<{ rig: { web: string; peer: Peer }; tls: boolean }>({
+  tls: false,
+  rig: async ({ website, tls }, use) => {
     const web = await serveWebsite(website);
     try {
-      const peer = await serveCreation(web.origin);
+      const peer = await serveCreation(web.origin, undefined, tls);
       try { await use({ web: web.origin, peer }); } finally { await peer.stop(); }
     } finally {
       await web.stop();
@@ -1215,9 +1216,9 @@ async function verifiedAttachment(page: Page, peer: Peer, repository: Repository
   return add;
 }
 
-creationTest.fixme('unknown creation recovers through Add repository in a second tab', {
-  annotation: { type: 'issue', description: '1766' },
-}, async ({ page, rig }) => {
+// Two tabs need HTTP/2 for their ten open watches. The fixture signs its own certificate.
+const twoTabTest = creationTest.extend({ tls: true, ignoreHTTPSErrors: true });
+twoTabTest('unknown creation recovers through Add repository in a second tab', async ({ page, rig }) => {
   await visit(page, rig);
   const { peer } = rig;
   await openProject(page, { newRepo: true });
@@ -1234,6 +1235,7 @@ creationTest.fixme('unknown creation recovers through Add repository in a second
   const tab = await page.context().newPage();
   await tab.goto(rig.web + '/#' + initialRoute);
   await snapshots(tab, peer, [existing], 1);
+  expect(peer.versions).toContain('2.0');
   await tab.getByRole('button', { name: 'Actions for ' + machine.name, ...exact }).click();
   await tab.getByRole('menuitem', { name: 'Add repository', ...exact }).click();
   const attached = { ...created, id: 'manual-repo', folders: [{ ...createdFolder, id: 'manual-folder' }] };
@@ -1248,9 +1250,14 @@ creationTest.fixme('unknown creation recovers through Add repository in a second
   expect(peer.makeProject.calls).toHaveLength(0);
   await repo(page).selectOption(attached.id);
   await clickCreate(page);
-  projectBody(await callAt(peer.makeProject.calls, 0, 'CreateProject using the manually attached watch record'),
-    { repositoryId: attached.id, ...explicit });
+  const accepted = await callAt(peer.makeProject.calls, 0, 'CreateProject using the manually attached watch record');
+  projectBody(accepted, { repositoryId: attached.id, ...explicit });
+  expect(accepted.reply(projectReply)).toBe(true);
+  await publishRecords(page, peer, records(attached));
+  await openedOnce(page);
   expect(peer.makeRepo.calls).toHaveLength(1);
+  expect(peer.attach.calls).toHaveLength(1);
+  expect(peer.makeProject.calls).toHaveLength(1);
 });
 
 creationTest('unknown creation recovers through Add repository or replays an eligible late success under the original key', async ({ page, rig }) => {

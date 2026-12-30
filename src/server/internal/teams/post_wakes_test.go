@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -29,14 +29,7 @@ func TestImportPostWakes(t *testing.T) {
 	})
 	t.Run("Personal", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "posts.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t)
 		testImportPostWakes(t, boardToolsFixtureOn(t, db, &fakeWorkers{}))
 	})
 }
@@ -177,22 +170,15 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 
 func TestPassiveAndCompetingReplies(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "posts.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t)
 	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
-	if err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ($1,'p1',$2,'Builder','builder',$3,'codex',NULL,NULL,'working')`, testWorker, testMachine, testLead)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	work := board.New(db, nil, nil)

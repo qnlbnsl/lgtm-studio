@@ -402,6 +402,19 @@ designTest('a previews watch that opens again shows the previews as they are now
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
 });
 
+designTest('a preview whose display port is out of reach says so until Reload reaches it', async ({ page, site }) => {
+  let reachable = false;
+  await page.route(site.display.origin + '/**', (route) => reachable ? route.fallback() : route.abort('connectionrefused'));
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING, startedAt: timestampFromMs(Date.now()) });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const refusal = page.getByRole('alert').filter({ hasText: 'The frame is unavailable.' });
+  await expect(refusal).toBeVisible();
+  reachable = true;
+  await page.getByRole('button', { name: 'Reload', ...exact }).click();
+  await expect(page.frameLocator('iframe.bw-frame').getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
+  await expect(refusal).toHaveCount(0);
+});
+
 designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, and stops it', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
   // A failed preview shows its error, and the bar names its machine and port.

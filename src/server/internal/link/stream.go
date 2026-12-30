@@ -70,8 +70,14 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 		default:
 		}
 		if checkIdentity {
-			if _, err := s.streaming.state.CheckCurrent(ctx, machineID, streamID); err != nil {
+			approval, err := s.streaming.state.CheckCurrent(ctx, machineID, streamID)
+			if err != nil {
 				return err
+			}
+			if handle.needsUpdate && approval == machines.ApprovalApproved {
+				// Only a Welcome offers the update. A runner that was approved on this stream
+				// connects again at once and receives it before the machine gets any work.
+				return errLinkFinished
 			}
 			checkIdentity, tryCommand = false, true
 		}
@@ -233,14 +239,16 @@ func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID s
 	return false, nil
 }
 
-// The controls observe the reader and let tests drive its monotonic watchdog.
+// Tests can observe the reader, drive its watchdog and shorten writer waits.
 type streamControlsKey struct{}
 
 type streamControls struct {
-	now          func() time.Time
-	timer        func(time.Duration) (<-chan time.Time, func())
-	afterReceive func(*linkv1.OpenRequest, error)
-	readerDone   func()
+	writerWait    time.Duration
+	onWriterRetry func()
+	now           func() time.Time
+	timer         func(time.Duration) (<-chan time.Time, func())
+	afterReceive  func(*linkv1.OpenRequest, error)
+	readerDone    func()
 }
 
 func steadyControls(ctx context.Context) streamControls {

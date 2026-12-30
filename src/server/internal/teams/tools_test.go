@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"testing"
@@ -15,11 +16,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 )
 
@@ -84,6 +85,10 @@ func (f *fakeWorkers) ListWorkers(context.Context, *store.Tx, string) ([]agents.
 	return f.workers, nil
 }
 
+func (f *fakeWorkers) PauseTeams(_ context.Context, _ *store.Tx, _, workerID string, resume bool) ([]string, error) {
+	return []string{fmt.Sprintf("%s %t", workerID, resume)}, nil
+}
+
 type toolsFixture struct {
 	db   *store.Store
 	part *teams.Part
@@ -91,14 +96,7 @@ type toolsFixture struct {
 
 func newToolsFixture(t *testing.T, name string, workers teams.Workers) toolsFixture {
 	t.Helper()
-	db, err := store.Open(t.Context(), storetest.NewDatabase(t, name), store.ConnectionPolicy{})
-	if err != nil {
-		t.Fatal("The fixture store could not open.")
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatalf("The schema could not migrate: %v", err)
-	}
+	db := migrated.NewStore(t, name, teams.Migrations(), workflow.Migrations())
 	workflowtest.RoleTexts(t, db)
 	return toolsFixture{db: db, part: teams.NewWithWorkers(workers)}
 }
@@ -139,6 +137,8 @@ func toolCall(start, callID string, tool any) *linkv1.CallToolRequest {
 		req.Tool = &linkv1.CallToolRequest_ReadWorker{ReadWorker: tool}
 	case *linkv1.StopWorkerRequest:
 		req.Tool = &linkv1.CallToolRequest_StopWorker{StopWorker: tool}
+	case *linkv1.PauseTeamRequest:
+		req.Tool = &linkv1.CallToolRequest_PauseTeam{PauseTeam: tool}
 	case *linkv1.ListWorkersRequest:
 		req.Tool = &linkv1.CallToolRequest_ListWorkers{ListWorkers: tool}
 	}
@@ -253,6 +253,11 @@ func TestToolResults(t *testing.T) {
 	if err != nil || len(summaries) != 1 || summaries[0].GetWorkerId() != testWorker || summaries[0].GetName() != "Reviewer 1" ||
 		summaries[0].GetRole() != linkv1.WorkerRole_WORKER_ROLE_REVIEWER || summaries[0].GetState() != linkv1.WorkerState_WORKER_STATE_IDLE {
 		t.Fatalf("list_workers returned %v, %v; want the reviewer.", listed, err)
+	}
+
+	paused, err := f.call(t, toolCall(testStart, callID(9), &linkv1.PauseTeamRequest{WorkerId: proto.String(testWorker), Resume: true}))
+	if err != nil || !slices.Equal(paused.GetPauseTeam().GetTeams(), []string{testWorker + " true"}) {
+		t.Fatalf("pause_team returned %v, %v; want the changed team.", paused, err)
 	}
 
 	stopped, err := f.call(t, toolCall(testStart, callID(5), &linkv1.StopWorkerRequest{WorkerId: testWorker}))

@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-content-demo.js";import{FolderPickerDialog as t}from"../shared/product/folder-picker.js";e(`shared-folder-picker`,t);

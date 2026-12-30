@@ -95,6 +95,8 @@ const (
 	NotifyEvent_NOTIFY_EVENT_POST_WAITING NotifyEvent = 7
 	// The nightly full run settled.
 	NotifyEvent_NOTIFY_EVENT_NIGHTLY_RUN NotifyEvent = 8
+	// Nothing in a project moves. One notification for each announced stall notice.
+	NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED NotifyEvent = 9
 )
 
 // Enum value maps for NotifyEvent.
@@ -109,17 +111,19 @@ var (
 		6: "NOTIFY_EVENT_ACCOUNT_LIMIT",
 		7: "NOTIFY_EVENT_POST_WAITING",
 		8: "NOTIFY_EVENT_NIGHTLY_RUN",
+		9: "NOTIFY_EVENT_PROJECT_STALLED",
 	}
 	NotifyEvent_value = map[string]int32{
-		"NOTIFY_EVENT_UNSPECIFIED":   0,
-		"NOTIFY_EVENT_QUESTION":      1,
-		"NOTIFY_EVENT_APPROVAL":      2,
-		"NOTIFY_EVENT_MERGE":         3,
-		"NOTIFY_EVENT_AGENT_FAILED":  4,
-		"NOTIFY_EVENT_SPRINT_DONE":   5,
-		"NOTIFY_EVENT_ACCOUNT_LIMIT": 6,
-		"NOTIFY_EVENT_POST_WAITING":  7,
-		"NOTIFY_EVENT_NIGHTLY_RUN":   8,
+		"NOTIFY_EVENT_UNSPECIFIED":     0,
+		"NOTIFY_EVENT_QUESTION":        1,
+		"NOTIFY_EVENT_APPROVAL":        2,
+		"NOTIFY_EVENT_MERGE":           3,
+		"NOTIFY_EVENT_AGENT_FAILED":    4,
+		"NOTIFY_EVENT_SPRINT_DONE":     5,
+		"NOTIFY_EVENT_ACCOUNT_LIMIT":   6,
+		"NOTIFY_EVENT_POST_WAITING":    7,
+		"NOTIFY_EVENT_NIGHTLY_RUN":     8,
+		"NOTIFY_EVENT_PROJECT_STALLED": 9,
 	}
 )
 
@@ -1723,7 +1727,7 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\aSmtpTls\x12\x18\n" +
 	"\x14SMTP_TLS_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SMTP_TLS_IMPLICIT\x10\x01\x12\x15\n" +
-	"\x11SMTP_TLS_STARTTLS\x10\x02*\x93\x02\n" +
+	"\x11SMTP_TLS_STARTTLS\x10\x02*\xb5\x02\n" +
 	"\vNotifyEvent\x12\x1c\n" +
 	"\x18NOTIFY_EVENT_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15NOTIFY_EVENT_QUESTION\x10\x01\x12\x19\n" +
@@ -1733,7 +1737,8 @@ const file_lgtm_v1_notifications_proto_rawDesc = "" +
 	"\x18NOTIFY_EVENT_SPRINT_DONE\x10\x05\x12\x1e\n" +
 	"\x1aNOTIFY_EVENT_ACCOUNT_LIMIT\x10\x06\x12\x1d\n" +
 	"\x19NOTIFY_EVENT_POST_WAITING\x10\a\x12\x1c\n" +
-	"\x18NOTIFY_EVENT_NIGHTLY_RUN\x10\b*b\n" +
+	"\x18NOTIFY_EVENT_NIGHTLY_RUN\x10\b\x12 \n" +
+	"\x1cNOTIFY_EVENT_PROJECT_STALLED\x10\t*b\n" +
 	"\rNotifyCarrier\x12\x1e\n" +
 	"\x1aNOTIFY_CARRIER_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13NOTIFY_CARRIER_NTFY\x10\x01\x12\x18\n" +

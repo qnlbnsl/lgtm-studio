@@ -19,7 +19,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/signing"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
 // worktreesFolder is the folder of the runner's workspace that holds the worktrees of workers.
@@ -288,7 +287,6 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 			basicTip = tip
 		}
 	}
-	var base string
 	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
 	switch {
 	case err == nil:
@@ -301,17 +299,18 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 			if e != nil || current != basicTip {
 				return "", worktreeFailure(ctx)
 			}
-			_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
-		}
-		if err == nil {
-			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
+			if _, e := worktreeGitOutput(ctx, git, target, "--no-replace-objects", "merge-base", "--is-ancestor", basicTip, *startPoint); e == nil {
+				_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
+			} else if _, err = worktreeGitOutput(ctx, git, target, "update-ref", "refs/lgtm/delivered/"+basicTip, basicTip); err == nil {
+				// The base has this import as one commit. The reference keeps the import's own commits.
+				_, err = worktreeGitOutput(ctx, git, target, "reset", "--quiet", "--keep", *startPoint)
+			}
 		}
 	case errors.Is(err, errWorktreeNoResult) && !recoverImport:
 		var commit string
 		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
 			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "--lock", "--reason", worktreeLockReason, "-b", branch, target, commit)
-			base = commit
 		}
 	}
 	if err != nil {
@@ -320,28 +319,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 	if !reusableWorktree(ctx, git, target, branch, commonDir) || !matchingTip() {
 		return "", worktreeFailure(ctx)
 	}
-	// The start commit is the base of the changed paths of a test run of this worktree, and of a
-	// worker in it (rule 54 of the testing runner). Without it every suite runs in full, so a
-	// failure to record it does not refuse the start.
-	if base != "" {
-		_ = testsource.RecordBase(ctx, target, base, testsource.Options{Git: git})
-	}
 	return target, nil
-}
-
-// worktreeBranchBase returns the base of a worktree of a branch that existed before: the commit
-// where the branch left its start point, or the commit that the lead's checkout holds. It is
-// empty when Git cannot tell.
-func worktreeBranchBase(ctx context.Context, git, dir, branch string, startPoint *string) string {
-	start, err := worktreeStartCommit(ctx, git, dir, startPoint)
-	if err != nil {
-		return ""
-	}
-	base, err := worktreeGitOutput(ctx, git, dir, "merge-base", "--end-of-options", start, "refs/heads/"+branch)
-	if err != nil || !fullCommitName(base) {
-		return ""
-	}
-	return base
 }
 
 // maxWorktreeStartPoint bounds StartAgent.worktree_start_point.
@@ -431,6 +409,15 @@ func ownWorktreePath(workspace, agentID string) string {
 	return filepath.Join(parent, agentID)
 }
 
+// FolderPreviews stops the previews that run in a folder which the runner is about to remove.
+type FolderPreviews interface {
+	// Runs reports whether a preview runs or starts in the folder.
+	Runs(folder string) bool
+	// Leave stops them, waits until their processes ended, and lets no other preview start in the
+	// folder until the returned function runs.
+	Leave(ctx context.Context, folder string) (func(), error)
+}
+
 // releaseWorktree removes the worktree of agentID at path at the release of startID that ended
 // with reason, and reports whether it is gone. From stage 1 the worktree
 // stays while another start still claims it, such as a worker that works in its lead's worktree
@@ -441,7 +428,7 @@ func ownWorktreePath(workspace, agentID string) string {
 // commitRelease retires the start's claim. Otherwise a worker that opened the folder before the
 // removal could join it through the releasing start's claim, which lasts until then, and start in
 // a deleted folder.
-func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
+func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, previews FolderPreviews, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
 	// Both recovery paths resume in the recorded checkout. A direct import
 	// cannot recreate an advanced branch from the pinned first-launch commit.
 	if reason == reasonMachineRestarted || reason == reasonRunnerUpdated {
@@ -456,7 +443,7 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 	if !free {
 		return false
 	}
-	removed := removeWorktree(workspace, agentID, path)
+	removed := removeWorktree(previews, workspace, agentID, path)
 	if !removed {
 		mu.Lock()
 		claims.endRemoval(startID)
@@ -475,7 +462,10 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 //
 // Git refuses that removal for every worktree that holds a submodule. Such a worktree is removed
 // with Git's force option only when submoduleWorkSafe finds no work that the removal would lose.
-func removeWorktree(workspace, agentID, path string) bool {
+//
+// A preview that runs in the worktree ends before the removal. In a worktree that stays because it
+// holds work, it keeps running.
+func removeWorktree(previews FolderPreviews, workspace, agentID, path string) bool {
 	own := ownWorktreePath(workspace, agentID)
 	if own == "" || path != own {
 		return false
@@ -531,6 +521,16 @@ func removeWorktree(workspace, agentID, path string) bool {
 	} else if !os.IsNotExist(err) {
 		return false
 	}
+	if previews != nil {
+		if previews.Runs(path) && !worktreeRemovable(ctx, git, path, gitDir) {
+			return false
+		}
+		done, err := previews.Leave(ctx, path)
+		if err != nil {
+			return false
+		}
+		defer done()
+	}
 	if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", path); err != nil {
 		// A single force option still refuses a locked worktree.
 		if !submoduleWorkSafe(ctx, git, path, gitDir) {
@@ -552,6 +552,20 @@ const (
 	maxWorktreeModuleFolders  = 4096
 )
 
+// worktreeRemovable reports whether Git would remove the worktree at path, before anything in it stops.
+func worktreeRemovable(ctx context.Context, git, path, gitDir string) bool {
+	if _, err := os.Lstat(filepath.Join(gitDir, "modules")); !errors.Is(err, os.ErrNotExist) {
+		return submoduleWorkSafe(ctx, git, path, gitDir)
+	}
+	return worktreeUnchanged(ctx, git, path)
+}
+
+// worktreeUnchanged is Git's own check of a removal: no changed and no untracked file.
+func worktreeUnchanged(ctx context.Context, git, path string) bool {
+	status, err := worktreeGitOutput(ctx, git, path, "status", "--porcelain", "-z", "--ignore-submodules=none", "--untracked-files=normal")
+	return err == nil && status == ""
+}
+
 // submoduleWorkSafe reports whether the worktree at path holds at least one submodule and a
 // forced removal of it loses no work. That is the case when:
 //
@@ -565,8 +579,7 @@ const (
 //
 // gitDir is the worktree's own Git folder. Each check that cannot be completed keeps the worktree.
 func submoduleWorkSafe(ctx context.Context, git, path, gitDir string) bool {
-	status, err := worktreeGitOutput(ctx, git, path, "status", "--porcelain", "-z", "--ignore-submodules=none", "--untracked-files=normal")
-	if err != nil || status != "" {
+	if !worktreeUnchanged(ctx, git, path) {
 		return false
 	}
 	checked := make(map[string]bool)

@@ -49,12 +49,12 @@ cookies, and program logs stay in private scratch storage.
 
 ## Run the deployed check for R14
 
-1. Open the deployed website and sign in.
+1. Open the interface in the desktop and sign in to the deployed server. The stack serves no website.
 2. Connect and approve a real machine. Wait for the Machines page to show that it is online.
 3. Open **Add repository** from the sidebar. Select the real machine and enter the path of an existing Git checkout on that machine.
 4. Read the **Base branch**, **Remote**, and **Status** rows. Check them against the checkout, including the working tree status.
 5. Close the dialog and open **Add repository** from the Machines page for that machine. Check that the machine is selected. Enter the same path and read the three rows again.
-6. Add the repository. Reload the website and check that the repository appears in the tree with the folder on the chosen machine.
+6. Add the repository. Reload the interface and check that the repository appears in the tree with the folder on the chosen machine.
 
 ## Names and observations outside the sprint 4 contract
 

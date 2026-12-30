@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -55,8 +56,27 @@ type WorkerRefusal struct {
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
 
+// Refusal returns the sentence, which is made for a person, to a part that does not know this type.
+func (r *WorkerRefusal) Refusal() string { return r.Sentence }
+
 func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
+}
+
+// refusedElsewhere is a refusal of a start on another machine than the lead's.
+type refusedElsewhere struct {
+	error
+	machineID string
+}
+
+func (r *refusedElsewhere) Unwrap() error { return r.error }
+
+// RefusedMachine returns the machine that refused a start, or lead when it was the lead's own.
+func RefusedMachine(err error, lead string) string {
+	if r := (*refusedElsewhere)(nil); errors.As(err, &r) {
+		return r.machineID
+	}
+	return lead
 }
 
 // refusedOn adds the machine, and the agent that holds the branch, to a refusal of refuseWorker.
@@ -108,6 +128,7 @@ var (
 		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
+	errWorkerWorkGone        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The machine with the work that this start continues was removed.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
 	errWorkerReviewFallbacks = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer without a harness "+
 		"gets the harness that LGTM Studio chooses, so it takes no fallback harnesses.")
@@ -133,11 +154,13 @@ type WorkerStart struct {
 	// Agent is the place of the new agent in the workflow. When it is empty, the workflow must have
 	// one place of the role that the caller can start.
 	Agent string
-	// Step and Attempt name the step of the workflow that the server starts the agent for.
-	Step    string
-	Attempt int
-	// StartPoint is the branch that the new branch of a step's agent starts from.
-	StartPoint string
+	// RunID, Step and Attempt name the step of a workflow run that the server starts the agent for. The run
+	// is the one of the project, or one that a step started.
+	RunID, Step string
+	Attempt     int
+	// StartPoint is the branch that the new branch of a step's agent starts from, and StartPointAgent is the
+	// agent whose machine has it.
+	StartPoint, StartPointAgent string
 	// Queued marks a start that waited for a place, so its lead can be idle now.
 	Queued bool
 	// Role is explorer, builder, test writer, reviewer or team lead.
@@ -173,8 +196,24 @@ type ReviewChoice struct {
 	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
 	Rule webv1.ReviewVendorRule
 	// StartPoint is the commit from which the reviewer's new worktree branch is made, or
-	// empty for the lead's commit.
-	StartPoint string
+	// empty for the lead's commit. SubjectAgent is the agent whose machine has it.
+	StartPoint, SubjectAgent string
+}
+
+// continues returns the agent whose work a start goes on from, or an empty text. folderLead is the agent
+// whose checkout an agent of a step shares.
+func (r WorkerStart) continues(folderLead string) string {
+	switch {
+	case r.InLeadCheckout && r.Step != "":
+		return folderLead
+	case r.InLeadCheckout:
+		return ""
+	case r.StartPoint != "":
+		return r.StartPointAgent
+	case r.Review != nil && r.Review.StartPoint != "":
+		return r.Review.SubjectAgent
+	}
+	return ""
 }
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
@@ -223,7 +262,7 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	return out, err
 }
 
-func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
+func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (_ StartedWorker, err error) {
 	caller, place, err := s.startPlace(ctx, tx, &request)
 	if err != nil {
 		return StartedWorker{}, err
@@ -303,6 +342,15 @@ SELECT role, state, project_id, harness, permission_level FROM agents WHERE id =
 		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: "The lead of this start has stopped."}
 	}
 
+	if paused, err := startsPaused(ctx, tx, lead.projectID, request.LeadID, teamLead); err != nil {
+		return StartedWorker{}, err
+	} else if paused {
+		if caller == nil {
+			return StartedWorker{}, projects.ErrPaused
+		}
+		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true, Reason: projects.ErrPaused.Error()}
+	}
+
 	var projectMachine, projectFolder, repositoryID string
 	if err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1", lead.projectID).Scan(&projectMachine); err != nil {
 		return StartedWorker{}, err
@@ -321,49 +369,104 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
+	if importing {
+		explorer := request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER
+		allowed, err := projects.ImportWorkApproved(ctx, tx, lead.projectID, explorer)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if !allowed {
+			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Only read-only explorers can start during Define. Other work needs the owner's approval in an active import.")
+		}
+		if !explorer && request.TaskID == "" {
+			switch {
+			case teamLead && request.AssignmentSprintID != "":
+			case request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.ReviewedSubjectID != "":
+			default:
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Start an import worker with an approved task, a team lead with its sprint, or a reviewer with its submitted subject.")
+			}
+		}
+	}
+	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
+	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
+	folderLead := request.LeadID
+	if request.Step != "" && !private {
+		if folderLead, err = workflow.FolderLead(ctx, tx, request.RunID, request.Step, request.LeadID); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	target := projectMachine
 	if selected != nil {
 		target = *selected
 	}
+	// Only one machine has the work that the agent continues, so the choice of a machine for new agents does
+	// not count for this start.
+	var workFolder *string
+	continued := request.continues(folderLead)
+	if private {
+		continued = ""
+	}
+	if continued != "" {
+		if err := tx.QueryRow(ctx, "SELECT machine_id, checkout_folder_id FROM agents WHERE id = $1", continued).Scan(&target, &workFolder); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	onLeadMachine := target == machineID
+	// The agent occupies a machine beside the one where the project or its lead works.
+	away := !onLeadMachine || target != projectMachine
 	if !onLeadMachine {
-		if request.InLeadCheckout {
+		if request.InLeadCheckout && continued == "" {
 			return StartedWorker{}, errWorkerPlacementShared
 		}
 		machine, err = s.registry.TryLock(ctx, tx, target)
 		if errors.Is(err, machines.ErrNoMachine) {
+			if continued != "" {
+				return StartedWorker{}, errWorkerWorkGone
+			}
 			return StartedWorker{}, errWorkerPlacement
 		}
 		if err != nil {
 			return StartedWorker{}, err
 		}
+		closed := ""
 		if machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
-			return StartedWorker{}, errWorkerPlacement
-		}
-		presence, err := s.commands.Presence(ctx, tx, []string{target})
-		if err != nil {
+			closed = "runs no agents"
+		} else if presence, err := s.commands.Presence(ctx, tx, []string{target}); err != nil {
 			return StartedWorker{}, err
+		} else if !presence[target].Held {
+			closed = "is not connected"
 		}
-		if !presence[target].Held {
+		switch {
+		case closed == "":
+		case continued != "" && caller != nil:
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true,
+				Reason: "The machine " + machine.Name + " has the work that this start continues, and it " + closed + "."}
+		default:
 			return StartedWorker{}, errWorkerPlacement
 		}
 		machineID = target
+		defer func() {
+			if refusal := (*WorkerRefusal)(nil); errors.As(err, &refusal) || modelpolicy.Refusal(err) {
+				err = &refusedElsewhere{err, target}
+			}
+		}()
 	}
 
-	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
-	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
 	var from leadCheckout
 	var folderID, resolvedPath string
 	var firstCommit *string
 	var roots []string
 	if !private {
-		if from, err = readLeadCheckout(ctx, tx, request.LeadID, machineID); err != nil {
+		if from, err = readLeadCheckout(ctx, tx, folderLead, machineID); err != nil {
 			return StartedWorker{}, err
 		}
-		if from.agentID != request.LeadID && request.InLeadCheckout {
+		if from.agentID != folderLead && request.InLeadCheckout {
 			return StartedWorker{}, errWorkerLeadPrivate
 		}
 		checkoutID := from.folderID
+		if checkoutID == nil {
+			checkoutID = workFolder
+		}
 		if checkoutID == nil && target == projectMachine {
 			checkoutID = &projectFolder
 		}
@@ -451,8 +554,15 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		if request.TaskID != "" {
 			saved, e := s.modelPolicy.TaskRequest(ctx, tx, request.TaskID)
 			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
-				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
-					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
+				sentence := "Studio could not verify the review task or its author assignments."
+				if author := (*modelpolicy.UnverifiedAuthor)(nil); errors.As(e, &author) {
+					var name string
+					if err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1", author.AgentID).Scan(&name); err != nil {
+						return StartedWorker{}, err
+					}
+					sentence = author.Sentence(name + " (" + author.AgentID + ")")
+				}
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
 			}
 			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER {
 				// The model of a test writer is chosen together with that of the builder (issue 2554).
@@ -656,17 +766,36 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
-	wait := ""
+	var wait workflow.Full
 	if held >= facts.GetAgentLimit() {
-		wait = errWorkerMachineFull.Error()
+		wait.Reason = workflow.MachineFull
 	}
 	if caller != nil {
-		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "")
+		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "", away)
 		if err != nil {
 			return StartedWorker{}, err
 		}
-		if full != "" {
+		if full.Reason != "" {
 			wait = full
+		}
+	}
+	if caller != nil && importing {
+		full := false
+		reason := importAgentsFull
+		// An idle reviewer that takes the next task works again, so it waits for a place as a new one does.
+		if pooledRole(roleText) {
+			if full, err = importFull(ctx, tx, lead.projectID); err != nil {
+				return StartedWorker{}, err
+			}
+		}
+		if !full && request.Role != webv1.AgentRole_AGENT_ROLE_REVIEWER && held < facts.GetAgentLimit() && held+1 >= facts.GetAgentLimit() {
+			reason = importReviewerPlace
+			if full, err = importBuilds(ctx, tx, machineID); err != nil {
+				return StartedWorker{}, err
+			}
+		}
+		if full {
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: reason}
 		}
 	}
 	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
@@ -678,7 +807,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		}
 		var reused StartedWorker
 		if same {
-			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait == "")
+			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait.Reason == "")
 		}
 		if e != nil {
 			return StartedWorker{}, e
@@ -687,9 +816,14 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			return reused, nil
 		}
 	}
-	if wait != "" {
+	if wait.Reason != "" {
 		if caller != nil {
-			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait}
+			full := wait
+			if full.Reason == workflow.MachineFull && !onLeadMachine {
+				// The end of an agent on the lead's machine frees nothing on this one.
+				full = workflow.Full{}
+			}
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: full, Alone: continued != ""}
 		}
 		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}
@@ -721,7 +855,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
 	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
-		// Explorers report through the turn, with no board or action tools.
+		// An explorer has no board or action tools. composeWorkerStart gives it the tool of its report.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 	}
 	// The start offers the tools of the saved Architecture map only when the profile has them and the
@@ -747,6 +881,12 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
 		return StartedWorker{}, err
 	}
+	// The delivery branch belongs to the lead, even when a step starts
+	// from a different revision. A shared checkout delivers with its lead.
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN $2 THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END
+ FROM projects p JOIN agents l ON l.id=$3 WHERE p.id=$1`, lead.projectID, worker.Branch != nil, request.LeadID).Scan(&start.TestBaseBranch); err != nil {
+		return StartedWorker{}, err
+	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
 		// A reviewer's new branch starts from the reviewed commit.
@@ -756,13 +896,13 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			start.WorktreeStartPoint = proto.String(request.StartPoint)
 		}
 	} else {
-		start.SharedClaimAgentId = proto.String(request.LeadID)
+		start.SharedClaimAgentId = proto.String(folderLead)
 	}
 	if caller != nil {
-		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID); err != nil {
+		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID, away); err != nil {
 			return StartedWorker{}, err
 		}
-		if _, err := s.Workflows.Assign(ctx, tx, lead.projectID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
+		if _, err := s.Workflows.Assign(ctx, tx, caller.RunID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
 			return StartedWorker{}, workflowRefusal(err)
 		}
 		if _, err := workflow.FitLevel(ctx, tx, workerID, max(permission, granted)); err != nil {
@@ -816,6 +956,9 @@ INSERT INTO agents (
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
 		signInID, signInRevision, folderID, request.AssignmentLabel, request.AssignmentSprintID); err != nil {
+		return StartedWorker{}, err
+	}
+	if err := s.saveWorkerStartPoint(ctx, tx, start); err != nil {
 		return StartedWorker{}, err
 	}
 	// A new worker starts in the ACP mode, also under an interactive lead (rule 7 of the
@@ -1199,7 +1342,7 @@ func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch,
 	err := q.QueryRow(ctx, `
 SELECT coalesce(max(w.id), '') FROM agents w JOIN projects p ON p.id = w.project_id
 WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
-    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)`, folderID, branch, except).Scan(&holder)
+    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder OR w.resume_mark IS NOT NULL)`, folderID, branch, except).Scan(&holder)
 	return holder, err
 }
 
@@ -1367,7 +1510,8 @@ const (
 // WorkerChange is one change of a worker, passed to the registered function in the write that
 // applies it.
 type WorkerChange struct {
-	Kind WorkerChangeKind
+	OwnerStoppedStart string
+	Kind              WorkerChangeKind
 	// MachineID runs both the worker and its lead.
 	MachineID string
 	// WorkerID is the worker, and LeadID is the lead that started it.
@@ -1401,14 +1545,14 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 // that is marked to resume by itself is not passed on: its lead hears of it only when the
 // automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
-	if s.workerChanges == nil && s.RecordSessionReport == nil && s.ContinueImport == nil {
+	if s.workerChanges == nil && s.RecordSessionReport == nil && s.LeadChanged == nil {
 		return nil
 	}
 	var leadID *string
 	var resumesByItself bool
 	if err := tx.QueryRow(ctx, `
-SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
-		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself); err != nil {
+SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL, coalesce(CASE WHEN owner_stopped_start=start_id THEN start_id END,'') FROM agents WHERE id = $1`, agentID).
+		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself, &change.OwnerStoppedStart); err != nil {
 		return err
 	}
 	if change.Kind == WorkerEnded && resumesByItself {
@@ -1419,8 +1563,9 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 			return err
 		}
 	}
-	if leadID == nil && change.ProjectLead && change.Kind == WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && s.ContinueImport != nil {
-		return s.ContinueImport(ctx, tx, agentID)
+	if leadID == nil && change.ProjectLead && s.LeadChanged != nil {
+		change.WorkerID = agentID
+		return s.LeadChanged(ctx, tx, change)
 	}
 	if s.workerChanges == nil || leadID == nil {
 		return nil
@@ -1443,6 +1588,9 @@ type Worker struct {
 	// the lead's worktree when the lead works in one, and the lead's folder otherwise. It is empty
 	// when the worktree was removed.
 	Folder string
+	// Paused is true for a worker that the end of a pause starts again, and Finished for one that stopped
+	// after its work was done.
+	Paused, Finished bool
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
@@ -1463,12 +1611,14 @@ func (w Worker) Final() bool {
 	return w.State == webv1.AgentState_AGENT_STATE_STOPPED || w.State == webv1.AgentState_AGENT_STATE_FAILED
 }
 
-const workerSelect = `
+var workerSelect = `
 SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, ''), w.role, w.state,
        w.active_turn, w.failure_reason, w.branch,
        CASE WHEN w.branch IS NOT NULL THEN coalesce(w.worktree_path, '')
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
-            ELSE coalesce(f.resolved_path, '') END
+            ELSE coalesce(f.resolved_path, '') END,
+       w.state IN ('stopped', 'failed') AND coalesce(` + heldByPause("w") + `, false),
+       coalesce(w.state = 'stopped' AND w.finished_start = w.start_id, false)
 FROM agents w
 JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
 JOIN projects p ON p.id = w.project_id
@@ -1478,7 +1628,10 @@ func scanWorker(row pgx.Row) (Worker, error) {
 	var worker Worker
 	var role, state string
 	err := row.Scan(&worker.ID, &worker.Name, &worker.LeadID, &worker.MachineID, &worker.StartID, &role, &state,
-		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder)
+		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder, &worker.Paused, &worker.Finished)
+	if worker.Paused || worker.FailureReason != nil && *worker.FailureReason == pausedReason {
+		state, worker.FailureReason = "stopped", nil
+	}
 	worker.Role = agentRoles[role]
 	worker.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	return worker, err
@@ -1505,7 +1658,7 @@ func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Work
 func listWorkers(ctx context.Context, q machines.Querier, leadID string, withBoard bool) ([]Worker, error) {
 	// A stopped worker can still be responsible for a blocked task. Its
 	// lead needs that identifier until the task is assigned or released.
-	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed')`
+	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed') OR w.resume_mark IS NOT NULL`
 	if withBoard {
 		current += ` OR EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id=w.id)`
 	}
@@ -1536,6 +1689,17 @@ SELECT coalesce(string_agg(i.text, E'\n\n' ORDER BY i.number), '')
 FROM agents a JOIN thread_items i ON i.agent_id = a.id AND i.turn = a.last_answer_turn AND i.kind = 'agent'
 WHERE a.id = $1`, agentID).Scan(&answer)
 	return answer, err
+}
+
+// TurnRanAfter reports whether a turn of an agent ran after another one. The numbers do not say it,
+// because Send now runs a later message before the ones that wait.
+func TurnRanAfter(ctx context.Context, q machines.Querier, agentID string, turn, other int64) (after bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM thread_items t JOIN thread_items o ON o.agent_id = t.agent_id
+    WHERE t.agent_id = $1 AND t.number = $2 AND o.number = $3
+        AND (coalesce(t.turn_opened_at, t.began_at) > coalesce(o.turn_opened_at, o.began_at)
+            OR coalesce(t.turn_opened_at, t.began_at) = coalesce(o.turn_opened_at, o.began_at) AND t.number > o.number))`,
+		agentID, turn, other).Scan(&after)
+	return after, err
 }
 
 // AnswerPreview limits a notification without splitting a Unicode character.
@@ -1596,6 +1760,18 @@ type resumedFolder struct {
 	beside []string
 }
 
+// The command payload is discarded after delivery. Keep the board worker's
+// starting point with its branch, including when a reviewer takes a new submission.
+func (s *Service) saveWorkerStartPoint(ctx context.Context, tx *store.Tx, start *linkv1.StartAgent) error {
+	if s.WorkerBoard == nil || start.GetWorktreeStartPoint() == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO worker_start_points(agent_id,branch,start_point) VALUES($1,$2,$3)
+ ON CONFLICT(agent_id) DO UPDATE SET branch=excluded.branch,start_point=excluded.start_point`,
+		start.AgentId, start.GetWorktreeBranch(), start.GetWorktreeStartPoint())
+	return err
+}
+
 // resumeFolder reads the folder of an agent's resume and completes the start's place. An agent
 // with a branch, a worker or the lead of a work project, runs in its stored worktree, or makes it
 // again when the runner removed it; a lead's new worktree starts from the project's merge target.
@@ -1611,6 +1787,7 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
        a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path,
+       CASE WHEN a.branch IS NOT NULL AND a.role <> 'lead' THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END,
        p.import_start_commit IS NOT NULL AND a.id = p.lead_agent_id AND a.branch IS NOT NULL AND a.branch = p.branch
            AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
@@ -1621,7 +1798,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &recoverImport); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &start.TestBaseBranch, &recoverImport); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
@@ -1655,6 +1832,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		folder.goal = *task
 	}
 	if branch != nil {
+		if s.WorkerBoard != nil && role != "lead" {
+			if err := tx.QueryRow(ctx, `SELECT (SELECT start_point FROM worker_start_points WHERE agent_id=$1 AND branch=$2)`, agentID, *branch).Scan(&start.WorktreeStartPoint); err != nil {
+				return resumedFolder{}, err
+			}
+		}
 		if worktree != nil {
 			// Carry the original attachment separately. The runner may recover
 			// only this agent's own saved worktree on the recorded branch.
@@ -1683,7 +1865,16 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		return folder, nil
 	}
 	if folder.worker {
-		start.SharedClaimAgentId = proto.String(*startedBy)
+		folderLead, err := workflow.FolderLeadOf(ctx, tx, agentID, *startedBy)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if folderLead != *startedBy {
+			if err := tx.QueryRow(ctx, "SELECT branch, worktree_path FROM agents WHERE id = $1", folderLead).Scan(&leadBranch, &leadWorktree); err != nil {
+				return resumedFolder{}, err
+			}
+		}
+		start.SharedClaimAgentId = proto.String(folderLead)
 		if leadBranch != nil {
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
@@ -1794,9 +1985,59 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 	return false
 }
 
+const (
+	importAgentsFull    = "The import already runs as many builders and reviewers side by side as the owner chose."
+	importReviewerPlace = "The last free place on the machine is kept for the reviewer of a builder that is there."
+)
+
+// importFull reports whether an import runs as many agents as the owner chose for it. The leads wait for these
+// agents, so a lead that took a place could leave none for the work. The caller holds the lock of the
+// project's machine, so two starts cannot take the same place.
+//
+// An idle agent whose task is with it keeps its place, because a review that asks for changes or a reminder
+// wakes it without asking for one. After a minute without a sign of it, it no longer counts, so an agent
+// that waits for a person or for its account cannot hold up the others until the recovery asks the owner. One that stopped or failed never counts.
+func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+	// The stage is common to all runners. Serialize the count with new
+	// starts and resumes without upgrading the project's shared pause lock.
+	if _, err := tx.Exec(ctx, "SELECT project_id FROM project_stages WHERE project_id=$1 FOR UPDATE", projectID); err != nil {
+		return false, err
+	}
+	extras, err := projects.ImportExtras(ctx, tx, projectID)
+	if err != nil || extras == nil {
+		return false, err
+	}
+	if err := importscope.ResolveAgents(ctx, tx, projectID, extras); err != nil {
+		return false, err
+	}
+	var working uint32
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM agents a WHERE a.project_id = $1 AND a.role IN ('builder', 'test_writer', 'reviewer')
+ AND (a.state IN ('starting', 'working') OR a.state = 'idle' AND EXISTS (SELECT 1 FROM tasks t JOIN task_events e ON e.task_id = t.id
+    WHERE t.holder_agent_id = a.id AND t.state = 'claimed'
+    AND (e.at > statement_timestamp() - interval '1 minute' OR a.last_output_at > statement_timestamp() - interval '1 minute')))`, projectID).Scan(&working)
+	return working >= extras.Agents, err
+}
+
+// importBuilds reports whether a builder of an import has a place on the machine and holds a task. It keeps the
+// place while the task is in review, so its reviewer needs one more. If builders and team leads took every place, each of
+// them would wait for a reviewer that can never start.
+func importBuilds(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
+	var builds bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN projects p ON p.id = a.project_id AND p.import_request_id IS NOT NULL
+ WHERE a.machine_id = $1 AND a.role IN ('builder', 'test_writer') AND EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id)
+ AND (a.state NOT IN ('failed', 'stopped') AND a.start_id IS NOT NULL OR a.holds_folder))`, machineID).Scan(&builds)
+	return builds, err
+}
+
 // NoPlace reports a start that the rules allow and that finds no free place now, in the run or on
 // the machine. The caller queues it.
-type NoPlace struct{ RunID, Agent, Reason string }
+type NoPlace struct {
+	RunID, Agent, Reason string
+	// Full is set when the start needs the place of an agent that ends.
+	Full workflow.Full
+	// Alone is true when the reason holds back this start and no other one of its place.
+	Alone bool
+}
 
 func (e *NoPlace) Error() string { return e.Reason }
 
@@ -1842,7 +2083,13 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 	if s.Workflows == nil {
 		return nil, nil, nil
 	}
-	caller, err := workflow.ReadAssignment(ctx, tx, request.LeadID)
+	var caller *workflow.Assignment
+	var err error
+	if request.Step != "" {
+		caller, err = workflow.RunOfStep(ctx, tx, request.RunID)
+	} else {
+		caller, err = workflow.ReadAssignment(ctx, tx, request.LeadID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

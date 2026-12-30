@@ -49,7 +49,7 @@ const machineName = (id: string) => ({ buildbox: 'Buildbox', studio: 'Workstatio
 function machineLocation(id = 'buildbox') {
   return { where: 'machine', machineId: id, machineName: machineName(id) ?? id };
 }
-const origins = new Map<string, string>([[releaseId, 'github.com/tomas-lind/release-watch'], ['my-queue', 'Local folder']]);
+const origins = new Map<string, string>([[releaseId, 'example.com/release-watch'], ['my-queue', 'Local folder']]);
 const duration = [85, 72, 41, 34, 18, 6, 2];
 const sampleId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, '0')).join('');
 

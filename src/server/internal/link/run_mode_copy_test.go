@@ -30,6 +30,9 @@ func TestRunModeCommandsSurviveTheCopy(t *testing.T) {
 		"StopOfAChange": {Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
 			AgentId: agent, StartId: start, KeepCheckout: true,
 		}}},
+		"StopOfAFinishedAgent": {Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+			AgentId: agent, StartId: start, KeepCheckout: true, MayRefuse: true,
+		}}},
 		"CloseWhenIdle": {Action: &linkv1.Command_CloseWhenIdle{CloseWhenIdle: &linkv1.CloseWhenIdle{
 			AgentId: agent, StartId: start,
 		}}},

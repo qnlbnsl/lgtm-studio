@@ -158,7 +158,8 @@ func TestWorkflowFirstStartIsCancelled(t *testing.T) {
 }
 
 // Starts that wait for a machine that is away keep no start of another machine from its turn, however
-// many they are, and archiving their project ends all of them.
+// many they are. The owner's stop of the agent that asked for them ends all of them, and then their project can
+// be archived.
 func TestWorkflowQueueOfAnotherMachineHoldsNothingBack(t *testing.T) {
 	t.Parallel()
 	f := newWorkflowsFixture(t)
@@ -188,8 +189,12 @@ FROM workflow_queued_starts q JOIN workflow_runs r ON r.id = q.run_id CROSS JOIN
 		f.stopAgent(t, id)
 		f.waitAgent(t, id, webv1.AgentState_AGENT_STATE_STOPPED)
 	}
-	if n := scalar[int](t, f.db, waiting, away.GetProjectId()); n < 700 {
-		t.Fatalf("%d starts wait before the end of their project.", n)
+	if n := scalar[int](t, f.db, waiting, away.GetProjectId()); n != 0 {
+		t.Fatalf("%d starts wait after the stop of the agent that asked for them.", n)
+	}
+	if n := scalar[int](t, f.db, `SELECT count(*) FROM workflow_queued_starts q JOIN workflow_runs r ON r.id = q.run_id
+WHERE q.state = 'cancelled' AND q.reason = 'The owner stopped the agent that asked for it.' AND r.project_id = $1`, away.GetProjectId()); n != 701 {
+		t.Fatalf("%d starts keep the owner's stop as their reason, want 701.", n)
 	}
 	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: away.GetProjectId()})); err != nil {
 		t.Fatal(err)
@@ -213,10 +218,19 @@ func TestWorkflowNamesTheModelThatTheMachineLacks(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("The model was answered with %v.", err)
 	}
-	for _, part := range []string{"The step Do cannot begin", "Profile starter", model, effort, "The owner can"} {
+	for _, part := range []string{"The step Do cannot begin", "Profile starter", "The machine does not offer claude with the model " + model + " with the effort " + effort + ".", "The owner can"} {
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("The refusal %q does not name %q.", err, part)
 		}
+	}
+	// A machine without the harness is named as the cause, and not the model.
+	if _, err := f.db.Exec(t.Context(), "UPDATE harness_choices SET present = false, result = NULL WHERE machine_id = $1 AND harness = 'claude'", f.id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.projects.CreateProject(t.Context(), partThreeBKeyed(&webv1.CreateProjectRequest{RunnerId: f.id, Goal: "Work", Harness: "claude", SignInId: &f.claudeAccount,
+		WorkflowId: "one", RepositoryId: f.repositoryID}))
+	if err == nil || !strings.Contains(err.Error(), "The step Do cannot begin") || !strings.Contains(err.Error(), "Claude Code is not installed on the machine.") {
+		t.Errorf("Without the harness the refusal is %v.", err)
 	}
 }
 
@@ -277,7 +291,8 @@ FROM extra CROSS JOIN workflow_assignments w WHERE w.agent_id = $1`, agent)
 		t.Fatalf("The decision stopped %d agents, want 241.", n)
 	}
 	f.reopen(t)
-	f.waitAgent(t, agent, webv1.AgentState_AGENT_STATE_STOPPED)
+	// The server settles 241 stops first. On a busy machine that takes longer than the start of one agent.
+	f.log.wait(t, 3*sprintSixWait, "the agent to stop after the revocation", agent, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatalf("The revocation removed the checkout: %v", err)
 	}

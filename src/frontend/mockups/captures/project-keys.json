@@ -1,0 +1,1136 @@
+[
+  {
+    "screen": "shared-files",
+    "state": "text-file",
+    "page": "shared-files",
+    "route": "/?page=shared-files#/p/console/files?f=README.md",
+    "key": "f50fc7e6efe0444bf10c4d395fc6644ae70491346b84d1a34088ef122a59add4"
+  },
+  {
+    "screen": "shared-files",
+    "state": "tree",
+    "page": "shared-files-tree",
+    "route": "/?page=shared-files-tree#/p/console/files",
+    "key": "f4415b7a6799ad4de4a1436f328b17b64cb7f70875fdf9fd6d108165cb1ff43c"
+  },
+  {
+    "screen": "shared-files",
+    "state": "unsaved",
+    "page": "shared-files-unsaved",
+    "route": "/?page=shared-files-unsaved#/p/console/files?f=README.md",
+    "key": "d4059e05c23fe59d9e20678e5417195b398ed27ad7b59354578bd263e118c656"
+  },
+  {
+    "screen": "shared-files",
+    "state": "commit-dialog",
+    "page": "shared-files-commit-dialog",
+    "route": "/?page=shared-files-commit-dialog#/p/console/files?f=README.md",
+    "key": "6c19abd090f1216d2e1733a5723053feb4c31d0b69031762afb87c788556e049"
+  },
+  {
+    "screen": "shared-files",
+    "state": "new-entry-dialog",
+    "page": "shared-files-new-entry-dialog",
+    "route": "/?page=shared-files-new-entry-dialog#/p/console/files?f=README.md",
+    "key": "65e7e4878db908b3ee2127f1efd6824e4089e582bfc9c2b3bd52927037b90dc3"
+  },
+  {
+    "screen": "shared-files",
+    "state": "archive-dialog",
+    "page": "shared-files-archive-dialog",
+    "route": "/?page=shared-files-archive-dialog#/p/console/files?f=README.md",
+    "key": "80398d62061d3b178f5763f61c3a76a7cd40d1998aa5a460cb456e7e3f8a98be"
+  },
+  {
+    "screen": "shared-files",
+    "state": "no-file-open",
+    "page": "shared-files-no-file-open",
+    "route": "/?page=shared-files-no-file-open#/p/console/files",
+    "key": "d4392a4b68491cbedd2bbb14b518bec8885dbc7317c5b9cafb0679c94235cf4d"
+  },
+  {
+    "screen": "shared-files",
+    "state": "offline",
+    "page": "shared-files-offline",
+    "route": "/?page=shared-files-offline#/p/console/files?f=README.md",
+    "key": "836d1d66d398e6c723aa6e381a65bfa0a5129d2093235dc91c598ea1dbd6b61d"
+  },
+  {
+    "screen": "shared-files",
+    "state": "reading",
+    "page": "shared-files-reading",
+    "route": "/?page=shared-files-reading#/p/console/files",
+    "key": "ced39e2eac1367991f9f8356529ef6312c10e889ce58d5ae695ab78eb3db6c3d"
+  },
+  {
+    "screen": "shared-git",
+    "state": "changes",
+    "page": "shared-git",
+    "route": "/?page=shared-git#/p/console/git",
+    "key": "20b4ae1e506d02b97fab9fac4234ff8c2af0b84dcef5b3afb04f70a3c9b60cdc"
+  },
+  {
+    "screen": "shared-git",
+    "state": "split",
+    "page": "shared-git-split",
+    "route": "/?page=shared-git-split#/p/console/git",
+    "key": "64203b213cd61b908292a215ae57e9753e0475fad06334a59f8e1fe808bbb92c"
+  },
+  {
+    "screen": "shared-git",
+    "state": "history",
+    "page": "shared-git-history",
+    "route": "/?page=shared-git-history#/p/console/git",
+    "key": "406da080a4dc4492185dd29e5dfdc5dc069259a72d0df12c04a6d06d612d6fb3"
+  },
+  {
+    "screen": "shared-git",
+    "state": "conflict",
+    "page": "shared-git-conflict",
+    "route": "/?page=shared-git-conflict#/p/console/git",
+    "key": "7ea4c16beead9fe578da0f531d22d71cf197386309d8c6e8e89a4e964edf216e"
+  },
+  {
+    "screen": "shared-git",
+    "state": "clean",
+    "page": "shared-git-clean",
+    "route": "/?page=shared-git-clean#/p/console/git",
+    "key": "8712dd9aeae2d70ed88d073d5c2b3e8fc54680ca64c373f18ee5ee6ce095becf"
+  },
+  {
+    "screen": "shared-git",
+    "state": "no-commits",
+    "page": "shared-git-no-commits",
+    "route": "/?page=shared-git-no-commits#/p/console/git",
+    "key": "917a2d9e7358a26458569deb7bf9a1dcc67cdb920642883d7f6ea157738b477e"
+  },
+  {
+    "screen": "shared-git",
+    "state": "no-worktrees",
+    "page": "shared-git-no-worktrees",
+    "route": "/?page=shared-git-no-worktrees#/p/console/git",
+    "key": "5dd6034cca52fc218884231713e3251917d23bc195fe87236214d9ebafa68b08"
+  },
+  {
+    "screen": "shared-git",
+    "state": "offline",
+    "page": "shared-git-offline",
+    "route": "/?page=shared-git-offline#/p/console/git",
+    "key": "806591a4806ce7af9b0e12de501f99f154e4ae2879a1f2e3a876bceeead65f83"
+  },
+  {
+    "screen": "shared-git",
+    "state": "error",
+    "page": "shared-git-error",
+    "route": "/?page=shared-git-error#/p/console/git",
+    "key": "8d5e4b002c581943f1d33f1f5b9c842fcb4f0224b4c50bca8a8c8edbaa32c08b"
+  },
+  {
+    "screen": "shared-git",
+    "state": "reading",
+    "page": "shared-git-reading",
+    "route": "/?page=shared-git-reading#/p/console/git",
+    "key": "fb831d50808babbc63053c2b6acf83a7a1b78c5baf97b208433b1857e87095c3"
+  },
+  {
+    "screen": "shared-git",
+    "state": "merge-review-dialog",
+    "page": "shared-git-merge-review-dialog",
+    "route": "/?page=shared-git-merge-review-dialog#/p/console/git",
+    "key": "0b12935e8cf454843e317a6ff69a33dc16ee0136cfa47ae6c0faf5edf0f2f8be"
+  },
+  {
+    "screen": "shared-terminal",
+    "state": "open",
+    "page": "shared-terminal",
+    "route": "/?page=shared-terminal#/p/console/files",
+    "key": "3494f7ff53ddb39fdfd4be6bc4ca1ce48341c9a24f576bdc02535d250082f8a3"
+  },
+  {
+    "screen": "shared-terminal",
+    "state": "ended",
+    "page": "shared-terminal-ended",
+    "route": "/?page=shared-terminal-ended#/p/console/files",
+    "key": "9b9f190e0dabfd8daf623e448413a91447640a53cc8c94c2dd186cece2150260"
+  },
+  {
+    "screen": "shared-terminal",
+    "state": "offline",
+    "page": "shared-terminal-offline",
+    "route": "/?page=shared-terminal-offline#/p/console/files",
+    "key": "8449d4f6689100f6f77a6ae1ee325bf9fb0b7f1ee346b8ec9cc2dab8851e61f0"
+  },
+  {
+    "screen": "shared-terminal",
+    "state": "where-dialog",
+    "page": "shared-terminal-where-dialog",
+    "route": "/?page=shared-terminal-where-dialog#/home",
+    "key": "93fa21a2b8b626f630a89c1fd870197b84bceb3e5cbbd97172e73eed8efb6912"
+  },
+  {
+    "screen": "project-board",
+    "state": "board",
+    "page": "project-board",
+    "route": "/?page=project-board#/p/console/board",
+    "key": "749283baeb2802df47112eb494a4600ad474660e265752fca18e50263f7a11a1"
+  },
+  {
+    "screen": "project-board",
+    "state": "table",
+    "page": "project-board-table",
+    "route": "/?page=project-board-table#/p/console/board/table",
+    "key": "178b00d0bc3a570ce6dcbe0879688f6e60c94dab3b87aac37d179beb8c57dca2"
+  },
+  {
+    "screen": "project-board",
+    "state": "roadmap",
+    "page": "project-board-roadmap",
+    "route": "/?page=project-board-roadmap#/p/console/board/roadmap",
+    "key": "3460565e9051b6c4af4e02e3c25ea1ca1a449c7ddb75193463a4b69805a94115"
+  },
+  {
+    "screen": "project-board",
+    "state": "empty",
+    "page": "project-board-empty",
+    "route": "/?page=project-board-empty#/p/console/board",
+    "key": "7bdf17c5cef0bdc7f7854fb8269e46fc8503379805432fcba4328ef81d998f57"
+  },
+  {
+    "screen": "project-board",
+    "state": "archived",
+    "page": "project-board-archived",
+    "route": "/?page=project-board-archived#/p/console/board",
+    "key": "99475da08d9d69dd552eb73a6c74ebede9d7ab754dac5ef377891ef8ac013611"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "tasks",
+    "page": "project-sprint",
+    "route": "/?page=project-sprint#/p/console/sprint/sp2/tasks",
+    "key": "45f91bdca40f90b2c5b6817932081984ef57c98ac66cda489d96aef6d4cb1e58"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "requests",
+    "page": "project-sprint-requests",
+    "route": "/?page=project-sprint-requests#/p/console/sprint/sp2/requests",
+    "key": "a6c3887a4cd222d46178098cfc181e19279f79ff1ab387042455a546bd29a2fc"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "acceptance",
+    "page": "project-sprint-acceptance",
+    "route": "/?page=project-sprint-acceptance#/p/console/sprint/sp2/acceptance",
+    "key": "3ea645751a35c36f6a322a17fa34055b3a9897ac16f0d3a5595f82c8f634622a"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "plan",
+    "page": "project-sprint-plan",
+    "route": "/?page=project-sprint-plan#/p/console/sprint/sp2/plan",
+    "key": "3836eb18c5fa1b5243458ca04093b86b7ef4006c3fbe20f292abfd113956e76a"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "no-tasks",
+    "page": "project-sprint-no-tasks",
+    "route": "/?page=project-sprint-no-tasks#/p/console/sprint/sp2/tasks",
+    "key": "474a32f37fb1bbeb78776d50413e5d80c8f1b2dc6809681549a32d7007f6ff0d"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "add-task",
+    "page": "project-sprint-add-task",
+    "route": "/?page=project-sprint-add-task#/p/console/sprint/sp2/tasks",
+    "key": "1cddf943e2e158f532f4a58555119bfc89a60e29f4d3d014343ee402241a39e4"
+  },
+  {
+    "screen": "project-sprint",
+    "state": "not-found",
+    "page": "project-sprint-not-found",
+    "route": "/?page=project-sprint-not-found#/p/console/sprint/sp2/tasks",
+    "key": "483bccbb53261fea1ee3990325f628dc203a8c6b312ff0064f48e587d9a43696"
+  },
+  {
+    "screen": "project-task",
+    "state": "claimed",
+    "page": "project-task",
+    "route": "/?page=project-task#/p/console/sprint/sp2/tasks/t18",
+    "key": "333ffe725238251f394cde1888cecc636e48ab7c7c12f4f0cab77930202a493b"
+  },
+  {
+    "screen": "project-task",
+    "state": "review",
+    "page": "project-task-review",
+    "route": "/?page=project-task-review#/p/console/sprint/sp2/tasks/t21",
+    "key": "ff3b035d9458389939d3c53bcc5d8d5e647c83db5de3678c6363642611947c68"
+  },
+  {
+    "screen": "project-task",
+    "state": "done",
+    "page": "project-task-done",
+    "route": "/?page=project-task-done#/p/console/sprint/sp1/tasks/t11",
+    "key": "f83b3edd9f880f6392120d47a5a4a8815e67f5746579c935de85d9e3bd13564e"
+  },
+  {
+    "screen": "project-teams",
+    "state": "list",
+    "page": "project-teams",
+    "route": "/?page=project-teams#/p/console/team",
+    "key": "d58f7f2cb9e36fe67faf7c1291a1641c0f12ed6de7413753083589ed12dd0900"
+  },
+  {
+    "screen": "project-teams",
+    "state": "empty",
+    "page": "project-teams-empty",
+    "route": "/?page=project-teams-empty#/p/console/team",
+    "key": "68ccccef6b644d026cbd023991453e8ab901ff74ca2b953e0c0917ced54f6889"
+  },
+  {
+    "screen": "project-team",
+    "state": "team",
+    "page": "project-team",
+    "route": "/?page=project-team#/p/console/team/console-threads",
+    "key": "27cb8cda4dada7a8cb332834fa2f1c5581d74192b6c677d64e3a138d9d08a001"
+  },
+  {
+    "screen": "project-team",
+    "state": "not-found",
+    "page": "project-team-not-found",
+    "route": "/?page=project-team-not-found#/p/console/team/console-threads",
+    "key": "392365a4ed3c8e12c7124dd6af8189c9ec13c1d2b52b7ed446d0547aad72e69f"
+  },
+  {
+    "screen": "project-agents",
+    "state": "roster",
+    "page": "project-agents",
+    "route": "/?page=project-agents#/p/console/agents",
+    "key": "611afba076af594b5680c4c6655c7336120917e413456b2188cb1eec5749560b"
+  },
+  {
+    "screen": "project-agent",
+    "state": "working",
+    "page": "project-agent",
+    "route": "/?page=project-agent#/p/console/conversation/threads-b1",
+    "key": "b4fe51fdf6a7c127ab3d7a935465b3237e6e4d5baa7852d3ead703c223794061"
+  },
+  {
+    "screen": "project-agent",
+    "state": "no-task",
+    "page": "project-agent-no-task",
+    "route": "/?page=project-agent-no-task#/p/console/conversation/threads-b1",
+    "key": "d85d8d3a06bcac442161fd749555b3c382e7c1d225a173be9157a88f6c5640fa"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "conversation",
+    "page": "project-lead-chat",
+    "route": "/?page=project-lead-chat#/p/console/conversation",
+    "key": "85d4656975a4d789d304036ab5b518226ab814dde0c3ef6092b66a773d3784da"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "open-question",
+    "page": "project-lead-chat-open-question",
+    "route": "/?page=project-lead-chat-open-question#/p/console/conversation",
+    "key": "09be57e8946f1e4afa83e4cfca0242950a0530ccf07d7f53d85dc8b4fa64b552"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "permission-request",
+    "page": "project-lead-chat-permission-request",
+    "route": "/?page=project-lead-chat-permission-request#/p/console/conversation",
+    "key": "b4ce6dbd75eea0e3c4db7046bb7cbbe1633fcd29673ba5914ef7db59bde1c251"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "loading",
+    "page": "project-lead-chat-loading",
+    "route": "/?page=project-lead-chat-loading#/p/console/conversation",
+    "key": "c1cfe2b30313a91a5101c8f48e1bcfb9b84b21c65d538e37cae59573b1a9cdab"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "empty",
+    "page": "project-lead-chat-empty",
+    "route": "/?page=project-lead-chat-empty#/p/console/conversation",
+    "key": "188367d0ec620b99a6e0f5afc8ecac8a02a932fcf7ef3ec4739af9acac18639a"
+  },
+  {
+    "screen": "project-lead-chat",
+    "state": "machine-offline",
+    "page": "project-lead-chat-machine-offline",
+    "route": "/?page=project-lead-chat-machine-offline#/p/console/conversation",
+    "key": "bdd9828172467eec9c3045cd8c69fab30b83743efb9abe6cf8f623dd3ea7ee90"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "channel",
+    "page": "project-message-board",
+    "route": "/?page=project-message-board#/p/console/message-board/ch-console-leads",
+    "key": "8c599733f53f4443759e2a46cef3e8ade6b027a4d34aef88fa5c9ef5acc07eaa"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "thread",
+    "page": "project-message-board-thread",
+    "route": "/?page=project-message-board-thread#/p/console/message-board/ch-console-leads?t=talk-post",
+    "key": "3e368fb309cfe96e1e259a5925121c09703230e403f43ca9c32173859b4e7772"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "open-posts",
+    "page": "project-message-board-open-posts",
+    "route": "/?page=project-message-board-open-posts#/p/console/message-board/waiting",
+    "key": "f53c95b52c262b14731bdf5abed45a8b89fbbc66a8b4170176aa4e1fb896ac66"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "no-posts",
+    "page": "project-message-board-no-posts",
+    "route": "/?page=project-message-board-no-posts#/p/console/message-board/ch-console-leads",
+    "key": "e0a896f6a520e0b85b2c65a4ccf7b4f81800a2b118845f508b4388f0bd35b48d"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "no-match",
+    "page": "project-message-board-no-match",
+    "route": "/?page=project-message-board-no-match#/p/console/message-board/ch-console-leads?q=unfindable-sample",
+    "key": "ac4889a4cdb1efd0df887849a388e55e695d7620d4b4c17a954c5568e63280b2"
+  },
+  {
+    "screen": "project-message-board",
+    "state": "loading",
+    "page": "project-message-board-loading",
+    "route": "/?page=project-message-board-loading#/p/console/message-board/ch-console-leads",
+    "key": "3465347dcee59cf680007af7e8de43b51613d1003257654669fd65c0f76fc191"
+  },
+  {
+    "screen": "project-questions",
+    "state": "open",
+    "page": "project-questions",
+    "route": "/?page=project-questions#/p/console/questions",
+    "key": "3590136530701b208cddd3f3d172c0b42e35750bd0d1190a0e07c698699b0897"
+  },
+  {
+    "screen": "project-questions",
+    "state": "permission-request",
+    "page": "project-questions-permission-request",
+    "route": "/?page=project-questions-permission-request#/p/console/questions/talk-permission",
+    "key": "954a6d93c997f2058fb283a02d4a988cd5c392383dfd7efd0544d76bb44307a4"
+  },
+  {
+    "screen": "project-questions",
+    "state": "answered",
+    "page": "project-questions-answered",
+    "route": "/?page=project-questions-answered#/p/console/questions/q-open",
+    "key": "961594fc2dd913207ffba85c050732aed2d4407df4ea63e473619897e751e1c4"
+  },
+  {
+    "screen": "project-questions",
+    "state": "cancelled",
+    "page": "project-questions-cancelled",
+    "route": "/?page=project-questions-cancelled#/p/console/questions/q-open",
+    "key": "bb9389643b23d6c28d50f44890fa3da0d48fc54d5d02fa4e19de60ef0b5f43fc"
+  },
+  {
+    "screen": "project-questions",
+    "state": "empty",
+    "page": "project-questions-empty",
+    "route": "/?page=project-questions-empty#/p/console/questions",
+    "key": "af1bd6e66a69f04418ecaf52ac2d97a100a00e84a0a0a38f49fcbd42efc61615"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "list",
+    "page": "shared-chats",
+    "route": "/?page=shared-chats#/p/console/chats",
+    "key": "5b2ad5349abc05b4932023684f61247075a21983d74f5cf741eb03a8020f48b7"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "conversation",
+    "page": "shared-chats-conversation",
+    "route": "/?page=shared-chats-conversation#/p/console/chats/talk-project",
+    "key": "f377e911ae1184676b0ddb4004cf28d6f3d51eb8455b70afe6c8e4de7ebe57a5"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "new-chat",
+    "page": "shared-chats-new-chat",
+    "route": "/?page=shared-chats-new-chat#/p/console/chats/new",
+    "key": "f1b703e44be7c92306c6982a509d99e8c96b46550d04702861d61d0f8f708a9b"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "empty",
+    "page": "shared-chats-empty",
+    "route": "/?page=shared-chats-empty#/p/console/chats",
+    "key": "23cb0b0ce70276ad4bef2849cb899f6a9d61ad380e709464dbc09da9cc7dc626"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "loading",
+    "page": "shared-chats-loading",
+    "route": "/?page=shared-chats-loading#/p/console/chats",
+    "key": "2fed53dbb4842e74b3f51d2e3da7fb220cd9a1c305a2abb5d626409598ea6b96"
+  },
+  {
+    "screen": "shared-chats",
+    "state": "error",
+    "page": "shared-chats-error",
+    "route": "/?page=shared-chats-error#/p/console/chats",
+    "key": "08dc01d336a16cb3c6f644ec1933ba728671581daba528eeb0a7ced58dbf8ea6"
+  },
+  {
+    "screen": "project-center",
+    "state": "active",
+    "page": "project-center",
+    "route": "/?page=project-center#/p/console/center",
+    "key": "005adf810798b34e52351c2268b83200d4bb4491c1d69cb2ebc94808ce438dd1"
+  },
+  {
+    "screen": "project-center",
+    "state": "waiting",
+    "page": "project-center-waiting",
+    "route": "/?page=project-center-waiting#/p/console/center",
+    "key": "6af92449e76e5f2e3c4149a145dc468ae485e9a6604b620c8937c4433966e4c7"
+  },
+  {
+    "screen": "project-center",
+    "state": "no-widgets",
+    "page": "project-center-no-widgets",
+    "route": "/?page=project-center-no-widgets#/p/console/center",
+    "key": "dc203505af722fbc1d0cd7fd4ae68eca637deef07762bd07c099be34c5b81eab"
+  },
+  {
+    "screen": "project-center",
+    "state": "merge-waiting",
+    "page": "project-center-merge-waiting",
+    "route": "/?page=project-center-merge-waiting#/p/console/center",
+    "key": "e4745607755da283edcb2b16aed93757667eb5b215a55de45202eb0175c50097"
+  },
+  {
+    "screen": "project-center",
+    "state": "loading",
+    "page": "project-center-loading",
+    "route": "/?page=project-center-loading#/p/console/center",
+    "key": "57d0a88b2570bbaa8799754f0606650ecaaf76cc973dd8b4de768cf213d9b5c4"
+  },
+  {
+    "screen": "project-end-result",
+    "state": "draft",
+    "page": "project-end-result",
+    "route": "/?page=project-end-result#/p/rules/end-result",
+    "key": "ca3cc18d5d36773971fbc5532d084a172d346623524f18f75cd67bdf4425f909"
+  },
+  {
+    "screen": "project-end-result",
+    "state": "agreed",
+    "page": "project-end-result-agreed",
+    "route": "/?page=project-end-result-agreed#/p/console/end-result",
+    "key": "7f8b63b3f2fd7bf844a38a6489485876813c623f187aea1bbc4b6ecfcbf2f7c4"
+  },
+  {
+    "screen": "project-end-result",
+    "state": "proposal",
+    "page": "project-end-result-proposal",
+    "route": "/?page=project-end-result-proposal#/p/console/end-result",
+    "key": "9710fd1dc5a4d6f340ddde4a65ed436747c87e0c9cfdd9c652103633c47ea719"
+  },
+  {
+    "screen": "project-end-result",
+    "state": "loading",
+    "page": "project-end-result-loading",
+    "route": "/?page=project-end-result-loading#/p/console/end-result",
+    "key": "c198009bd0aede3b439e3d727c4f0daf7a88088490eef22758c3f4d8ebc12f6d"
+  },
+  {
+    "screen": "project-end-result",
+    "state": "empty",
+    "page": "project-end-result-empty",
+    "route": "/?page=project-end-result-empty#/p/console/end-result",
+    "key": "3e19a8ec12a7ce39eb89f3fac2860557fddfa4b4923efbe6e80227af00e4d94f"
+  },
+  {
+    "screen": "project-status",
+    "state": "overview",
+    "page": "project-status",
+    "route": "/?page=project-status#/p/console/status",
+    "key": "4b252044f7faedcd4d12344a8ba87ce6823682ac0dfe954e02ac25d99f0de9e0"
+  },
+  {
+    "screen": "project-status",
+    "state": "loading",
+    "page": "project-status-loading",
+    "route": "/?page=project-status-loading#/p/console/status",
+    "key": "db920f1f2239e56d5918ce0b6e58d989bd1e463ad434a32096a492dd49b1d80b"
+  },
+  {
+    "screen": "project-review",
+    "state": "rounds",
+    "page": "project-review",
+    "route": "/?page=project-review#/p/console/status/review",
+    "key": "dd44ef6b29a64e001e7ca5aab4b6823b003d3493e6cc051cfaefa1911319494c"
+  },
+  {
+    "screen": "project-review",
+    "state": "stuck",
+    "page": "project-review-stuck",
+    "route": "/?page=project-review-stuck#/p/console/status/review",
+    "key": "0c60826609df18f786348816959a1db424d25011284e1fa909d7fa05b94a8d44"
+  },
+  {
+    "screen": "project-review",
+    "state": "empty",
+    "page": "project-review-empty",
+    "route": "/?page=project-review-empty#/p/console/status/review",
+    "key": "c69bd32107d472dfd83610fd888e96cd34574dd8786230831ddc74fe0872ccf9"
+  },
+  {
+    "screen": "project-review",
+    "state": "loading",
+    "page": "project-review-loading",
+    "route": "/?page=project-review-loading#/p/console/status/review",
+    "key": "a9a75f78ad7c696401e90c91ec459ed39e6a1cd1ed0e389d43f18b89250b977f"
+  },
+  {
+    "screen": "project-finished",
+    "state": "merged",
+    "page": "project-finished",
+    "route": "/?page=project-finished#/p/phone/status/result",
+    "key": "e082eef4c3c2345976575723f991f94e6eec215995c6c2ddccaf7077534ddf6f"
+  },
+  {
+    "screen": "project-finished",
+    "state": "unresolved",
+    "page": "project-finished-unresolved",
+    "route": "/?page=project-finished-unresolved#/p/phone/status/result",
+    "key": "8d50a2d5ee4d6a34069a8252c3634110a640a867f8899e087b22dab84a8d7925"
+  },
+  {
+    "screen": "project-import-discover",
+    "state": "running",
+    "page": "project-import-discover",
+    "route": "/?page=project-import-discover#/p/importlgtm/center/discover",
+    "key": "ef8607df05a8101d8833defe7a3116d012e3b25303686908fefc40aa007d9d08"
+  },
+  {
+    "screen": "project-import-discover",
+    "state": "part-needs-decision",
+    "page": "project-import-discover-part-needs-decision",
+    "route": "/?page=project-import-discover-part-needs-decision#/p/importlgtm/center/discover",
+    "key": "72eaf580d1bffc99b7aae4b9c64177971735eefed26ddd58b89364a5ccab832d"
+  },
+  {
+    "screen": "project-import-discover",
+    "state": "incomplete",
+    "page": "project-import-discover-incomplete",
+    "route": "/?page=project-import-discover-incomplete#/p/importlgtm/center/discover",
+    "key": "bbefce001815d77dc1b9134e93ac787d213a7028d149a22cb28d366a62aa7a47"
+  },
+  {
+    "screen": "project-import-discover",
+    "state": "done",
+    "page": "project-import-discover-done",
+    "route": "/?page=project-import-discover-done#/p/importlgtm/center/discover",
+    "key": "f9e5f24ab33f880833d3194dfabb7c35243672bad218b88740d57b79bc3db746"
+  },
+  {
+    "screen": "project-import-discover",
+    "state": "lead-stopped",
+    "page": "project-import-discover-lead-stopped",
+    "route": "/?page=project-import-discover-lead-stopped#/p/importlgtm/center/discover",
+    "key": "8b6f097d357b2a1aedb54fa444be1e44222f791818df3ac8c60dee97a9dd0961"
+  },
+  {
+    "screen": "project-import-products",
+    "state": "choose",
+    "page": "project-import-products",
+    "route": "/?page=project-import-products#/p/importlgtm/center/products",
+    "key": "2b3773dcef90fa5ddc2f1d7d25e9dda2b29fffffc4d394e444cbde2ffa196639"
+  },
+  {
+    "screen": "project-import-products",
+    "state": "closed",
+    "page": "project-import-products-closed",
+    "route": "/?page=project-import-products-closed#/p/importlgtm/center/products",
+    "key": "c4ada41e587c88cce4e362eac673844e41f194786d4f7a225847191e3760382e"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "choose",
+    "page": "project-import-extras",
+    "route": "/?page=project-import-extras#/p/importlgtm/center/extras",
+    "key": "7aff20c3a8527a20e56bafdfc767c3f9c9a931107f55bf78cc747b4cbab24835"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "cell-panel",
+    "page": "project-import-extras-cell-panel",
+    "route": "/?page=project-import-extras-cell-panel#/p/importlgtm/center/extras",
+    "key": "5fc72e1809beb726b58b1121eb51b873e7322a0694afdf7f13482bbb249d65c0"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "reading",
+    "page": "project-import-extras-reading",
+    "route": "/?page=project-import-extras-reading#/p/importlgtm/center/extras",
+    "key": "f79086cc06e56d20c3fb7649eef7d741978b13d390fb0ce801052d1fd5232e06"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "failed",
+    "page": "project-import-extras-failed",
+    "route": "/?page=project-import-extras-failed#/p/importlgtm/center/extras",
+    "key": "caba89f615ca72cb545fd3cd50901b8800393cd4d6dee5ea84821f5efc2101f5"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "settled",
+    "page": "project-import-extras-settled",
+    "route": "/?page=project-import-extras-settled#/p/importlgtm/center/extras",
+    "key": "22d42a44c1e7acfa77877328c28d509eb7bc8bf399d7ce832805ac4569341bad"
+  },
+  {
+    "screen": "project-import-extras",
+    "state": "preview-refused",
+    "page": "project-import-extras-preview-refused",
+    "route": "/?page=project-import-extras-preview-refused#/p/importlgtm/center/extras",
+    "key": "7f34b96ac7b0ced652da3c97690f47ed680bd41a7e4b615899792081d7eebb4c"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "running",
+    "page": "project-import-progress",
+    "route": "/?page=project-import-progress#/p/importlgtm/center/import",
+    "key": "596ee2c3f479351e073c4db4710eb1610abd8bbe8b3be4a673fb1a1e6356cf73"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "waiting-owner",
+    "page": "project-import-progress-waiting-owner",
+    "route": "/?page=project-import-progress-waiting-owner#/p/importlgtm/center/import",
+    "key": "dd28aaedd8d84c62e569990d3a0ee699e132844f18bb7cbb9a1d1a2525abf2c1"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "ending",
+    "page": "project-import-progress-ending",
+    "route": "/?page=project-import-progress-ending#/p/importlgtm/center/import",
+    "key": "40adf1970ecc3ba432d92ae232e7d1480f5e7b19cd0672f985bc7daa2f78b701"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "end-dialog",
+    "page": "project-import-progress-end-dialog",
+    "route": "/?page=project-import-progress-end-dialog#/p/importlgtm/center/import",
+    "key": "ef4d2faa0b85f922a7ec1829c57d6a3f895b517f8cb8620de2f3116148465cd8"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "complete",
+    "page": "project-import-progress-complete",
+    "route": "/?page=project-import-progress-complete#/p/importlgtm/center/import",
+    "key": "7b172c62a14eeca3b973b5597681ac100cf926956eb51a061271612c229df67c"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "partial",
+    "page": "project-import-progress-partial",
+    "route": "/?page=project-import-progress-partial#/p/importlgtm/center/import",
+    "key": "6e21309975f4e872a7b94e1e3501a6798013fad7e500d6ed14be4085982cbc82"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "needs-refresh",
+    "page": "project-import-progress-needs-refresh",
+    "route": "/?page=project-import-progress-needs-refresh#/p/importlgtm/center/import",
+    "key": "467d635db7616e435bccca56e987cd5ac8d681c81b3dfec6845a5b14e93607f6"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "preview-failure",
+    "page": "project-import-progress-preview-failure",
+    "route": "/?page=project-import-progress-preview-failure#/p/importlgtm/center/import",
+    "key": "adc1cd7f1b2da8355376bd7c4bd225db85baebbf6ec2780d6bb0a7c908db9b42"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "loading",
+    "page": "project-import-progress-loading",
+    "route": "/?page=project-import-progress-loading#/p/importlgtm/center/import",
+    "key": "1fceffa1dc8358a0e4a6217b1653b13ea6cb657ed7d7c57326d8c24e3a0e4f4f"
+  },
+  {
+    "screen": "project-import-progress",
+    "state": "empty",
+    "page": "project-import-progress-empty",
+    "route": "/?page=project-import-progress-empty#/p/importlgtm/center/import",
+    "key": "17735381f98043ae529132d302726072d12beb54ad203be11628d9e6ddd1cb43"
+  },
+  {
+    "screen": "project-deliverables",
+    "state": "waiting-approval",
+    "page": "project-deliverables",
+    "route": "/?page=project-deliverables#/p/importlgtm/deliverables",
+    "key": "371e01a41106d3bdf260f4fdfed437f1c1248fa7d64450bf27c0e3b7d4285e4f"
+  },
+  {
+    "screen": "project-deliverables",
+    "state": "approved",
+    "page": "project-deliverables-approved",
+    "route": "/?page=project-deliverables-approved#/p/importlgtm/deliverables",
+    "key": "1bdfeb33e763af2ea1124e4cd4e5033cf5af43aca31a898d7220d0b82ad686cf"
+  },
+  {
+    "screen": "project-deliverables",
+    "state": "retry-decision",
+    "page": "project-deliverables-retry-decision",
+    "route": "/?page=project-deliverables-retry-decision#/p/importlgtm/deliverables",
+    "key": "c1a649d8ac10944c5e612850af8e2fd8fc802e072c4c20a24e2b53a6cc733dca"
+  },
+  {
+    "screen": "repo-center",
+    "state": "widgets",
+    "page": "repo-center",
+    "route": "/?page=repo-center#/r/lgtm",
+    "key": "ac2559c634f9d4a6008b201f43e13ca26fe569f3371ba2e056273e0b68e5a65d"
+  },
+  {
+    "screen": "repo-board",
+    "state": "board",
+    "page": "repo-board",
+    "route": "/?page=repo-board#/r/lgtm/board",
+    "key": "f0a66fdc924e8c324c167524e0fcf7efca361ef50f3b9f85623f808c51b636d5"
+  },
+  {
+    "screen": "repo-tests",
+    "state": "runs",
+    "page": "repo-tests",
+    "route": "/?page=repo-tests#/r/lgtm/tests",
+    "key": "8ff4a623e89af77caa7c284313721eda7a88ff30ad03e0945764cea0ec2e12e1"
+  },
+  {
+    "screen": "repo-settings-models",
+    "state": "models",
+    "page": "repo-settings-models",
+    "route": "/?page=repo-settings-models#/r/lgtm/settings/models",
+    "key": "1cf34c515c9769d087333db2461850c79129b541e2199f7393c21433a02259f7"
+  },
+  {
+    "screen": "repo-settings-agent-files",
+    "state": "agent-files",
+    "page": "repo-settings-agent-files",
+    "route": "/?page=repo-settings-agent-files#/r/lgtm/settings/agent-files",
+    "key": "c7b567ffebd5b5571ce7df4941104b8d3c75eac2f8af40055c791a82b84b241c"
+  },
+  {
+    "screen": "repo-setup",
+    "state": "saved-scan",
+    "page": "repo-setup",
+    "route": "/?page=repo-setup#/r/lgtm/settings/import",
+    "key": "2fadee890a5c97e30c38d060d8484427200c377f69084a7876540bd6a35190b6"
+  },
+  {
+    "screen": "project-agents",
+    "state": "empty",
+    "page": "project-agents-empty",
+    "route": "/?page=project-agents-empty#/p/console/agents",
+    "key": "57930908d173e0caca9839c400be5c1619978f6fde2b7b145b6d2587da4215d9"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "runs",
+    "page": "shared-actions",
+    "route": "/?page=shared-actions#/p/console/actions",
+    "key": "a17248b7135d7e799a0461912a62c49b21405133da6b63fb566a7708258d4db3"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "approval",
+    "page": "shared-actions-approval",
+    "route": "/?page=shared-actions-approval#/p/console/actions?action=check",
+    "key": "fd9b28688bf9efed0951e1911677cdd0363d64a37ea47fce8befe480ae87420b"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "empty",
+    "page": "shared-actions-empty",
+    "route": "/?page=shared-actions-empty#/p/console/actions",
+    "key": "f287c117e04d5429485965005500a190dde6f41e969d5182011386129d3e8d9c"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "error",
+    "page": "shared-actions-error",
+    "route": "/?page=shared-actions-error#/p/console/actions",
+    "key": "0a3ffbf6744878bde1feb6ed3f62f28ff074a1af86f93ab52c8d8a559c466eb1"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "log",
+    "page": "shared-actions-log",
+    "route": "/?page=shared-actions-log#/p/console/actions?run=console-passed",
+    "key": "e843c51dd693d48588df6d38afbae64df824669359b22361bedded1ff3e10a30"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "run-dialog",
+    "page": "shared-actions-run-dialog",
+    "route": "/?page=shared-actions-run-dialog#/p/console/actions?action=publish",
+    "key": "78351afc976bf2ea3fe7494e1800941b1b61cf1f4973301eee9357b9d7f4e39c"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "run-failed",
+    "page": "shared-actions-run-failed",
+    "route": "/?page=shared-actions-run-failed#/p/console/actions?run=console-failed",
+    "key": "2d2a276f82a6514724c83b80149054c03e000ce4021e7d16147fb214c6413735"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "triggers-dialog",
+    "page": "shared-actions-triggers-dialog",
+    "route": "/?page=shared-actions-triggers-dialog#/r/lgtm/actions",
+    "key": "f4b0d25fbac0ac0222a5ee29c6d986e58bc28018e2f131ffd37f651e85b9e335"
+  },
+  {
+    "screen": "shared-actions",
+    "state": "withdraw-dialog",
+    "page": "shared-actions-withdraw-dialog",
+    "route": "/?page=shared-actions-withdraw-dialog#/p/console/actions?action=check",
+    "key": "36901cba76dd2e78ce38ba4c2e0d71c63219ef969bdfd5fb8341965f1adf4b4d"
+  },
+  {
+    "screen": "project-settings-general",
+    "state": "default",
+    "page": "project-settings-general",
+    "route": "/?page=project-settings-general#/p/console/settings",
+    "key": "c4cc97412f1ad53b689ee6cda79fbcae3b941cc4d8e74f27c7b6ded98c00f189"
+  },
+  {
+    "screen": "project-settings-general",
+    "state": "delete-dialog",
+    "page": "project-settings-general-delete-dialog",
+    "route": "/?page=project-settings-general-delete-dialog#/p/console/settings",
+    "key": "e955c220b8dcf34516866977e76852f690014d7383f4f2341a0180c530aab706"
+  },
+  {
+    "screen": "project-settings-general",
+    "state": "code-dialog",
+    "page": "project-settings-general-code-dialog",
+    "route": "/?page=project-settings-general-code-dialog#/projects",
+    "key": "575f94a49e944bb261de5fa546870278a8ccd3cec96db8c5cb9bc723c9500b8f"
+  },
+  {
+    "screen": "project-settings-agents",
+    "state": "default",
+    "page": "project-settings-agents",
+    "route": "/?page=project-settings-agents#/p/console/settings/agents",
+    "key": "24a3bb3111ae7107a3bc24b59afd34774579c20a39cb9b0c3f3484803e997deb"
+  },
+  {
+    "screen": "project-settings-models",
+    "state": "default",
+    "page": "project-settings-models",
+    "route": "/?page=project-settings-models#/p/console/settings/models",
+    "key": "791c9d8594988435c4507d3e9667d7fd55f6544367f73a6dc1c4a5ef6cd8b518"
+  },
+  {
+    "screen": "project-settings-workflow",
+    "state": "default",
+    "page": "project-settings-workflow",
+    "route": "/?page=project-settings-workflow#/p/console/settings/workflow",
+    "key": "b3b533efea3261e379de898b985fb43ae23a539edd46914c0cceb19299b184c7"
+  },
+  {
+    "screen": "project-settings-previews",
+    "state": "default",
+    "page": "project-settings-previews",
+    "route": "/?page=project-settings-previews#/p/console/settings/previews",
+    "key": "9f3aaed3b24b1e17b9e93d708bad009c1d40d947e60902fb3af8fe516f3d27c7"
+  },
+  {
+    "screen": "project-settings-previews",
+    "state": "empty",
+    "page": "project-settings-previews-empty",
+    "route": "/?page=project-settings-previews-empty#/p/console/settings/previews",
+    "key": "fea1c5ffd98cf7bac481cc1169d12eaac50bfe2a40d7a4a855e67a48ef2cab17"
+  },
+  {
+    "screen": "project-settings-agent-files",
+    "state": "default",
+    "page": "project-settings-agent-files",
+    "route": "/?page=project-settings-agent-files#/p/console/settings/agent-files",
+    "key": "3b81c41fca2f1aa6a171a7c81e452517e09591d59e7fb55d420a9de6b6bd71ec"
+  },
+  {
+    "screen": "project-settings-agent-files",
+    "state": "empty",
+    "page": "project-settings-agent-files-empty",
+    "route": "/?page=project-settings-agent-files-empty#/p/console/settings/agent-files",
+    "key": "9937e1cf3e622665cb8944616e36ce881d25742bbf34996a05cda6097dac5390"
+  },
+  {
+    "screen": "repo-board",
+    "state": "empty",
+    "page": "repo-board-empty",
+    "route": "/?page=repo-board-empty#/r/lgtm/board",
+    "key": "3624c79a8ceafb780b78fafa30115bb2871d921f67dc24199e2b293cb452cee9"
+  },
+  {
+    "screen": "repo-board",
+    "state": "table",
+    "page": "repo-board-table",
+    "route": "/?page=repo-board-table#/r/lgtm/board/table",
+    "key": "ce72a12037a171f10fe60268db13f0f9142ff12181a50a7dc588cea67d766153"
+  },
+  {
+    "screen": "repo-board",
+    "state": "roadmap",
+    "page": "repo-board-roadmap",
+    "route": "/?page=repo-board-roadmap#/r/lgtm/board/roadmap",
+    "key": "ed6c8ab0a221f019301d950055d06ba96d2531d03bb4e3fa1e6bf59ca0868797"
+  },
+  {
+    "screen": "repo-center",
+    "state": "finish-setup",
+    "page": "repo-center-finish-setup",
+    "route": "/?page=repo-center-finish-setup#/r/lgtm",
+    "key": "b10a297c0442a47c286535a1d4f53341148040a577de4b47a3110789d29fcf90"
+  },
+  {
+    "screen": "repo-center",
+    "state": "importing",
+    "page": "repo-center-importing",
+    "route": "/?page=repo-center-importing#/r/lgtm",
+    "key": "4e8cd873a16404e16351995e07dd6cbaf0bea7fc1d8c864b49e7b227d9e079a9"
+  },
+  {
+    "screen": "repo-center",
+    "state": "no-agent",
+    "page": "repo-center-no-agent",
+    "route": "/?page=repo-center-no-agent#/r/lgtm",
+    "key": "7c9428685ba74684bb09252b0df2fd9526c4c39dcb278a25a3d1061f5ba054b4"
+  },
+  {
+    "screen": "repo-center",
+    "state": "no-widgets",
+    "page": "repo-center-no-widgets",
+    "route": "/?page=repo-center-no-widgets#/r/lgtm",
+    "key": "80d26030a9e773992a94d2b37ef0a3e6571176be60a2a8c9d64affc9f1556475"
+  },
+  {
+    "screen": "repo-center",
+    "state": "pull-request-dialog",
+    "page": "repo-center-pull-request-dialog",
+    "route": "/?page=repo-center-pull-request-dialog#/r/lgtm",
+    "key": "9229944136a18b09a9e994ed298e663d2f2dd0e28fef3709a9bb527ef5d770c1"
+  },
+  {
+    "screen": "repo-center",
+    "state": "reading",
+    "page": "repo-center-reading",
+    "route": "/?page=repo-center-reading#/r/lgtm",
+    "key": "7f800e3078c53dd212392d6e7862bf0418acfdae62ea49cedd901d804b875821"
+  },
+  {
+    "screen": "repo-center",
+    "state": "scan-failed",
+    "page": "repo-center-scan-failed",
+    "route": "/?page=repo-center-scan-failed#/r/lgtm",
+    "key": "7b493fd67ed8057a7f85a588df2f8a2eecd24427589a49cc2535d70ae6c8b046"
+  },
+  {
+    "screen": "repo-center",
+    "state": "start-import",
+    "page": "repo-center-start-import",
+    "route": "/?page=repo-center-start-import#/r/lgtm",
+    "key": "d211673797eeda965b5fb637025dbc8fdf81d23138273e31e16687d13f7e047d"
+  },
+  {
+    "screen": "repo-not-set-up",
+    "state": "form",
+    "page": "repo-not-set-up",
+    "route": "/?page=repo-not-set-up#/r/lgtm",
+    "key": "02d7c51ed3a4cad1e77ccfca8eaec47ba68146b2361de8afdf654ef3ee7a185b"
+  },
+  {
+    "screen": "repo-not-set-up",
+    "state": "failed",
+    "page": "repo-not-set-up-failed",
+    "route": "/?page=repo-not-set-up-failed#/r/lgtm",
+    "key": "459caa2ceb4f2d0fb1ed765b8a2af88a9690575b0966e7085d530bf1efb301e8"
+  },
+  {
+    "screen": "repo-not-set-up",
+    "state": "setting-up",
+    "page": "repo-not-set-up-setting-up",
+    "route": "/?page=repo-not-set-up-setting-up#/r/lgtm",
+    "key": "7aa9a5dc387f72c4029e022e58291b3f135254f60aa8f692a95778d59f523812"
+  },
+  {
+    "screen": "repo-not-set-up",
+    "state": "unknown-repository",
+    "page": "repo-not-set-up-unknown-repository",
+    "route": "/?page=repo-not-set-up-unknown-repository#/r/lgtm",
+    "key": "8811ee607110b79bdc8abaa9bd63d667db7d77fdf91d5fb89cd1e2a45231c649"
+  },
+  {
+    "screen": "repo-settings-agent-files",
+    "state": "empty",
+    "page": "repo-settings-agent-files-empty",
+    "route": "/?page=repo-settings-agent-files-empty#/r/lgtm/settings/agent-files",
+    "key": "ea3b84b03fb48e842cca4f2aa90fbe1a780c16c63db805d4ad7f26d515a48379"
+  },
+  {
+    "screen": "repo-setup",
+    "state": "error",
+    "page": "repo-setup-error",
+    "route": "/?page=repo-setup-error#/r/lgtm/settings/import",
+    "key": "78980051185b22487ae993fe2b9586ed93765805c2b2e4995f8b084d7ae1c781"
+  },
+  {
+    "screen": "repo-setup",
+    "state": "reading",
+    "page": "repo-setup-reading",
+    "route": "/?page=repo-setup-reading#/r/lgtm/settings/import",
+    "key": "03395720786ba8774ce59f6cff6384df33dd5d925998e0c6d548694906fd3cc2"
+  },
+  {
+    "screen": "repo-setup",
+    "state": "remove-dialog",
+    "page": "repo-setup-remove-dialog",
+    "route": "/?page=repo-setup-remove-dialog#/r/lgtm/settings/import",
+    "key": "c57323e2d282cfc87b784969d85ca483d73b9b9df830de392bf2b992fe3bd1c3"
+  },
+  {
+    "screen": "repo-tests",
+    "state": "empty",
+    "page": "repo-tests-empty",
+    "route": "/?page=repo-tests-empty#/r/lgtm/tests",
+    "key": "36e1e39b7eea73a1f23d2ae81c969f299e9e4a19e85de3c1719c51a7a24396cb"
+  },
+  {
+    "screen": "repo-tests",
+    "state": "proposals-budgets",
+    "page": "repo-tests-proposals-budgets",
+    "route": "/?page=repo-tests-proposals-budgets#/r/lgtm/tests",
+    "key": "39e4f399ad4832e8bf301f06f352f04c40892b5755f1f7dfb8b3145ba25be6a4"
+  },
+  {
+    "screen": "repo-tests",
+    "state": "reading",
+    "page": "repo-tests-reading",
+    "route": "/?page=repo-tests-reading#/r/lgtm/tests",
+    "key": "066de4386ab91e347ea4081adc6a7531d75af9930f53fda27d61ce97d0e05152"
+  },
+  {
+    "screen": "repo-tests",
+    "state": "run-detail",
+    "page": "repo-tests-run-detail",
+    "route": "/?page=repo-tests-run-detail#/r/lgtm/tests?run=repo-failed-run",
+    "key": "544b0fbd94103362c2909c1cbc117ccb0bb8d81c521217b9de015dd907e3a153"
+  }
+]

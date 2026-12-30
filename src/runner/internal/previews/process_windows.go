@@ -24,11 +24,12 @@ func previewCommand(command string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-func startTree(cmd *exec.Cmd) (func(time.Duration), error) {
+func (p *preview) startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 	job, err := winjob.Start(cmd)
 	if err != nil {
 		return nil, err
 	}
+	p.memoryBytes = job.PeakBytes
 	return func(grace time.Duration) {
 		_ = job.Kill()
 		defer job.Close()

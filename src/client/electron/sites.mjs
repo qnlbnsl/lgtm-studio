@@ -91,9 +91,11 @@ async function discover(target, ses, signal) {
  */
 export async function openServer(address, { session, dialog, macMedia, root, currentWindow, signal }) {
   const target = new URL(address);
-  const ses = session.fromPartition('persist:studio-server-' + siteHash(address), { cache: false });
+  const ses = session.fromPartition('persist:studio-server-' + siteHash(address));
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
   await discover(target, ses, timeout);
+  // The files of recorded pages stay in the cache while the site is open, and no longer.
+  await ses.clearCache();
   let loopback, url = target;
   if (root || needsLoopback(target)) {
     loopback = openLoopback(target, { root });
@@ -116,7 +118,14 @@ export async function openServer(address, { session, dialog, macMedia, root, cur
   return site;
 }
 
-/** True for an address of a site's own origin. */
-export const matches = url => address => URL.parse(address)?.origin === url.origin;
+/**
+ * True for an address of a site's own origin. A page of an agent below /frames/ shares the address
+ * of the site and is no part of it, so it never opens in a window of Studio.
+ */
+export const matches = url => address => {
+  const target = URL.parse(address);
+  if (target?.origin !== url.origin) return false;
+  try { return !/\/frames(\/|$)/.test(decodeURIComponent(target.pathname)); } catch { return false; }
+};
 
 export const choiceFile = userData => join(userData, 'studio.json');

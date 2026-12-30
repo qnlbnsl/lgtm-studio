@@ -171,6 +171,10 @@ func TestFeedReaderNotificationAndPolling(t *testing.T) {
 	// A committed row arrives on the notification alone.
 	h := rfStart(t, s, 0, nil)
 	storetest.Receive(t, "the listener registration", h.listening)
+	// The registration wakes the reader once. Its page on the empty feed shows that the reader is idle again.
+	if page := storetest.Receive(t, "the page of the registration wake", h.pages); len(page.Rows) != 0 {
+		t.Fatalf("the page of the registration wake holds %d rows, want none", len(page.Rows))
+	}
 	feedWrite(t, s, "a")
 	rows := h.waitRows("a notified row without a poll", 1)
 	if rows[0].Key != "a" || rows[0].Topic != "records" || rows[0].Change != Saved || rows[0].Position <= 0 {
@@ -206,24 +210,6 @@ func TestFeedReaderNotificationAndPolling(t *testing.T) {
 	}
 	if count := storetest.Scalar[int](t, obs, "SELECT count(*) FROM feed"); count != 3 {
 		t.Fatalf("the feed holds %d rows, want 3", count)
-	}
-}
-
-// TestFeedReaderNotificationWakesAnIdleReader proves the notification path. The registration wake has been
-// consumed before the row is written, and no poll is ever sent.
-func TestFeedReaderNotificationWakesAnIdleReader(t *testing.T) {
-	t.Parallel()
-	s, _ := rfFixture(t)
-	h := rfStart(t, s, 0, nil)
-	storetest.Receive(t, "the listener registration", h.listening)
-	// The registration wakes the reader once. Its page on the empty feed shows that the reader is idle again.
-	if page := storetest.Receive(t, "the page of the registration wake", h.pages); len(page.Rows) != 0 {
-		t.Fatalf("the page of the registration wake holds %d rows, want none", len(page.Rows))
-	}
-	feedWrite(t, s, "n")
-	rows := h.waitRows("a row delivered by the notification alone", 1)
-	if rows[0].Key != "n" {
-		t.Fatalf("the notified row is %+v, want record n", rows[0])
 	}
 }
 

@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Parts on top of each other</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+  body { margin: 0; padding: 20px; background: #e6ece4; font: 14px/20px Inter; color: #1d2433; }
+  body > div { margin-bottom: 20px; }
+  #hanging-list { position: relative; width: 300px; height: 330px; }
+  .bar { position: absolute; left: 40px; top: 20px; width: 200px; height: 30px; }
+  .bar, .bar .list { border: 1px solid #c4ccc0; border-radius: 8px; background: #fff; box-shadow: 0 4px 12px rgba(20, 45, 25, 0.1), 0 16px 48px rgba(20, 45, 25, 0.16); }
+  .bar .list { position: absolute; left: -4px; top: 36px; width: 220px; height: 200px; }
+  .row { display: flex; align-items: center; gap: 8px; width: 200px; height: 24px; white-space: nowrap; }
+  .who { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .who b { overflow: hidden; min-width: 0; font-weight: 400; }
+  .face { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; background: #2f8f5b; }
+  .face.pale { background: #ffd34d; }
+  .group { height: 22px; background: #f4f6f3; } .group .face { left: 10px; }
+  .under { width: 120px; margin-top: -10px; background: #fff; }
+  #padded-icon { display: flex; gap: 12px; width: 180px; padding: 10px; background: #fff; }
+  #padded-icon svg { flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: 7px; }
+  #padded-icon svg.uneven { box-sizing: content-box; width: 20px; height: 20px; padding: 4px 6px 16px 14px; }
+  #small-label { width: 120px; height: 20px; padding: 6px; background: #fff; }
+  #small-label p { width: 152px; margin: 0; overflow: hidden; font: 600 18.35px/22px Inter; white-space: nowrap; text-overflow: ellipsis; transform: scale(0.6); transform-origin: 0 0; }
+  .shade { position: relative; width: 180px; height: 44px; margin: 10px; padding: 12px; border-radius: 8px; background: #fff; box-shadow: 0 2px 6px rgba(20, 45, 25, 0.25); }
+  .shade i { position: absolute; top: 8px; right: 8px; width: 12px; height: 12px; border-radius: 50%; background: #d3483f; }
+  .cards { display: flex; width: 300px; height: 40px; } .cards.grid { display: grid; grid-template-columns: 150px 150px; }
+  .cards section { width: 150px; height: 40px; background: #fff; } .cards section + section { margin-left: -18px; background: #d3483f; }
+  .cards h4 { position: relative; margin: 0; padding: 10px; background: #2457d6; color: #fff; } .cards h4.plain { position: static; background: none; }
+  #shade-out i, #shade-none i { right: -4px; } #shade-none .shade { box-shadow: none; }
+</style>
+<div id="hanging-list"><div class="bar"><div class="list"></div></div></div>
+<div id="padded-icon">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#1d2433" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+  <svg class="uneven" viewBox="0 0 24 24" fill="none" stroke="#1d2433" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+  <svg viewBox="2 2 20 20"><defs><linearGradient id="fade"><stop offset="0" stop-color="#2457d6"/><stop offset="1" stop-color="#ffd34d"/></linearGradient></defs><rect x="4" y="4" width="16" height="16" fill="url(#fade)"/></svg>
+</div>
+<div id="small-label"><p>Weekly review notes</p></div>
+<div class="row"><span class="who"><i class="face"></i><b>Ada</b></span><span>4f9a77c1d02be6538a90cc17e4</span></div>
+<div class="row"><span class="who" style="position: relative"><i class="face"></i><b>Ada</b></span><span>4f9a77c1d02be6538a90cc17e4</span></div>
+<div><div class="group"><i class="face" style="display: block"></i></div><div class="under">Meeting notes</div></div>
+<div><div class="group"><i class="face" style="display: block"></i></div><div class="under" style="height: 24px"><i class="face pale" style="display: block; left: 18px"></i></div></div>
+<div class="cards"><section><h4>Alpha</h4></section><section style="z-index: 1"><h4 class="plain">Beta</h4></section></div>
+<div class="cards grid"><section><h4>Alpha</h4></section><section style="z-index: 1"><h4 class="plain">Beta</h4></section></div>
+<div id="shade-in"><section class="shade">Alerts<i></i></section></div>
+<div id="shade-out"><section class="shade">Alerts<i></i></section></div>
+<div id="shade-none"><section class="shade">Alerts<i></i></section></div>
+</html>

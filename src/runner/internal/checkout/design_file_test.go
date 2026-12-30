@@ -59,7 +59,7 @@ func TestDesignFileFirstSaveIsExclusive(t *testing.T) {
 	if _, err := c.WriteFile(req, []byte("one")); err == nil {
 		t.Fatal("created non-drawing")
 	}
-	req.Path = "custom.fig"
+	req.Path = "design/import-interface.fig"
 	if _, err := c.WriteFile(req, []byte("one")); err != nil {
 		t.Fatal(err)
 	}

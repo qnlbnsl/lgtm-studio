@@ -183,8 +183,8 @@ messageTest('the empty channel centers its icon and label within the post area',
   expect(gap).toBeLessThan(3);
 });
 
-messageTest('the phone Message board names its channel chooser', async ({ page, rig }, info) => {
-  messageTest.skip(info.project.name !== 'phone', 'The channel chooser is shown on the phone.');
+messageTest('the Message board names its channel chooser in a narrow window', async ({ page, rig }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openMessages(page, rig, 'message-board/waiting');
   await page.getByRole('button', { name: 'Choose a channel', ...exact }).click();
   await page.getByRole('menuitemradio', { name: /^#Message project/ }).click();
@@ -425,9 +425,9 @@ messageTest('a nested question accepts a passive note and an explicit answer to 
   });
   rig.create.calls[1]!.reply({ post: post({
     id: 'mb-answer', channelId: team.id, sequence: 5n, fromOwner: true, kind: PostKind.ANSWER, text: 'Use the system font.',
-    toAgentIds: [builder.id], replyToPostId: child.id, wakeOutcomes: [{ refusal: ModelRejectionCode.STALE_BINDING }],
+    toAgentIds: [builder.id], replyToPostId: child.id, wakeOutcomes: [{ refusal: ModelRejectionCode.ACCOUNT_BLOCKED }],
   }) });
-  await expect(thread.locator('#post-mb-answer')).toContainText('Post saved. Studio refused delivery.');
+  await expect(thread.locator('#post-mb-answer')).toContainText('Post saved. The recipient’s account is unavailable.');
   await expect(thread.locator('#post-mb-answer')).not.toContainText('FYI');
 });
 

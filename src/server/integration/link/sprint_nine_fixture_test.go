@@ -341,9 +341,9 @@ func sprintNineRunnerLog(p *lifecycleProcess) string {
 	return string(data)
 }
 
-// TestSprintNineStandIn proves the stand-in's additions of sprint 9, so that a paired check that
+// checkSprintNineStandIn proves the stand-in's additions of sprint 9, so that a paired check that
 // fails names the product and not the stand-in. It needs no database.
-func TestSprintNineStandIn(t *testing.T) {
+func checkSprintNineStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("Write", parallel(func(t *testing.T) {

@@ -1,7 +1,6 @@
 package machines_test
 
 import (
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -9,7 +8,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 type inviteEnv struct {
@@ -396,14 +395,7 @@ func TestNewRequestReplacesTheCanceledOne(t *testing.T) {
 
 func TestNewRequestReplacesTheCanceledOneInSQLite(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "machines.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), machines.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations())
 	e := &inviteEnv{service: machines.NewService(db, nil, nil, nil)}
 	id := e.request(t, keyOf(1), false).GetInvitation().GetId()
 	// Enough rounds for identifiers of one millisecond in both orders.

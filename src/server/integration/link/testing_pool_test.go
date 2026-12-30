@@ -379,7 +379,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	reviewer := partThreeAText(board.succeeded(t, lead, "reviewer"), "worker_id")
 	reviewStart := f.nextStart(t, reviewer, 0)
 	f.writeArguments(t, reviewStart, "args-verdict", map[string]any{
-		"task_id": review.GetId(), "outcome": "complete", "summary": "The tested tree is correct.", "verdict": "pass", "grade": 9,
+		"task_id": review.GetId(), "outcome": "complete", "summary": passedChecks(review, "The tested tree is correct."), "verdict": "pass", "grade": 9,
 	})
 	board.succeeded(t, reviewStart, "verdict")
 	board.task(t, project, task.GetLabel(), "the reviewed build task to be done", func(saved *webv1.Task) bool {
@@ -517,6 +517,15 @@ func TestTestingPoolProposesAndAcceptsABudget(t *testing.T) {
 	if got.GetProposedSuiteBudgetSeconds() != 60 || got.GetProposedFromRunId() != firstID || got.SuiteBudgetSeconds != nil ||
 		testingPoolBudget(t, f, "broken").GetProposedSuiteBudgetSeconds() != 0 {
 		t.Fatalf("The first full run did not propose an unapplied 60-second budget only for the passing suite. Got %v.", got)
+	}
+	// The budget counts the sum of the item durations across runners. Spread
+	// the two minute-long workloads over four runners after the real baseline
+	// has supplied the item estimates. Only the preparation estimates are seeded.
+	seedTestingPoolPreparation(t, f, firstID, "budget", f.runner)
+	for number := 2; number <= 4; number++ {
+		runner := f.startRunner(t, fmt.Sprintf("Budget runner %d", number), testingRunnerOptions{})
+		setTestingPoolSlots(t, f, runner, 4)
+		seedTestingPoolPreparation(t, f, firstID, "budget", runner)
 	}
 	slow, err := json.Marshal(testingPoolItems(16, "4s"))
 	if err != nil {

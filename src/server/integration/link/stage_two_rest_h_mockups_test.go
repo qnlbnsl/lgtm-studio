@@ -88,7 +88,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 		if kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING {
 			t.Errorf("A record with a missing path was refused with %s, want MOCK_PATH_MISSING.", kind)
 		}
-		if record := f.work.called(t, start, "missing"); !strings.Contains(record.text(), "A path of the mockups is not in the commit.") {
+		if record := f.work.called(t, start, "missing"); !strings.Contains(record.text(), `Commit the missing local preview file "mock/about.html" or correct its reference.`) {
 			t.Errorf("The lead read %q, want the sentence of a missing path.", record.text())
 		}
 		if state := f.mockState(t, watch); state.GetRevision() != 2 {
@@ -152,7 +152,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 }
 
 // H3: the owner's feedback reaches the designer with the comment's identifier, the designer's reply
-// shows under the comment, and the approved design moves the project to Plan with the lead's notice.
+// shows under the comment, and the lead hears of approval while the project stays in Design.
 // A real runner, a lead, a record and two replies take more than 20 seconds on a loaded host.
 func TestStageTwoRestHApprovalAndFeedback(t *testing.T) {
 	t.Parallel()
@@ -244,9 +244,8 @@ func TestStageTwoRestHApprovalAndFeedback(t *testing.T) {
 		}
 	}
 	f.work.noticeWith(t, lead, lead, "the lead's notice of the approval", "The owner approved the design.")
-	// The move to Plan is not checked. The orchestrator decided on 2026-12-02, by recommendation,
-	// that the project-scoped Plan phase is not built now: the shipped build loop keeps Plan as a
-	// sprint phase, so the approved design leaves the project in Design. The owner may change this.
-	t.Skip("The move to Plan after an approved design waits for a project-scoped Plan phase, " +
-		"which the orchestrator decided on 2026-12-02 not to build now. Every other assertion of H3 ran.")
+	// Plan belongs to the sprint in the shipped workflow.
+	if phase := f.work.stage(t, project).GetPhaseId(); phase != "design" {
+		t.Fatalf("Approval left the project in %q, want design.", phase)
+	}
 }

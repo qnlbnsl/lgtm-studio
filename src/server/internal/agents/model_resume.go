@@ -2,13 +2,16 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // Chats and crash recovery of a saved session need the assignment of the
@@ -43,53 +46,133 @@ func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, star
 	return previous, nil
 }
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
-	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+// savedLeadRequest reads the request that a project's lead was created with, or nil without one.
+func savedLeadRequest(ctx context.Context, tx *store.Tx, agent string) (*v1.AgentModelSelection, error) {
+	var data []byte
+	if err := tx.QueryRow(ctx, "SELECT model_selection FROM agents WHERE id=$1", agent).Scan(&data); err != nil || len(data) == 0 {
 		return nil, err
 	}
+	saved := &v1.AgentModelSelection{}
+	if err := proto.Unmarshal(data, saved); err != nil || saved.GetRequested().GetId() == "" {
+		return nil, err
+	}
+	return saved, nil
+}
+
+// resumeRequest reads the saved request of an agent as its next start asks it, without an account. A request
+// that is absent is the one of the agent's role.
+func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine, agent string, mode v1.RunMode, selection *v1.AgentModelSelection, first bool) (modelpolicy.ResolveRequest, error) {
 	var err error
 	var r modelpolicy.ResolveRequest
 	if selection != nil {
-		r, err = s.modelPolicy.OriginalRequest(ctx, tx, selection.Requested.Id)
+		r, err = s.modelPolicy.OriginalRequest(ctx, q, selection.Requested.Id)
 		if err != nil {
-			return nil, err
+			return r, err
+		}
+		// The selection identifies the process. Its first task may have finished before the lead
+		// assigned another to the same start, so the last assignment of the start names the task. Its
+		// state does not decide: a refused start or a changed classification ends an assignment, and the
+		// builder still holds the task. ResumeTaskRequest checks that.
+		if !first && selection.Requested.Selection != nil {
+			var task, state string
+			err = q.QueryRow(ctx, `SELECT last.task_id, last.state FROM agents a
+JOIN model_policy_assignments last ON last.agent_id=a.id AND last.start_id=a.start_id
+JOIN model_policy_assignments original ON original.agent_id=a.id AND original.start_id=a.start_id
+WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3
+ORDER BY last.created_at DESC, last.id DESC LIMIT 1`,
+				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task, &state)
+			if errors.Is(err, pgx.ErrNoRows) && r.TaskID != "" {
+				return r, modelpolicy.ErrAssignment
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return r, err
+			}
+			// A paused, idle writer can still have an owner question after filing
+			// its result. Resume the session without a task or a new turn. The
+			// agent receives no authority over a released or transferred task.
+			if err == nil && state == "completed" && task != "" {
+				var idle bool
+				if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a JOIN tasks t ON t.id=$2
+ WHERE a.id=$1 AND a.failure_reason='paused' AND a.resume_mark='without_turn' AND a.session_id IS NOT NULL
+ AND t.state IN ('done','dropped') AND t.holder_agent_id IS NULL
+ AND NOT EXISTS (SELECT 1 FROM tasks held WHERE held.holder_agent_id=a.id))`, agent, task).Scan(&idle); err != nil {
+					return r, err
+				}
+				if idle {
+					r = modelpolicy.ResolveRequest{Request: r.Request, OwnerSignIn: r.OwnerSignIn}
+				}
+			}
+			// An agent that started without a task goes back to that after its task is finished.
+			if err == nil && (r.TaskID != "" || state != "completed") {
+				r.TaskID = task
+			}
 		}
 		if r.TaskID != "" {
-			r, err = s.modelPolicy.ResumeTaskRequest(ctx, tx, agent, r.TaskID)
+			r, err = s.modelPolicy.ResumeTaskRequest(ctx, q, agent, r.TaskID)
 			if err != nil {
-				return nil, err
+				return r, err
 			}
 		}
 	} else {
 		var role string
 		var repository bool
-		if err = tx.QueryRow(ctx, `SELECT a.role,coalesce(p.kind='repository',false) FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agent).Scan(&role, &repository); err != nil {
-			return nil, err
+		if err = q.QueryRow(ctx, `SELECT a.role,coalesce(p.kind='repository',false) FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agent).Scan(&role, &repository); err != nil {
+			return r, err
 		}
 		kind := agentRoles[role]
 		if role == "lead" && repository {
 			kind = v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 		}
 		if role != "lead" && role != roleTeamLead {
-			return nil, modelpolicy.ErrAssignment
+			return r, modelpolicy.ErrAssignment
 		}
 		r.Request, err = modelpolicy.WorkRequest(kind, v1.ModelWorkArea_MODEL_WORK_AREA_NONE, 0, nil)
 		if err != nil {
-			return nil, err
+			return r, err
 		}
 	}
 	// A replacement process requires current defaults or a new grant. Consumed authority never transfers.
 	r.Request.ExactChoice = nil
 	r.Request.GrantID = ""
 	r.Request.ReviewException = nil
-	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
-	r.Request.TargetSignIn = targetSignIn
-	r.Request.UseConfiguredRunModes = false
-	r.Request.RunMode = "acp"
-	if mode == modeInteractive {
-		r.Request.RunMode = "interactive"
+	r.Request.TargetSignIn = ""
+	if !first && !r.Request.ImportPlanning {
+		r.Request.TargetHarness = ""
 	}
+	if selection == nil || selection.Requested.Selection != nil {
+		r.Request.UseConfiguredRunModes = false
+		r.Request.RunMode = "acp"
+		if mode == modeInteractive {
+			r.Request.RunMode = "interactive"
+		}
+	}
+	return r, nil
+}
+
+// resolveResumeModels resolves the saved request of an agent again. For a first start, the caller
+// explains an order without a model itself, and gets the resolution without a selection.
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection, first bool) (*v1.ModelResolution, error) {
+	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+		return nil, err
+	}
+	if err := modelpolicy.Lock(ctx, tx); err != nil {
+		return nil, err
+	}
+	r, err := s.resumeRequest(ctx, tx, machine, agent, mode, selection, first)
+	if err != nil {
+		return nil, err
+	}
+	saved := targetSignIn != ""
+	r.Request.ProjectID = project
+	// The owner's pick holds for every start. Without one, another account can take over, and after the
+	// first start another harness.
+	if !saved {
+		if targetSignIn, err = s.pickedSignIn(ctx, tx, r.OwnerSignIn); err != nil {
+			return nil, err
+		}
+	}
+	r.Request.TargetSignIn = targetSignIn
 	r.LaunchID, err = store.NewID()
 	if err != nil {
 		return nil, err
@@ -101,9 +184,12 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
+		if first {
+			return out, nil
+		}
 		account := selection.GetRequested().GetPlacement().GetSignInId()
 		cause := resumeModelRefusal(out, machine, account)
-		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {
+		if saved && cause == modelpolicy.ErrAssignment {
 			// Pinning the saved account can exclude the only available
 			// placement. Keep the same refusal as a changed placement.
 			cause = errResumeSessionChanged

@@ -52,6 +52,8 @@ var (
 
 // Options are the settings of a snapshot. Tests set MaxBytes.
 type Options struct {
+	// BaseBranch is the delivery branch assigned by Studio.
+	BaseBranch string
 	// Git is the Git program. Empty finds git on the search path.
 	Git string
 	// TempDir holds the temporary index and the packed source. Empty is the system's folder.
@@ -62,6 +64,8 @@ type Options struct {
 
 // Source is one packed source. Remove deletes its archive.
 type Source struct {
+	// BaseCommit is the merge base used to calculate the diff.
+	BaseCommit string
 	// TreeID is the identifier of the packed tree.
 	TreeID string
 	// Commit is HEAD, or the named commit. Empty for a checkout without a commit.
@@ -99,7 +103,7 @@ func (s *Source) Remove() {
 // known (rule 54).
 func (s *Source) Message() *linkv1.TestSource {
 	message := &linkv1.TestSource{
-		TreeId: s.TreeID, WithChanges: s.WithChanges, Definition: s.Definition,
+		TreeId: s.TreeID, BaseCommit: s.BaseCommit, WithChanges: s.WithChanges, Definition: s.Definition,
 		Markers: append([]string(nil), s.Markers...), ChangedPathsKnown: s.ChangedPathsKnown,
 	}
 	if s.ChangedPathsKnown {
@@ -143,7 +147,8 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 	if err := pack(ctx, git, folder, opts, source); err != nil {
 		return nil, err
 	}
-	if source.ChangedPaths, source.DeletedPathIndices, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
+	source.BaseCommit = MergeBase(ctx, folder, source.Commit, opts.BaseBranch, opts)
+	if source.ChangedPaths, source.DeletedPathIndices, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.BaseCommit, source.TreeID); err != nil {
 		source.Remove()
 		return nil, err
 	}
@@ -208,68 +213,30 @@ const (
 	ChangedPathsMax   = 500
 	ChangedPathsBytes = 24 << 10
 	changedPathMax    = 4096
-	// baseFile names the base of a worktree in the worktree's own Git folder, which neither the
-	// agent's files nor its index show.
-	baseFile = "lgtm-test-base"
 )
 
-// RecordBase records the commit from which a worktree starts, so that a later snapshot of the
-// worktree names the paths that changed since then (rule 54). It writes into the worktree's own
-// Git folder, so the files and the index of the worktree do not change.
-func RecordBase(ctx context.Context, folder, commit string, opts Options) error {
+// MergeBase pins a comparison to the fork of the tested head and
+// its local target. Ambiguous ancestry cannot prove a failure.
+func MergeBase(ctx context.Context, folder, head, target string, opts Options) string {
 	git, err := opts.git()
+	if err != nil || folder == "" || target == "" || !validObject(head) {
+		return ""
+	}
+	tip, err := BranchCommit(ctx, folder, target, opts)
 	if err != nil {
-		return err
+		return ""
 	}
-	if !validObject(commit) {
-		return ErrCommitInvalid
-	}
-	dir, err := gitDir(ctx, git, folder)
-	if err != nil {
-		return err
-	}
-	scratch, err := os.CreateTemp(dir, baseFile+"-*")
-	if err != nil {
-		return ErrUnreadable
-	}
-	defer os.Remove(scratch.Name())
-	_, err = scratch.WriteString(commit + "\n")
-	if err = errors.Join(err, scratch.Close()); err != nil {
-		return ErrUnreadable
-	}
-	if err := os.Rename(scratch.Name(), filepath.Join(dir, baseFile)); err != nil {
-		return ErrUnreadable
-	}
-	return nil
-}
-
-// gitDir returns the Git folder of the work tree at folder: its own folder for a worktree.
-func gitDir(ctx context.Context, git, folder string) (string, error) {
-	out, err := runGit(ctx, git, folder, nil, nil, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return "", err
-	}
-	dir := strings.TrimSpace(out)
-	if !filepath.IsAbs(dir) {
-		return "", ErrUnreadable
-	}
-	return dir, nil
-}
-
-// changedSinceBase returns the paths that differ between the recorded base of folder and tree,
-// sorted, the positions of deletions, and whether the diff is known. A missing base
-// or a change of more than 500 paths or 24 KiB of paths makes the diff unknown.
-func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, []uint32, bool, error) {
-	dir, err := gitDir(ctx, git, folder)
-	if err != nil {
-		return nil, nil, false, nil
-	}
-	data, err := os.ReadFile(filepath.Join(dir, baseFile))
-	base := strings.TrimSpace(string(data))
+	out, err := runGit(ctx, git, folder, nil, nil, "--no-replace-objects", "merge-base", "--all", head, tip)
+	base := strings.TrimSpace(out)
 	if err != nil || !validObject(base) {
-		return nil, nil, false, nil
+		return ""
 	}
-	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held == "" {
+	return base
+}
+
+// changedSinceBase returns all changed paths and the positions of deletions.
+func changedSinceBase(ctx context.Context, git, folder, base, tree string) ([]string, []uint32, bool, error) {
+	if base == "" {
 		return nil, nil, false, ctx.Err()
 	}
 	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, tree)
@@ -576,27 +543,35 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 }
 
 // UnreportedChanges returns the paths of a worker who reported neither a
-// commit nor files at completion. Only managed checkouts have a recorded base.
+// commit nor files at completion. A reviewer inherits the submitted work.
+// Compare with that starting revision only here, never for test evidence.
 // Include untracked work and staged deletions. The server still requires a
 // commit and a real held run before accepting changes when tests are enabled.
-func UnreportedChanges(ctx context.Context, folder string, opts Options) ([]string, error) {
+func UnreportedChanges(ctx context.Context, folder, startPoint string, opts Options) ([]string, error) {
 	git, err := opts.git()
 	if err != nil {
 		return nil, err
 	}
-	dir, err := gitDir(ctx, git, folder)
-	if err != nil {
-		return nil, nil
+	base := startPoint
+	if !validObject(base) {
+		// A branch may have advanced since the worktree was created.
+		branch := startPoint
+		if branch == "" {
+			branch = opts.BaseBranch
+		}
+		if branch == "" {
+			return nil, nil
+		}
+		head, err := resolve(ctx, git, folder, nil, "HEAD^{commit}")
+		if err != nil {
+			return nil, err
+		}
+		base = MergeBase(ctx, folder, head, branch, opts)
+		if base == "" {
+			return nil, ErrUnreadable
+		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, baseFile))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	base := strings.TrimSpace(string(data))
-	if err != nil || !validObject(base) {
-		return nil, ErrUnreadable
-	}
-	committed, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
+	committed, err := runGit(ctx, git, folder, nil, nil, "--no-replace-objects", "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
 	if err != nil {
 		return nil, err
 	}

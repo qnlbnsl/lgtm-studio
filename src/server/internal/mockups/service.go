@@ -47,6 +47,7 @@ var (
 	errStopping     = store.NewDomainError("The server is stopping.")
 	errStale        = store.NewDomainError("The mockups changed since the page showed them.")
 	errNoDesign     = store.NewDomainError("The mockups name no design file.")
+	errDesignUnread = store.NewDomainError("The machine did not say whether the design file exists. Try again.")
 	// errUnknownComment refuses a reply under a comment that the caller's project does not hold.
 	errUnknownComment = store.NewDomainError("The comment of the mockups was not found.")
 )
@@ -57,6 +58,7 @@ type Machines interface {
 
 type Options struct {
 	Store            *store.Store
+	UINotice         func(context.Context, *store.Tx, string, string, string) error
 	Sessions         *auth.Sessions
 	Follower         *store.Follower
 	Shutdown         context.Context
@@ -72,20 +74,30 @@ type Options struct {
 }
 
 type Service struct {
-	previewLoads    previewFailures
-	options         Options
-	importGit       settings.GitReader
-	designSaveLocks [32]sync.Mutex
-	uiMu            sync.Mutex
-	uiQueues        map[uiFile]*uiQueue
-	browserSlots    chan struct{}
+	previewLoads previewFailures
+	options      Options
+	importGit    settings.GitReader
+	uiMu         sync.Mutex
+	drawing      []*drawingCall
+	lastDrawing  []drawingCall
+	uiQueues     map[uiFile]*uiQueue
+	browserSlots chan struct{}
+	editorSlots  chan struct{}
+	editorOther  chan struct{}
+	lastFonts    fontReport
+	saved        savedFiles
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.
 func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service {
-	return &Service{options: options, browserSlots: make(chan struct{}, 12)}
+	return &Service{
+		options: options, browserSlots: make(chan struct{}, 12),
+		// The pinned adapter accepts two requests. Only drawing jobs may
+		// use both, even when reads and font checks arrive together.
+		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),
+	}
 }
 
 func validID(id string) bool {
@@ -101,15 +113,21 @@ func newTarget(project, repository string) (target, error) {
 
 func publicError(err error) error {
 	var ce *connect.Error
+	var preview *previewProblem
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &ce):
 		return ce
-	case errors.Is(err, errInvalid), errors.Is(err, store.ErrInvalidRequestKey):
+	case errors.Is(err, errInvalid), errors.Is(err, errRecordSize), errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNotFound), errors.Is(err, pgx.ErrNoRows):
 		return connect.NewError(connect.CodeNotFound, store.NewDomainError("The project, repository or mockup was not found."))
+	case errors.As(err, &preview):
+		if preview.outside {
+			return connect.NewError(connect.CodeInvalidArgument, errInvalid)
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, errMissingPath)
 	case errors.Is(err, errNoCheckout), errors.Is(err, errNoAgent), errors.Is(err, errMissingPath), errors.Is(err, errNoDesign),
 		errors.Is(err, store.ErrRequestFingerprintUnavailable):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
@@ -119,7 +137,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, watch.ErrWatchUnauthorized):
 		return connect.NewError(connect.CodeUnauthenticated, err)
-	case errors.Is(err, errMachineReply), errors.Is(err, errAgentOffline), errors.Is(err, errStopping), errors.Is(err, watch.ErrAuthorizationUnavailable),
+	case errors.Is(err, errMachineReply), errors.Is(err, errDesignUnread), errors.Is(err, errAgentOffline), errors.Is(err, errStopping), errors.Is(err, watch.ErrAuthorizationUnavailable),
 		errors.Is(err, store.ErrFeedUnavailable):
 		return connect.NewError(connect.CodeUnavailable, err)
 	default:
@@ -270,13 +288,7 @@ func (s *Service) ApproveDesign(ctx context.Context, req *connect.Request[webv1.
 		if err != nil || m.approved != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_revisions SET approved_at = transaction_timestamp() WHERE scope = $1 AND revision = $2`, t.key(), m.number); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_screens SET status = $3 WHERE scope = $1 AND revision = $2`,
-			t.key(), m.number, webv1.MockStatus_MOCK_STATUS_APPROVED); err != nil {
+		if err := approveMocks(ctx, tx, t, m.number); err != nil {
 			return err
 		}
 		message, err := moveToPlan(ctx, tx, project)

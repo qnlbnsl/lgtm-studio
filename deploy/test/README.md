@@ -116,16 +116,16 @@ against real PostgreSQL. The browser tests H11 and H12 cover the website.
 
 ## Run the deployed Sprint 4 repository check
 
-The owner runs R14 on the candidate's deployed `web` image. That image
-builds the website with `VITE_LGTM_SERVER=/`. Use a real, approved machine
+The owner runs R14 against the candidate's deployed stack. Since 2026-12-23,
+the stack serves no website, so the interface runs in the desktop or on a web
+server of the owner. Use a real, approved machine
 and two distinct Git checkouts on it. Choose checkouts that will save as
 separate repositories. Give one checkout an uncommitted change.
 
-1. Open the address printed by the launcher and sign in. The deployed
-   website should open without a **Server address** prompt. In the browser's
-   network panel, confirm that `GetServer` uses the same scheme, host, and
-   port as the page. Confirm that its response advertises
-   `lgtm.v1.ProjectService` at website contract revision 1.
+1. Open the interface, connect it to the address printed by the launcher, and
+   sign in. In the network panel, confirm that `GetServer` uses the scheme,
+   host, and port of that address. Confirm that its response advertises
+   `lgtm.v1.ProjectService` at website contract revision 4.
 2. Wait for the approved machine to show as online on the Machines page.
    Open **Add repository** from the sidebar. Choose that machine and enter
    the first checkout's path.
@@ -142,7 +142,7 @@ separate repositories. Give one checkout an uncommitted change.
 5. For each save, record the repository identifier and the folder identifier
    from `AddRepository`. Record the machine identifier and resolved checkout
    path from the saved folder.
-6. Reload the website. Verify that both repositories appear in the sidebar
+6. Reload the interface. Verify that both repositories appear in the sidebar
    tree. Match both saved identities, their machine, and their resolved paths
    against the new authenticated `WatchRepositories` snapshot.
 
@@ -166,7 +166,7 @@ harness before it is frozen.
 | Compose file | The script uses `deploy/compose.yaml` when `COMPOSE_FILE` is unset or empty. Otherwise, it uses the files in `COMPOSE_FILE`. C2 adds its temporary override after those files. The launcher accepts only the shipped file, so C1 needs `COMPOSE_FILE` unset or set to the absolute path of `deploy/compose.yaml`. | Stack web plan |
 | Stack start command | The script runs the executable `deploy/up.sh`. | Assignment |
 | Compose services | The script uses `postgres`, `openbao`, `server`, and `web`. | Design |
-| Website addresses | The web server serves the website over Hypertext Transfer Protocol (HTTP) and Hypertext Transfer Protocol Secure (HTTPS) on loopback. The default HTTP address is `http://127.0.0.1:8787/`. The default HTTPS address is `https://127.0.0.1:8788/`. The [stack guide](../README.md#trust-the-local-root-certificate-once) explains how to trust the local root certificate for a browser check. | Design |
+| Website addresses | The web server answers the calls of the website over Hypertext Transfer Protocol (HTTP) and Hypertext Transfer Protocol Secure (HTTPS) on loopback. The default HTTP address is `http://127.0.0.1:8787/`. The default HTTPS address is `https://127.0.0.1:8788/`. The [stack guide](../README.md#trust-the-local-root-certificate-once) explains how to trust the local root certificate for a browser check. | Design |
 | Website port settings | `LGTM_WEB_PORT` sets the published HTTP port. `LGTM_WEB_HTTPS_PORT` sets the published HTTPS port. Use `docker compose port web 8080` and `docker compose port web 8443` to find the running project's addresses. Use the same Compose files as the launcher. | Stack web plan |
 | Website password | `LGTM_WEB_PASSWORD` sets the password. C2 removes the variable from the server container and requires the server to report that it revoked sessions before exiting. C4 overrides the password for one recreation and checks the original session and the replacement sign-in. | Design and stack web plan |
 | Sign-in fixtures | The script sends passwords to `jq` through standard input with shell tracing disabled. The cookie jars live in the private fixture directory. Cleanup attempts to end any session before deleting the directory. | Stack runner plan |

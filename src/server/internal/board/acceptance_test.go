@@ -81,7 +81,7 @@ func TestSQLiteImportDrawingTargets(t *testing.T) {
 			}
 			for _, goal := range []string{original, edit} {
 				checks := acceptance.Checks("s", goal, "")
-				problem, err := validateImportRecords(ctx, tx, "p1", checks)
+				problem, err := validateImportRecords(ctx, tx, "p1", "", checks)
 				if err != nil || (problem == "") != (file == "app.fig") {
 					t.Fatalf("%s with %s: %q %v", goal, file, problem, err)
 				}
@@ -105,6 +105,11 @@ func TestImportIndependentInventory(t *testing.T) {
 	if pass, _, retry := reviewVerdict(checks, one); pass || !retry {
 		t.Fatal("accepted one of 37 checks")
 	}
+	single := acceptance.Checks("sprint/1", "The guide exists.", "")
+	extra := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Opened the guide"},{"id":"extra","evidence":"Opened another file"}],"findings":[]}`, single[0].Id)
+	if pass, _, retry := reviewVerdict(single, extra); pass || !retry {
+		t.Fatal("accepted a result of no assigned check")
+	}
 	f := newFixture(t)
 	f.write("check the actual records", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE mockup_revisions(scope text,revision int,record bytea);
@@ -125,7 +130,7 @@ func TestImportIndependentInventory(t *testing.T) {
 			for i, c := range cs {
 				c.Evidence = fmt.Sprintf("run%d observed status and counts", i+1)
 			}
-			problem, err := validateImportRecords(ctx, tx, "p1", cs)
+			problem, err := validateImportRecords(ctx, tx, "p1", "", cs)
 			if err != nil || (problem == "") != ok {
 				t.Fatalf("%s: %q %v", text, problem, err)
 			}

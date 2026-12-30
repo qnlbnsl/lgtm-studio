@@ -144,6 +144,14 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: lgtm.v1.SetupChecklist setup_checklist = 18;
    */
   setupChecklist?: SetupChecklist | undefined;
+
+  /**
+   * True when an import is published as one commit. True by default. A write that omits it keeps
+   * the saved value.
+   *
+   * @generated from field: optional bool squash_imports = 19;
+   */
+  squashImports?: boolean | undefined;
 };
 
 /**

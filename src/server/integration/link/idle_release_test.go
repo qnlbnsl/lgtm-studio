@@ -381,7 +381,7 @@ func TestIdleLeadChangesItsRunMode(t *testing.T) {
 	defer runModeExplain(t, f, lead)()
 	f.idle(t, lead)
 	// This server has the quiet time of the product, so the lead becomes older.
-	execute(t, f.db, "UPDATE agents SET created_at = created_at - interval '1 hour', started_at = started_at - interval '1 hour', last_output_at = last_output_at - interval '1 hour' WHERE id = $1", lead)
+	execute(t, f.db, "UPDATE agents SET idle_since = idle_since - interval '1 hour', created_at = created_at - interval '1 hour', started_at = started_at - interval '1 hour', last_output_at = last_output_at - interval '1 hour' WHERE id = $1", lead)
 	execute(t, f.db, "UPDATE thread_items SET began_at = began_at - interval '1 hour', turn_opened_at = turn_opened_at - interval '1 hour' WHERE agent_id = $1", lead)
 	(&idleFixture{&partThreeAFixture{sprintSevenFixture: f.sprintSevenFixture}}).released(t, lead, start)
 	runModeChange(t, f.agents, lead, webv1.RunMode_RUN_MODE_INTERACTIVE)

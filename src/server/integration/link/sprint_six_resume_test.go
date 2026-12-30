@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,18 @@ func (s *sprintSixFixture) requireOpened(t *testing.T, startID, method, session 
 	// Every start, new or resumed, gives the session the guide to the tools that it has.
 	if guide := string(opened[0].Params); !strings.Contains(guide, "# Your LGTM Studio tools") || !strings.Contains(guide, "`start_worker`: ") {
 		t.Fatalf("The session of %s did not receive the guide to its tools.", method)
+	}
+	var recipe struct {
+		Meta struct {
+			Claude struct {
+				Options struct {
+					Denied []string `json:"disallowedTools"`
+				} `json:"options"`
+			} `json:"claudeCode"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(opened[0].Params, &recipe) != nil || !slices.Contains(recipe.Meta.Claude.Options.Denied, "Agent") {
+		t.Fatalf("%s lost the Claude Code helper restriction", method)
 	}
 	return journal
 }
@@ -229,8 +242,8 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED && !agent.GetCanResume()
 	})
 	_, err = f.resume(t, lead, nil)
-	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition, "The harness is not signed in on the machine.",
-		"The resume of a signed-out harness")
+	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition,
+		"Claude Code is signed out. The provider refused the sign-in Personal.", "The resume of a signed-out harness")
 
 	// Restore the same approved model options when the account signs in again.
 	if err := writeLifecycleFile(description, signedIn); err != nil {

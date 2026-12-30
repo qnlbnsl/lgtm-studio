@@ -102,10 +102,11 @@ CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text N
 CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
-CREATE TABLE projects (id text PRIMARY KEY, lead_agent_id text NOT NULL);
+CREATE TABLE projects (id text PRIMARY KEY, lead_agent_id text NOT NULL, archived boolean DEFAULT false, deleted boolean DEFAULT false,
+    kind text, import_status int DEFAULT 1, import_end_requested boolean DEFAULT false);
 CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, branch text, worktree_path text);
 INSERT INTO repositories VALUES ('r1', 'main');
-INSERT INTO projects VALUES ('p1', '` + lead + `')`,
+INSERT INTO projects (id,lead_agent_id) VALUES ('p1', '` + lead + `')`,
 		`INSERT INTO machines(id,host_name,name) VALUES ($1, 'desk-host', 'Desk'), ($2, 'laptop-host', '')`,
 		`INSERT INTO agents VALUES ($1, $2, 'lgtm/checkout-flow', '/work/trees/lead')`,
 		`INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path) VALUES ('f1', 'r1', $1, '/work/shop')`,
@@ -441,7 +442,7 @@ func TestExpiredPreviewStopKeepsRepositoryBusy(t *testing.T) {
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
 ALTER TABLE repositories ADD tracked boolean NOT NULL DEFAULT true, ADD removed boolean NOT NULL DEFAULT false;
-ALTER TABLE projects ADD repository_id text, ADD kind text, ADD archived boolean, ADD deleted boolean;
+ALTER TABLE projects ADD repository_id text;
 CREATE TABLE repository_setups (repository_id text, state text);
 CREATE TABLE terminals (state text, agent_id text, place_kind text, place_id text);
 CREATE TABLE action_runs (repository_id text, state integer);

@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -48,8 +49,9 @@ func largeScan(count int) (*linkv1.ArchitectureScan, []string) {
 func batch(paths []string) []*lgtmv1.ArchitecturePlanDescription {
 	var out []*lgtmv1.ArchitecturePlanDescription
 	for _, path := range paths {
-		n := strings.TrimSuffix(strings.TrimPrefix(path, "server/part"), ".go")
-		out = append(out, description(path, "Order step "+n, "Handles order step "+n+" for every buyer of the shop."))
+		n, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(path, "server/part"), ".go"))
+		label, summary := distinctText(n)
+		out = append(out, description(path, label, summary))
 	}
 	return out
 }
@@ -288,7 +290,7 @@ func cancelWhileDescribingKeepsThePartialGraph(t *testing.T, f *fixture) {
 	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
 	f.describe("agent-1", batch(paths[:3])...)
 	// The sentence of the graph counts what is still missing after each batch.
-	if sentence := f.state(f.repo).GetGraph().GetIncompleteSentence(); !strings.Contains(sentence, "7 of 10 files and routes") {
+	if sentence := f.state(f.repo).GetGraph().GetIncompleteSentence(); !strings.Contains(sentence, "7 of 10 important files and routes") {
 		t.Fatalf("The sentence does not follow the batch: %q", sentence)
 	}
 	cancelled := f.cancel(started.GetId())

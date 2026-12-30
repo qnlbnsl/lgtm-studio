@@ -42,11 +42,15 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err != nil {
 		return err
 	}
-	// The start of a released agent goes on with its session and gives no work, so its task and its
-	// review do not decide about it. Each message to the agent checks them.
+	// A completed assignment may reopen only its saved session without
+	// work, for example to file a closing report. Active tasks still need
+	// their holder, classification and review checks at dispatch.
 	moved, err := continued(ctx, tx, r.AssignmentId)
 	if err != nil {
 		return err
+	}
+	if moved && (start.GetResumeSessionId() == "" || start.Goal != "" || start.OpeningTurn != 0 || !start.KeepCheckout) {
+		return ErrAssignment
 	}
 	if agent != start.AgentId || bound != startID || state != "active" && !(moved && state == "completed") || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
 		return ErrAssignment
@@ -65,19 +69,23 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	} else if start.GetSignInId() != r.Placement.SignInId {
 		return ErrAssignment
 	}
-	if !moved {
-		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
-			return err
-		}
-		if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
-			return err
-		}
-	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {
 		return err
 	}
-	if err := s.validateExact(ctx, tx, original, r, !moved); err != nil {
+	if state == "active" {
+		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
+			return err
+		}
+		states := []string{"claimed"}
+		if original.ResumeBlocked {
+			states = append(states, "blocked")
+		}
+		if err = s.checkTaskBinding(ctx, tx, r, agent, states...); err != nil {
+			return err
+		}
+	}
+	if err := s.validateExact(ctx, tx, original, r, state == "active"); err != nil {
 		return err
 	}
 	return s.DispatchAttempt(ctx, tx, r.Id)

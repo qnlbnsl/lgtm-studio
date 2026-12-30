@@ -439,13 +439,18 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET kind='import' WHERE id='p1'"); err == nil {
 		t.Fatal("the import kind existed before its migration")
 	}
-	if err := db.Migrate(ctx, Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}); err != nil {
+	projects := Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}
+	manifest, err := loadMigrations([]Migrations{projects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	// A new connection reads the stored table text, not what this one cached.
 	db.Close()
 	db = openLocalDB(t, path)
-	sqliteSchemaCheck(t, db, "44", "SELECT version FROM schema_migrations WHERE part='projects'")
+	sqliteSchemaCheck(t, db, fmt.Sprint(len(manifest["projects"])), "SELECT version FROM schema_migrations WHERE part='projects'")
 	sqliteSchemaCheck(t, db, "8", "SELECT count(*) FROM pragma_table_info('folder_operations') WHERE name LIKE 'creation_%'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('projects') WHERE name='import_source_agent_id'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('repository_imports') WHERE name='proposal_id'")
@@ -476,4 +481,34 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET merge_target=NULL WHERE id='p4'"); err == nil {
 		t.Fatal("an import project without a merge target was stored")
 	}
+}
+
+// The event of a stalled project is admitted, and the notifications of before stay with their attempts.
+func TestSQLiteMigrateStalledProjects(t *testing.T) {
+	t.Parallel()
+	db := openLocalDB(t, filepath.Join(t.TempDir(), "stalled.db"))
+	if err := db.Migrate(t.Context(), sqliteSchemaVersion(t, "notify", 2)); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(id string, event int) error {
+		_, err := db.sqlite.writer.Exec("INSERT INTO notifications (id, event, source_id, source_key, title, route, created_at) VALUES (?, ?, ?, 'k', 't', 'r', lgtm_now())", id, event, id)
+		return err
+	}
+	if err := insert("old", 1); err != nil {
+		t.Fatal(err)
+	}
+	sqliteSchemaExec(t, db, "INSERT INTO notification_deliveries (notification_id, carrier, state, at) VALUES ('old', 1, 1, lgtm_now())")
+	if err := insert("early", 9); err == nil {
+		t.Fatal("The event was admitted before its migration.")
+	}
+	if err := db.Migrate(t.Context(), sqliteSchemaVersion(t, "notify", 3)); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert("stalled", 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert("late", 10); err == nil {
+		t.Fatal("An unknown event was admitted.")
+	}
+	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM notification_deliveries WHERE notification_id = 'old'")
 }

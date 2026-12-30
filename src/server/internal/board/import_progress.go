@@ -36,7 +36,20 @@ func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[we
 	}
 	response := &webv1.GetImportProgressResponse{}
 	err := s.board.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return importProgress(ctx, tx, project, response)
+		if err := importProgress(ctx, tx, project, response); err != nil {
+			return err
+		}
+		if err := importReviewProgress(ctx, tx, project, response); err != nil {
+			return err
+		}
+		if s.board.DrawingProgress != nil {
+			drawing, err := s.board.DrawingProgress(ctx, tx, project)
+			if err != nil {
+				return err
+			}
+			response.Drawing = drawing
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, writeError(err)
@@ -49,11 +62,12 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	if err != nil {
 		return err
 	}
-	return importProgressFor(ctx, q, project, extras, out)
+	return importProgressFor(ctx, q, project, extras, out, false)
 }
 
-// A finish or resume already holds the project and its saved choices.
-func importProgressFor(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
+// A finish or resume already holds the project and its saved choices. It is final: a check counts only for
+// the registered drawing. The progress that a person sees counts every check that is valid now.
+func importProgressFor(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse, final bool) error {
 	left, err := importLeftOut(ctx, q, project, extras)
 	if err != nil {
 		return err
@@ -66,14 +80,18 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 	// drawings that a previous import already saved in the repository.
 	selected = (extras == nil || selected) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	if selected && extras != nil {
-		file, digest, err := registeredUIDrawing(ctx, q, project)
+		file, _, digest, err := registeredUIDrawing(ctx, q, project)
 		if err != nil {
 			return err
 		}
-		if err := uiMeasures(ctx, q, project, extras, out, file, digest); err != nil {
+		if err := uiMeasures(ctx, q, project, extras, out, file, digest, final); err != nil {
 			return err
 		}
-		if err := drawingAssignments(ctx, q, project, out); err != nil {
+		assigned, err := drawingAssignments(ctx, q, project, out)
+		if err != nil {
+			return err
+		}
+		if err := builtInterface(ctx, q, project, extras, assigned, out); err != nil {
 			return err
 		}
 	} else if selected {
@@ -86,19 +104,20 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 
 // Drawing states count once across teams. A guide or registration-only
 // assignment still needs its own board row, even if its title names a screen.
-func drawingAssignments(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
+func drawingAssignments(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) ([]assignedInterface, error) {
 	rows, err := q.Query(ctx, `SELECT s.id,s.goal,
  coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),'')
  FROM sprints s WHERE s.project_id=$1 ORDER BY s.number`, project)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type assignment struct{ ID, Goal, Inventory string }
 	sprints, err := pgx.CollectRows(rows, pgx.RowToStructByPos[assignment])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	empty := true
+	var assigned []assignedInterface
 	for _, sp := range sprints {
 		checks := acceptance.Checks("sprint/"+sp.ID, sp.Goal, "")
 		selected, known := screenInventory(checks, sp.Inventory)
@@ -107,7 +126,14 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 			out.Parts = append(out.Parts, pendingComponents(sp.ID, false))
 			clearTotals(out.ComponentsRecorded, out.ComponentsVerified)
 		}
+		var components []string
+		if standalone {
+			components = acceptance.InventoryComponents(sp.Inventory)
+		}
 		if !selected {
+			if len(components) > 0 {
+				assigned = append(assigned, assignedInterface{sprint: sp.ID, components: components})
+			}
 			continue
 		}
 		if !known {
@@ -118,10 +144,13 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		}
 		ids, err := assignedScreens(ctx, q, project, sp.ID, sp.Inventory, checks)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(ids) > 0 {
 			empty = false
+		}
+		if len(ids) > 0 || len(components) > 0 {
+			assigned = append(assigned, assignedInterface{sprint: sp.ID, screens: ids, components: components})
 		} else if !standalone {
 			out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.ID)
 		}
@@ -130,7 +159,7 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		out.ScreensRecorded.TotalKnown = true
 		out.ScreensVerified.TotalKnown = true
 	}
-	return nil
+	return assigned, nil
 }
 
 // The drawing can already contain verified items from another assignment.
@@ -475,4 +504,72 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 		left = append(left, &webv1.ImportLeftOut{Kind: "tests", Label: "tests", Answer: "Discover only"})
 	}
 	return left, nil
+}
+
+// The active review binding is consumed at verdict time. The assignment
+// survives it. Select one reviewer per sprint even when policy required
+// a fresh session, and never treat that history as a live binding.
+func importReviewProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
+	var phase, problem string
+	var status int32
+	var ending bool
+	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,''),coalesce(ps.delivery_problem,'')
+ FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase, &problem)
+	if err != nil {
+		return err
+	}
+	switch {
+	case webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_COMPLETE:
+		out.Delivery = "done"
+	case ending || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_PARTIAL || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH:
+		out.Delivery = "blocked"
+	case phase == "delivery" && problem != "":
+		out.Delivery = "blocked"
+	case phase == "publishing" || phase == "handover":
+		out.Delivery = "running"
+	default:
+		out.Delivery = "queued"
+	}
+	stale := map[string]bool{}
+	for _, part := range out.Parts {
+		if part.AcceptanceStale {
+			stale[part.SprintId] = true
+		}
+	}
+	items, err := ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return err
+	}
+	rows, err := q.Query(ctx, `SELECT s.id,s.number,s.name,
+ coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
+ coalesce(r.worker_id,(SELECT a.id FROM agents a WHERE a.project_id=s.project_id AND a.role='reviewer'
+ AND a.assignment_sprint_id=s.id ORDER BY a.created_at DESC,a.id DESC LIMIT 1),''),
+ CASE WHEN s.phase_id='done' AND s.accepted_sha256 IS NOT NULL THEN 'done'
+ WHEN s.phase_id IN ('paused','blocked') THEN 'blocked'
+ WHEN s.phase_id='verify' AND (coalesce(w.waiting,0)>0 OR coalesce(r.browser_blocked,0)>0) THEN 'blocked'
+ WHEN s.phase_id='verify' AND active.state IN ('working','starting','idle') THEN 'running'
+ WHEN s.phase_id='verify' AND (SELECT o.text FROM sprint_outputs o WHERE o.sprint_id=s.id ORDER BY o.number DESC LIMIT 1) LIKE $2 THEN 'blocked'
+ ELSE 'queued' END
+ FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id
+ LEFT JOIN agents active ON active.id=r.worker_id
+ LEFT JOIN import_browser_waits w ON w.sprint_id=s.id AND w.submission=(SELECT max(n.number) FROM sprint_outputs n WHERE n.sprint_id=s.id AND n.phase_id='collect')
+ WHERE s.project_id=$1 ORDER BY s.number`, project, verificationHold+"%")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		review := new(webv1.ImportReviewProgress)
+		if err := rows.Scan(&review.SprintId, &review.Number, &review.Title, &review.TeamId, &review.ReviewerId, &review.State); err != nil {
+			return err
+		}
+		if item := items[review.Number]; item != nil {
+			review.Title = item.Title
+		}
+		if stale[review.SprintId] && review.State == "done" {
+			review.State = "queued"
+		}
+		out.Reviews = append(out.Reviews, review)
+	}
+	return rows.Err()
 }

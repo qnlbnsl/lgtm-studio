@@ -20,7 +20,7 @@ import (
 // A later finish can still belong to an earlier assignment.
 // Change E1 through the board before completion, with agent review disabled.
 func TestStaleWorkCannotSatisfyNewWording(t *testing.T) {
-	for _, when := range []string{"Unchanged", "AfterClaim", "AfterFinish", "AfterHandover"} {
+	for _, when := range []string{"Unchanged", "WhileQueued", "AfterClaim", "AfterFinish", "AfterHandover"} {
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
@@ -52,10 +52,6 @@ func TestStaleWorkCannotSatisfyNewWording(t *testing.T) {
 			spec := build("index", []string{"index.go"})
 			spec.Kind = linkv1.TaskKind_TASK_KIND_OTHER
 			task := f.add(id, spec)[0].GetTaskId()
-			if _, err := f.claim(builder1, nil); err != nil {
-				t.Fatal(err)
-			}
-
 			revise := func() {
 				f.write("Reopen", func(ctx context.Context, tx *store.Tx) error {
 					return f.board.reopenEndResult(ctx, tx, "p1")
@@ -70,6 +66,18 @@ func TestStaleWorkCannotSatisfyNewWording(t *testing.T) {
 					return f.board.AgreeEndResult(ctx, tx, "p1", second.GetRevision())
 				})
 
+			}
+			if when == "WhileQueued" {
+				revise()
+			}
+			claim, err := f.claim(builder1, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			brief := must(f, "Look at the assignment", func(ctx context.Context, tx *store.Tx) (string, error) { return Brief(ctx, tx, task) })
+			if when == "WhileQueued" && strings.Contains(brief+claim.String(), "show the author") {
+				t.Log("New text delivered")
+				return
 			}
 			if when == "AfterClaim" {
 				revise()

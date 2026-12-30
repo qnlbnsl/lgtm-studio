@@ -2,7 +2,6 @@ package testruns
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -293,7 +292,7 @@ func TestStopWhileFetchingThenRemovingTheRunner(t *testing.T) {
 			t.Fatal("The cancelled job received source data.")
 		}
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			return f.part.stopRun(ctx, tx, run)
+			return f.part.stopRun(ctx, tx, run, "")
 		})
 		return nil
 	})
@@ -412,11 +411,7 @@ WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL AND kind = 'part'`
 
 func TestUnassignedRetryGetsFreshWaitAfterBusyReconnect(t *testing.T) {
 	t.Parallel()
-	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := newFixtureFromStore(t, s)
+	f := newSQLiteFixture(t)
 	machine := f.addMachine(t, "runner", "linux", "amd64", true)
 	run := startPoolLeg(t, f, poolSource(t, f), machine, []string{"pkg Test"})
 	if err := f.part.pass(t.Context()); err != nil {
@@ -525,13 +520,13 @@ func TestDispatchRechecksTheSelectedRunner(t *testing.T) {
 	}
 	f.commands.offline[runner] = true
 	for _, machine := range []string{runner, wrongOS, f.agentMachine} {
-		sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
+		sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
 		if err != nil || sent || len(f.commands.take(machine)) != 0 {
 			t.Fatalf("Dispatch to an ineligible machine got sent=%t, err=%v.", sent, err)
 		}
 	}
 	delete(f.commands.offline, runner)
-	if sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
+	if sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
 		t.Fatalf("Dispatch after reconnect got sent=%t, err=%v.", sent, err)
 	}
 }

@@ -74,6 +74,8 @@ const (
 	ReportHarnessDescribed ReportKind = "harness_described"
 	ReportRepositoryMade   ReportKind = "repository_made"
 	ReportHarnessesFound   ReportKind = "harnesses_found"
+	// ReportAgentStartInstalling says that a start waits for a development tool, or no longer waits.
+	ReportAgentStartInstalling ReportKind = "agent_start_installing"
 	// ReportHarnessInstallOutput carries the output of an explicit installation.
 	ReportHarnessInstallOutput ReportKind = "harness_install_output"
 	// ReportAccountUsageObserved is a reading of an account's limits. Stage 1, part 4.
@@ -126,6 +128,12 @@ const (
 	OutcomeHistoryRestored SettlementOutcome = "history_restored"
 )
 
+// Undelivered reports that the command ended before the machine acted on it, so that the same command can be
+// sent again.
+func (o SettlementOutcome) Undelivered() bool {
+	return o == OutcomeExpired || o == OutcomeTimedOut || o == OutcomeInterrupted || o == OutcomeHistoryRestored
+}
+
 type Settlement struct {
 	MachineID       string
 	Command         *linkv1.Command
@@ -136,6 +144,9 @@ type Settlement struct {
 	PushInstallationID *int64
 	// DeferForAgentStarts tells the owner to persist the effect until fresh inventory arrives.
 	DeferForAgentStarts bool
+	// RunnerTooOld tells that a failed command was never sent, because this runner would have done
+	// something else.
+	RunnerTooOld bool
 }
 
 type feedRefreshKey struct{}

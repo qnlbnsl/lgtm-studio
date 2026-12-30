@@ -184,6 +184,9 @@ func (s *Service) closeLeads(ctx context.Context, now time.Time) error {
 		return s.Closings.Owes(ctx, q, lead.ID)
 	}
 	return s.WorkerBoard.CloseLeads(ctx, now.Add(-repositoryQuiet), owes, func(ctx context.Context, tx *store.Tx, lead board.DoneLead) error {
+		if waits, err := awaitingPause(ctx, tx, lead.ID); err != nil || waits {
+			return err
+		}
 		if lead.Finished {
 			if err := s.Closings.Finished(ctx, tx, lead.ID); err != nil {
 				return err
@@ -250,6 +253,9 @@ SELECT NOT EXISTS (SELECT 1 FROM thread_items WHERE agent_id = $1 AND turn = $2 
 // machine.
 func (s *Service) closeAfterTurn(ctx context.Context, tx *store.Tx, machineID, agentID string, hidden bool) error {
 	lead := actionLead{agentID: agentID}
+	if waits, err := awaitingPause(ctx, tx, agentID); err != nil || waits {
+		return err
+	}
 	var quiet bool
 	if err := tx.QueryRow(ctx, `
 SELECT start_id, state, active_turn, NOT EXISTS (SELECT 1 FROM agent_waiting_messages q WHERE q.agent_id = a.id)
@@ -313,6 +319,9 @@ func (s *Service) EndClosings(ctx context.Context, now time.Time) error {
 
 func (s *Service) endClosing(ctx context.Context, tx *store.Tx, agent settings.ClosingAgent, now time.Time) error {
 	if _, err := s.registry.Lock(ctx, tx, agent.MachineID); err != nil {
+		return err
+	}
+	if waits, err := awaitingPause(ctx, tx, agent.AgentID); err != nil || waits {
 		return err
 	}
 	turn, active, err := s.Closings.Expire(ctx, tx, agent.AgentID, now, func(turn int64) (bool, error) {

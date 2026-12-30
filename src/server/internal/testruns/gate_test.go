@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -22,7 +23,11 @@ import (
 
 func newTaskGate(t *testing.T, kind linkv1.TaskKind) (*fixture, *linkv1.TestSource, *linkv1.FinishTaskRequest, func() error) {
 	t.Helper()
-	f := newFixture(t, "test_pool_gate")
+	return taskGateFixture(t, newFixture(t, "test_pool_gate"), kind)
+}
+
+func taskGateFixture(t *testing.T, f *fixture, kind linkv1.TaskKind) (*fixture, *linkv1.TestSource, *linkv1.FinishTaskRequest, func() error) {
+	t.Helper()
 	if err := f.store.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		agents.Migrations(), board.Migrations(), workflow.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
@@ -44,13 +49,13 @@ VALUES ($1, $2, $3, 'Builder', 'claude', 3, 'idle', $4, $5, NULL, 1, true, 1, 1,
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sprints
 (id, project_id, repository_id, number, name, goal, priority, phase_id, lane, rank, depends_on, plan, workflow_sha256, last_task_number)
-VALUES ($1, $2, $3, 1, 'Sprint', 'Build', 1, 'build', 1, 1, '{}', '', $4, 1)`, sprintID, f.project, f.repository, sum); err != nil {
+VALUES ($1, $2, $3, 1, 'Sprint', 'Build', 1, 'build', 1, 1, $5, '', $4, 1)`, sprintID, f.project, f.repository, sum, []string{}); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO tasks
 (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner)
-VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, '{}', '{}', '', 1, 'claimed', $5, false)`,
-			taskID, f.project, sprintID, int32(kind), workerID)
+VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, $6, $6, '', 1, 'claimed', $5, false)`,
+			taskID, f.project, sprintID, int32(kind), workerID, []string{})
 		return err
 	})
 	b := board.New(f.store, nil, nil)
@@ -126,6 +131,20 @@ func TestReviewFinishNamesTheReviewedCommit(t *testing.T) {
 	}
 }
 
+// reviewEvidence returns the summary of a passed review: one line for each check of its subject.
+func reviewEvidence(t *testing.T, ctx context.Context, tx *store.Tx, review string) string {
+	t.Helper()
+	var id, title, doneWhen string
+	if err := tx.QueryRow(ctx, "SELECT s.id, s.title, s.done_when FROM tasks r JOIN tasks s ON s.id = r.subject_task_id WHERE r.id = $1", review).Scan(&id, &title, &doneWhen); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, check := range acceptance.Checks("task/"+id, doneWhen, title) {
+		lines = append(lines, check.Id+": The tests fail for the right reason.")
+	}
+	return strings.Join(lines, "\n")
+}
+
 // newReviewGate returns the finish of a review whose subject waits at the commit of the request.
 func newReviewGate(t *testing.T) (*fixture, *linkv1.FinishTaskRequest, func() error) {
 	t.Helper()
@@ -142,7 +161,11 @@ SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}'
 		_, err = tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", req.TaskId, subject)
 		return err
 	})
-	req.Summary, req.Verdict, req.Grade = "The tests fail for the right reason.", linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		req.Summary = reviewEvidence(t, ctx, tx, req.TaskId)
+		return nil
+	})
+	req.Verdict, req.Grade = linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
 	return f, req, finish
 }
 

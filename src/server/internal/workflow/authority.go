@@ -26,6 +26,9 @@ var lookupTools = map[linkv1.ArchitectureLookupKind][]string{
 // ToolNames returns the tools that send a request. The architecture tools share one request, whose
 // action names the tool. A request without a known action has none.
 func ToolNames(req *linkv1.CallToolRequest) []string {
+	if name := agentactions.UIListTool(req.GetOpenpencil()); name != "" {
+		return []string{name}
+	}
 	if architecture := req.GetArchitecture(); architecture != nil {
 		if lookup := architecture.GetLookup(); lookup != nil {
 			return lookupTools[lookup.GetKind()]
@@ -64,7 +67,7 @@ func (a *Assignment) permit(tools ...string) (string, error) {
 	}
 	for _, tool := range tools {
 		if permission, known := agentactions.Of(tool); known && slices.Contains(a.Profile.GetTools(), tool) {
-			return "", notAssigned("The profile " + a.Profile.GetName() + " has the tool " + tool + " and lacks its permission " + permission + ". The owner can add it to the profile.")
+			return "", notAssigned("The profile " + a.Profile.GetName() + " has the tool " + tool + " and lacks its permission" + lacksPermission(a.Profile, permission, ""))
 		}
 	}
 	if len(tools) == 0 {

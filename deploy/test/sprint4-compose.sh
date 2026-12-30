@@ -110,7 +110,7 @@ assert_compose_model() {
         and (.services.editor.build | [.context, .dockerfile, .target]) ==
             [$root + "/third_party/open-pencil", "../../deploy/editor.Dockerfile", "runtime"]
         and .services.editor.build.additional_contexts == {
-            openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
+            openpencil: "https://github.com/open-pencil/open-pencil.git#67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294",
             integration: ($root + "/deploy/editor"), openpencil_adapter: ($root + "/deploy/openpencil-tools")}
         and .services.prepare.image == .services.postgres.image
         and .services.openbao.image ==
@@ -168,9 +168,9 @@ s4_projects_uses_existing_stack() {
         fail 'The configured password did not sign in through the deployed website.'
     response=$(session_call GetServer --cookie "$jar" <<<'{}') &&
         [[ ${response##*$'\n'} == 200 ]] &&
-        jq -e '.signedIn == true and .product == "lgtm-studio" and .contract == 3' \
+        jq -e '.signedIn == true and .product == "lgtm-studio" and .contract == 4' \
             <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
-        fail 'GetServer did not report a signed-in real server at website contract revision 3.'
+        fail 'GetServer did not report a signed-in real server at website contract revision 4.'
     jq -e '(.services // []) | index("lgtm.v1.ProjectService") != null' \
         <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
         fail 'The signed-in GetServer response did not advertise lgtm.v1.ProjectService through the deployed website.'

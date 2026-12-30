@@ -39,7 +39,7 @@ STUDIO_BROWSER_BIND=127.0.0.1 STUDIO_FRAME_HOST=127.0.0.1 node "$scratch/browser
 browser=$!
 network=$(docker network create "$name")
 editor=$(docker create --pull never --name "$name-editor" --network "$network" \
-    --read-only --tmpfs /tmp --user 10004:10004 -p 127.0.0.1::8081 lgtm-editor:editorfix)
+    --read-only --tmpfs /tmp --user 10004:10004 -p 127.0.0.1::8081 "${LGTM_UI_EDITOR_IMAGE:-lgtm-editor:editorfix}")
 docker start "$editor" >/dev/null
 export LGTM_UI_TEST_EDITOR="$editor"
 binding=$(docker port "$editor" 8081/tcp)
@@ -58,5 +58,6 @@ curl -fsS --max-time 10 "$LGTM_REVIEW_BROWSER_URL/ready" || {
     echo 'The bundled Chromium could not start with its sandbox enabled.' >&2
     exit 1
 }
+export LGTM_TEST_REVIEW_BROWSER="${LGTM_REVIEW_BROWSER_URL:?Missing review browser address}"
 bash deploy/test/with-postgres.sh --network "$network" -- \
-    go test -v -count=1 -timeout 8m -run '^TestUIImportEndToEnd$' ./src/server/integration/link
+    go test -v -count=1 -timeout 8m -run '^(TestUIImportEndToEnd|TestReviewBrowser|TestReviewBrowserLive)$' ./src/server/integration/link ./src/server/internal/mockups

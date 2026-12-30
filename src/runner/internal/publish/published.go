@@ -65,7 +65,11 @@ func (repo repository) commitsToPublish(ctx context.Context, tip string, target 
 	if target.publication != nil {
 		remote = target.publication.upstream.Remote
 	}
-	out, err := repo.output(ctx, "rev-list", "--reverse", "--topo-order", tip, "--not", "--remotes="+remote)
+	args := []string{"rev-list", "--reverse", "--topo-order", tip, "--not", "--remotes=" + remote}
+	if target.onRemote != "" {
+		args = append(args, target.onRemote)
+	}
+	out, err := repo.output(ctx, args...)
 	if err != nil {
 		return nil, errHistory
 	}

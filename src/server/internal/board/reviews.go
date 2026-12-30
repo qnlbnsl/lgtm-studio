@@ -133,7 +133,8 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 	case given && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW:
 		return invalid("Only a review task has a verdict, a grade and flags.")
 	case given && !complete:
-		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
+		return invalid("A review gives its verdict, grade and flags only when it finishes as complete. " +
+			"When the work needs repair, finish with the outcome complete and the verdict changes.")
 	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
 		return invalid("The verdict must be pass or changes.")
 	case task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
@@ -168,7 +169,17 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		head.WriteString("Its commit: unknown.\n")
 	}
 	if tested != nil {
-		if tested.Failed {
+		if len(tested.Accepted) > 0 {
+			fmt.Fprintf(&head, "Studio verified the failures of run %s on the base. Read the subject with read_task for all comparisons. ", tested.RunID)
+			var details strings.Builder
+			for _, a := range tested.Accepted {
+				fmt.Fprintf(&details, "%s on %s failed on %s in run %s with %q. ", a.SuiteKey, a.Os, a.BaseCommit, a.BaseRunId, a.Tests)
+				if details.Len() > 2048 {
+					break
+				}
+			}
+			head.WriteString(cut(details.String(), 2048))
+		} else if tested.Failed {
 			fmt.Fprintf(&head, "Test run %s reported a failed test. Check that each new test failed on its assertion. ", tested.RunID)
 		} else {
 			fmt.Fprintf(&head, "Test run %s passed. ", tested.RunID)
@@ -185,6 +196,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
 	head.WriteString(acceptance.Instructions(taskChecks(subject.ID, subject.Title, subject.DoneWhen)))
+	head.WriteString("Put findings in the findings field of finish_task, each with the severity minor, major or blocker. A pass takes only minor findings.\n")
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
 		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")
@@ -343,7 +355,7 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if err != nil {
 		return err
 	}
-	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, text, kind)
+	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, excerpt(text, maxPostBytes, review.ID), kind)
 }
 
 // maxMessageBytes is the longest message that an agent receives.
@@ -377,8 +389,8 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 type ReviewStart struct {
 	// SubjectID is the task under review.
 	SubjectID string
-	// SubjectVendor is the vendor of the subject's holder, or of its last holder.
-	SubjectVendor string
+	// SubjectAgent is the subject's holder, or its last holder, and SubjectVendor is the vendor of that agent.
+	SubjectAgent, SubjectVendor string
 	// Rule is the review_vendor setting of the sprint's workflow.
 	Rule webv1.ReviewVendorRule
 	// StartPoint is the reviewed commit: the one that the subject names, or else the head of its
@@ -411,6 +423,7 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
+		review.SubjectAgent = holder
 		review.SubjectVendor = selection.ShippedVendor(agent.Harness, agent.ModelID)
 	}
 	return review, true, nil

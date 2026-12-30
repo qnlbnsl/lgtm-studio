@@ -25,7 +25,7 @@ type uiArgs = map[string]any
 
 const detailPath = "src/detail/Detail.jsx"
 const masterPath = "src/Button.jsx"
-const drawing = "design.fig"
+const drawing = "design/import-interface.fig"
 
 type uiFixture struct {
 	*restAFixture
@@ -51,10 +51,10 @@ func newUIFixture(t *testing.T) *uiFixture {
 	}
 	f := newScriptedImport(t)
 	// Share one bundled face with Chromium so neither renderer needs a network font.
-	font := f.editor(nil, nil, `import {readdirSync,readFileSync} from "node:fs";
- const dir="/src/packages/core/assets/";
- const file=readdirSync(dir).find(f=>/\.(ttf|woff2)$/i.test(f));
- await new Promise((done,failed)=>process.stdout.write(readFileSync(dir+file),e=>e?failed(e):done()))`)
+	// The order of a folder differs from one build of the image to the next, so the face has a name.
+	font := f.editor(nil, nil, `import {readFileSync} from "node:fs";
+ const file="/src/packages/core/assets/InterVariable.ttf";
+ await new Promise((done,failed)=>process.stdout.write(readFileSync(file),e=>e?failed(e):done()))`)
 	restAWrite(t, f.checkout, "face", font)
 	sprintNineCommit(t, f.checkout, "Add the shared font")
 	return f
@@ -230,7 +230,7 @@ func (f *uiFixture) startImport() *uiActor {
 		f.project = project
 		// Stand in for discovery and the independent review of the repository guide.
 		// No manual writes to interface records, progress, delivery or session status.
-		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'done' END,
+		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'reported' END,
     screen_paths=CASE WHEN part='architecture' THEN '["src/detail/Detail.jsx"]' ELSE '[]' END WHERE project_id=$1`, project)
 		streams := copyProjectHTTPClient(f.server.HTTPClient)
 		streams.Timeout = 0
@@ -257,7 +257,7 @@ func (a *uiActor) chooseExtras() {
 	a.call("set_read_up", uiArgs{"text": "Orders is the only product. Start it with python3 product.py.", "single_product": true})
 	const now = web.ImportExtraChoice_TIMING_NOW
 	const ui = web.ImportPart_IMPORT_PART_INTERFACE
-	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+	extras := &web.ImportExtras{Agents: 4, Cells: []*web.ImportExtraChoice{
 		{Component: "src", Part: ui, Timing: now}, {Component: "shop", Part: ui, Timing: now},
 		{Component: "src/detail", Part: ui, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 		{Component: "skipped", Part: ui, Timing: web.ImportExtraChoice_TIMING_SKIP},
@@ -283,8 +283,13 @@ func (a *uiActor) chooseExtras() {
 	})
 	draft := a.call("write_end_result", uiArgs{
 		"import_scope_ready": true, "next_steps": "Import the selected order screens and document the receipt test in the guide.",
+		"statements": []uiArgs{{"number": 1, "text": "The guide describes the repository", "scope": uiArgs{"guide": true, "cells": []uiArgs{
+			{"component": "src", "part": "interface"}, {"component": "shop", "part": "interface"}, {"component": "shop", "part": "tests"},
+		}}}},
 	}).GetWriteEndResult()
-	restAChange(t, "agree the import scope", a.work.work.AgreeEndResult, &web.AgreeEndResultRequest{ProjectId: a.project, Revision: draft.Revision})
+	if !draft.ApprovedByExtras {
+		t.Fatal("the saved Extras did not start the import", draft)
+	}
 	a.sprint = scalar[string](t, a.db, "SELECT id FROM sprints WHERE project_id=$1 AND number=1", a.project)
 }
 
@@ -318,7 +323,7 @@ func (a *uiActor) launch(name string, failFirst bool) string {
 	if failFirst {
 		command = "test -f ready && " + command
 	}
-	args := uiArgs{"name": name, "command": command, "port": restGFreePort(t)}
+	args := uiArgs{"name": name, "component": "shop", "command": command, "port": restGFreePort(t)}
 	start := func() *pb.StartImportPreviewResult {
 		return a.call("start_import_preview", args).GetStartImportPreview()
 	}
@@ -377,7 +382,35 @@ func (f *uiFixture) session(status web.ImportStatus) *pb.ImportRemainder {
 	waitFor(t, 40*time.Second, "the Import lead to stop", func() bool {
 		return scalar[bool](t, f.db, "SELECT a.state='stopped' FROM agents a JOIN projects p ON p.lead_agent_id=a.id WHERE p.id=$1", f.project)
 	})
+	waitFor(t, 40*time.Second, "the previews of the ended import to stop", func() bool {
+		return !scalar[bool](t, f.db, "SELECT EXISTS(SELECT 1 FROM previews WHERE project_id=$1 AND state IN ('starting','running'))", f.project)
+	})
 	return session.Remaining
+}
+
+// end lets the owner confirm the end of an unfinished import. The page names the open work first, and
+// it must be the work that the session keeps. Until then the lead cannot finish.
+func (a *uiActor) end(left *pb.ImportRemainder) {
+	t := a.t
+	t.Helper()
+	a.refused("finish_import", uiArgs{"session_report": "The order drawing is registered."}, "Only the owner can end an unfinished import.")
+	if status := scalar[int32](t, a.db, "SELECT import_status FROM projects WHERE id=$1", a.project); status != int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS) {
+		t.Fatal("the refused finish changed the import", status)
+	}
+	open := restAChange(t, "read the open work", a.work.work.EndImport, &web.EndImportRequest{ProjectId: a.project})
+	want := &web.EndImportResponse{Architecture: left.Architecture, Delivery: left.Delivery, Confirmation: open.Confirmation,
+		Assignments: []string{scalar[string](t, a.db, "SELECT name FROM sprints WHERE id=$1", a.sprint)}}
+	for _, cell := range left.Cells {
+		if cell.Part == web.ImportPart_IMPORT_PART_TESTS {
+			want.Tests = append(want.Tests, cell.Component)
+		} else {
+			want.Interfaces = append(want.Interfaces, cell.Component)
+		}
+	}
+	if open.Confirmation == "" || !proto.Equal(open, want) {
+		t.Fatalf("the owner sees %v, wanted %v", open, want)
+	}
+	restAChange(t, "end the unfinished import", a.work.work.EndImport, &web.EndImportRequest{ProjectId: a.project, Confirmation: open.Confirmation})
 }
 
 func (a *uiActor) finish(want web.ImportStatus) *pb.ImportRemainder {

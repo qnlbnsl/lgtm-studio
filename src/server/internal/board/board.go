@@ -21,6 +21,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -87,6 +88,12 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	DrawingProgress func(context.Context, *store.ReadTx, string) ([]*webv1.ImportDrawingWork, error)
+	UIListPending   func(context.Context, *store.Tx, []string) (bool, error)
+	ImportHistory   func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
+	StopImport      func(context.Context, *store.Tx, string) error
+	CancelImportMap func(context.Context, *store.Tx, string) error
+	ImportOnline    func(string) bool
 	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
 	registerSuites  func(context.Context, *store.Tx, string, []string) error
 	effectiveLevel  levelReader
@@ -136,6 +143,8 @@ type Refusal struct {
 	PreviewFailure *webv1.ImportPreviewFailure
 	Kind           linkv1.ToolRefusalKind
 	Sentence       string
+	// Passes is true for a refusal that another try can lift without a change of the task.
+	Passes bool
 }
 
 func (r *Refusal) Error() string { return r.Sentence }
@@ -304,11 +313,17 @@ func recordSprint(tx *store.Tx, p project, sprintID string) error {
 // counts its tasks.
 func recordTask(ctx context.Context, tx *store.Tx, taskID string) error {
 	var projectID, sprintID, repositoryID string
+	var open bool
 	err := tx.QueryRow(ctx, `
-SELECT t.project_id, t.sprint_id, s.repository_id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
-WHERE t.id = $1`, taskID).Scan(&projectID, &sprintID, &repositoryID)
+SELECT t.project_id, t.sprint_id, s.repository_id, t.state NOT IN ('done','dropped') FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+WHERE t.id = $1`, taskID).Scan(&projectID, &sprintID, &repositoryID, &open)
 	if err != nil {
 		return err
+	}
+	if open {
+		if err := reopenSprintTeam(ctx, tx, sprintID); err != nil {
+			return err
+		}
 	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: topicTasks, Scope: projectID, Key: taskID, Change: store.Saved}); err != nil {
 		return err

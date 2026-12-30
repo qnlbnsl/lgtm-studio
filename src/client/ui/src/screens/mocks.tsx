@@ -505,7 +505,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   const part = designPage(route);
   const legacyFile = main && (part === 'palette' || part === 'components' && !!route.parts[4]);
   const view = legacyFile ? 'file' : part || (offered ? 'screens' : tools[0]?.id ?? 'architecture');
-  const mockupView = (main ? ['screens', 'screen'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
+  const mockupView = (main ? ['screens', 'screen', 'components'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
   const watchDesignFile = offered && main && view === 'screens';
   const scope: MockupPlace = main ? { repositoryId: place.repo } : { projectId: place.id };
   const watched = useMockups(scope, offered && mockupView);
@@ -520,8 +520,9 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   const groups = new Map<string, string>();
   if (offered) {
     tabs.push(['screens', t('mocks.screen_view.screens'), m.screens.length]);
-    if (!main) tabs.push(['changes', t('mocks.server.changes'), m.changes.filter((c) => !c.seen).length],
-      ['components', t('mocks.server.components'), m.components.length], ['data', t('mocks.server.data'), m.data.length]);
+    if (!main) tabs.push(['changes', t('mocks.server.changes'), m.changes.filter((c) => !c.seen).length]);
+    tabs.push(['components', t('mocks.server.components'), m.components.length]);
+    if (!main) tabs.push(['data', t('mocks.server.data'), m.data.length]);
     tabs.push(['file', t('repo.pages.design_file')]);
   }
   for (const tool of tools) {

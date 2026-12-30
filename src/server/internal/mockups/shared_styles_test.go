@@ -33,3 +33,21 @@ func TestScreenRelativeStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewMountedPaths(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ entry, address, want string }{
+		{"web/home.html", "/app.js", "web/app.js"},
+		{"web/home.html", "/nested/", "web/nested/index.html"},
+		{"design/screens/shop/page.html", "/theme.css", "design/screens/theme.css"},
+		{"design/screens/shop/page.html", "/screen/app.js", "design/screens/shop/app.js"},
+		{"design/mockups/screens/page.html", "/design/mockups/assets/app.js", "design/mockups/assets/app.js"},
+	} {
+		got := ""
+		h, _ := mockPage(tc.entry, func(_ context.Context, name string) ([]byte, error) { got = name; return []byte("ok"), nil })
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.address, nil))
+		if got != tc.want {
+			t.Errorf("%s for %s read %s, want %s", tc.address, tc.entry, got, tc.want)
+		}
+	}
+}
