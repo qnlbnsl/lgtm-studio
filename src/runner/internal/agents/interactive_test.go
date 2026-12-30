@@ -148,6 +148,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 		}
 		return args[i+1]
 	}
+	checkHelperDenials(t, strings.Split(flag("--disallowedTools"), ","))
 	if flag("--setting-sources") != "" || !slices.Contains(args, "--strict-mcp-config") || flag("--model") != "haiku" ||
 		flag("--permission-mode") != "auto" || flag("--append-system-prompt") != "Be brief." {
 		t.Fatalf("the arguments are %q", args)
@@ -164,7 +165,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	if err := json.Unmarshal([]byte(flag("--settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
-	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse"} {
+	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "PermissionRequest", "PostToolUse", "SubagentStart"} {
 		hooks := settings.Hooks[event]
 		if len(hooks) != 1 || len(hooks[0].Hooks) != 1 || hooks[0].Hooks[0].Type != "command" ||
 			hooks[0].Hooks[0].Command != testHookCommand.command(event) {
@@ -208,6 +209,8 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	if err != nil || prepareClaudeNative(plan) != nil {
 		t.Fatal(err)
 	}
+	args = plan.launch.Args
+	checkHelperDenials(t, strings.Split(flag("--disallowedTools"), ","))
 	if plan.launch.Args[0] != "--resume" || plan.launch.Args[1] != "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" ||
 		slices.Contains(plan.launch.Args, "--append-system-prompt") || plan.launch.Native.KeyVariable != "" {
 		t.Fatalf("the resumed launch is %q with %+v", plan.launch.Args, plan.launch.Native)
@@ -260,11 +263,35 @@ func TestClaudeNativeSignals(t *testing.T) {
 func TestNativeInputTypesOnlyText(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{
-		"Say hello":             "Say hello",
-		"Say hello\n":           "Say hello",
-		"a\x1b[201~\x03b\x7f\r": "a[201~b",
-		"one\ntwo":              "one\ntwo",
-		"café\ttab":             "café    tab",
+		"\uFEFF/exit":                           "\\/exit",
+		"\u200B!echo hi":                        " !echo hi",
+		"\u2060/cost":                           "\\/cost",
+		"\u200E\u200F /exit":                    " \\/exit",
+		"\U000E0041/exit":                       "\\/exit",
+		"\u00AD!rm -rf build":                   " !rm -rf build",
+		"\uFE0F/model opus":                     "\\/model opus",
+		"\u2028/exit":                           "\\/exit",
+		"\u180E\u034F/exit":                     "\\/exit",
+		"\U0001107F!echo again":                 " !echo again",
+		"!rm -rf build":                         " !rm -rf build",
+		"/cost":                                 "\\/cost",
+		"  /model opus":                         "  \\/model opus",
+		"\t!echo":                               "    !echo",
+		"\n/exit":                               "\\/exit",
+		"!a\nb\nc\nd":                           " !a\nb\nc\nd",
+		"/cost " + strings.Repeat("word ", 200): "\\/cost " + strings.Repeat("word ", 200),
+		"#note, ?help and &job":                 "#note, ?help and &job",
+		"Use the value arr[I":                   "Use the value arr[I ",
+		"Use the value arr[O":                   "Use the value arr[O ",
+		"Fix the build.":                        "Fix the build.",
+		"col1\tcol2":                            "col1    col2",
+		"first\nsecond\n\n":                     "first\nsecond",
+		"bell\x07 and escape\x1b":               "bell and escape",
+		"Say hello":                             "Say hello",
+		"Say hello\n":                           "Say hello",
+		"a\x1b[201~\x03b\x7f\r":                 "a[201~b",
+		"one\ntwo":                              "one\ntwo",
+		"café\ttab":                             "café    tab",
 	} {
 		if got := string(newNativePrompt(text).input()); got != "\x1b[200~"+want+"\x1b[201~" {
 			t.Errorf("The keeper types %q as %q, want %q.", text, got, want)
@@ -272,6 +299,17 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 	}
 	if got := newNativePrompt("\x1b").input(); got != nil {
 		t.Errorf("The keeper types an escape alone as %q.", got)
+	}
+
+	if got := newNativePrompt(" \x1b\n").input(); got != nil {
+		t.Errorf("The keeper types an empty message as %q.", got)
+	}
+	if got := string(nativeCommand("/exit")); got != "/exit" {
+		t.Errorf("The keeper types the command /exit as %q.", got)
+	}
+
+	if got := string(newNativePrompt("a\u200Bb\uFEFFc\u2029d").input()); got != "\x1b[200~abc\nd\x1b[201~" {
+		t.Errorf("The keeper typed the invisible characters as %q.", got)
 	}
 }
 

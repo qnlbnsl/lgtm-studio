@@ -3242,8 +3242,10 @@ func (x *ModelContinuationValidation) GetRejections() []*ModelRungRejection {
 
 // ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
 type ModelLaunchPolicy struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContextWindow uint32                 `protobuf:"varint,161,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The size of the model's context in tokens, for OpenCode, copied from TeamModelProfile. Zero means that
+	// the runner takes the size that the model's server reports, or else 32,000.
+	ContextWindow uint32 `protobuf:"varint,161,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
 	// Exactly 1 for this policy version.
 	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// The immutable resolution reference, at most 128 bytes.
@@ -3833,18 +3835,20 @@ func (x *ResolvedModelDefaults) GetTeamModels() []*TeamModelProfile {
 // TeamModelProfile authorizes capabilities for one exact model option.
 // The server obtains identity and effort choices from the current inventory.
 type TeamModelProfile struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	ContextWindow  uint32                 `protobuf:"varint,160,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
-	Harness        string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
-	ModelId        string                 `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
-	Label          string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
-	Vendor         string                 `protobuf:"bytes,4,opt,name=vendor,proto3" json:"vendor,omitempty"`
-	Efforts        []string               `protobuf:"bytes,5,rep,name=efforts,proto3" json:"efforts,omitempty"`
-	Capabilities   []ModelCapability      `protobuf:"varint,6,rep,packed,name=capabilities,proto3,enum=lgtm.v1.ModelCapability" json:"capabilities,omitempty"`
-	Revision       uint64                 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
-	CanonicalModel string                 `protobuf:"bytes,8,opt,name=canonical_model,json=canonicalModel,proto3" json:"canonical_model,omitempty"`
-	Available      bool                   `protobuf:"varint,9,opt,name=available,proto3" json:"available,omitempty"`
-	AdapterVersion string                 `protobuf:"bytes,10,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The size of the model's context in tokens, from 1,024 to 10,000,000, for OpenCode only. Zero means
+	// that the owner named no size.
+	ContextWindow  uint32            `protobuf:"varint,160,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	Harness        string            `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
+	ModelId        string            `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	Label          string            `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	Vendor         string            `protobuf:"bytes,4,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	Efforts        []string          `protobuf:"bytes,5,rep,name=efforts,proto3" json:"efforts,omitempty"`
+	Capabilities   []ModelCapability `protobuf:"varint,6,rep,packed,name=capabilities,proto3,enum=lgtm.v1.ModelCapability" json:"capabilities,omitempty"`
+	Revision       uint64            `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	CanonicalModel string            `protobuf:"bytes,8,opt,name=canonical_model,json=canonicalModel,proto3" json:"canonical_model,omitempty"`
+	Available      bool              `protobuf:"varint,9,opt,name=available,proto3" json:"available,omitempty"`
+	AdapterVersion string            `protobuf:"bytes,10,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }

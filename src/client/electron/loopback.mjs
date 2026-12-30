@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import * as tls from 'node:tls';
-import { serveInterface, servicePath } from './hosting.mjs';
+import { isolateFrame, serveInterface, servicePath } from './hosting.mjs';
 
 const SECURE_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
@@ -130,6 +130,7 @@ export function openLoopback(target, { root, trust } = {}) {
   }
 
   function forward(port, req, res) {
+    if (port === website) isolateFrame(req, res);
     if (!own(req)) { res.writeHead(421).end(); return; }
     const path = req.url.split('?', 1)[0];
     if (root && port === website && !servicePath(path)) {

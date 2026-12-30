@@ -17,30 +17,60 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 )
 
 // The authenticated agent determines both scopes. Never accept a checkout,
 // machine, repository or project from the model.
-func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWork, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	c := work.c
+	t := c.target
 	var revision uint64
 	var record proto.Message
 	var err error
 	switch req.GetKind() {
-	case "design", "verify_design":
+	case "verify_design":
+		var saved designRevision
+		saved, err = selectStoredDesign(ctx, q, t.repositoryID)
+		if err == nil {
+			if req.GetCursor() != "" {
+				return toolRefusal(errInvalid)
+			}
+			proof, err := outsideDesign(ctx, s, work, "verify", saved.number, func(ctx context.Context) (designEvidence, error) {
+				return s.verifyDesign(ctx, saved), nil
+			}, "")
+			if err != nil {
+				return toolRefusal(err)
+			}
+			if proof == nil {
+				return &linkv1.CallToolResponse{}, nil
+			}
+			evidence, err := json.Marshal(proof)
+			if err != nil {
+				return nil, err
+			}
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Revision: saved.number, Fragment: string(evidence)}}}, nil
+		}
+	case "design":
 		var saved designRevision
 		saved, err = selectDesign(ctx, q, t.repositoryID)
 		if err == nil {
-			if req.Kind == "verify_design" {
-				if req.GetCursor() != "" {
-					return toolRefusal(errInvalid)
-				}
-				evidence, err := json.Marshal(s.verifyDesign(ctx, saved))
+			file := designFile(saved.record)
+			file.Outdated = saved.outdated
+			if needsDesignValues(file) {
+				values, err := outsideDesign(ctx, s, work, "values", saved.number, func(ctx context.Context) ([]*webv1.DesignValue, error) {
+					return s.designValues(ctx, saved.place, file)
+				}, "")
 				if err != nil {
-					return nil, err
+					return toolRefusal(err)
 				}
-				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Revision: saved.number, Fragment: string(evidence)}}}, nil
+				if values == nil {
+					return &linkv1.CallToolResponse{}, nil
+				}
+				file.Values = *values
 			}
-			revision, record = saved.number, designFile(saved.record)
+			revision, record = saved.number, file
 		}
 	case "original":
 		return readOriginal(ctx, q, t, req)
@@ -50,13 +80,22 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req
 		if err == nil {
 			revision, record = uint64(saved.number), saved.record
 		}
+	case "interface":
+		text, results, err := board.ReviewedInterface(ctx, q, t.projectID, c.agent)
+		if err != nil {
+			return nil, err
+		}
+		return recordReply(textPage(req, 0, []byte(text), results...))
 	default:
 		return toolRefusal(errInvalid)
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	page, err := recordPage(req, revision, record)
+	return recordReply(recordPage(req, revision, record))
+}
+
+func recordReply(page *linkv1.ReadDesignRecordResult, err error) (*linkv1.CallToolResponse, error) {
 	if errors.Is(err, errInvalid) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "The record changed or the cursor is invalid. Read again without a cursor.",
@@ -88,24 +127,41 @@ func recordPage(req *linkv1.ReadDesignRecordRequest, revision uint64, record pro
 	if err := json.Compact(&compact, raw); err != nil {
 		return nil, err
 	}
-	data := compact.Bytes()
+	return textPage(req, revision, compact.Bytes())
+}
+
+// textPage cuts one page out of a text and the live lines after it. The cursor holds the digest of the
+// text alone, because a line can change between two pages. Behind the text it counts whole lines.
+func textPage(req *linkv1.ReadDesignRecordRequest, revision uint64, data []byte, live ...string) (*linkv1.ReadDesignRecordResult, error) {
+	result := &linkv1.ReadDesignRecordResult{Revision: revision}
 	key := fmt.Sprintf("%s:%d:%x", req.Kind, revision, sha256.Sum256(data))
-	start := 0
+	start, last := 0, len(data)+len(live)
 	if cursor := req.GetCursor(); cursor != "" {
 		n, token, _ := strings.Cut(cursor, ":")
+		var err error
 		start, err = strconv.Atoi(n)
-		if err != nil || token != key || start <= 0 || start >= len(data) || !utf8.RuneStart(data[start]) {
+		if err != nil || token != key || start <= 0 || start >= last || start < len(data) && !utf8.RuneStart(data[start]) {
 			return nil, errInvalid
 		}
 	}
-	end := min(start+recordPageBytes, len(data))
-	if end < len(data) {
-		for !utf8.RuneStart(data[end]) {
-			end--
+	next := start
+	if start < len(data) {
+		next = min(start+recordPageBytes, len(data))
+		for next < len(data) && !utf8.RuneStart(data[next]) {
+			next--
 		}
-		result.NextCursor = proto.String(strconv.Itoa(end) + ":" + key)
+		result.Fragment = string(data[start:next])
 	}
-	result.Fragment = string(data[start:end])
+	for ; next >= len(data) && next < last; next++ {
+		line := live[next-len(data)]
+		if result.Fragment != "" && len(result.Fragment)+len(line) > recordPageBytes {
+			break
+		}
+		result.Fragment += line
+	}
+	if next < last {
+		result.NextCursor = proto.String(strconv.Itoa(next) + ":" + key)
+	}
 	return result, nil
 }
 

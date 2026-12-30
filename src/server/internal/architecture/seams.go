@@ -13,6 +13,7 @@ package architecture
 import (
 	"context"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -31,6 +32,12 @@ type Conversation struct {
 	ChatID, AgentID string
 }
 
+// The sentences of Conversations.Ended after which no other agent of the same choice can go on.
+const (
+	HarnessSignedOut = "The harness is signed out."
+	MachineRemoved   = "The machine was removed."
+)
+
 // Conversations starts and addresses the dedicated Architecture conversation of a repository.
 // The chats part implements it. A nil Conversations means that the server has no agents, and the
 // Architecture part then draws every graph from the scan alone.
@@ -43,18 +50,28 @@ type Conversations interface {
 	// It must work in a context that carries no web session, because a job starts the agent after
 	// its scan arrives. A repository has at most one live conversation: Start ends an earlier one.
 	Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
+	// StartDescriber starts an agent that describes a share of the map beside that conversation,
+	// with the same choice, tools and rules. It ends no other agent, and no list shows its chat. It
+	// returns machines.ErrAgentLimitReached while the runner runs its most agents, and
+	// machines.ErrAccountRefused when the account cannot answer. Send, Interrupt
+	// and Ended take its chat like the one of Start.
+	StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation
 	// when the chat is gone or its agent can no longer take a message.
 	Send(ctx context.Context, tx *store.Tx, chatID, text string) error
 	// Busy reports whether the current agent is still starting or answering.
-	Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error)
+	Busy(ctx context.Context, q machines.Querier, chatID string) (bool, error)
 	// Interrupt stops the agent of a conversation, so that a cancelled analysis spends no more
 	// tokens. The conversation ends with it, and the next question starts a new one. A
 	// conversation that is already gone needs nothing and gives no error.
 	Interrupt(ctx context.Context, tx *store.Tx, chatID string) error
 	// Ended reports whether the agent of a conversation failed or stopped, for example because an
-	// older runner refused to start it. A conversation that is gone has ended.
-	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error)
+	// older runner refused to start it, and the sentence that names the cause when one is known. A
+	// conversation that is gone has ended.
+	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (ended bool, cause string, err error)
+	// Machines returns the machines that Start, Send and Interrupt can need for the conversations that a
+	// repository has: the one of chatID, and those of every earlier agent that still lives.
+	Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error)
 }
 
 // ErrNoConversation says that a dedicated conversation is gone or cannot take a message.

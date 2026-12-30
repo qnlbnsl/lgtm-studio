@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Samples on a white page, where a missing white fill cannot be seen</title>
+<style>
+@font-face { font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; }
+html { background: #fff; }
+body { margin: 0; padding: 20px 24px; color: #1d2433; font: 13px/1.5 "Inter", sans-serif; display: grid; gap: 19px; justify-items: start; }
+body:has(#tinted:target) { background: #dbe8ff; }
+#white-card { width: 220px; padding: 12px 14px; background: #fff; }
+#gradient, #over { width: 180px; height: 60px; position: relative; padding: 8px 12px; color: #fff; background: linear-gradient(90deg, #2457d6, #7a9cf0); }
+#gradient i { visibility: visible; position: absolute; right: 12px; top: 15px; width: 30px; height: 25px; background: #d61f1f; }
+#over { border-radius: 9px; border: 1px solid #1d3f96; opacity: .8; }
+#over + i { width: 30px; height: 25px; margin: -60px 0 35px 130px; background: #d61f1f; position: relative; }
+#search { width: 300px; }
+#search input { display: block; width: 100%; font: inherit; border: 1px solid #c3cad6; border-radius: 6px; padding: 6px 10px; background: #fff; }
+#search input:focus { outline: 2px solid #2457d6; outline-offset: 5px; }
+#long { width: 260px; margin: 0; font-size: 12px; line-height: 1.2; white-space: pre-line; }
+#behind { position: relative; width: 240px; height: 44px; padding: 12px 14px; }
+#panel { position: absolute; inset: 0; padding: 12px 14px; background: #eef3ff; border-radius: 6px; }
+#translucent { width: 240px; padding: 12px 14px; background: rgba(36, 87, 214, .12); }
+#spill { width: 120px; height: 34px; padding: 7px 10px; background: #eef1f6; position: relative; }
+#spill b { position: absolute; left: 60px; top: 37px; padding: 2px 8px; border-radius: 6px; background: #1d2433; color: #fff; font-weight: 500; box-shadow: 0 3px 8px rgba(10, 20, 40, .3); }
+#corner { width: 120px; height: 34px; padding: 7px 10px; background: #eef1f6; position: relative; }
+#corner::after { content: "12"; position: absolute; left: 80px; top: 36px; padding: 1px 7px; border-radius: 6px; background: #b3261e; color: #fff; }
+#huge { display: none; width: 4097px; height: 20px; background: #eef1f6; }
+#huge:target { display: block; }
+#badges { display: grid; gap: 12px; padding: 4px 8px; }
+.bell { position: relative; width: 32px; height: 32px; margin-left: .5px; border-radius: 8px; background: #e8e2ea; }
+.bell > * { position: absolute; right: -3px; border-radius: 99px; background: #b3261e; box-shadow: 0 0 0 2px #fff; }
+.bell b { top: -2px; min-width: 16px; height: 16px; padding: 0 4px; color: #fff; font: 600 10px/16px "Inter"; text-align: center; }
+.bell i { bottom: -3px; width: 9px; height: 9px; background: #2e9e5b; }
+</style>
+<div id="white-card">A white card on a white page</div>
+<div id="gradient">Under way<i></i></div>
+<div id="over">Under a badge</div><i></i>
+<div id="search"><input placeholder="Search the stops"></div>
+<p id="long"></p>
+<div id="behind">Private words behind the panel<div id="panel">In front</div></div>
+<div id="translucent">A tinted note</div>
+<div id="spill">Inbox<b>12 new</b></div>
+<input id="date" type="date" value="2026-03-14">
+<progress id="progress" max="10" value="4"></progress>
+<div id="corner">Inbox</div>
+<div id="badges"><div class="bell"><b>12</b><i></i></div><div class="bell"><b>99+</b><i></i></div></div>
+<div id="huge"></div>
+<span id="tinted"></span>
+<script>document.querySelector('#long').textContent = Array.from({ length: 20 }, (_, i) => `Line ${i + 1} of the delivery notes`).join('\n');</script>
+</html>

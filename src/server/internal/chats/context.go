@@ -37,6 +37,11 @@ Ask the owner to open a scoped chat for work that needs a checkout.`, nil
 			return "", err
 		}
 		if !saved && body != "" {
+			// StartChat locks this machine. It comes before the guide, as when a setup is applied.
+			if _, err := tx.Exec(ctx, `SELECT id FROM machines WHERE id IN (SELECT machine_id FROM projects
+WHERE repository_id = $1 AND kind = 'repository' AND NOT archived AND NOT deleted) ORDER BY id FOR NO KEY UPDATE`, req.RepositoryId); err != nil {
+				return "", err
+			}
 			// Freeze the seed on first use. A concurrent owner edit takes priority.
 			tag, err := tx.Exec(ctx, `
 INSERT INTO chat_read_ups (repository_id, body) VALUES ($1, $2)

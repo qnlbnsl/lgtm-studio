@@ -25,10 +25,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/vaulttest"
 )
 
@@ -48,6 +49,8 @@ type Options struct {
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
+	// RunnerDownloads is the folder of the runner installer and programs that the server hands out.
+	RunnerDownloads string
 	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
 	// Empty means GitHub.
 	GitHubAPI string
@@ -95,8 +98,9 @@ type Server struct {
 	port              *porttest.Port
 
 	// mu guards app, which launch sets and stop clears.
-	mu  sync.Mutex
-	app *app.Server
+	mu          sync.Mutex
+	app         *app.Server
+	queuePasses chan chan error
 }
 
 // clientTimeout bounds one request from the fixture's website runner. It is a bound for a stuck request, not a
@@ -106,8 +110,7 @@ const clientTimeout = 30 * time.Second
 
 func dedicatedSettings(t testing.TB) map[string]string {
 	t.Helper()
-	database := storetest.NewDatabase(t, "public")
-	conn := database.ConnConfig
+	conn := migrated.NewDatabase(t, "public", serverSchema...).ConnConfig
 
 	// The fixture's credential file is readable only by the process owner.
 	passwordFile := filepath.Join(t.TempDir(), "postgres.password")
@@ -149,6 +152,11 @@ func prepare(t testing.TB, options Options) *Server {
 			"LGTM_SERVER_PROFILE": "local",
 			"LGTM_DATA_FOLDER":    filepath.Join(t.TempDir(), "server"),
 		}
+		dir := env["LGTM_DATA_FOLDER"]
+		if err := platform.Mkdir(dir); err != nil {
+			t.Fatal(err)
+		}
+		migrated.SQLiteFile(t, filepath.Join(dir, "studio.sqlite"), serverSchema...)
 	} else {
 		env = dedicatedSettings(t)
 	}
@@ -157,6 +165,9 @@ func prepare(t testing.TB, options Options) *Server {
 	env["LGTM_WEB_PASSWORD"] = options.Password
 	env["LGTM_LISTEN_ADDR"] = listen
 	env["LGTM_PUBLIC_URL"] = "http://" + listen
+	if options.RunnerDownloads != "" {
+		env["LGTM_RUNNER_DOWNLOADS"] = options.RunnerDownloads
+	}
 	cfg, err := config.Load(func(name string) (string, bool) {
 		value, ok := env[name]
 		return value, ok
@@ -237,6 +248,30 @@ func (s *Server) Environment() map[string]string {
 	return maps.Clone(s.env)
 }
 
+// PassQueue waits for the same worker that handles periodic queue passes.
+func (s *Server) PassQueue(t testing.TB) {
+	t.Helper()
+	s.mu.Lock()
+	passes := s.queuePasses
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), clientTimeout)
+	defer cancel()
+	reply := make(chan error, 1)
+	select {
+	case passes <- reply:
+	case <-ctx.Done():
+		t.Fatal("The queue did not take a pass.")
+	}
+	select {
+	case err := <-reply:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("The queue did not finish its pass.")
+	}
+}
+
 func (s *Server) launch(t testing.TB) {
 	t.Helper()
 	cfg := s.cfg
@@ -244,7 +279,9 @@ func (s *Server) launch(t testing.TB) {
 		cfg.Postgres = cfg.Postgres.Copy()
 		s.configurePostgres(cfg.Postgres)
 	}
+	s.queuePasses = make(chan chan error)
 	seams := app.LinkSeams{
+		QueuePasses:       s.queuePasses,
 		AfterProof:        s.linkSeams.AfterProof,
 		AfterAdmission:    s.linkSeams.AfterAdmission,
 		BeforeEventAck:    s.linkSeams.BeforeEventAck,

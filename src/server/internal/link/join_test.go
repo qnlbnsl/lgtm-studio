@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const refusalKey = "Lgtm-Join-Refusal"
@@ -55,16 +56,13 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	config := storetest.NewDatabase(t, "link_join")
+	config := migrated.NewDatabase(t, "link_join", machines.Migrations())
 	ctx := t.Context()
 	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("opening the fixture store failed: %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, machines.Migrations()); err != nil {
-		t.Fatalf("applying the machine migrations failed: %v", err)
-	}
 	obs, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatalf("the fixture connection could not connect: %v", err)
@@ -207,7 +205,10 @@ func TestJoinCall(t *testing.T) {
 	}
 
 	// A call that carries the header must not leak and must not be cached.
-	if cc := res.Header().Get("Cache-Control"); strings.Contains(cc, "public") {
+	if cc := again.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("the replay carries Cache-Control %q", cc)
+	}
+	if cc := res.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("the reply carries Cache-Control %q", cc)
 	}
 	_ = tok
@@ -436,15 +437,4 @@ func TestJoinKeepsSecretsOutOfLogs(t *testing.T) {
 	if found := leaks(logs.String(), machines.NewToken{Text: "lgtm1_unused"}, &linkv1.JoinToken{Secret: keyOf(0x66)}); len(found) != 0 {
 		t.Errorf("the log holds the secret of a refused request: %v", found)
 	}
-}
-
-func TestOpenUnimplemented(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	stream := e.connect.Open(t.Context())
-	_ = stream.Send(&linkv1.OpenRequest{})
-	_, err := stream.Receive()
-	requireCode(t, "Open in part A", err, connect.CodeUnimplemented)
-	_ = stream.CloseRequest()
-	_ = stream.CloseResponse()
 }

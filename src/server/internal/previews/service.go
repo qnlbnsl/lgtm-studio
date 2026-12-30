@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -90,6 +92,7 @@ func (s *Service) Register(parts Parts) error {
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportPreviewObserved: s.applyObserved,
 		},
+		StreamAdmitted: s.streamAdmitted,
 		MachineRemoved: s.StopMachine,
 	})
 }
@@ -110,7 +113,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
+	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotPermitted), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -331,6 +334,15 @@ func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1
 func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.StartPreviewRequest]) (*connect.Response[lgtmv1.StartPreviewResponse], error) {
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			// A launch of an agent takes the project before the preview, so this start does too.
+			var ended bool
+			err := tx.QueryRow(ctx, "SELECT archived OR deleted FROM projects WHERE id=(SELECT project_id FROM previews WHERE id=$1) FOR UPDATE", req.Msg.GetId()).Scan(&ended)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+			if ended {
+				return nil, errNoCheckout
+			}
 			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
 			if err != nil {
 				return nil, err
@@ -343,9 +355,9 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			if r.command == "" {
-				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, false)
+				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, "", importscope.PreviewScope{})
 			}
-			path, policy, err := s.restartCheckout(ctx, tx, r)
+			path, scope, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
@@ -355,30 +367,26 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
-			var prepare bool
-			if policy != "" {
+			// Only a launch for a permitted component prepares packages. A preview that the owner defines
+			// belongs to none.
+			var source string
+			if scope.Folder != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 					return nil, errNoCheckout
 				}
-				prepare = policy == "prepare"
 				id, err := store.NewID()
 				if err != nil {
 					return nil, err
 				}
-				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1 WHERE preview_id=$2", id, r.id); err != nil {
+				if source, err = sourceCommit(ctx, tx, r.place.projectID); err != nil {
 					return nil, err
 				}
-			} else if s.options.ImportSetup && r.place.projectID != "" {
-				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN projects p ON p.id=o.project_id
-      JOIN project_stages ps ON p.id=ps.project_id JOIN agents a ON p.lead_agent_id=a.id
-      WHERE o.project_id=$1 AND p.machine_id=$2 AND a.worktree_path=$3 AND o.setup_policy='prepare'
-       AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import'))`, r.place.projectID, r.machineID, path).Scan(&prepare)
-				if err != nil {
+				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1,source_commit=$3 WHERE preview_id=$2", id, r.id, source); err != nil {
 					return nil, err
 				}
 			}
 
-			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
+			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, source, scope)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -386,10 +394,11 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, prepare bool) error {
+func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, scope importscope.PreviewScope) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles, PackageManifests: scope.Manifests,
+			PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
 		return err
@@ -588,6 +597,10 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 		return nil
 	}
 	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
+	if settlement.RunnerTooOld && run.PreparePackages {
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE
+		return setState(ctx, tx, r, stateFailed, failureSentence(reason, r.port), reason, false)
+	}
 	switch settlement.Outcome {
 	case link.OutcomeRemoved, link.OutcomeInterrupted:
 		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED
@@ -627,6 +640,60 @@ func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID str
 		tx.AfterCommit(func() { s.endFrames(r.id) })
 	}
 	return setState(ctx, tx, r, state, failure, report.FailureReason, false)
+}
+
+// StopProject asks the machines to stop the previews of a project whose import ended, or that was
+// archived or deleted. Each preview is stopped once its machine reports it.
+func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	stopping, err := activePreviews(ctx, tx, "v.project_id = $1", projectID)
+	if err != nil {
+		return err
+	}
+	for _, id := range stopping {
+		// The launch served the session that ended, so its stop blocks no later session.
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET superseded = true WHERE preview_id = $1", id); err != nil {
+			return err
+		}
+	}
+	return s.stopAll(ctx, tx, stopping)
+}
+
+// streamAdmitted repeats the stops of StopProject that a machine did not take while it was away. Of
+// an ended import only the managed previews count, because the owner can start another one later.
+func (s *Service) streamAdmitted(ctx context.Context, tx *store.Tx, admission link.Admission) error {
+	if !admission.Ready {
+		return nil
+	}
+	left, err := activePreviews(ctx, tx, `v.machine_id = $1 AND EXISTS (SELECT 1 FROM projects p WHERE p.id = v.project_id
+    AND (p.archived OR p.deleted OR p.kind = 'import' AND p.import_status <> 1
+        AND EXISTS (SELECT 1 FROM import_preview_launches b WHERE b.preview_id = v.id)))`, admission.MachineID)
+	if err != nil {
+		return err
+	}
+	return s.stopAll(ctx, tx, left)
+}
+
+// activePreviews reads the previews that may run, in the order in which stopAll locks their machines.
+func activePreviews(ctx context.Context, tx *store.Tx, where string, arg string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+SELECT v.id FROM previews v WHERE v.state IN ('starting', 'running') AND `+where+` ORDER BY v.machine_id, v.id`, arg)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Service) stopAll(ctx context.Context, tx *store.Tx, ids []string) error {
+	for _, id := range ids {
+		r, err := readRecord(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		if err := s.stopOnMachine(ctx, tx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // StopMachine retires the grants of a removed machine or withdrawn Preview role.

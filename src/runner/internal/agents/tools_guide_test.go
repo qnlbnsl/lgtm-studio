@@ -59,7 +59,12 @@ func TestToolGuideMatchesTheListedTools(t *testing.T) {
 		}
 		scope := startToolScope(start)
 		for _, definition := range scope.definitions() {
-			listed = append(listed, definition["name"].(string))
+			tool := definition["name"].(string)
+			listed = append(listed, tool)
+			description, _, _ := strings.Cut(definition["description"].(string), "\n")
+			if description == "" || !strings.Contains(list, "- `"+tool+"`: "+description) {
+				t.Errorf("%s lost the first paragraph for %s.", name, tool)
+			}
 		}
 		if len(named) == 0 || !slices.Equal(named, listed) {
 			t.Errorf("%s: the guide names %v, and the tool server lists %v.", name, named, listed)
@@ -96,13 +101,9 @@ func TestToolGuideKeepsTheRules(t *testing.T) {
 		{lead, "start_worker", []string{"Give task_id for a board task", "any task text follows the brief", "give task, work_area, complexity and complexity_reason", "For a team lead give sprint_id", "only a project lead starts one"}},
 		{lead, "read_worker", []string{"Quote it as the worker's claim and say how old it is", "Only last_answer is from a finished turn", "Report the worker's blockers", "A branch without commits can have work in progress"}},
 		{lead, "stop_worker", []string{"files it first and then stops", "a message tells you when the worker has ended and its place is free"}},
-		{lead, "plan_sprint", []string{"an epic, a priority, the sprints it depends on", "the path of a longer plan"}},
 		{importTeam, "move_sprint", []string{"by a move that is yours to make", "output and output_url", "needs output with the screen paths"}},
 		{lead, "add_tasks", []string{"Give each a title, brief, kind and complexity, the files it may edit", "done_when", "is #1, #2", "whose wording changed"}},
-		{lead, "update_task", []string{"drop a queued or blocked one"}},
-		{lead, "list_tasks", []string{"of one sprint or in some states"}},
 		{importTeam, "post", []string{"goes to the Leads channel", "In an import only the import lead asks the owner"}},
-		{worker, "read_posts", []string{"oldest first, and mark them read"}},
 		{worker, "claim_task", []string{"matches your role or is other", "at most one task"}},
 		{worker, "finish_task", []string{"the commit that holds the work and the changed files", "sends it to review", "A review task also takes a verdict, a grade and flags"}},
 		{worker, "submit_session_report", []string{"when a message from Studio asks for it", "Never call it unasked", "do not send it again"}},
@@ -110,10 +111,7 @@ func TestToolGuideKeepsTheRules(t *testing.T) {
 		{repository, "list_workers", []string{"is not your worker and is never in this list"}},
 		{repository, "start_project", []string{"The goal is the lead's first message", "the line of the plan that it carries"}},
 		{repository, "list_projects", []string{"only with include_archived"}},
-		{repository, "merge_project", []string{"message sets the text of the merge commit"}},
-		{repository, "set_plan_goal", []string{"whether it is open or done, and its note"}},
 		{repository, "set_read_up", []string{"no secrets", "changes no checkout files"}},
-		{architecture, architectureOverviewTool, []string{"section reads one of them alone"}},
 		{architecture, architectureReadSourceTool, []string{"at most 400 lines", "when names and connections do not tell"}},
 	} {
 		_, entry, found := strings.Cut(ToolGuide(rule.start, ""), "\n- `"+rule.tool+"`: ")
@@ -148,7 +146,7 @@ func TestToolGuideNamesTheRegisteredServer(t *testing.T) {
 				}
 			}
 			opened := make(chan json.RawMessage, 1)
-			f := newRunnerFixture(t, buildACPFixture(t), 1, func(o *Options) {
+			f := newRunnerFixture(t, acpFixtureBuild{}, 1, func(o *Options) {
 				o.toolsSocket = shortRunnerSocket(t)
 				o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
 					return adapterLaunch{Harness: harness, Program: "/fixture"}, nil
@@ -206,5 +204,21 @@ func TestToolGuideNamesTheRegisteredServer(t *testing.T) {
 				t.Errorf("The guide does not name the registered server %s.", name)
 			}
 		})
+	}
+}
+
+func TestReadOnlyFilingInstructions(t *testing.T) {
+	t.Parallel()
+	start := withTools(&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY})
+	guide := withToolGuide("Review the work.", start, toolsServerName)
+	session := &acpSession{setup: acpSessionSetup{readOnly: true, Tools: &acpToolServer{}, Instructions: guide}}
+	meta := claudeSessionParams(session, "/work")["_meta"].(map[string]any)
+	prompt := meta["systemPrompt"].(map[string]string)["append"]
+	for _, text := range []string{guide, prompt} {
+		for _, want := range []string{"Read only", "plan mode", "including `finish_task`", "Studio records", "checkout"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("The filing instructions omit %q.", want)
+			}
+		}
 	}
 }

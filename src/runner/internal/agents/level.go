@@ -98,6 +98,34 @@ func (l *acpLevels) enter(ctx context.Context, done <-chan struct{}) (func(), bo
 	}
 }
 
+// chatMode is the mode of Claude Code in a global chat, which always has the level Read only.
+// Its plan mode tells the model to change nothing. The model then refuses the start's own tools, so
+// the agents of the Architecture map read their items and saved no description. The mode adds no
+// protection there: a global chat has none of the harness's own tools and an empty read-only folder,
+// the start names the only tools that it has, and answerPermission refuses every other request.
+const chatMode = "default"
+
+func (s *acpSession) claudeChat() bool {
+	profile := harnessProfileOf(s.harness)
+	return s.setup.globalChat && profile != nil && profile.name == claudeHarness
+}
+
+// levelMode returns the mode that the session has at the level.
+func (s *acpSession) levelMode(level linkv1.PermissionLevel) string {
+	if level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && s.claudeChat() {
+		return chatMode
+	}
+	return harnessPermissionMode(s.harness, level)
+}
+
+// modeLevel returns the level of a mode that the session reports.
+func (s *acpSession) modeLevel(mode string) linkv1.PermissionLevel {
+	if mode == chatMode && s.claudeChat() {
+		return linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	}
+	return harnessModeLevel(s.harness, mode)
+}
+
 // setLevel sets the session's mode to the mode of the level, during a turn as well as between
 // turns. It reports true once the adapter confirmed the mode. A lowering bounds the choices of a
 // request to change the mode at once, and a raising widens them only after the confirmation.
@@ -110,7 +138,7 @@ func (s *acpSession) setLevel(ctx context.Context, level linkv1.PermissionLevel)
 	if fixed := s.setup.fixedCodexLevel; fixed != 0 && codexSeatbeltPolicy(fixed) != codexSeatbeltPolicy(level) {
 		return false
 	}
-	mode := harnessPermissionMode(s.harness, level)
+	mode := s.levelMode(level)
 	if mode == "" || !s.safeKey(mode) {
 		return false
 	}
@@ -427,7 +455,7 @@ func (s *acpSession) judgeMode(mode string, pending *acpPending) error {
 	if !configured {
 		return nil
 	}
-	if level := harnessModeLevel(s.harness, mode); level != linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED && level <= ceiling {
+	if level := s.modeLevel(mode); level != linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED && level <= ceiling {
 		return nil
 	}
 	l.mu.Lock()
@@ -469,7 +497,7 @@ func (s *acpSession) setModeBackOnce() {
 	l.mu.Lock()
 	option, level := l.option, l.level
 	l.mu.Unlock()
-	if mode := harnessPermissionMode(s.harness, level); mode != "" {
+	if mode := s.levelMode(level); mode != "" {
 		_, _ = s.changeOption(ctx, option, mode)
 	}
 }

@@ -4,13 +4,22 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -44,7 +53,39 @@ func uiOwner(extras *web.ImportExtras, source string) string {
 	return match.Component
 }
 
-func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) []*link.UiItem {
+const (
+	// maxUIItems bounds one declaration, and maxUIPage the states of one reply.
+	maxUIItems = 1024
+	maxUIPage  = 128
+	// A page usually holds at most uiPageBytes. The states of a single component or route may take
+	// uiIdentityBytes, because they are never divided.
+	uiPageBytes     = 32 << 10
+	uiIdentityBytes = 56 << 10
+)
+
+// uiDeclaration is a checked declaration: the states to draw and check, and the components and
+// routes to retire.
+type uiDeclaration struct {
+	items, gone []*link.UiItem
+	// screens holds the agreed screens that each route shows.
+	screens map[string]string
+	// agreed holds the agreed states that an item shows under another name, by the item's key.
+	agreed map[string][]string
+	// problem names the limit that the declaration exceeds. An invalid declaration has neither
+	// items nor a problem.
+	problem string
+}
+
+// A component follows its file and symbol. A route follows its product even
+// when the source file that defines it moves.
+func uiIdentity(cell, source, name, route string) string {
+	if route != "" {
+		return "\x00" + cell + "\x00" + route
+	}
+	return source + "\x00" + name
+}
+
+func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) uiDeclaration {
 	selected := false
 	for _, cell := range extras.GetCells() {
 		if cell.Part == web.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == web.ImportExtraChoice_TIMING_NOW && cell.Component == req.Cell {
@@ -52,58 +93,115 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) [
 		}
 	}
 	if !selected || req.Cell == "" {
-		return nil
+		return uiDeclaration{}
 	}
-	var items []*link.UiItem
+	out := uiDeclaration{screens: map[string]string{}, agreed: map[string][]string{}}
 	seen := map[string]bool{}
 	valid := func(s string) bool {
 		return len(s) > 0 && len(s) <= 160 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
 	}
 	add := func(source, name, route string, states []string) bool {
-		if len(states) == 0 {
+		identity := uiIdentity(req.Cell, source, name, route)
+		if seen[identity] {
 			return false
 		}
-		// File and symbol identify a component across scans. Two independent
-		// products may both serve "/" so screen routes are relative to a cell.
-		identity := source + "\x00" + name
-		if route != "" {
-			identity = "\x00" + req.Cell + "\x00" + route
+		seen[identity] = true
+		if len(states) == 0 {
+			out.gone = append(out.gone, &link.UiItem{SourcePath: source, Name: name, Route: route})
+			return true
 		}
+		var size int
 		for _, state := range states {
-			if !valid(state) || len(items) >= 128 {
-				return false
-			}
 			digest := sha256.Sum256([]byte(identity + "\x00" + state))
 			key := hex.EncodeToString(digest[:])
-			if seen[key] {
+			if !valid(state) || seen[key] {
 				return false
 			}
 			seen[key] = true
-			items = append(items, &link.UiItem{Key: key, SourcePath: source, Name: name, Route: route, State: state})
+			item := &link.UiItem{Key: key, SourcePath: source, Name: name, Route: route, State: state}
+			size += proto.Size(item) + 32
+			out.items = append(out.items, item)
+		}
+		if len(states) > maxUIPage || size > uiIdentityBytes {
+			out.problem = fmt.Sprintf("%s has too many or too long states for one reply. A component or route holds at most %d states and %d KiB. Nothing was saved.", name+route, maxUIPage, uiIdentityBytes>>10)
 		}
 		return true
 	}
 	for _, c := range req.Components {
 		if !validPath(c.GetSourcePath()) || uiOwner(extras, c.SourcePath) != req.Cell || !valid(c.Name) || !add(c.SourcePath, c.Name, "", c.States) {
-			return nil
+			return uiDeclaration{}
 		}
 	}
 	for _, s := range req.Screens {
 		route := s.GetRoute()
 		if route == "" || !validPath(s.SourcePath) || uiOwner(extras, s.SourcePath) != req.Cell {
-			return nil
+			return uiDeclaration{}
 		}
 		if _, err := liveRoute(&link.ReadDesignRecordRequest{PreviewId: proto.String("inventory"), Route: &route}); err != nil || !add(s.SourcePath, "", route, s.States) {
-			return nil
+			return uiDeclaration{}
+		}
+		if len(s.ScreenIds) > importlimits.Screens || slices.ContainsFunc(s.ScreenIds, func(id string) bool { return !screenID.MatchString(id) }) {
+			return uiDeclaration{}
+		}
+		out.screens[route] = strings.Join(s.ScreenIds, ",")
+		for _, agreed := range s.AgreedStates {
+			at := slices.IndexFunc(out.items, func(item *link.UiItem) bool { return item.Route == route && item.State == agreed.GetState() })
+			if at < 0 || !slices.Contains(s.ScreenIds, agreed.ScreenId) || !valid(agreed.AgreedState) {
+				return uiDeclaration{}
+			}
+			key := out.items[at].Key
+			if slices.ContainsFunc(out.agreed[key], func(name string) bool { return strings.HasPrefix(name, agreed.ScreenId+"/") }) {
+				out.problem = fmt.Sprintf("State %q of route %s names several agreed states of screen %s. It can show only one agreed state of a screen. Declare a separate state for each. Nothing was saved.", agreed.State, route, agreed.ScreenId)
+			}
+			out.agreed[key] = append(out.agreed[key], agreed.ScreenId+"/"+agreed.AgreedState)
 		}
 	}
-	if proto.Size(&link.RecordUiInventoryResult{Items: items}) > 32<<10 {
-		return nil
+	if out.problem == "" && len(out.items) > maxUIItems {
+		out.problem = fmt.Sprintf("One declaration holds at most %d states, and this one has %d. Declare the components and routes in several calls. Nothing was saved.", maxUIItems, len(out.items))
 	}
-	return items
+	return out
 }
 
-// The same import and selection checks apply before every drawing tool.
+// inventoryPage returns the items from an offset that fit one reply, and the offset of the next page. The
+// states of one component or route stay together. It reports false for an offset inside a page.
+func inventoryPage(items []*link.UiItem, offset int) ([]*link.UiItem, int, bool) {
+	for start := 0; ; {
+		end, size := start, 0
+		for end < len(items) {
+			next, added := end, 0
+			for next < len(items) && items[next].SourcePath == items[end].SourcePath && items[next].Name == items[end].Name && items[next].Route == items[end].Route {
+				added += proto.Size(items[next]) + 32
+				next++
+			}
+			if end > start && (next-start > maxUIPage || size+added > uiPageBytes) {
+				break
+			}
+			end, size = next, size+added
+		}
+		if start == offset {
+			next := end
+			if end == len(items) {
+				next = 0
+			}
+			return items[start:end], next, true
+		}
+		if start = end; start > offset || start == len(items) {
+			return nil, 0, false
+		}
+	}
+}
+
+// uiTeam returns the agent whose declarations a caller works on. A builder works on those of its team lead.
+func uiTeam(ctx context.Context, tx *store.Tx, c caller, role string) (team string, err error) {
+	if role != "builder" {
+		return c.agent, nil
+	}
+	err = tx.QueryRow(ctx, "SELECT coalesce(started_by_agent_id,'') FROM agents WHERE id=$1", c.agent).Scan(&team)
+	return team, err
+}
+
+// The same import and selection checks apply before every drawing tool. A builder passes them while it holds
+// a task of a team with an unfinished sprint. Its profile and uiPlan leave it only the capture.
 func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.ImportExtras, error) {
 	if c.projectID == "" {
 		return nil, nil
@@ -114,17 +212,19 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
  JOIN project_stages ps ON ps.project_id=p.id
  JOIN agents a ON a.project_id=p.id AND a.id=$2
  WHERE p.id=$1 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
- AND NOT o.promoted AND ps.phase_id='import' AND a.state='working'
+ AND ps.phase_id='import' AND a.state IN ('working','idle')
  AND o.setup_policy IN ('prepare','manual')
- AND (p.lead_agent_id=a.id OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id
- AND EXISTS (SELECT 1 FROM teams t WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND EXISTS (SELECT 1 FROM sprints sp WHERE sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id<>'done')))))`, c.projectID, c.agent).Scan(&allowed)
+ AND (p.lead_agent_id=a.id OR EXISTS (SELECT 1 FROM teams t JOIN agents l ON l.id=t.id AND l.role='team_lead' AND l.started_by_agent_id=p.lead_agent_id
+ JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id<>'done'
+ WHERE t.project_id=p.id AND NOT t.deleted AND (t.id=a.id OR (a.role='builder' AND a.started_by_agent_id=t.id
+ AND EXISTS (SELECT 1 FROM tasks k WHERE k.sprint_id=sp.id AND k.holder_agent_id=a.id AND k.state='claimed'))))))`, c.projectID, c.agent).Scan(&allowed)
 	if err != nil || !allowed {
 		return nil, err
 	}
 	return projects.ImportExtras(ctx, tx, c.projectID)
 }
 
-// Confirm source references against the immutable import commit. Literal
+// Confirm source references against the commit that the import covers. Literal
 // routes, parameterized router paths and file-based pages all occur in
 // normal imports. The live check still has to reach the exact URL.
 var routeLiteral = regexp.MustCompile("['\"`](/[^'\"`\\s]*)['\"`]")
@@ -201,13 +301,34 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 	return false
 }
 
-func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, work designWork, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+	c, role := work.c, work.role
+	if role == "builder" {
+		return toolRefusal(errInvalid)
+	}
 	extras, err := uiScope(ctx, tx, c, role)
 	if err != nil {
 		return nil, err
 	}
-	items := uiInventory(extras, req)
-	if len(items) == 0 {
+	if req.NothingToDraw != "" {
+		if extras == nil || len(req.Components)+len(req.Screens) > 0 || req.Offset > 0 {
+			return toolRefusal(errInvalid)
+		}
+		refusal, err := board.DeclareEmptyCell(ctx, tx, c.projectID, declaringTeam(c, role), extras, req.Cell, req.NothingToDraw)
+		if err != nil {
+			return nil, err
+		}
+		if refusal != "" {
+			return previewUnavailable(refusal), nil
+		}
+		return &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryResult{}}}, nil
+	}
+	declared := uiInventory(extras, req)
+	if declared.problem != "" {
+		return previewUnavailable(declared.problem), nil
+	}
+	items := declared.items
+	if len(items)+len(declared.gone) == 0 {
 		// A skipped or deferred source already has an owner. Only a missing
 		// mapping warrants asking the lead for a different source path.
 		if extras != nil {
@@ -224,39 +345,287 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		}
 		return toolRefusal(errInvalid)
 	}
+	page, next, ok := inventoryPage(items, int(req.Offset))
+	if !ok {
+		return toolRefusal(errInvalid)
+	}
+	result := &link.RecordUiInventoryResult{Items: page, NextOffset: uint32(next), Total: uint32(len(items))}
+	reply := &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: result}}
+	if req.Offset > 0 {
+		for _, item := range page {
+			err := tx.QueryRow(ctx, `SELECT node_id FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3 AND source_path=$4 AND source_commit<>''`,
+				c.repositoryID, item.Key, c.projectID, item.SourcePath).Scan(&item.NodeId)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return previewUnavailable("This declaration is not the saved one. Send it without an offset first."), nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		return reply, nil
+	}
+	for _, screen := range req.Screens {
+		conflict, err := board.AgreedPathConflict(ctx, tx, c.projectID, extras, req.Cell, screen.ScreenIds)
+		if err != nil {
+			return nil, err
+		}
+		if conflict != "" {
+			return previewUnavailable(conflict), nil
+		}
+	}
 	var commit string
-	if err := tx.QueryRow(ctx, "SELECT coalesce(import_start_commit,'') FROM projects WHERE id=$1", c.projectID).Scan(&commit); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT "+importscope.SourceCommit+" FROM projects p WHERE p.id=$1", c.projectID).Scan(&commit); err != nil {
 		return nil, err
 	}
 	if commit == "" {
 		return toolRefusal(errInvalid)
 	}
+	for _, item := range declared.gone {
+		stored, err := storedUISources(ctx, tx, c.repositoryID, c.projectID, req.Cell, item)
+		if err != nil {
+			return nil, err
+		}
+		if len(stored) == 0 {
+			return previewUnavailable(item.Name + item.Route + " is not recorded for this import. Omit it, or list its states."), nil
+		}
+		// A file that never existed proves nothing about the recorded one.
+		if !slices.Contains(stored, item.SourcePath) {
+			return previewUnavailable(item.Name + item.Route + " is recorded at " + strings.Join(stored, " and ") + ". Name that file to record that it left its source. Nothing was saved."), nil
+		}
+	}
 	sources := map[string][]*link.UiItem{}
-	for _, item := range items {
+	for _, item := range slices.Concat(items, declared.gone) {
 		sources[item.SourcePath] = append(sources[item.SourcePath], item)
 	}
-	for file, refs := range sources {
-		data, err := s.readDesignBytes(ctx, c.place, &commit, file)
-		if err != nil {
-			return previewUnavailable("Studio could not read the declared interface source at the original import commit. Check the source path and machine connection."), nil
+	// Removed declarations have no item key. Match each by its original source and name or route.
+	type sourceRef struct{ file, name, route string }
+	ref := func(item *link.UiItem) sourceRef { return sourceRef{item.SourcePath, item.Name, item.Route} }
+	matches, err := outsideDesign(ctx, s, work, "inventory", commit, func(ctx context.Context) (map[sourceRef]bool, error) {
+		found := map[sourceRef]bool{}
+		for file, refs := range sources {
+			data, err := s.readDesignBytes(ctx, c.place, &commit, file)
+			missing := connect.CodeOf(err) == connect.CodeNotFound
+			if err != nil && (!missing || slices.ContainsFunc(refs, func(item *link.UiItem) bool { return item.State != "" })) {
+				return nil, errDesignUnread
+			}
+			for _, item := range refs {
+				found[ref(item)] = !missing && uiSourceMatches(item, data)
+			}
 		}
+		return found, nil
+	}, "")
+	if errors.Is(err, errDesignUnread) {
+		return previewUnavailable("Studio could not read the declared interface source at the import's source commit. Check the source path and machine connection."), nil
+	}
+	if err != nil {
+		return toolRefusal(err)
+	}
+	if matches == nil {
+		return &link.CallToolResponse{}, nil
+	}
+	for _, refs := range sources {
 		for _, item := range refs {
-			if !uiSourceMatches(item, data) {
-				return previewUnavailable("The declared component or route was not found in its source at the original import commit. Name the defining file."), nil
+			switch found := (*matches)[ref(item)]; {
+			case item.State != "" && !found:
+				return previewUnavailable("The declared component or route was not found in its source at the import's source commit. Name the defining file."), nil
+			case item.State == "" && found:
+				if item.Route == "" {
+					return previewUnavailable(item.Name + " is still in its source at the import's source commit, so list its states."), nil
+				}
+				reason, err := declared.routeRemovalGap(ctx, tx, c, req.Cell, item)
+				if err != nil {
+					return nil, err
+				}
+				if reason != "" {
+					return previewUnavailable(reason), nil
+				}
 			}
 		}
 	}
-	team := ""
-	if role == "team_lead" {
-		team = c.agent
-	}
-	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, team, items); err != nil {
+	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, declaringTeam(c, role), commit, items, declared.gone); err != nil {
 		if conflict, ok := err.(uiOwnershipConflict); ok {
 			return previewUnavailable(conflict.Error()), nil
 		}
 		return nil, err
 	}
-	return &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryResult{Items: items}}}, nil
+	if len(items) > 0 {
+		if err := board.RemoveEmptyCell(ctx, tx, c.projectID, req.Cell); err != nil {
+			return nil, err
+		}
+	}
+	for route, screens := range declared.screens {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET screen_ids=$5 WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3 AND route=$4",
+			c.repositoryID, c.projectID, req.Cell, route, screens); err != nil {
+			return nil, err
+		}
+	}
+	for _, item := range items {
+		if item.Route == "" {
+			continue
+		}
+		agreed := ""
+		if names := declared.agreed[item.Key]; len(names) > 0 {
+			data, err := json.Marshal(names)
+			if err != nil {
+				return nil, err
+			}
+			agreed = string(data)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET agreed_states=$3 WHERE repository_id=$1 AND item_key=$2", c.repositoryID, item.Key, agreed); err != nil {
+			return nil, err
+		}
+	}
+	return reply, nil
+}
+
+// A route must retain the state name and the agreed name it shows for each screen.
+// A state without a screen identifier has no provable replacement.
+type uiRouteState struct {
+	state   string
+	screens map[string]string
+}
+
+func routeState(state, screens string, agreed []string) uiRouteState {
+	s := uiRouteState{state, map[string]string{}}
+	for id := range strings.SplitSeq(screens, ",") {
+		if id != "" {
+			s.screens[id] = state
+		}
+	}
+	for _, mapping := range agreed {
+		id, name, ok := strings.Cut(mapping, "/")
+		if ok && s.screens[id] != "" {
+			s.screens[id] = name
+		}
+	}
+	return s
+}
+
+func (s uiRouteState) missingFrom(other uiRouteState) string {
+	if other.state != s.state {
+		return fmt.Sprintf("state %q", s.state)
+	}
+	// A state name such as "ready" says nothing about the page that shows it.
+	if len(s.screens) == 0 {
+		return "the same agreed screen, which this entry does not name,"
+	}
+	for id, name := range s.screens {
+		if other.screens[id] == "" {
+			return "screen " + id
+		}
+		if other.screens[id] != name {
+			return fmt.Sprintf("agreed state %q of screen %s under state %q", name, id, s.state)
+		}
+	}
+	return ""
+}
+
+func (d uiDeclaration) routeRemovalGap(ctx context.Context, tx *store.Tx, c caller, cell string, item *link.UiItem) (string, error) {
+	// Lock both sides so concurrent removals cannot each rely on the other.
+	// Retired states count as drawing history, never as replacement routes.
+	rows, err := tx.Query(ctx, `SELECT route,state,screen_ids,agreed_states,node_id,inventory_project
+ FROM ui_items WHERE repository_id=$1 AND cell=$2 AND route<>''
+ AND (inventory_project=$3 AND (route=$4 OR source_path=$5)
+ OR inventory_project='' AND retired_project=$3 AND route=$4)
+ ORDER BY route,state FOR UPDATE`, c.repositoryID, cell, c.projectID, item.Route, item.SourcePath)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var required []uiRouteState
+	others := map[string]map[string]uiRouteState{}
+	for rows.Next() {
+		var route, state, screens, mapped, node, project string
+		if err := rows.Scan(&route, &state, &screens, &mapped, &node, &project); err != nil {
+			return "", err
+		}
+		if route == item.Route && node != "" {
+			return fmt.Sprintf("%s is still in its source and state %q was already drawn, so list its states.", route, state), nil
+		}
+		if project == "" {
+			continue
+		}
+		var agreed []string
+		if mapped != "" {
+			if err := json.Unmarshal([]byte(mapped), &agreed); err != nil {
+				return "", err
+			}
+		}
+		s := routeState(state, screens, agreed)
+		if route == item.Route {
+			required = append(required, s)
+			continue
+		}
+		if others[route] == nil {
+			others[route] = map[string]uiRouteState{}
+		}
+		others[route][s.state] = s
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	// One recorded route must cover every state both before and after this batch.
+	next := map[string]map[string]uiRouteState{}
+	for _, it := range d.items {
+		if it.SourcePath == item.SourcePath && others[it.Route] != nil {
+			if next[it.Route] == nil {
+				next[it.Route] = map[string]uiRouteState{}
+			}
+			next[it.Route][it.State] = routeState(it.State, d.screens[it.Route], d.agreed[it.Key])
+		}
+	}
+	for _, want := range required {
+		missing := fmt.Sprintf("state %q", want.state)
+		for route, states := range others {
+			gap := want.missingFrom(states[want.state])
+			if _, changed := d.screens[route]; changed && gap == "" {
+				gap = want.missingFrom(next[route][want.state])
+			}
+			if gap != "" {
+				delete(others, route)
+				missing = gap
+			}
+		}
+		if len(others) == 0 {
+			return fmt.Sprintf("%s is still in its source, so keep another recorded route in %s that also shows %s before removing it.", item.Route, item.SourcePath, missing), nil
+		}
+	}
+	return "", nil
+}
+
+// declaringTeam is the team that owns a declaration. It is empty for the Import lead.
+func declaringTeam(c caller, role string) string {
+	if role == "team_lead" {
+		return c.agent
+	}
+	return ""
+}
+
+// storedUISources returns the files at which the import recorded a component or route. A declaration
+// that was already saved leaves only retired rows, and it can be repeated.
+func storedUISources(ctx context.Context, tx *store.Tx, repo, project, cell string, item *link.UiItem) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT source_path,inventory_project FROM ui_items WHERE repository_id=$1 AND cell=$2 AND component_name=$3 AND route=$4
+ AND (inventory_project=$5 OR inventory_project='' AND retired_project=$5) ORDER BY source_path`, repo, cell, item.Name, item.Route, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var active, retired []string
+	for rows.Next() {
+		var file, owner string
+		if err := rows.Scan(&file, &owner); err != nil {
+			return nil, err
+		}
+		if owner == "" {
+			retired = append(retired, file)
+		} else {
+			active = append(active, file)
+		}
+	}
+	if len(active) == 0 || item.Route == "" && slices.Contains(retired, item.SourcePath) {
+		active = append(active, retired...)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(active))), rows.Err()
 }
 
 type uiOwnershipConflict struct{ item, owner string }
@@ -269,7 +638,7 @@ func (e uiOwnershipConflict) Error() string {
 	return e.item + " is already assigned to " + owner + ". Omit it from this batch. For a shared component, ask the assigned lead for its checked master key."
 }
 
-func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team string, items []*link.UiItem) error {
+func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, commit string, items, gone []*link.UiItem) error {
 	// A declaration lists all states of one symbol or route. Retire missing
 	// states from this import without deleting their repository drawings.
 	type identity struct{ source, name, route string }
@@ -288,7 +657,13 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 		}
 		declared[id][item.Key] = true
 	}
-	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team FROM ui_items
+	for _, item := range gone {
+		declared[identityOf(item.SourcePath, item.Name, item.Route)] = map[string]bool{}
+	}
+	// A refresh releases the items whose sources changed, and a team without a sprint or one that the
+	// owner deleted leaves its items. Another team can take both over.
+	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team,
+ source_commit='' OR inventory_team<>'' AND NOT EXISTS(SELECT 1 FROM teams t WHERE t.id=ui_items.inventory_team AND NOT t.deleted AND cardinality(t.sprint_ids)>0) FROM ui_items
  WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3`, repo, project, cell)
 	if err != nil {
 		return err
@@ -297,12 +672,13 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 	for rows.Next() {
 		var id identity
 		var key, owner string
-		if err = rows.Scan(&key, &id.source, &id.name, &id.route, &owner); err != nil {
+		var free bool
+		if err = rows.Scan(&key, &id.source, &id.name, &id.route, &owner, &free); err != nil {
 			rows.Close()
 			return err
 		}
 		id = identityOf(id.source, id.name, id.route)
-		if declared[id] != nil && team != "" && owner != team {
+		if declared[id] != nil && team != "" && owner != team && !free {
 			rows.Close()
 			item := id.name
 			if id.route != "" {
@@ -322,19 +698,22 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 		if _, err = tx.Exec(ctx, `UPDATE ui_items SET retired_project=inventory_project,inventory_project='',checked=false WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
 			return err
 		}
-	}
-	if len(retired) > 0 {
-		// A retired state may be a master or the target of a click.
-		if _, err = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND inventory_project=$2 AND route<>''`, repo, project); err != nil {
+		// A retired state may be a master or the target of a click. Only those screens lose their checks.
+		if err = invalidateDependents(ctx, tx, repo, key); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1
+ AND item_key IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$2)`, repo, key); err != nil {
 			return err
 		}
 	}
 	for _, item := range items {
-		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
- ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,retired_project='',inventory_team=excluded.inventory_team,
- checked=ui_items.checked AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
- RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team).Scan(&item.NodeId)
+		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team,source_commit)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+ ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,retired_project='',inventory_team=excluded.inventory_team,source_commit=excluded.source_commit,
+ capture=CASE WHEN ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
+ checked=ui_items.checked AND ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
+ RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, commit).Scan(&item.NodeId)
 		if err != nil {
 			return err
 		}

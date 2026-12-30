@@ -13,7 +13,13 @@ import (
 // deadline the start ends as errored with the reason of a start that did not finish in time, and
 // the agent does not stay working.
 func TestNativeGoalWithoutAReceiptEndsTheStart(t *testing.T) {
-	t.Parallel()
+	// Serial because the keeper shares this setting.
+	previous := nativeReturnReceiptLimit
+	if previous != 10*time.Second {
+		t.Fatalf("Default receipt deadline = %v", previous)
+	}
+	nativeReturnReceiptLimit = 250 * time.Millisecond
+	t.Cleanup(func() { nativeReturnReceiptLimit = previous })
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

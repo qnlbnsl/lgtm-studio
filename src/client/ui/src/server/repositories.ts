@@ -54,6 +54,8 @@ function toRepo(repository: Repository, previous?: Repo): Repo {
     folders: Object.fromEntries(folders),
     folderRecords,
     plan: repository.plan.map(toGoal),
+    // Each record from the server can follow a setup that Studio applied, so an open page scans again.
+    records: Number(previous?.records ?? 0) + 1,
     ...trackingOf(repository),
     // The agents watch names the repository agent. A change of the repository keeps it until that watch changes it.
     ...(previous?.agent && { agent: previous.agent }),
@@ -166,7 +168,7 @@ export async function readBaseBranch(scope: SessionScope, repositoryId: string, 
 
 /** What the owner chose for the repository agent's start. */
 export interface RepositoryAgentStart {
-  ownerHarnessDefault?: boolean; signInId?: string;
+  ownerHarnessDefault?: boolean; signInId?: string; signInPreferred?: boolean;
   repositoryId: string; runnerId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel; runMode?: RunMode;
 }
 

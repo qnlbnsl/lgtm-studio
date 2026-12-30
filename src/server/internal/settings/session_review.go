@@ -75,7 +75,7 @@ SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session = $1),
 
 func preventionFor(reason string) (string, string) {
 	switch reason {
-	case "signed_out", "account_changed", "account_blocked":
+	case "signed_out", "account_changed", "account_unreadable", "account_blocked":
 		return "The harness could not use the selected account.", "Verify the selected account on the target machine before starting work."
 	case "quota_exhausted":
 		return "The provider usage limit interrupted work.", "Check remaining account capacity before launching a batch and queue work until capacity returns."
@@ -89,7 +89,7 @@ func preventionFor(reason string) (string, string) {
 		return "The harness refused the operation.", "Verify the model, effort and required capabilities before dispatch."
 	case "session_missing", "machine_restarted", "runner_restarted", "runner_updated", "start_interrupted":
 		return "The agent session was interrupted.", "Save a checkpoint before long steps and verify the session can resume after an interruption."
-	case "start_timed_out", "cancel_ignored", "process_ended":
+	case "start_timed_out", "cancel_ignored", "process_ended", "account_check_died":
 		return "The harness stopped responding or ended unexpectedly.", "Add a readiness check and record a recovery step before retrying the harness."
 	case "isolation_unavailable":
 		return "The machine could not provide the requested isolation.", "Check the required isolation on the selected machine before assignment."

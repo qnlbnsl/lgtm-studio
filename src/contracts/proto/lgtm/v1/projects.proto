@@ -318,6 +318,26 @@ service ProjectService {
   // Stage 2, part 9.
   rpc SetProjectSettings(SetProjectSettingsRequest) returns (SetProjectSettingsResponse);
 
+  // PauseProject requires Lgtm-Request-Key. It stops every agent of a project, or of one team of it,
+  // at once, also in the middle of a tool call, and no agent of them starts until ResumeProject. A
+  // stop waits for a machine that is not connected. Every task, checkout and conversation stays. A
+  // second call changes nothing. An unknown project or team returns `not_found`, and an archived
+  // project returns `failed_precondition`.
+  rpc PauseProject(PauseProjectRequest) returns (PauseProjectResponse);
+
+  // ResumeProject requires Lgtm-Request-Key. It ends the pause of a project or of one team of it, and
+  // starts exactly the agents that the pause stopped, with their conversations. An agent on a machine
+  // that is not connected starts when the machine is back. A second call changes nothing. An unknown
+  // project or team returns `not_found`.
+  rpc ResumeProject(ResumeProjectRequest) returns (ResumeProjectResponse);
+
+  // ActOnStalledWork requires Lgtm-Request-Key. It carries out the action of one piece of work of a
+  // stall notice, for the lead of that work and with the lead's limits, permissions, choice of a model and
+  // independence of a review. The work leaves the notice. It returns `failed_precondition` with the
+  // reason when the action cannot be carried out, also when the work moved in the meantime, and then
+  // nothing changed. An unknown project returns `not_found`.
+  rpc ActOnStalledWork(ActOnStalledWorkRequest) returns (ActOnStalledWorkResponse);
+
   // Lists recoverable conversations for this repository and saved account.
   rpc ListSessionBackups(ListSessionBackupsRequest) returns (ListSessionBackupsResponse);
 }
@@ -616,6 +636,9 @@ message Project {
   bool import_scope_ready = 28;
   // Only import projects have a status. Studio derives it from verified work.
   ImportStatus import_status = 29;
+  // Each part of the discovery has its result, or the owner goes on without it. Before that the
+  // server takes no scope choice, neither a question of the lead nor an answer of the owner.
+  bool import_discovery_settled = 260;
   // True for a project that has no repository. Its agents work in a private folder that the machine
   // keeps for the project, and repository_id names no repository that a list shows.
   bool without_repository = 100;
@@ -624,6 +647,187 @@ message Project {
   // Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
   // where the project is.
   ProjectRun run = 102;
+  // True while the owner has ended the current import and the lead owes a report.
+  bool import_end_requested = 276;
+  // The pause of the whole project. Absent while the project is not paused.
+  AgentPause pause = 280;
+  // The one stall notice of the project, whose list of work changes in place. Absent while nothing
+  // is stalled and while the project is paused. A notice is not a request and takes no answer.
+  ProjectStall stall = 281;
+  // The work that waits on purpose, as a lead recorded it, oldest first.
+  repeated WorkWait waits = 282;
+}
+
+// ProjectStall is the stall notice of a project. Studio announces it once, after 30 minutes in which
+// nothing in the project moved.
+message ProjectStall {
+  // The identifier of the notice. A new stall after real progress has a new one.
+  string id = 1;
+  // When the notice was announced.
+  google.protobuf.Timestamp announced_at = 2;
+  // The stalled pieces of work, oldest first. At least one.
+  repeated StalledWork work = 3;
+}
+
+// StalledWork is one piece of work that should move and does not.
+message StalledWork {
+  // The identifier of the piece of work, unique in the notice and the same while it is stalled.
+  string id = 1;
+  // What is stalled.
+  StalledWorkKind kind = 2;
+  // The title of the task or of the sprint, or the name of the project, the agent or the machine.
+  string title = 3;
+  // Why the work is stalled and what Studio tried, in full sentences.
+  string text = 4;
+  // The task. Absent when the work is no task.
+  optional string task_id = 5;
+  // The sprint. Absent when the work belongs to none.
+  optional string sprint_id = 6;
+  // The agent that the cause concerns. Absent when no agent has the work.
+  optional string agent_id = 7;
+  // The machine that the cause concerns. Present only for STALLED_WORK_CAUSE_MACHINE_OFFLINE.
+  optional string runner_id = 8;
+  // When this piece of work joined the notice.
+  google.protobuf.Timestamp since = 9;
+  // Why the work stands still now.
+  StalledWorkCause cause = 10;
+  // The one thing that a person can do now. The server offers only an action that can work.
+  StalledWorkAction action = 11;
+  // The lead that the action wakes, or the agent that it resumes. Absent for every other action.
+  optional string action_agent_id = 12;
+  // Names the assignment of the work and the starts of its agents, as this record shows them.
+  string revision = 13;
+}
+
+// StalledWorkCause says why a piece of work stands still.
+enum StalledWorkCause {
+  STALLED_WORK_CAUSE_UNSPECIFIED = 0;
+  // Another cause, which only StalledWork.text explains.
+  STALLED_WORK_CAUSE_OTHER = 1;
+  // The review has no reviewer.
+  STALLED_WORK_CAUSE_NO_REVIEWER = 2;
+  // The agent stopped without a result.
+  STALLED_WORK_CAUSE_AGENT_STOPPED = 3;
+  // The agent is idle and filed no result.
+  STALLED_WORK_CAUSE_AGENT_NO_RESULT = 4;
+  // The lead is idle and its work is unfinished.
+  STALLED_WORK_CAUSE_LEAD_IDLE = 5;
+  // The agent errored, or could not start.
+  STALLED_WORK_CAUSE_AGENT_ERRORED = 6;
+  // The agent errored and still holds its folder.
+  STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER = 7;
+  // The review browser of the server does not answer. It belongs to no machine.
+  STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE = 8;
+  // The machine is offline.
+  STALLED_WORK_CAUSE_MACHINE_OFFLINE = 9;
+  // The agent works on a turn and has written nothing for a long time.
+  STALLED_WORK_CAUSE_AGENT_SILENT = 10;
+}
+
+// StalledWorkAction is what a person can do about a piece of stalled work.
+enum StalledWorkAction {
+  STALLED_WORK_ACTION_UNSPECIFIED = 0;
+  // Nothing that helps now.
+  STALLED_WORK_ACTION_NONE = 1;
+  // Start a reviewer for the review.
+  STALLED_WORK_ACTION_START_REVIEWER = 2;
+  // Start a new agent on the task of the agent that ended.
+  STALLED_WORK_ACTION_START_AGENT = 3;
+  // Wake the lead action_agent_id with the work that stands still.
+  STALLED_WORK_ACTION_WAKE_LEAD = 4;
+  // Resume the agent action_agent_id with its conversation.
+  STALLED_WORK_ACTION_RESUME_AGENT = 5;
+  // Open the machine runner_id. The website does this alone, and ActOnStalledWork refuses it.
+  STALLED_WORK_ACTION_OPEN_MACHINES = 6;
+}
+
+// StalledWorkKind says what is stalled.
+enum StalledWorkKind {
+  STALLED_WORK_KIND_UNSPECIFIED = 0;
+  // A task without a result, or a review task without a reviewer.
+  STALLED_WORK_KIND_TASK = 1;
+  // A sprint that is unfinished while its lead is idle or ended.
+  STALLED_WORK_KIND_SPRINT = 2;
+  // A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
+  // paused after its reviews. Only the owner can go on, on the page of the deliverables.
+  STALLED_WORK_KIND_REVIEW = 3;
+  // A project that is unfinished while its lead is idle.
+  STALLED_WORK_KIND_PROJECT = 4;
+  // An agent that could not start.
+  STALLED_WORK_KIND_START = 5;
+  // A submitted sprint whose review waits for the review browser.
+  STALLED_WORK_KIND_REVIEW_BROWSER = 6;
+  // A machine of the project whose runner is not connected.
+  STALLED_WORK_KIND_MACHINE = 7;
+  // An agent that ended and still holds its folder. Studio takes no folder away.
+  STALLED_WORK_KIND_HELD_FOLDER = 8;
+  // The delivery of a verified import. It was refused, and only the owner can go on, on the page of the
+  // deliverables. Or its pull request has had no result for a long time.
+  STALLED_WORK_KIND_DELIVERY = 9;
+}
+
+// WorkWait says that a task or a sprint waits on purpose. Nobody is woken for it while the awaited
+// work moves, and it ends by itself when the awaited work is done.
+message WorkWait {
+  // The sprint that waits, or the sprint of the task that waits.
+  string sprint_id = 1;
+  // The task that waits. Absent when the whole sprint or its review waits.
+  optional string task_id = 2;
+  // Why it waits, at most 1,024 bytes.
+  string reason = 3;
+  // The awaited sprint, or the sprint of the awaited task.
+  string for_sprint_id = 4;
+  // The awaited task. Absent when it waits for the whole sprint.
+  optional string for_task_id = 5;
+  // The lead that recorded the wait.
+  string by_agent_id = 6;
+  // When the wait began.
+  google.protobuf.Timestamp since = 7;
+}
+
+// PauseProjectRequest names what to pause.
+message PauseProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // One team of the project. Absent for every agent of the project.
+  optional string team_id = 2;
+}
+
+// PauseProjectResponse holds the pause.
+message PauseProjectResponse {
+  // The pause, as Project.pause or Team.pause has it.
+  AgentPause pause = 1;
+}
+
+// ResumeProjectRequest names the pause to end.
+message ResumeProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // One team of the project. Absent for the pause of the whole project.
+  optional string team_id = 2;
+}
+
+// ResumeProjectResponse is the empty receipt of a resume.
+message ResumeProjectResponse {}
+
+// ActOnStalledWorkRequest names the piece of work and the action that the person saw.
+message ActOnStalledWorkRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // ProjectStall.id.
+  string stall_id = 2;
+  // StalledWork.id.
+  string work_id = 3;
+  // StalledWork.action. Another action than the work has now is refused.
+  StalledWorkAction action = 4;
+  // StalledWork.revision. Work that was assigned or started again since then is refused.
+  string revision = 5;
+}
+
+// ActOnStalledWorkResponse confirms the action.
+message ActOnStalledWorkResponse {
+  // Why the start of the agent waits. The server starts it as soon as it can. Absent when it did not wait.
+  optional string waits_because = 1;
 }
 
 // ProjectRun says where a project is whose workflow has steps and no phases.
@@ -657,12 +861,14 @@ message ImportDiscoveryPart {
   string state = 2;
   // The current scout, if one has started.
   string worker_id = 3;
-  // A safe progress description.
+  // A safe progress description. For a part that waits or ended without a result, the reason.
   string detail = 4;
   // The Architecture analysis job, when applicable.
   string job_id = 5;
   // Only on products. The lead confirmed one product without an owner question.
   bool single_product = 6;
+  // The owner goes on without the result of this part. A later result still replaces the state.
+  bool waived = 260;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -879,6 +1085,10 @@ message CreateProjectRequest {
   // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
   // absent.
   bool without_repository = 101;
+  // True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+  // Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+  // choice, and the lead starts, waits and resumes with that account only.
+  bool sign_in_preferred = 102;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -1229,6 +1439,13 @@ message ImportExtras {
   repeated ImportExtraChoice cells = 2;
   // Server-resolved suite keys. Empty means no baseline is authorized.
   repeated string suites = 3;
+  // Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+  // these suites. Another definition never runs in the import.
+  string test_definition_sha256 = 260;
+  // How many builders and reviewers of the import work at the same time, from 1 to the agent limit of the
+  // project's machine. Absent in FinishImportExtras for 4, or for the machine's limit when that is lower. A
+  // later decision about previews keeps the saved number.
+  uint32 agents = 261;
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.

@@ -36,7 +36,7 @@ export const setPrototypeLinkTool = defineTool({
       v.pipe(
         v.string(),
         v.description(
-          'ID of the top-level frame to go to; required for a new link, not used by BACK and CLOSE'
+          'ID of the screen frame on a page or in a page section to go to; required for a new link, not used by BACK and CLOSE'
         )
       )
     ),
@@ -139,10 +139,10 @@ export const listPrototypeLinksTool = defineTool({
 export const setFlowStartTool = defineTool({
   name: 'set_flow_start',
   description:
-    'Make a top-level frame the starting point of a prototype flow, or clear it. A page can hold several flows.',
+    'Make a screen frame on a page or in a page section the starting point of a prototype flow, or clear it. A page can hold several flows.',
   execution: { kind: 'sync', mutation: 'document' },
   input: v.strictObject({
-    id: v.pipe(v.string(), v.description('ID of the top-level frame')),
+    id: v.pipe(v.string(), v.description('ID of the screen frame on a page or in a page section')),
     name: v.optional(v.pipe(v.string(), v.description('Flow name; the frame name when omitted'))),
     clear: v.optional(v.pipe(v.boolean(), v.description('Remove the starting point instead')))
   }),

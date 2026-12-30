@@ -24,15 +24,17 @@ import {
   type WatchReviewsResponse,
 } from '@lgtm/api/work';
 import type { ThreadItem } from '@lgtm/api/agents';
+import type { StalledWork } from '@lgtm/api/projects';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
-import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
+import type { Agent, Channel, Deliverable, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { retainedAgent } from './agent-records';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 import { t } from '../texts';
+import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 
 export { ChannelKind, MoveActor, PhaseScope, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
 export type { ProjectStage, WireChannel, WirePost, WireSprint, WireStatement, WireTask, WireTaskEvent };
@@ -305,7 +307,7 @@ function toSprint(sp: WireSprint, day: (ms: number) => number): Sprint {
   return {
     id: sp.id, project: sp.projectId, label: sp.label, name: sp.name, goal: sp.goal,
     epic: sp.epic ?? '', priority: PRIORITY_VALUE[sp.priority] ?? 'Medium',
-    phaseId: sp.phaseId, phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
+    number: sp.number, phaseId: sp.phaseId, phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
     team: sp.teamId || null, dependsOn: [...sp.dependsOnSprintIds], statements: [...sp.statements], fix: sp.fix,
     start: day(created), end: Math.max(day(created) + 0.3, day(done ? entered : Date.now())),
   };
@@ -525,12 +527,20 @@ function toChannel(ch: WireChannel): Channel {
   return { id: ch.id, project: ch.projectId, kind: CHANNEL_KIND[ch.kind] ?? 'team', name: ch.name || null, members: [...ch.memberAgentIds], archived: ch.archived };
 }
 
+export function wakeRefusal(post: WirePost): string | undefined {
+  const code = post.wakeOutcomes.find((outcome) => outcome.refusal !== ModelRejectionCode.UNSPECIFIED)?.refusal;
+  if (code === undefined) return;
+  if (code === ModelRejectionCode.ACCOUNT_BLOCKED) return t('messages.reply_word.account_unavailable');
+  if (code === ModelRejectionCode.STALE_BINDING) return t('messages.reply_word.invalid_assignment');
+  return t('messages.reply_word.refused');
+}
+
 function toPost(p: WirePost): Post {
   const outcome = p.status === PostStatus.ANSWERED ? 'answered' : p.status === PostStatus.CLOSED_BY_OWNER ? 'closed' : undefined;
   return {
     id: p.id, channel: p.channelId, from: p.fromOwner ? 'owner' : p.authorAgentId ?? SERVER_AUTHOR,
     kind: POST_KIND_NAME[p.kind] ?? 'note', action: p.needsReply || outcome || p.status === PostStatus.OPEN ? 'needs-reply' : p.actionRequired ? 'action' : 'fyi', text: p.text,
-    wakeRefused: p.wakeOutcomes.some((outcome) => outcome.refusal !== 0),
+    wakeRefusal: wakeRefusal(p),
     ts: p.sentAt ? timestampMs(p.sentAt) : 0, to: [...p.toAgentIds, ...(p.toOwner ? ['owner'] : [])],
     replyTo: p.replyToPostId ?? null, closed: p.status === PostStatus.CLOSED_BY_OWNER, sequence: Number(p.sequence),
     ...(outcome && { outcome }), ...(p.taskId && { task: p.taskId }),
@@ -727,12 +737,11 @@ function openEveryStage(scope: SessionScope): () => void {
       applyChange(created.stages, frame.change, (x) => x.stages);
       // The shell follows this same feed for owner decisions. Only a project list needs
       // the additional workflow lookups for phase names.
-      if (frame.change.case === 'all' || !s.pendingProposals) s.pendingProposals = new Map();
-      const pending = s.pendingProposals;
-      if (frame.change.case === 'removedId') pending.delete(frame.change.value);
+      if (frame.change.case === 'all') { s.pendingProposals = undefined; s.deliverables = undefined; s.stages = undefined; }
+      if (frame.change.case === 'removedId') { s.pendingProposals?.delete(frame.change.value); s.deliverables?.delete(frame.change.value); s.stages?.delete(frame.change.value); }
       const changed = frame.change.case === 'saved' ? [frame.change.value]
         : frame.change.case === 'all' ? frame.change.value.stages : [];
-      for (const stage of changed) projectDecisions(pending, stage);
+      for (const stage of changed) projectDecisions(s, stage);
     });
   }
   watch.users++;
@@ -781,17 +790,24 @@ export function projectPhaseName(projectId: Id): string | undefined {
   return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
-function projectDecisions(pending: Map<Id, number[]>, stage: ProjectStage): void {
-  const numbers = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner)
-    .map(x => x.number).sort((a, b) => a - b);
-  if (numbers?.length) pending.set(stage.id, numbers);
+/** The deliverable that a statement of an import names. An amendment names the deliverable that it changes. */
+export const deliverableOf = (x: WireStatement | undefined): Deliverable | undefined =>
+  x?.deliverableTitle ? { number: x.deliverableNumber, title: x.deliverableTitle } : undefined;
+
+function projectDecisions(s: State, stage: ProjectStage): void {
+  const pending = s.pendingProposals ??= new Map();
+  const statements = stage.endResult?.statements ?? [];
+  const waiting = statements.filter(x => x.pending && !x.removed && !x.droppedByOwner);
+  (s.deliverables ??= new Map()).set(stage.id, Object.fromEntries(statements.flatMap(x => { const d = deliverableOf(x); return d ? [[x.number, d]] : []; })));
+  (s.stages ??= new Map()).set(stage.id, { phaseId: stage.phaseId, unagreed: !!stage.endResult?.revision && !stage.endResult.agreed });
+  if (waiting.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers: waiting.map(x => x.number).sort((a, b) => a - b) });
   else pending.delete(stage.id);
 }
 
 function saveStage(stage: ProjectStage | undefined, mark: number): void {
   if (!everyStage || !stage || !replyIsNewest('stage:', stage.id, mark)) return;
   everyStage.stages.set(stage.id, stage);
-  update(s => projectDecisions(s.pendingProposals ??= new Map(), stage));
+  update(s => projectDecisions(s, stage));
 }
 
 /** Agrees the revision the owner read, or settles its new proposals after agreement. */
@@ -909,6 +925,12 @@ export function projectMoves(projectId: Id): ProjectMove[] {
     to: m.toPhaseId, name: phaseName(projectId, m.toPhaseId), label: m.label, by: m.by, gate: m.gate,
     met: !m.gate || (m.gate === 'end_result_agreed' && !!stage.endResult?.agreed),
   }));
+}
+
+/** A separate keyed confirmation spends only the displayed session preview. */
+export function endImport(projectId: Id, confirmation = '') {
+  return act('project:' + projectId, (client, _, options, body) => client.endImport(body, options),
+    { procedure: 'EndImport', body: { projectId, confirmation } });
 }
 
 /** Moves a project into another of the project's phases, by a move of its workflow. */
@@ -1068,10 +1090,32 @@ function projectTeams(s: State): void {
   for (const watch of teamWatches.values()) {
     for (const team of teamsOfProject(watch.projectId)) {
       if (team.deleted) continue;
-      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId, sprintIds: team.sprintIds });
+      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId, sprintIds: team.sprintIds,
+        finished: team.finished, ...(team.pause && { pause: team.pause }) });
     }
   }
   s.teams = teams;
+}
+
+// ---- the pause and the stalled work of a project ------------------------------------------
+/** Stops every agent of a project, or starts again those that its pause stopped. */
+export function pauseProject(projectId: Id): Promise<boolean> {
+  return act('pause:' + projectId, (_, scope, options, body) => scope.clients.projects.pauseProject(body, options),
+    { procedure: 'PauseProject', body: { projectId } }).then((reply) => !!reply);
+}
+export function resumeProject(projectId: Id): Promise<boolean> {
+  return act('pause:' + projectId, (_, scope, options, body) => scope.clients.projects.resumeProject(body, options),
+    { procedure: 'ResumeProject', body: { projectId } }).then((reply) => !!reply);
+}
+
+/** A later notice can name the same work again, so the call belongs to the notice and the work together. */
+export const stalledSubject = (stallId: string, workId: string): string => `stalled:${stallId}:${workId}`;
+
+/** Carries out the action of one piece of stalled work, as the person saw it. A start that waits for a place says why. */
+export async function actOnStalledWork(projectId: Id, stallId: string, work: Pick<StalledWork, 'id' | 'action' | 'revision'>): Promise<void> {
+  const reply = await act(stalledSubject(stallId, work.id), (_, scope, options, body) => scope.clients.projects.actOnStalledWork(body, options),
+    { procedure: 'ActOnStalledWork', body: { projectId, stallId, workId: work.id, action: work.action, revision: work.revision } });
+  if (reply?.waitsBecause) toast(reply.waitsBecause);
 }
 
 /** Deletes a team whose agents ended and none of whose tasks is queued or claimed. */

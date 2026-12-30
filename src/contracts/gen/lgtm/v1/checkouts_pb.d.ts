@@ -2211,12 +2211,12 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
   screens: number;
 
   /**
-   * True when the scan could not read every test file or screen candidate of the component. Its counts are then
-   * a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+   * True when the scan could not read every file of the component that can hold a test. The count of tests is then
+   * a lower bound without an estimate, which differs from a measured zero.
    *
-   * @generated from field: bool counts_partial = 8;
+   * @generated from field: bool tests_partial = 8;
    */
-  countsPartial: boolean;
+  testsPartial: boolean;
 
   /**
    * At least one tracked, non-test view file supplies interface components, even without routes.
@@ -2231,6 +2231,27 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
    */
   subpaths: ImportSubpath[];
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 11;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 12;
+   */
+  packageManifests: string[];
+
+  /**
+   * The same as tests_partial, for the files that can hold a screen.
+   *
+   * @generated from field: bool screens_partial = 13;
+   */
+  screensPartial: boolean;
 };
 
 /**
@@ -2377,6 +2398,13 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: string setup_object = 132;
    */
   setupObject: string;
+
+  /**
+   * Digest of stale asset paths, empty when all recorded assets match.
+   *
+   * @generated from field: string stale_assets = 133;
+   */
+  staleAssets: string;
 
   /**
    * @generated from field: string head = 1;
@@ -2529,6 +2557,14 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   assetIndex: Uint8Array;
 
   /**
+   * The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+   * then empty. Zero when the reply alone carries it.
+   *
+   * @generated from field: uint64 asset_index_size = 280;
+   */
+  assetIndexSize: bigint;
+
+  /**
    * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
    *
    * @generated from field: uint32 tests = 28;
@@ -2586,7 +2622,8 @@ export declare type ImportLeadChoice = Message<"lgtm.v1.ImportLeadChoice"> & {
 export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
 
 /**
- * Empty action scans. All changes including start_import require an owner request key.
+ * Empty action scans, and applies a committed setup that Studio did not apply yet. All other changes
+ * including start_import require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */
@@ -2641,7 +2678,8 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   setupOnly: boolean;
 
   /**
-   * Omit for the configured high-complexity planning order.
+   * Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+   * harness and its sign-in, takes the best model of that order for it.
    *
    * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
    */
@@ -2771,6 +2809,30 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string definition_problems = 101;
    */
   definitionProblems: string[];
+
+  /**
+   * The harnesses that can lead the import on this machine, best first by the planning order. One
+   * whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+   *
+   * @generated from field: repeated string import_lead_harnesses = 132;
+   */
+  importLeadHarnesses: string[];
+
+  /**
+   * Why Studio could not apply the committed setup of this checkout by itself. The next read tries
+   * again. Empty when nothing failed.
+   *
+   * @generated from field: string setup_problem = 133;
+   */
+  setupProblem: string;
+
+  /**
+   * The committed setup is not the applied one, and Studio left it to the owner, because the repository
+   * has newer records or because the checkout is not newer than the applied setup.
+   *
+   * @generated from field: bool saved_setup_differs = 134;
+   */
+  savedSetupDiffers: boolean;
 };
 
 /**
@@ -2802,14 +2864,33 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
   screens: number;
 
   /**
-   * @generated from field: bool counts_partial = 4;
+   * @generated from field: bool tests_partial = 4;
    */
-  countsPartial: boolean;
+  testsPartial: boolean;
 
   /**
    * @generated from field: bool has_interface_components = 5;
    */
   hasInterfaceComponents: boolean;
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 6;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 7;
+   */
+  packageManifests: string[];
+
+  /**
+   * @generated from field: bool screens_partial = 8;
+   */
+  screensPartial: boolean;
 };
 
 /**

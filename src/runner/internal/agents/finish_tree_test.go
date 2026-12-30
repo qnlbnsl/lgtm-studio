@@ -12,7 +12,6 @@ import (
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
 // TestFinishTreeOnlyForTheHead is issue 1173: the runner names the tree of a finish's commit only
@@ -49,13 +48,12 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	git("init", "--quiet", "--template=", "--initial-branch=main")
 	tested := commit("tested.txt")
-	if err := testsource.RecordBase(t.Context(), root, tested, testsource.Options{}); err != nil {
-		t.Fatal(err)
-	}
+	git("branch", "delivery")
+
 	checkOmitted := func(file string, clean bool) {
 		t.Helper()
 		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
-		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil {
+		if err := observeFinish(t.Context(), root, toolScope{testBaseBranch: "delivery"}, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil || req.BaseCommit != "" {
 			t.Fatalf("Observed %v, wanted %q, err=%v", req, file, err)
 		}
 		// The head is the record of the work only when the checkout holds nothing else.
@@ -100,6 +98,14 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 			git("restore", "--", name)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "lgtm-test-base"), []byte(head), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkOmitted("later.txt", true)
+	req := &linkv1.FinishTaskRequest{Commit: &head, BaseCommit: head}
+	if err := observeFinish(t.Context(), root, toolScope{testBaseBranch: "delivery"}, req); err != nil || req.BaseCommit != tested {
+		t.Fatalf("finish trusted an altered worktree marker: %v %v", req, err)
+	}
 	git("checkout", "--quiet", "--detach", tested)
 	if tree := finishTree(t.Context(), root, tested); tree == nil {
 		t.Fatal("the commit that the checkout holds as its detached head named no tree")
@@ -109,10 +115,10 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	// The runner names the head itself, whatever the agent sent, and names none that it cannot read.
 	forged := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Commit: &tested, HeadCommit: &head, UncommittedChanges: true}
-	if err := observeFinish(t.Context(), root, forged); err != nil || forged.GetHeadCommit() != tested || forged.UncommittedChanges {
+	if err := observeFinish(t.Context(), root, toolScope{testBaseBranch: "delivery"}, forged); err != nil || forged.GetHeadCommit() != tested || forged.UncommittedChanges {
 		t.Fatalf("The finish named the head %q (%v), want %q.", forged.GetHeadCommit(), err, tested)
 	}
-	if err := observeFinish(t.Context(), "", forged); err != nil || forged.HeadCommit != nil {
+	if err := observeFinish(t.Context(), "", toolScope{testBaseBranch: "delivery"}, forged); err != nil || forged.HeadCommit != nil {
 		t.Fatalf("A finish without a checkout named the head %q (%v).", forged.GetHeadCommit(), err)
 	}
 	// A lead's question for a reviewer names the head too, with uncommitted files or without.
@@ -139,7 +145,7 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	if commit, uncommitted := finishHead(t.Context(), root); commit != nil || uncommitted {
 		t.Fatalf("An unreadable checkout gave the head %v and uncommitted changes %t.", commit, uncommitted)
 	}
-	if err := observeFinish(t.Context(), root, &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}); err != errFinishCheckout {
+	if err := observeFinish(t.Context(), root, toolScope{testBaseBranch: "delivery"}, &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}); err != errFinishCheckout {
 		t.Fatalf("The finish in an unreadable checkout gave %v, want %v.", err, errFinishCheckout)
 	}
 	if os.WriteFile(index, saved, 0o600) != nil {
@@ -148,6 +154,71 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	if tree := finishTree(t.Context(), root, ""); tree != nil {
 		t.Fatal("a finish without a commit named a tree")
 	}
+}
+
+// Delivery history is evidence for tests. It does not tell us which edits
+// the reviewer made after receiving the builder's commit.
+func TestReviewerFinishesWithoutCommit(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := worktreeGitOutput(t.Context(), findWorktreeGit(), root, append([]string{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false"}, args...)...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return out
+	}
+	git("init", "--quiet", "--template=", "--initial-branch=delivery")
+	git("commit", "--quiet", "--allow-empty", "-m", "start")
+	git("checkout", "-q", "-b", "review")
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("builder")
+	git("add", "builder")
+	git("commit", "-q", "-m", "submitted")
+	submitted := git("rev-parse", "HEAD")
+	check := func(target, point, want string) {
+		t.Helper()
+		scope := startToolScope(&linkv1.StartAgent{WorktreeStartPoint: &point, TestBaseBranch: target})
+		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
+		if err := observeFinish(t.Context(), root, scope, req); err != nil || strings.Join(req.FilesChanged, ",") != want {
+			t.Fatalf("review against %s: files %v, want %q, error %v", target, req.FilesChanged, want, err)
+		}
+	}
+	check("delivery", submitted, "")
+	check("delivery", "", "builder")
+	// Naming a commit still requires evidence from the delivery branch.
+	scope := startToolScope(&linkv1.StartAgent{WorktreeStartPoint: &submitted, TestBaseBranch: "delivery"})
+	req := &linkv1.FinishTaskRequest{Commit: &submitted}
+	if err := observeFinish(t.Context(), root, scope, req); err != nil || req.BaseCommit != git("rev-parse", "delivery") {
+		t.Fatalf("review start changed the base for tests: %v, %v", req, err)
+	}
+	check("missing", submitted, "")
+	git("branch", "submitted", submitted)
+	check("missing", "submitted", "")
+	write("reviewer")
+	check("delivery", submitted, "reviewer")
+	git("add", "reviewer")
+	git("commit", "-q", "-m", "review edit")
+	check("delivery", submitted, "reviewer")
+
+	// Two independent merges of the same parents have two merge bases.
+	a := git("rev-parse", "HEAD")
+	b := git("commit-tree", "HEAD^{tree}", "-p", submitted, "-m", "other")
+	left := git("commit-tree", "HEAD^{tree}", "-p", a, "-p", b, "-m", "left")
+	right := git("commit-tree", "HEAD^{tree}", "-p", b, "-p", a, "-m", "right")
+	git("branch", "ambiguous", right)
+	git("checkout", "--detach", "-q", left)
+	if len(strings.Fields(git("merge-base", "--all", left, right))) != 2 {
+		t.Fatal("expected two merge bases")
+	}
+	check("ambiguous", left, "")
+	check("ambiguous", submitted, "reviewer")
 }
 
 // A keeper has no Git and sends what the agent said. The runner reads the checkout itself, so neither
@@ -196,5 +267,12 @@ func TestFinishOfAKeeperWithoutGit(t *testing.T) {
 	}
 	if got := finish(&linkv1.FinishTaskRequest{Outcome: complete, HeadCommit: &head}); got.HeadCommit != nil || !got.UncommittedChanges {
 		t.Fatalf("The checkout with a new file gave %v, want uncommitted changes and no head.", got)
+	}
+}
+
+func TestFinishCannotChooseItsBase(t *testing.T) {
+	t.Parallel()
+	if req, _ := boardToolRequest("finish_task", []byte(`{"task_id":"task","summary":"done","outcome":"complete","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)); req != nil {
+		t.Fatal("agent selected its own base")
 	}
 }

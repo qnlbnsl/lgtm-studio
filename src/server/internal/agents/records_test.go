@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -59,6 +60,41 @@ func TestAgentsMigration(t *testing.T) {
 		}
 		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'agents'"); got != len(files) {
 			t.Errorf("The Agents ledger records version %d, want the newest migration %d.", got, len(files))
+		}
+	})
+
+	// Nothing tells whether the owner picked the account of a lead from before the column, so the lead keeps it.
+	t.Run("EarlierAccountStaysPicked", func(t *testing.T) {
+		t.Parallel()
+		f := newLeadRecordsFixture(t)
+		machineID := f.machine(t)
+		f.saveChoice(t, machineID)
+		chosen, governed := recordsLead(t, machineID), recordsLead(t, machineID)
+		requireRecordsWrite(t, f.create(t, chosen, initialRecordsGoal, recordsID(t)), "The first fixture lead could not be saved.")
+		requireRecordsWrite(t, f.create(t, governed, initialRecordsGoal, recordsID(t)), "The second fixture lead could not be saved.")
+		work := recordsID(t)
+		script, err := fs.ReadFile(Migrations().Files, "0056_owner_sign_in.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			for _, sql := range []string{
+				"ALTER TABLE agents DROP COLUMN owner_sign_in_id",
+				"UPDATE agents SET sign_in_id = '" + work + "', owner_harness_default = id = '" + chosen.Id + "'",
+				string(script),
+			} {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
+			return nil
+		}), "The migration did not run on a table with leads.")
+		observer := f.observer
+		if got := storetest.Scalar[string](t, observer, "SELECT coalesce(owner_sign_in_id, '') FROM agents WHERE id = $1", chosen.Id); got != work {
+			t.Errorf("The earlier lead has the picked account %q, want %q.", got, work)
+		}
+		if got := storetest.Scalar[string](t, observer, "SELECT coalesce(owner_sign_in_id, '') FROM agents WHERE id = $1", governed.Id); got != "" {
+			t.Errorf("The lead with a governed model has the picked account %q, want none.", got)
 		}
 	})
 
@@ -546,14 +582,13 @@ type leadRecordsFixture struct {
 
 func newLeadRecordsFixture(t *testing.T) *leadRecordsFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "agents_records")
-	db := openRecordsStore(t, config)
 	parts := []store.Migrations{machines.Migrations(), projects.Migrations(), workflow.Migrations()}
 	// A zero manifest leaves the schema absent, which the table assertion detects.
 	if manifest := Migrations(); manifest.Part != "" && manifest.Files != nil {
 		parts = append(parts, manifest)
 	}
-	requireRecordsWrite(t, db.Migrate(t.Context(), parts...), "The fixture schema could not be migrated.")
+	config := migrated.NewDatabase(t, "agents_records", parts...)
+	db := openRecordsStore(t, config)
 	observer := openRecordsObserver(t, config)
 	if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('agents') IS NOT NULL") {
 		t.Fatal("The Agents migration did not create the lead table.")
@@ -603,6 +638,9 @@ func (f *leadRecordsFixture) machine(t *testing.T) string {
 			return err
 		}
 		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		if err := f.registry.NoteReady(ctx, tx, machine.ID); err != nil {
 			return err
 		}
 		// Every machine reports its limit before it runs an agent.
@@ -707,33 +745,45 @@ SET present = EXCLUDED.present, describe_command_id = EXCLUDED.describe_command_
 
 func (f *leadRecordsFixture) seedCountLead(t *testing.T, machineID, state string, held bool) string {
 	t.Helper()
-	lead := recordsLead(t, machineID)
-	start, run := recordsID(t), recordsID(t)
+	return f.seedCountLeads(t, machineID, state, held, 1)[0]
+}
+
+func (f *leadRecordsFixture) seedCountLeads(t *testing.T, machineID, state string, held bool, count int) []string {
+	t.Helper()
+	ids := make([]string, 0, count)
 	err := f.write(t, machineID, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-		if _, err := tx.Exec(ctx, `
+		for range count {
+			lead := recordsLead(t, machineID)
+			ids = append(ids, lead.GetId())
+			start, run := recordsID(t), recordsID(t)
+			if _, err := tx.Exec(ctx, `
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, created_at,
     last_turn, holds_folder, start_id, last_item_number, thread_revision, state_thread_revision)
 VALUES ($1, $2, $3, $4, 'claude', $5, 'starting', transaction_timestamp(), 1, true, $6, 1, 1, 1)`,
-			lead.GetId(), lead.GetProjectId(), machineID, lead.GetName(), int32(lead.GetPermissionLevel()), start); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
+				lead.GetId(), lead.GetProjectId(), machineID, lead.GetName(), int32(lead.GetPermissionLevel()), start); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
 VALUES ($1, 1, 1, transaction_timestamp(), 1, 'user', $2)`, lead.GetId(), initialRecordsGoal); err != nil {
-			return err
-		}
-		if state == "starting" {
-			return nil
-		}
-		_, err := tx.Exec(ctx, `
+				return err
+			}
+			if state == "starting" {
+				continue
+			}
+			_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, holds_folder = $3, run_id = $4, session_id = 'scripted-session',
     started_at = transaction_timestamp(), active_turn = CASE WHEN $2 = 'working' THEN 1 END,
     failure_reason = CASE WHEN $2 = 'failed' THEN 'other' END, failure_before_start = false
 WHERE id = $1`, lead.GetId(), state, held, run)
-		return err
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	requireRecordsWrite(t, err, "The direct database fixture could not seed the stated lead and hold.")
-	return lead.GetId()
+	requireRecordsWrite(t, err, "The direct database fixture could not seed the leads and holds.")
+	return ids
 }
 
 // releaseRecordsProjectionDouble supplies the hold change that item 2 will apply after exact cleanup.

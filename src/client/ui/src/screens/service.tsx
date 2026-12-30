@@ -13,14 +13,14 @@ import { clampTerminalSize, maxTerminalSize, minTerminalSize, normalizeTerminalF
 // plus one project's Settings tab and the Add repository dialog.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, HOUR, DAY, } from '../lib';
+  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, MIN, HOUR, DAY, } from '../lib';
 import {
   HARNESSES, PERMISSION_MODES, permissionModesOf, KIND_LABEL, byId, projectOf, agentsOfProject,
-  agentStatus, routeForAgent, } from '../data';
+  agentStatus, routeForAgent, isThisComputer, } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
 import * as server from '../server/sync';
-import { AddRunner, offeredName } from './add-runner';
+import { AddRunner, nameTaken, offeredName } from './add-runner';
 import { ComputerRequests } from './computers';
 export { offeredName } from './add-runner';
 import { PermissionLevel } from '@lgtm/api/agents';
@@ -389,7 +389,7 @@ export function Machines({ s }: ScreenProps) {
                 </button>
                 <Icon name="server" size={14} class="faint" />
                 <b class="truncate" title={m.name}>{m.name}</b>
-                {(m.here || m.id === s.computer?.runnerId) && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
+                {isThisComputer(s, m) && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
               <RunnerFacts m={m} />
             </td>
@@ -438,7 +438,7 @@ export function Machines({ s }: ScreenProps) {
 }
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
-/** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
+/** The machines that wait for approval, each with its name, its roles, Approve and Remove, and those that start after it. */
 export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningRunner[] }) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
@@ -452,7 +452,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState(DEFAULT_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
-  const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
+  const taken = nameTaken(s, name);
   const facts = [j.address, j.os, j.cores ? tx('service.pair_machine.cores', { cores: j.cores }) : '', j.ram ? tx('service.pair_machine.memory', { ram: j.ram }) : ''].filter(Boolean).join(' · ');
   const approve = () => {
     const scope = server.captureSession();
@@ -466,25 +466,42 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   };
   const remove = () => {
     const scope = server.captureSession();
-    act.confirm({ title: tx('service.machines.remove_name', { name: j.host }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name: j.host }), action: tx('service.machines.remove_machine'), lost: [],
-      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name: j.host }))) });
+    const name = j.start?.name ?? j.host;
+    act.confirm({ title: tx('service.machines.remove_name', { name }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name }), action: tx('service.machines.remove_machine'), lost: [],
+      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name }))) });
   };
   return <li class="svc-found" style="flex-wrap:wrap">
     <Icon name="server" size={16} />
     <div class="grow" style="min-width:160px">
       <b>{j.host}</b>
       {facts && <div class="mono muted" style="font-size:var(--text-sm)">{facts}</div>}
-      {taken && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
+      {taken && !j.start && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
     </div>
-    <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
+    {/* The approved master runs the service, so it cannot be removed. A join that failed before its approval can, and the installer asks for it. */}
+    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={j.hostsServer ? undefined : remove} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
       <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
       <ApprovalRoles value={roles} onChange={setRoles} />
       <button type="submit" class="btn primary" disabled={!name || taken || busy || !rolesChosen(roles)}>
         {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
       </button>
       <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
-    </form>
+    </form>}
   </li>;
+}
+
+/** Whether a first start takes too long. */
+export const startsLate = (since: number, now: number) => now - since >= MIN;
+
+/** What an approved machine does until it is ready, and its removal when that takes more than a minute. */
+function FirstStart({ name, since, remove }: { name: string; since: number; remove?: () => void }) {
+  const late = startsLate(since, useNow(1000));
+  return <div class="row" style="gap:10px;flex-wrap:wrap">
+    <span role="status" class={cx('row', late ? 'warn-text' : 'muted')} style="gap:8px">
+      {!late && <Icon name="loader-circle" size={14} class="auth-spin" />}
+      {late ? tx('service.machines.name_has_not_connected', { name }) : tx('service.machines.starting_name', { name })}
+    </span>
+    {late && remove && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name })} onClick={remove}>{tx('service.machines.remove')}</button>}
+  </div>;
 }
 
 registerDialog('pair-machine', AddRunner);
@@ -743,7 +760,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
         {!m && <option value="" />}
         {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? (" " + tx('service.watched_add_repository.offline')) : x.here ? (" " + tx('service.watched_add_repository.this_computer')) : ''}
+          {x.status !== 'online' ? (" " + tx('service.watched_add_repository.offline')) : isThisComputer(s, x) ? (" " + tx('service.watched_add_repository.this_computer')) : ''}
         </option>)}
       </select>
     </div>
@@ -1062,6 +1079,7 @@ const SERVER_EVENTS: [event: notify.NotifyEvent, label: string, hint: string][] 
   [notify.NotifyEvent.AGENT_FAILED, EVENTS[3]![1], EVENTS[3]![2]],
   [notify.NotifyEvent.SPRINT_DONE, EVENTS[4]![1], EVENTS[4]![2]],
   [notify.NotifyEvent.ACCOUNT_LIMIT, tx('service.extra_events.account_attention'), ''],
+  [notify.NotifyEvent.PROJECT_STALLED, tx('service.extra_events.project_stalled'), ''],
   [notify.NotifyEvent.POST_WAITING, tx('service.extra_events.board_post_awaiting_reply'), ''],
 ];
 // The mock's kind of a notification, which names its chip and its colour.
@@ -1504,6 +1522,15 @@ function ServerCredits() {
     </Row>
   </div>;
 }
+function ServerImportCommits() {
+  const { record, saving, save } = useServiceSettings();
+  return <div class="svc-rows" aria-busy={!record || saving}>
+    <Row label={tx('service.defaults.squash_import_commits')} hint={tx('service.defaults.an_import_s_pull_request_has')}>
+      <Switch on={record?.settings.squashImports} label={tx('service.defaults.squash_import_commits')} disabled={!record || saving}
+        onChange={(v) => save((next) => { next.squashImports = v; })} />
+    </Row>
+  </div>;
+}
 // The workspace folder of new repositories, and the need-to-know of new teams, in the settings of the service. Stage 2,
 // part 9, sprint I. The folder is empty, absolute, or relative to the home folder of a runner.
 const WORKSPACE_BYTES = 4096;
@@ -1551,6 +1578,7 @@ function ServerDefaults(props: ScreenProps) {
     {requestsOffered() && <ServerPermissionDefaults {...props} />}
     {offered && <ServerNeedToKnowDefault />}
     {offered && <ServerCredits />}
+    {offered && <ServerImportCommits />}
   </>;
 }
 function websiteListener(address: string, port: number) {
@@ -1591,7 +1619,7 @@ function ServerRemote({ s }: ScreenProps) {
   };
   const page = new URL(onServer('/'));
   const port = page.protocol === 'http:' && record?.sitePort ? record.sitePort : page.port || (page.protocol === 'https:' ? '443' : '80');
-  const host = (s.machines.find((m) => m.here)?.name ?? page.hostname).toLowerCase();
+  const host = (s.machines.find((m) => m.role === 'master')?.name ?? page.hostname).toLowerCase();
   const applyState = record?.siteApplyState;
   return <>{terminalsOffered() && <ServerTerminalSwitch />}<form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
     <fieldset disabled={!record || saving} style={settingsFieldset}>

@@ -266,6 +266,14 @@ export declare type SignInMachine = Message<"lgtm.v1.SignInMachine"> & {
    * @generated from field: bool profile_pending = 8;
    */
   profilePending: boolean;
+
+  /**
+   * The sign-in works here by the last check, and the provider refused the same secret on another
+   * machine after that check. A new check on this machine answers whether it still works.
+   *
+   * @generated from field: bool refused_elsewhere = 100;
+   */
+  refusedElsewhere: boolean;
 };
 
 /**
@@ -675,6 +683,14 @@ export declare type CheckSignInRequest = Message<"lgtm.v1.CheckSignInRequest"> &
    * @generated from field: string sign_in_id = 1;
    */
   signInId: string;
+
+  /**
+   * The only machine that checks it. Absent for every machine that holds it. A machine that is
+   * offline or does not hold it gets `failed_precondition`.
+   *
+   * @generated from field: optional string runner_id = 100;
+   */
+  runnerId?: string | undefined;
 };
 
 /**

@@ -176,7 +176,7 @@ func TestSandboxMemoryLimitReportsStartupFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	launch.Members[boxProgram] = sha256.Sum256(data)
-	scope := &sandboxScope{Prefix: []string{"/usr/bin/false", "--collect"}, Systemctl: ctl}
+	scope := &sandbox.Scope{Prefix: []string{"/usr/bin/false", "--collect"}, Systemctl: ctl}
 	launch.Sandbox = &sandboxLaunch{Program: boxProgram, StateFolder: layout.state, Home: layout.home,
 		StartID: runnerStart, AgentFolder: dir, Scope: scope}
 	f.launch[runnerStart] = launch
@@ -200,18 +200,18 @@ reset-failed)
 esac
 `)
 	for result, want := range map[string]bool{"oom-kill": true, "timeout": false} {
-		scope := &sandboxScope{Prefix: []string{"/usr/bin/systemd-run", "--collect", "--", "env"}, Systemctl: ctl}
+		scope := &sandbox.Scope{Prefix: []string{"/usr/bin/systemd-run", "--collect", "--", "env"}, Systemctl: ctl}
 		nameGuardScope(&sandboxLaunch{Scope: scope})
 		marker := filepath.Join(root, result)
 		scope.Variables = []string{"SCOPE=" + scope.Unit, "RESULT=" + result, "MARKER=" + marker}
-		prefix := scope.commandPrefix()
+		prefix := scope.CommandPrefix()
 		if scope.Unit == "" || !slices.Contains(prefix, "--unit="+scope.Unit) || slices.Contains(prefix, "--collect") {
 			t.Fatalf("scope arguments do not retain this unit's failed result: %v", prefix)
 		}
-		if memory, failed := scope.scopeEnd(); memory != want || !failed {
+		if memory, failed := scope.End(); memory != want || !failed {
 			t.Errorf("the scope reported %q, received memoryLimit=%v and failed=%v", result, memory, failed)
 		}
-		scope.resetFailed()
+		scope.ResetFailed()
 		if got, err := os.ReadFile(marker); err != nil || string(got) != scope.Unit+"\n" {
 			t.Error("the supervisor did not release the exact failed scope")
 		}

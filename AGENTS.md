@@ -7,7 +7,7 @@ Instructions for any coding agent working in this repository.
 
 LGTM Studio runs teams of coding agents and shows their work on a website.
 
-The product is being rewritten, and many decisions are still open.
+Many decisions are still open.
 This file is short on purpose.
 When this file and a newer decision of the owner disagree, the newer decision wins.
 An older document in `docs/` records what was true when it was written. It is not a rule.
@@ -21,7 +21,8 @@ The owner decided on 2026-11-23 that the product is three parts:
 The three meet only through the contract in `src/contracts/`, which is written in Protocol Buffers.
 
 The owner decided on 2026-11-24 that the server and the runner are written from scratch in Go.
-The design in progress is in `docs/specs/`, in the newest file about the Go rewrite.
+Both are in use.
+[The documentation guide](docs/README.md) names the documents that describe the present state.
 
 ## Where things are
 

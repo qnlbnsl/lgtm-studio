@@ -60,19 +60,10 @@ type classifiedEvent struct {
 
 func (s *State) applyEventClassified(ctx context.Context, machineID, streamID string, event *linkv1.Event, beforeCommit func(context.Context, string, uint64) error) (classifiedEvent, error) {
 	var result classifiedEvent
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.registry.Lock(ctx, tx, machineID)
-		if err == machines.ErrNoMachine {
-			return ErrUnknownMachine
-		}
-		if err != nil {
-			return err
-		}
-		s.locked(ctx, machineID)
-
+	err := s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		var mark, cutoff uint64
 		var inventoryReceived bool
-		err = tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 SELECT m.event_mark, c.fresh_report_after, c.agent_starts_received
 FROM link_machines m JOIN link_connections c USING (machine_id)
 WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, &cutoff, &inventoryReceived)
@@ -118,7 +109,7 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 			if err := s.applyInventory(ctx, tx, machineID, event.GetAgentStarts()); err != nil {
 				return err
 			}
-		} else if err := s.applyReport(ctx, tx, machine, event, kind, number, cutoff); err != nil {
+		} else if err := s.applyReport(ctx, tx, machine, streamID, event, kind, number, cutoff); err != nil {
 			return err
 		}
 		if beforeCommit != nil {
@@ -165,7 +156,7 @@ const (
 )
 
 // applyReport applies one new report. The number and the connection's cutoff decide root freshness.
-func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, event *linkv1.Event, kind ReportKind, number, cutoff uint64) error {
+func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.Machine, streamID string, event *linkv1.Event, kind ReportKind, number, cutoff uint64) error {
 	var factsReceived, harnessesReceived bool
 	// A nil value keeps the root flag, and any Facts report sets it to its own freshness.
 	var rootReceived *bool
@@ -212,12 +203,20 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `
+	var complete bool
+	err := tx.QueryRow(ctx, `
 UPDATE link_connections SET last_heard_at = clock_timestamp(),
     facts_received = facts_received OR $2, harnesses_received = harnesses_received OR $3,
     repository_root_received = COALESCE($4, repository_root_received)
-WHERE machine_id = $1`, machine.ID, factsReceived, harnessesReceived, rootReceived)
-	return err
+WHERE machine_id = $1
+RETURNING facts_received AND harnesses_received`, machine.ID, factsReceived, harnessesReceived, rootReceived).Scan(&complete)
+	if err != nil {
+		return err
+	}
+	if complete && machine.Starting() && !s.hub.needsUpdate(machine.ID, streamID) {
+		return s.registry.NoteReady(ctx, tx, machine.ID)
+	}
+	return nil
 }
 
 // prepareRepositoryRootFacts returns the Machines input for a Facts report.
@@ -288,6 +287,11 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 				len(r.GetDialogText()) <= 2048 && utf8.ValidString(r.GetDialogText()) && !strings.ContainsRune(r.GetDialogText(), 0) {
 				return ReportAgentTerminal
 			}
+		}
+	case *linkv1.Event_AgentStartInstalling:
+		if r := report.AgentStartInstalling; r != nil && validReportAgent(r.GetAgentId(), r.GetStartId(), r.GetRunId()) &&
+			validReportText(r.GetTool(), 64) {
+			return ReportAgentStartInstalling
 		}
 	case *linkv1.Event_AgentIdleClose:
 		if r := report.AgentIdleClose; r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) &&
@@ -428,14 +432,16 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 	switch action := command.GetAction().(type) {
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
-		if run == nil || !runUUID.MatchString(run.GetPreviewId()) ||
+		if run == nil || !commandrole.ValidPreviewScope(run) || !runUUID.MatchString(run.GetPreviewId()) ||
 			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !validResolvedPath(run.GetCheckoutPath()) || !validRequiredReportText(run.GetCommand(), PreviewCommandLimit)) ||
-			run.GetPort() < 1 || run.GetPort() > 65535 {
+			run.GetPort() < 1 || run.GetPort() > 65535 ||
+			run.GetSourceCommit() != "" && !actionCommit.MatchString(run.GetSourceCommit()) {
 			return "", nil, false
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
 			UseRunningSite: run.UseRunningSite, PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
-			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
+			FolderTarget: foldertarget.Copy(run.GetFolderTarget()), SourceCommit: run.SourceCommit,
+			ComponentPath: run.ComponentPath, WorkspaceLockfiles: run.WorkspaceLockfiles, PackageManifests: run.PackageManifests,
 		}}}, true
 	case *linkv1.Command_StopPreview:
 		if action.StopPreview == nil || !runUUID.MatchString(action.StopPreview.GetPreviewId()) {
@@ -659,6 +665,7 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,

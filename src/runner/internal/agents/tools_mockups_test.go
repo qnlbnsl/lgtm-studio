@@ -114,6 +114,7 @@ func testRecordingRelay(t *testing.T, scope toolScope) {
 		{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: &linkv1.RecordDesignResult{Revision: 3}}},
 		{Result: &linkv1.CallToolResponse_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewResult{PreviewId: "managed", State: "running"}}},
 		{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: "{}"}}},
+		{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: &linkv1.OpenPencilResult{ResultJson: `{"list_id":"pages","status":"queued"}`}}},
 	}}
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: run, Limit: 1, Tools: caller,
@@ -151,12 +152,16 @@ func testRecordingRelay(t *testing.T, scope toolScope) {
 
 	want := 2
 	if scope.importLead {
-		names, errText, _ := listAndCall(t, tool, "start_import_preview", map[string]any{"name": "sample", "command": "pnpm preview", "port": 4179, "retry_failed": true})
+		names, errText, _ := listAndCall(t, tool, "start_import_preview", map[string]any{"name": "sample", "component": "web", "command": "pnpm preview", "port": 4179, "retry_failed": true})
 		if errText != "" || !slices.Contains(names, "ask_owner") || slices.Contains(names, "browser_tab") {
 			t.Fatalf("unexpected role over socket %v %q", names, errText)
 		}
 		listAndCall(t, tool, "read_design_record", map[string]any{"kind": "preview", "preview_id": "managed", "route": "/", "style_properties": []string{"--accent"}, "style_attributes": map[string]string{"data-theme": "dark"}, "style_selector": ":root", "color_scheme": "dark"})
-		want = 4
+		_, errText, queued := listAndCall(t, tool, "capture_ui_page", map[string]any{"list_id": "pages", "preview_id": "managed", "states": []any{map[string]any{"key": "key", "script": map[string]any{"route": "/"}}}})
+		if errText != "" || queued != `{"result":{"list_id":"pages","status":"queued"}}` {
+			t.Fatal("capture list", errText, queued)
+		}
+		want = 5
 	}
 	calls := caller.recorded()
 	if len(calls) != want {

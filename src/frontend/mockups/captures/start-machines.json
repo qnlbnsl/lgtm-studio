@@ -1,0 +1,2641 @@
+[
+  {
+    "id": "global-machines",
+    "name": "Machines",
+    "source_path": "src/client/ui/src/screens/service.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/global-machines.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "offline",
+        "route": "/global-machines-offline.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot.waiting.waiting.waiting.waiting.waiting.waiting"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "waiting",
+        "route": "/global-machines-waiting.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[aria-labelledby=\"waiting-machines\"] button[type=\"submit\"]",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Approve as Sapling"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "button[aria-label=\"Remove sapling.example.com\"]",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Remove"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": "[aria-labelledby=\"waiting-machines\"] button[aria-label=\"Agents\"]"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": "[aria-labelledby=\"waiting-machines\"] button[aria-label=\"Tests\"]"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": "[aria-labelledby=\"waiting-machines\"] button[aria-label=\"Preview\"]"
+          },
+          {
+            "component": "shared-input",
+            "state": "value-field",
+            "selector": "input[aria-label=\"Name for sapling.example.com\"]",
+            "overrides": [
+              {
+                "property": "value",
+                "value": "Sapling"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "start-late",
+        "route": "/global-machines-start-late.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "button[aria-label=\"Remove Sapling\"]",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Remove"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "computer-request",
+        "route": "/global-machines-computer-request.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[aria-labelledby=\"computer-requests\"] button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel request"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "failed-request",
+        "route": "/global-machines-failed-request.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [
+          ".topbar .menu .menu-label"
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "details",
+        "route": "/global-machines-details.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-ghost-field",
+            "selector": ".svc-detail .row .btn.ghost",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Use the machine's own"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(4) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": ".svc-detail button[aria-label=\"Agents\"]"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": ".svc-detail button[aria-label=\"Tests\"]"
+          },
+          {
+            "component": "shared-switch",
+            "state": "on-field",
+            "selector": ".svc-detail button[aria-label=\"Preview\"]"
+          },
+          {
+            "component": "shared-avatar",
+            "state": "project-lead-size-sm-field",
+            "selector": ".svc-agents > li:has(a[href*=\"/rules-lead\"]) .avatar"
+          },
+          {
+            "component": "shared-avatar",
+            "state": "project-lead-size-sm-field",
+            "selector": ".svc-agents > li:has(a[href*=\"/phone-lead\"]) .avatar"
+          },
+          {
+            "component": "shared-avatar",
+            "state": "project-lead-size-sm-field",
+            "selector": ".svc-agents > li:has(a[href*=\"/apiref-lead\"]) .avatar"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [
+          ".svc-detail > div:first-child > h3"
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ]
+      },
+      {
+        "name": "add-dialog",
+        "route": "/global-machines-add-dialog.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[role=\"dialog\"] .dialog-foot .primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Confirm address"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-field",
+            "state": "select-field",
+            "selector": ".field:has(> #runner-platform)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Runner platform"
+              },
+              {
+                "property": "value",
+                "value": "Linux (amd64)"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-body > button.btn:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Use a different server"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      },
+      {
+        "name": "rename-dialog",
+        "route": "/global-machines-rename-dialog.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-field",
+            "state": "default-field",
+            "selector": ".field:has(> #rename-field)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Name"
+              },
+              {
+                "property": "value",
+                "value": "Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[role=\"dialog\"] button[type=\"submit\"]",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Rename"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      },
+      {
+        "name": "remove-dialog",
+        "route": "/global-machines-remove-dialog.html#/machines",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "danger-field",
+            "selector": "[role=\"dialog\"] .dialog-foot .danger",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Remove machine"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(1) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(2) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".svc-machines tbody tr.click:nth-of-type(3) .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tbody tr:first-child .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Buildbox\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": ".svc-machines tr.click:has(.svc-twist[aria-label$=\"Laptop\"]) .svc-acts > button"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/harnesses\"]",
+            "target": "global-harnesses"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      }
+    ]
+  },
+  {
+    "id": "global-harnesses",
+    "name": "Harnesses",
+    "source_path": "src/client/ui/src/harnesses.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/global-harnesses.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-claude .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-card.svc-seg:has(#registry-agent) > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-codex .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ]
+      },
+      {
+        "name": "registry-error",
+        "route": "/global-harnesses-registry-error.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": ".page [role=\"alert\"] button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Retry"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [
+          ".page [role=\"alert\"]"
+        ],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ]
+      },
+      {
+        "name": "sign-in-add",
+        "route": "/global-harnesses-sign-in-add.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-claude .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-card.svc-seg:has(#registry-agent) > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-codex .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "[role=\"dialog\"] .gs-end > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-field",
+            "state": "select-field",
+            "selector": ".field:has(> #registry-runner)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Machine"
+              },
+              {
+                "property": "value",
+                "value": "Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-field",
+            "state": "default-field",
+            "selector": ".field:has(> #registry-account-name)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Name"
+              },
+              {
+                "property": "value",
+                "value": "Claude Agent"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      },
+      {
+        "name": "machine-sign-in",
+        "route": "/global-harnesses-machine-sign-in.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-claude .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Done"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[role=\"dialog\"] .dialog-body .btn.primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in here"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-card.svc-seg:has(#registry-agent) > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-codex .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-field",
+            "state": "select-field",
+            "selector": ".field:has(> #si-machine)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Machine"
+              },
+              {
+                "property": "value",
+                "value": "Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:nth-of-type(2)",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Check again"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      },
+      {
+        "name": "sign-in-remove",
+        "route": "/global-harnesses-sign-in-remove.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-claude .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "danger-field",
+            "selector": "[role=\"dialog\"] .dialog-foot .danger",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Remove sign-in"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-card.svc-seg:has(#registry-agent) > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-codex .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      },
+      {
+        "name": "install-dialog",
+        "route": "/global-harnesses-install-dialog.html#/harnesses",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-claude .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-claude .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "default-field",
+            "selector": "[role=\"dialog\"] .dialog-foot > button:first-of-type",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Cancel"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": "[role=\"dialog\"] .dialog-foot .primary",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar button.live .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-claude-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"studio\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"buildbox\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "waiting-field",
+            "selector": "#sign-in-codex-work .c-state [data-machine=\"laptop\"] .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-button",
+            "state": "primary-field",
+            "selector": ".svc-card.svc-seg:has(#registry-agent) > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Sign in"
+              }
+            ]
+          },
+          {
+            "component": "shared-badge",
+            "state": "outline-field",
+            "selector": "#harness-codex .svc-card-head .badge",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Signed in on 2 machines"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-codex .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-antigravity .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-card-head button:last-child",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Add account"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-cursor .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Workstation\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Workstation"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Buildbox\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Buildbox"
+              }
+            ]
+          },
+          {
+            "component": "shared-button",
+            "state": "sm-field",
+            "selector": "#harness-opencode .svc-seg[aria-label=\"Laptop\"] > button",
+            "overrides": [
+              {
+                "property": "label",
+                "value": "Install on Laptop"
+              }
+            ]
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-claude-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "ellipsis-sm-field",
+            "selector": "#sign-in-codex-work .c-act > button.icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]"
+          }
+        ],
+        "clicks": [],
+        "links": [
+          {
+            "selector": ".svc-nav a[href=\"#/machines\"]",
+            "target": "global-machines"
+          }
+        ],
+        "focus": "[role=\"dialog\"] > .dialog-head > .icon-btn"
+      }
+    ]
+  }
+]

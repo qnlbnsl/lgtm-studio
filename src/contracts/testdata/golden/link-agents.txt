@@ -49,6 +49,7 @@ message lgtm.link.v1.StartAgent
   97 recover_import_branch bool
   98 import_refresh_commit string
   100 tools string repeated
+  101 test_base_branch string
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -67,6 +68,7 @@ message lgtm.link.v1.StopAgent
   1 agent_id string
   2 start_id string
   3 keep_checkout bool
+  200 may_refuse bool
 message lgtm.link.v1.DescribeHarness
   1 harness string
   2 sign_in_id string optional
@@ -236,6 +238,7 @@ enum lgtm.link.v1.AgentReportReason
   20 AGENT_REPORT_REASON_START_REPORT_REFUSED
   21 AGENT_REPORT_REASON_QUOTA_EXHAUSTED
   22 AGENT_REPORT_REASON_ACCOUNT_BLOCKED
+  23 AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY
@@ -265,6 +268,11 @@ enum lgtm.link.v1.AgentRunMode
 message lgtm.link.v1.CloseWhenIdle
   1 agent_id string
   2 start_id string
+message lgtm.link.v1.AgentStartInstalling
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 tool string
 message lgtm.link.v1.AgentIdleClose
   1 agent_id string
   2 start_id string

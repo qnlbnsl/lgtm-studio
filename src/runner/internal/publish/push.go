@@ -47,10 +47,12 @@ type remote struct {
 type transfer struct {
 	remote
 	branch, tracking string
-	local            repository
-	source, pushURL  string
-	pushDestination  string
-	publication      *checkoutPublication
+	// onRemote is a commit that the remote is known to hold, even if no remote-tracking reference has it.
+	onRemote        string
+	local           repository
+	source, pushURL string
+	pushDestination string
+	publication     *checkoutPublication
 }
 
 type pushFailure struct {
@@ -93,14 +95,18 @@ func BasicSecret(token string) string {
 	return base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 }
 
-// Push uses a single credential delivery and leaves the local branch at its original commit.
-func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentials *linkv1.GetPushTokenResponse, machine string) (result *linkv1.PushBranchResult, pushErr error) {
+// Push uses a single credential delivery and leaves the local branch at its original commit. The key
+// is the machine's signing key, or empty without one. It signs only the one commit of an import.
+func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentials *linkv1.GetPushTokenResponse, machine, key string) (result *linkv1.PushBranchResult, pushErr error) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return nil, errGit
 	}
 	repo := repository{dir: dir, git: git, env: environment()}
 	local, destination := request.GetBranch(), request.GetRemoteBranch()
+	if c := request.GetImportCommit(); !importdestination.ValidCommit(request) || c != nil && !repo.validBranch(ctx, c.BaseBranch) {
+		return nil, errImportChanged
+	}
 	if v := request.GetVerifiedImport(); v != nil {
 		if !importdestination.ValidPush(request) || !repo.validBranch(ctx, v.BaseBranch) {
 			return nil, errImportChanged
@@ -120,14 +126,16 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 		}
 	}()
 	if v := request.GetVerifiedImport(); v != nil {
-		return repo.pushVerifiedImport(ctx, v, tip, credentials, machine)
+		return repo.pushVerifiedImport(ctx, v, request.GetImportCommit(), tip, credentials, machine, key)
 	}
 	remote, err := repo.remote(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
 	target := transfer{remote: remote, branch: "refs/heads/" + destination, tracking: "refs/remotes/origin/" + destination}
-
+	if c := request.GetImportCommit(); c != nil {
+		return repo.pushImportCommit(ctx, target, c, tip, credentials, machine, key)
+	}
 	return repo.pushTo(ctx, target, tip, credentials, machine)
 }
 

@@ -58,7 +58,7 @@ func TestMachinePushAndNonFastForward(t *testing.T) {
 	request := &linkv1.PushBranch{Branch: "main", RemoteBranch: "topic"}
 	credentials := &linkv1.GetPushTokenResponse{MachineCredentials: true}
 	head := fixtureGit(t, checkout, "rev-parse", "HEAD")
-	result, err := Push(t.Context(), checkout, request, credentials, "test machine")
+	result, err := Push(t.Context(), checkout, request, credentials, "test machine", "")
 	if err != nil || result.GetRemoteCommit() != head || result.GetPublished() != 0 {
 		t.Fatalf("The machine push returned %v, %v.", result, err)
 	}
@@ -68,7 +68,7 @@ func TestMachinePushAndNonFastForward(t *testing.T) {
 	fixtureGit(t, checkout, "checkout", "--orphan", "other")
 	fixtureGit(t, checkout, "commit", "--allow-empty", "-m", "other root")
 	request.Branch = "other"
-	_, err = Push(t.Context(), checkout, request, credentials, "test machine")
+	_, err = Push(t.Context(), checkout, request, credentials, "test machine", "")
 	if err == nil || err.Error() != "The remote branch moved." {
 		t.Fatalf("A non-fast-forward push returned %v.", err)
 	}
@@ -92,7 +92,7 @@ func TestConfiguredSSHSigningAndPublishedMapping(t *testing.T) {
 	request := &linkv1.PushBranch{Branch: "main", RemoteBranch: "main"}
 	credentials := &linkv1.GetPushTokenResponse{MachineCredentials: true}
 	local := fixtureGit(t, checkout, "rev-parse", "HEAD")
-	first, err := Push(t.Context(), checkout, request, credentials, "test machine")
+	first, err := Push(t.Context(), checkout, request, credentials, "test machine", "")
 	if err != nil || first.GetPublished() != 1 || first.GetRemoteCommit() == local {
 		t.Fatalf("The signed push returned %v, %v.", first, err)
 	}
@@ -108,7 +108,7 @@ func TestConfiguredSSHSigningAndPublishedMapping(t *testing.T) {
 	if got := fixtureGit(t, checkout, "rev-parse", "refs/lgtm/published/"+local); got != copied {
 		t.Fatalf("The published reference points at %s, want %s.", got, copied)
 	}
-	second, err := Push(t.Context(), checkout, request, credentials, "test machine")
+	second, err := Push(t.Context(), checkout, request, credentials, "test machine", "")
 	if err != nil || second.GetPublished() != 0 || second.GetRemoteCommit() != copied {
 		t.Fatalf("The repeated push returned %v, %v.", second, err)
 	}
@@ -203,7 +203,7 @@ func TestGitHubGitPushUsesTheStandInAndBasicAuthorization(t *testing.T) {
 		PushPath: linkv1.PushPath_PUSH_PATH_GIT, ApiBase: server.URL, Repository: "owner/repo", Token: token,
 		ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),
 	}
-	_, err := Push(t.Context(), checkout, request, credentials, "test machine")
+	_, err := Push(t.Context(), checkout, request, credentials, "test machine", "")
 	if err == nil || strings.Contains(err.Error(), token) {
 		t.Fatalf("The refused push returned %v.", err)
 	}

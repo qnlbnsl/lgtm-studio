@@ -10,7 +10,7 @@ import (
 // size, as one input, and no more. A goal keeps the limit of a message.
 func TestMessageCommandTextAllowsServerLine(t *testing.T) {
 	t.Parallel()
-	line := "LGTM Studio sent this message before the restart, and it may be a repeat.\n"
+	line := "LGTM Studio sent this message before this conversation resumed, and it may be a repeat.\n"
 	if !attachedMessage(line+strings.Repeat("a", commandTextLimit), nil) {
 		t.Error("A message of full size with the line of a possible repeat was refused.")
 	}

@@ -100,7 +100,8 @@ const stateWords: Record<string, string> = {
   failed: t('mission.state_word.failed'),
 };
 
-export function workerStateWord(worker: Pick<DisplayAgent, 'state'>): string {
+export function workerStateWord(worker: Pick<DisplayAgent, 'state' | 'finished'>): string {
+  if (worker.state === 'stopped' && worker.finished) return t('team_run.finished');
   return stateWords[worker.state] ?? t('server.agent_records.unknown');
 }
 
@@ -142,6 +143,10 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+    ...(agent.renewingSignIn && { renewingSignIn: true }),
+    ...(agent.paused && { paused: true }),
+    ...(agent.finished && { finished: true }),
+    ...(agent.reviewTeamId && { reviewTeamId: agent.reviewTeamId }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     runnerId: agent.runnerId,
     ...(agent.branch && { branch: agent.branch }),
@@ -218,8 +223,8 @@ export function projectAgentRecords(s: State): void {
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.runnerId, name: project.name,
       ...(project.importRequestId && { importRequestId: project.importRequestId }),
-      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
-        importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
+      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importEndRequested: project.importEndRequested, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
+        importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, importDiscoverySettled: project.importDiscoverySettled, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
       goal: project.goal, branch: project.branch ?? '', stage: project.run ? runStage(project.run) : 'Define',
       ...(project.run && { byStep: true, runWord: runWord(project.run) }),
@@ -227,6 +232,7 @@ export function projectAgentRecords(s: State): void {
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),
       ...(project.withoutRepository && { withoutRepository: true }),
+      ...(project.pause && { pause: project.pause }), ...(project.stall && { stall: project.stall }), waits: project.waits,
     });
     agents.push(displayAgent(lead, 'project-lead'));
     // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's

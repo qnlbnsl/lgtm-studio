@@ -26,16 +26,18 @@ export function mappingDiff(before: Mapping[], after: Mapping[]) {
 interface Props {
   data: RepositorySetupResponse;
   disabled: boolean;
-  // A new import stages these choices with its other options.
+  // A new import stages these choices with its other options, and `staged` are the ones that it has.
   stage?: (items: Mapping[]) => void;
+  staged?: Mapping[] | undefined;
+  /** Only a fresh scan supplies the write target, including for withdrawals. */
   folder?: string;
   refresh?: () => void;
 }
 
-export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props) {
+export function StudioTriggers({ data, disabled, stage, staged, folder, refresh }: Props) {
   const inv = data.inventory;
   const saved = inv?.actionTriggers ?? [];
-  const [draft, edit] = useState<Mapping[]>(saved);
+  const [draft, edit] = useState<Mapping[]>(staged ?? saved);
   const [busy, pending] = useState(false);
   const [error, report] = useState('');
   const paths = (inv?.studioWorkflows ?? []).map(f => f.path);
@@ -64,7 +66,7 @@ export function StudioTriggers({ data, disabled, stage, folder, refresh }: Props
       <b>{events.find(([event]) => event === trigger.event)?.[1]}</b>
       <span class="mono">{trigger.workflow}</span>
       <span>{setupChanged ? t('triggers.changed') : t('triggers.active', { revision: revision.slice(0, 12) })}</span>
-      <button type="button" class="btn sm" disabled={busy} onClick={() => void send('withdraw_trigger', [trigger])}>
+      <button type="button" class="btn sm" disabled={!folder || busy} onClick={() => void send('withdraw_trigger', [trigger])}>
         {t('triggers.withdraw')}
       </button>
     </div>);

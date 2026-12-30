@@ -63,6 +63,11 @@ func sprint5ReportCases() map[string]*linkv1.Event {
 				Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED,
 			},
 		}},
+		"start installing": {HappenedAt: eventTime, Report: &linkv1.Event_AgentStartInstalling{
+			AgentStartInstalling: &linkv1.AgentStartInstalling{
+				AgentId: sprint5ID(20), StartId: actions[0].Id, RunId: run, Tool: "node",
+			},
+		}},
 		"text": text, "tool": tool, "note": note,
 		"turn end": {HappenedAt: eventTime, Report: &linkv1.Event_TurnEnded{
 			TurnEnded: &linkv1.TurnEnded{AgentId: sprint5ID(20), StartId: actions[0].Id, RunId: run,
@@ -86,7 +91,7 @@ func sprint5ReportCases() map[string]*linkv1.Event {
 
 func TestSprint5ReportShapes(t *testing.T) {
 	// Serial. This case changes the shared commit setting.
-	for _, name := range []string{"start", "start failure", "text", "tool", "note", "turn end", "agent end", "description refusal", "repository", "empty inventory", "populated inventory"} {
+	for _, name := range []string{"start", "start failure", "start installing", "text", "tool", "note", "turn end", "agent end", "description refusal", "repository", "empty inventory", "populated inventory"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			folder, _ := newState(t)
@@ -141,6 +146,8 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 		{"missing agent", "start", func(e *linkv1.Event) { e.GetAgentStarted().AgentId = "" }},
 		{"old identifier version", "start", func(e *linkv1.Event) { e.GetAgentStarted().StartId = uid(1) }},
 		{"uppercase identifier", "agent end", func(e *linkv1.Event) { e.GetAgentEnded().StartId = strings.ToUpper(sprint5ID(26)) }},
+		{"oversize tool", "start installing", func(e *linkv1.Event) { e.GetAgentStartInstalling().Tool = strings.Repeat("t", 65) }},
+		{"installation without a start", "start installing", func(e *linkv1.Event) { e.GetAgentStartInstalling().StartId = "" }},
 		{"missing run", "start failure", func(e *linkv1.Event) { e.GetAgentStartFailed().RunId = "" }},
 		{"missing session", "start", func(e *linkv1.Event) { e.GetAgentStarted().SessionId = "" }},
 		{"oversize session", "start", func(e *linkv1.Event) { e.GetAgentStarted().SessionId = strings.Repeat("s", 257) }},

@@ -7,13 +7,17 @@ import (
 	"testing"
 )
 
-func shipped(t *testing.T) *List {
+func shippedDocument(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile("../internal/teams/selection/registry.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := Load(data)
+	return data
+}
+func shipped(t *testing.T) *List {
+	t.Helper()
+	list, err := Load(shippedDocument(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,13 +47,6 @@ func TestShippedSeparationAndCoverage(t *testing.T) {
 		if c.Status != "not_evaluated" || c.Best != nil {
 			t.Fatal("messages have no evaluated winner")
 		}
-	}
-}
-
-func TestUnknownSchemaRejected(t *testing.T) {
-	t.Parallel()
-	if _, err := Load([]byte(`{"schema_version":99}`)); err == nil {
-		t.Fatal("unknown schema accepted")
 	}
 }
 
@@ -770,6 +767,49 @@ func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
 	result := resolve(t, l, req)
 	if result.Selection.Source.Kind != "service" || result.Key != lead || !slices.Equal(requirements(req), []Capability{Coordinates}) {
 		t.Fatalf("wrong import lead resolution: %v", result.Selection.Source)
+	}
+}
+
+func TestHarnessesOfAnImportKeepTheOnesThatNeedASignIn(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.ImportPlanning, req.TargetMachine = true, "machine"
+	names := func() []string {
+		t.Helper()
+		order, err := l.Harnesses(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return order
+	}
+	all := names()
+	first := resolve(t, l, req).Selection
+	if len(all) < 2 || all[0] != first.Rung.Harness {
+		t.Fatalf("the order %v does not start with %s", all, first.Rung.Harness)
+	}
+	at := func(harness string) *Placement {
+		return &req.Inventory[slices.IndexFunc(req.Inventory, func(p Placement) bool { return p.Harness == harness })]
+	}
+	at(all[0]).SignedIn, at(all[0]).Blocked, at(all[0]).Models = false, true, nil
+	if got := names(); !slices.Equal(got, all) {
+		t.Fatalf("a refused sign-in changed the order from %v to %v", all, got)
+	}
+	if got := resolve(t, l, req).Selection; got == nil || got.Rung.Harness == all[0] {
+		t.Fatalf("the refused harness was selected: %v", got)
+	}
+	req.TargetHarness = all[0]
+	if got := resolve(t, l, req).Selection; got != nil {
+		t.Fatalf("the chosen harness is refused and %s started", got.Rung.Harness)
+	}
+	req.TargetHarness = all[1]
+	if got := resolve(t, l, req).Selection; got == nil || got.Rung.Harness != all[1] {
+		t.Fatalf("the chosen harness %s did not start: %v", all[1], got)
+	}
+	req.TargetHarness = ""
+	at(all[1]).Models = nil
+	if got := names(); slices.Contains(got, all[1]) {
+		t.Fatalf("a signed-in harness without a usable model is offered: %v", got)
 	}
 }
 

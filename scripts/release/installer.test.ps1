@@ -1,7 +1,7 @@
 # Exercise the installer with disposable files and an isolated per-run registry key.
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-$recipe = Join-Path $PSScriptRoot '..\..\src\desktop\packaging\installer.nsi'
+$recipe = Join-Path $PSScriptRoot '..\..\src\client\packaging\installer.nsi'
 $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))
 $source = Join-Path $work 'source'
 $installer = Join-Path $work 'test.exe'

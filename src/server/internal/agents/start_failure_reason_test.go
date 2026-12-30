@@ -26,6 +26,7 @@ func TestStartFailureReasonCoversTheInbox(t *testing.T) {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER,
 	} {

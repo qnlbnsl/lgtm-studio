@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 type workflowOptions struct {
@@ -443,6 +444,11 @@ SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, ch
     starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256,subscription_id,studio_event_key
 FROM action_runs WHERE id = $1`, run.id, id); err != nil {
 		return err
+	}
+	if p.workflows != nil {
+		if err := p.workflows.AskAgain(ctx, tx, workflow.ResourceAction, id, run.id); err != nil {
+			return err
+		}
 	}
 	if err := recordRun(tx, run.place, id); err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,7 +96,19 @@ func TestStartAndRestartServer(t *testing.T) {
 		t.Fatal("Stopping the fixture left its listener open.")
 	}
 
-	first.Restart(t)
+	t.Run("restart", func(t *testing.T) {
+		// Serial. The cases share a running server and its state.
+		first.Restart(t)
+	})
+	res, err := first.HTTPClient.Get(first.URL + "/healthz")
+	if err != nil {
+		t.Fatalf("The restarted server did not answer after its subtest ended: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("Health returned HTTP %d, want 204.", res.StatusCode)
+	}
+
 	if requireFixture(t, first) != address || first.URL != originalURL || !bytes.Equal(first.SigningPublicKey, originalKey) {
 		t.Error("Restart changed the fixture address, URL or public signing key.")
 	}
@@ -150,4 +163,9 @@ func TestStartAndRestartServer(t *testing.T) {
 
 	signInFixture(t, secondRunner, password)
 	requireGetServer(t, firstRunner, true)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { first.Stop(t) })
+	}
+	wg.Wait()
 }

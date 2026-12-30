@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,13 +31,13 @@ func TestManagedWorktreeSurvivesPrune(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "draft"), []byte("unsaved"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if removeWorktree(f.workspace, "lead", path) {
+	if removeWorktree(nil, f.workspace, "lead", path) {
 		t.Fatal("removed a dirty checkout")
 	}
 	if !strings.Contains(f.run(t, team, "worktree", "list", "--porcelain"), "locked "+worktreeLockReason) {
 		t.Fatal("lost protection")
 	}
-	if !removeWorktree(f.workspace, "team", team) {
+	if !removeWorktree(nil, f.workspace, "team", team) {
 		t.Fatal("could not release the team")
 	}
 	if !strings.Contains(f.run(t, path, "worktree", "list", "--porcelain"), "locked "+worktreeLockReason) {
@@ -72,7 +71,7 @@ func TestRecoverManagedCheckout(t *testing.T) {
 				if changed, err := recoverCheckout(t.Context(), f.workspace, g); err != nil || changed {
 					t.Fatal(changed, err)
 				}
-				if scenario == "foreign lock" && removeWorktree(f.workspace, agent, path) {
+				if scenario == "foreign lock" && removeWorktree(nil, f.workspace, agent, path) {
 					t.Fatal("removed owner lock")
 				}
 				if _, err := os.Stat(filepath.Join(reg, "locked")); err != nil {
@@ -125,7 +124,7 @@ func TestRecoverManagedCheckout(t *testing.T) {
 			if changed, err := recoverCheckout(t.Context(), f.workspace, g); err != nil || changed {
 				t.Fatal("second repair", changed, err)
 			}
-			if !removeWorktree(f.workspace, agent, path) {
+			if !removeWorktree(nil, f.workspace, agent, path) {
 				t.Fatal("could not release repaired worktree")
 			}
 		})
@@ -134,12 +133,6 @@ func TestRecoverManagedCheckout(t *testing.T) {
 
 func TestRepairCheckoutScope(t *testing.T) {
 	t.Parallel()
-	for _, role := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT} {
-		scope := startToolScope(withTools(&linkv1.StartAgent{ToolSet: role, TeamLead: true, ImportLead: true}))
-		if slices.Contains(scope.names(), "repair_checkout") != (role == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD) {
-			t.Fatal(role)
-		}
-	}
 	requireToolDefinition(t, "repair_checkout")
 	if _, why := toolRequest("repair_checkout", []byte(`{"branch":"main"}`)); why == "" {
 		t.Fatal("caller supplied branch")

@@ -797,6 +797,13 @@ export enum NotifyEvent {
    * @generated from enum value: NOTIFY_EVENT_NIGHTLY_RUN = 8;
    */
   NIGHTLY_RUN = 8,
+
+  /**
+   * Nothing in a project moves. One notification for each announced stall notice.
+   *
+   * @generated from enum value: NOTIFY_EVENT_PROJECT_STALLED = 9;
+   */
+  PROJECT_STALLED = 9,
 }
 
 /**

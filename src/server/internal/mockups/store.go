@@ -74,7 +74,8 @@ func resolveTarget(ctx context.Context, q querier, t target, lock bool) (target,
 		arg = t.projectID
 	}
 	if lock {
-		query += " FOR UPDATE"
+		// Inserts that refer to the repository must not wait for this lock.
+		query += " FOR NO KEY UPDATE"
 	}
 	err := q.QueryRow(ctx, query, arg).Scan(result)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -280,6 +281,17 @@ SELECT EXISTS (
 	return err
 }
 
+// approveMocks approves a whole revision of the mockups with each of its screens.
+func approveMocks(ctx context.Context, tx *store.Tx, t target, revision uint32) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE mockup_revisions SET approved_at = transaction_timestamp() WHERE scope = $1 AND revision = $2`, t.key(), revision); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+UPDATE mockup_screens SET status = $3 WHERE scope = $1 AND revision = $2`, t.key(), revision, webv1.MockStatus_MOCK_STATUS_APPROVED)
+	return err
+}
+
 // approveScreen approves the newest revision of a screen when it is the revision that the owner saw.
 func approveScreen(ctx context.Context, tx *store.Tx, t target, id string, rev uint32) error {
 	t, err := resolveTarget(ctx, tx, t, true)
@@ -458,6 +470,7 @@ FROM mockup_comments WHERE scope = $1 ORDER BY id`, scope)
 	return comments, rows.Err()
 }
 
+// readUses names the projects that change the screens. A complete import changes them no more.
 func readUses(ctx context.Context, q querier, repository string, screens []*webv1.MockScreen) ([]*webv1.ScreenUse, error) {
 	ids := make([]string, 0, len(screens))
 	for _, screen := range screens {
@@ -469,7 +482,8 @@ FROM projects p JOIN LATERAL (
     SELECT m.scope, m.revision FROM mockup_revisions m WHERE m.scope = 'project:' || p.id ORDER BY m.revision DESC LIMIT 1
 ) m ON true JOIN mockup_screens s USING (scope, revision)
 WHERE p.repository_id = $1 AND NOT p.archived AND s.screen_id = ANY($2) AND s.status <> $3
-ORDER BY s.screen_id, p.id`, repository, ids, webv1.MockStatus_MOCK_STATUS_APPROVED)
+    AND NOT (p.import_request_id IS NOT NULL AND p.import_status = $4)
+ORDER BY s.screen_id, p.id`, repository, ids, webv1.MockStatus_MOCK_STATUS_APPROVED, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE))
 	if err != nil {
 		return nil, err
 	}

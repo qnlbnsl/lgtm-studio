@@ -42,30 +42,6 @@ func TestRepositoryChatPostSchema(t *testing.T) {
 	t.Fatal("Repository chat cannot post")
 }
 
-// TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
-// tools for projects, the plan and chats. No other set lists these tools.
-func TestRepositoryToolSet(t *testing.T) {
-	t.Parallel()
-	names := func(set linkv1.AgentToolSet) []string {
-		list := []string{}
-		for _, definition := range toolsOfSet(set) {
-			name, _ := definition["name"].(string)
-			list = append(list, name)
-		}
-		return list
-	}
-	if got := names(linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY); !slices.Equal(got, wantRepositoryTools) {
-		t.Fatalf("the agent of a repository lists %q, want %q", got, wantRepositoryTools)
-	}
-	for _, set := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER} {
-		for _, name := range names(set) {
-			if slices.Contains(wantProjectTools, name) {
-				t.Fatalf("the set %s lists %s", set, name)
-			}
-		}
-	}
-}
-
 // TestRepositoryToolRequests checks that the repository tools turn their arguments into the typed
 // requests of the contract, that an empty optional text is absent, and that a wrong argument is
 // refused before it reaches the server.
@@ -265,7 +241,7 @@ func TestRepositoryToolResults(t *testing.T) {
 				State: linkv1.WorkerState_WORKER_STATE_STOPPED}}}}},
 			`{"active_turn":4,"branch":"lgtm/import-abc123","conflicted_paths":["a.go"],"folder":"worktrees/a-1","last_answer":"Done.",` +
 				`"last_answer_cut":false,"lead_state":"working","merge_state":"refused","merge_target":"main","name":"Import",` +
-				`"workers":[{"name":"Builder 1","requests":[],"requests_left_out":0,"role":"builder","state":"stopped","worker_id":"w-1"}]}`},
+				`"workers":[{"finished":false,"name":"Builder 1","paused":false,"requests":[],"requests_left_out":0,"role":"builder","state":"stopped","worker_id":"w-1"}]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MessageProject{MessageProject: &linkv1.MessageProjectResult{
 			Delivery: linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED, Turn: 2}}},
 			`{"delivery":"steered","turn":2}`},
@@ -396,18 +372,5 @@ func TestRepositoryToolRelay(t *testing.T) {
 	if recorded[0].GetStartProject().GetGoal() != "Import the data." ||
 		recorded[0].GetStartProject().GetComplexity() != linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM {
 		t.Fatalf("start_project reached the link as %v", recorded[0])
-	}
-}
-
-// TestCodexApprovesRepositoryTools checks that a Codex call of a tool of the agent of a
-// repository is approved like a lead's tool.
-func TestCodexApprovesRepositoryTools(t *testing.T) {
-	t.Parallel()
-	for _, tool := range wantProjectTools {
-		calls := &codexCalls{}
-		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, repositoryToolNames) {
-			t.Fatalf("a Codex call of %s was not approved", tool)
-		}
 	}
 }

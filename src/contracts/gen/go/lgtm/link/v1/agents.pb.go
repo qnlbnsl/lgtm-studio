@@ -808,6 +808,9 @@ const (
 	// A structured provider account block with the same cleanup requirement.
 	// Send this value only when Welcome.model_attempt_refusals is true.
 	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED AgentReportReason = 22
+	// The harness did not start or died during the account check of a start. It says nothing about
+	// the account.
+	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED AgentReportReason = 23
 )
 
 // Enum value maps for AgentReportReason.
@@ -836,6 +839,7 @@ var (
 		20: "AGENT_REPORT_REASON_START_REPORT_REFUSED",
 		21: "AGENT_REPORT_REASON_QUOTA_EXHAUSTED",
 		22: "AGENT_REPORT_REASON_ACCOUNT_BLOCKED",
+		23: "AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED",
 	}
 	AgentReportReason_value = map[string]int32{
 		"AGENT_REPORT_REASON_UNSPECIFIED":           0,
@@ -861,6 +865,7 @@ var (
 		"AGENT_REPORT_REASON_START_REPORT_REFUSED":  20,
 		"AGENT_REPORT_REASON_QUOTA_EXHAUSTED":       21,
 		"AGENT_REPORT_REASON_ACCOUNT_BLOCKED":       22,
+		"AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED":    23,
 	}
 )
 
@@ -1286,7 +1291,8 @@ type StartAgent struct {
 	ToolSet AgentToolSet `protobuf:"varint,15,opt,name=tool_set,json=toolSet,proto3,enum=lgtm.link.v1.AgentToolSet" json:"tool_set,omitempty"`
 	// The commit or the local branch from which the runner creates worktree_branch when that branch
 	// does not exist, at most 255 bytes. Absent means the commit that the checkout holds at that
-	// moment. Ignored when the branch exists or the start has no worktree_branch.
+	// moment. A resume keeps this value even for an existing worktree. The runner also uses it
+	// to detect unreported changes when a worker finishes without naming a commit.
 	WorktreeStartPoint *string `protobuf:"bytes,16,opt,name=worktree_start_point,json=worktreeStartPoint,proto3,oneof" json:"worktree_start_point,omitempty"`
 	// The opaque account identifier that the server selected for this start, 64 lowercase
 	// hexadecimal characters. Absent when the account is unknown, and then nothing is checked.
@@ -1367,9 +1373,12 @@ type StartAgent struct {
 	// The names of the Studio tools of the start, from the profile that the server pinned to the
 	// agent and what its assignment allows. The runner offers these tools and no other one. tool_set
 	// names only the kind of the conversation.
-	Tools         []string `protobuf:"bytes,100,rep,name=tools,proto3" json:"tools,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tools []string `protobuf:"bytes,100,rep,name=tools,proto3" json:"tools,omitempty"`
+	// The local branch that receives this work. The runner computes the merge
+	// base with this branch when testing and again when finishing the task.
+	TestBaseBranch string `protobuf:"bytes,101,opt,name=test_base_branch,json=testBaseBranch,proto3" json:"test_base_branch,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1687,6 +1696,13 @@ func (x *StartAgent) GetTools() []string {
 		return x.Tools
 	}
 	return nil
+}
+
+func (x *StartAgent) GetTestBaseBranch() string {
+	if x != nil {
+		return x.TestBaseBranch
+	}
+	return ""
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -2539,7 +2555,12 @@ type StopAgent struct {
 	// checkout as it is, a clean linked worktree with ignored files included, and AgentEnded reports
 	// no removed worktree. A later stop of the same start without this field releases the checkout as
 	// an ordinary stop does, and AgentEnded is reported again.
-	KeepCheckout  bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	KeepCheckout bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+	// runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+	// terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+	// cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+	MayRefuse     bool `protobuf:"varint,200,opt,name=may_refuse,json=mayRefuse,proto3" json:"may_refuse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2591,6 +2612,13 @@ func (x *StopAgent) GetStartId() string {
 func (x *StopAgent) GetKeepCheckout() bool {
 	if x != nil {
 		return x.KeepCheckout
+	}
+	return false
+}
+
+func (x *StopAgent) GetMayRefuse() bool {
+	if x != nil {
+		return x.MayRefuse
 	}
 	return false
 }
@@ -2658,7 +2686,8 @@ func (x *CloseWhenIdle) GetStartId() string {
 }
 
 // AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
-// AgentEnded. The interactive parity design, rule 4.
+// AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+// refusal of a StopAgent with may_refuse, whose command then ends as failed.
 type AgentIdleClose struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.
@@ -3576,6 +3605,82 @@ func (x *RepositoryFile) GetText() string {
 	return ""
 }
 
+// AgentStartInstalling reports that a start waits for the installation of a development tool.
+// The runner sends it before each installation, and once with an empty tool when no installation runs
+// any more. The server measures the time limit of the start again from every report, and gives an
+// installation its own time limit.
+type AgentStartInstalling struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The identifier of the StartAgent command.
+	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// The runner run that prepares the start.
+	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// The name of the tool that installs, at most 64 bytes. Empty when the start no longer waits.
+	Tool          string `protobuf:"bytes,4,opt,name=tool,proto3" json:"tool,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentStartInstalling) Reset() {
+	*x = AgentStartInstalling{}
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentStartInstalling) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentStartInstalling) ProtoMessage() {}
+
+func (x *AgentStartInstalling) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentStartInstalling.ProtoReflect.Descriptor instead.
+func (*AgentStartInstalling) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *AgentStartInstalling) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *AgentStartInstalling) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *AgentStartInstalling) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *AgentStartInstalling) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
 // AgentStartFailed confirms cleanup of a start that never succeeded.
 // Before launch, durably refuse later use of the start and exclude concurrent spawn before
 // reporting. During startup failure, also cancel or join the spawn and verify that the guard
@@ -3608,7 +3713,7 @@ type AgentStartFailed struct {
 
 func (x *AgentStartFailed) Reset() {
 	*x = AgentStartFailed{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3620,7 +3725,7 @@ func (x *AgentStartFailed) String() string {
 func (*AgentStartFailed) ProtoMessage() {}
 
 func (x *AgentStartFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[22]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3633,7 +3738,7 @@ func (x *AgentStartFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStartFailed.ProtoReflect.Descriptor instead.
 func (*AgentStartFailed) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AgentStartFailed) GetAgentId() string {
@@ -3767,7 +3872,7 @@ type ThreadOutput struct {
 
 func (x *ThreadOutput) Reset() {
 	*x = ThreadOutput{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3779,7 +3884,7 @@ func (x *ThreadOutput) String() string {
 func (*ThreadOutput) ProtoMessage() {}
 
 func (x *ThreadOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[23]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3792,7 +3897,7 @@ func (x *ThreadOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadOutput.ProtoReflect.Descriptor instead.
 func (*ThreadOutput) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ThreadOutput) GetAgentId() string {
@@ -3992,7 +4097,7 @@ type OutputText struct {
 
 func (x *OutputText) Reset() {
 	*x = OutputText{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4004,7 +4109,7 @@ func (x *OutputText) String() string {
 func (*OutputText) ProtoMessage() {}
 
 func (x *OutputText) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[24]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4017,7 +4122,7 @@ func (x *OutputText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputText.ProtoReflect.Descriptor instead.
 func (*OutputText) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OutputText) GetPosition() uint32 {
@@ -4061,7 +4166,7 @@ type OutputTool struct {
 
 func (x *OutputTool) Reset() {
 	*x = OutputTool{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4073,7 +4178,7 @@ func (x *OutputTool) String() string {
 func (*OutputTool) ProtoMessage() {}
 
 func (x *OutputTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[25]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4086,7 +4191,7 @@ func (x *OutputTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputTool.ProtoReflect.Descriptor instead.
 func (*OutputTool) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OutputTool) GetTitle() string {
@@ -4151,7 +4256,7 @@ type OutputToolOutput struct {
 
 func (x *OutputToolOutput) Reset() {
 	*x = OutputToolOutput{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4163,7 +4268,7 @@ func (x *OutputToolOutput) String() string {
 func (*OutputToolOutput) ProtoMessage() {}
 
 func (x *OutputToolOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[26]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4176,7 +4281,7 @@ func (x *OutputToolOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputToolOutput.ProtoReflect.Descriptor instead.
 func (*OutputToolOutput) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *OutputToolOutput) GetPosition() uint32 {
@@ -4206,7 +4311,7 @@ type OutputNote struct {
 
 func (x *OutputNote) Reset() {
 	*x = OutputNote{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4218,7 +4323,7 @@ func (x *OutputNote) String() string {
 func (*OutputNote) ProtoMessage() {}
 
 func (x *OutputNote) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[27]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4231,7 +4336,7 @@ func (x *OutputNote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputNote.ProtoReflect.Descriptor instead.
 func (*OutputNote) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *OutputNote) GetKind() OutputNoteKind {
@@ -4284,7 +4389,7 @@ type TurnEnded struct {
 
 func (x *TurnEnded) Reset() {
 	*x = TurnEnded{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4296,7 +4401,7 @@ func (x *TurnEnded) String() string {
 func (*TurnEnded) ProtoMessage() {}
 
 func (x *TurnEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[28]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4309,7 +4414,7 @@ func (x *TurnEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnded.ProtoReflect.Descriptor instead.
 func (*TurnEnded) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *TurnEnded) GetAgentId() string {
@@ -4422,7 +4527,7 @@ type AgentEnded struct {
 
 func (x *AgentEnded) Reset() {
 	*x = AgentEnded{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4434,7 +4539,7 @@ func (x *AgentEnded) String() string {
 func (*AgentEnded) ProtoMessage() {}
 
 func (x *AgentEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[29]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4447,7 +4552,7 @@ func (x *AgentEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentEnded.ProtoReflect.Descriptor instead.
 func (*AgentEnded) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AgentEnded) GetAgentId() string {
@@ -4514,7 +4619,7 @@ type RegistryAccountCheck struct {
 
 func (x *RegistryAccountCheck) Reset() {
 	*x = RegistryAccountCheck{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[30]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4526,7 +4631,7 @@ func (x *RegistryAccountCheck) String() string {
 func (*RegistryAccountCheck) ProtoMessage() {}
 
 func (x *RegistryAccountCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[30]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4539,7 +4644,7 @@ func (x *RegistryAccountCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistryAccountCheck.ProtoReflect.Descriptor instead.
 func (*RegistryAccountCheck) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RegistryAccountCheck) GetRevision() uint64 {
@@ -4582,7 +4687,7 @@ type CheckoutRecovery struct {
 
 func (x *CheckoutRecovery) Reset() {
 	*x = CheckoutRecovery{}
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4594,7 +4699,7 @@ func (x *CheckoutRecovery) String() string {
 func (*CheckoutRecovery) ProtoMessage() {}
 
 func (x *CheckoutRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4607,7 +4712,7 @@ func (x *CheckoutRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutRecovery.ProtoReflect.Descriptor instead.
 func (*CheckoutRecovery) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CheckoutRecovery) GetAgentId() string {
@@ -4658,7 +4763,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xf2\x0f\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\x9c\x10\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4707,7 +4812,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecovery\x122\n" +
 	"\x15recover_import_branch\x18a \x01(\bR\x13recoverImportBranch\x122\n" +
 	"\x15import_refresh_commit\x18b \x01(\tR\x13importRefreshCommit\x12\x14\n" +
-	"\x05tools\x18d \x03(\tR\x05toolsB\x0f\n" +
+	"\x05tools\x18d \x03(\tR\x05tools\x12(\n" +
+	"\x10test_base_branch\x18e \x01(\tR\x0etestBaseBranchB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4786,11 +4892,13 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"CancelTurn\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\x04R\x04turn\"f\n" +
+	"\x04turn\x18\x03 \x01(\x04R\x04turn\"\x86\x01\n" +
 	"\tStopAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12#\n" +
-	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\"E\n" +
+	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\x12\x1e\n" +
+	"\n" +
+	"may_refuse\x18\xc8\x01 \x01(\bR\tmayRefuse\"E\n" +
 	"\rCloseWhenIdle\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xd0\x01\n" +
@@ -4884,7 +4992,12 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x14\n" +
 	"\x05given\x18\x04 \x01(\bR\x05given\x12\x17\n" +
 	"\x04text\x18\x05 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text\"\x9a\x03\n" +
+	"\x05_text\"w\n" +
+	"\x14AgentStartInstalling\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x12\n" +
+	"\x04tool\x18\x04 \x01(\tR\x04tool\"\x9a\x03\n" +
 	"\x10AgentStartFailed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -5045,7 +5158,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x14TURN_OUTCOME_REFUSED\x10\x03\x12\x1e\n" +
 	"\x1aTURN_OUTCOME_NO_USAGE_LEFT\x10\x04\x12\x1b\n" +
 	"\x17TURN_OUTCOME_SIGNED_OUT\x10\x05\x12\x17\n" +
-	"\x13TURN_OUTCOME_FAILED\x10\x06*\xb1\a\n" +
+	"\x13TURN_OUTCOME_FAILED\x10\x06*\xdd\a\n" +
 	"\x11AgentReportReason\x12#\n" +
 	"\x1fAGENT_REPORT_REASON_UNSPECIFIED\x10\x00\x12'\n" +
 	"#AGENT_REPORT_REASON_ADAPTER_MISSING\x10\x01\x12\"\n" +
@@ -5070,7 +5183,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	" AGENT_REPORT_REASON_MEMORY_LIMIT\x10\x13\x12,\n" +
 	"(AGENT_REPORT_REASON_START_REPORT_REFUSED\x10\x14\x12'\n" +
 	"#AGENT_REPORT_REASON_QUOTA_EXHAUSTED\x10\x15\x12'\n" +
-	"#AGENT_REPORT_REASON_ACCOUNT_BLOCKED\x10\x16*\xf4\x01\n" +
+	"#AGENT_REPORT_REASON_ACCOUNT_BLOCKED\x10\x16\x12*\n" +
+	"&AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED\x10\x17*\xf4\x01\n" +
 	"\x0fPermissionLevel\x12 \n" +
 	"\x1cPERMISSION_LEVEL_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aPERMISSION_LEVEL_READ_ONLY\x10\x01\x12,\n" +
@@ -5099,7 +5213,7 @@ func file_lgtm_link_v1_agents_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(AgentRunMode)(0),                 // 0: lgtm.link.v1.AgentRunMode
 	(AgentTerminalState)(0),           // 1: lgtm.link.v1.AgentTerminalState
@@ -5137,38 +5251,39 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(*HarnessModel)(nil),              // 33: lgtm.link.v1.HarnessModel
 	(*AgentStarted)(nil),              // 34: lgtm.link.v1.AgentStarted
 	(*RepositoryFile)(nil),            // 35: lgtm.link.v1.RepositoryFile
-	(*AgentStartFailed)(nil),          // 36: lgtm.link.v1.AgentStartFailed
-	(*ThreadOutput)(nil),              // 37: lgtm.link.v1.ThreadOutput
-	(*OutputText)(nil),                // 38: lgtm.link.v1.OutputText
-	(*OutputTool)(nil),                // 39: lgtm.link.v1.OutputTool
-	(*OutputToolOutput)(nil),          // 40: lgtm.link.v1.OutputToolOutput
-	(*OutputNote)(nil),                // 41: lgtm.link.v1.OutputNote
-	(*TurnEnded)(nil),                 // 42: lgtm.link.v1.TurnEnded
-	(*AgentEnded)(nil),                // 43: lgtm.link.v1.AgentEnded
-	(*RegistryAccountCheck)(nil),      // 44: lgtm.link.v1.RegistryAccountCheck
-	(*CheckoutRecovery)(nil),          // 45: lgtm.link.v1.CheckoutRecovery
-	(*GitIdentity)(nil),               // 46: lgtm.link.v1.GitIdentity
-	(*FolderTarget)(nil),              // 47: lgtm.link.v1.FolderTarget
-	(*v1.ModelLaunchPolicy)(nil),      // 48: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil), // 49: lgtm.v1.ModelObservedSelection
-	(v1.LocalModelFailure)(0),         // 50: lgtm.v1.LocalModelFailure
-	(*AccountUsageObserved)(nil),      // 51: lgtm.link.v1.AccountUsageObserved
-	(v1.ModelEffort)(0),               // 52: lgtm.v1.ModelEffort
-	(v1.ModelLaunchTier)(0),           // 53: lgtm.v1.ModelLaunchTier
-	(*TurnModelUsage)(nil),            // 54: lgtm.link.v1.TurnModelUsage
-	(v1.RegistryCheckFailure)(0),      // 55: lgtm.v1.RegistryCheckFailure
+	(*AgentStartInstalling)(nil),      // 36: lgtm.link.v1.AgentStartInstalling
+	(*AgentStartFailed)(nil),          // 37: lgtm.link.v1.AgentStartFailed
+	(*ThreadOutput)(nil),              // 38: lgtm.link.v1.ThreadOutput
+	(*OutputText)(nil),                // 39: lgtm.link.v1.OutputText
+	(*OutputTool)(nil),                // 40: lgtm.link.v1.OutputTool
+	(*OutputToolOutput)(nil),          // 41: lgtm.link.v1.OutputToolOutput
+	(*OutputNote)(nil),                // 42: lgtm.link.v1.OutputNote
+	(*TurnEnded)(nil),                 // 43: lgtm.link.v1.TurnEnded
+	(*AgentEnded)(nil),                // 44: lgtm.link.v1.AgentEnded
+	(*RegistryAccountCheck)(nil),      // 45: lgtm.link.v1.RegistryAccountCheck
+	(*CheckoutRecovery)(nil),          // 46: lgtm.link.v1.CheckoutRecovery
+	(*GitIdentity)(nil),               // 47: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),              // 48: lgtm.link.v1.FolderTarget
+	(*v1.ModelLaunchPolicy)(nil),      // 49: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil), // 50: lgtm.v1.ModelObservedSelection
+	(v1.LocalModelFailure)(0),         // 51: lgtm.v1.LocalModelFailure
+	(*AccountUsageObserved)(nil),      // 52: lgtm.link.v1.AccountUsageObserved
+	(v1.ModelEffort)(0),               // 53: lgtm.v1.ModelEffort
+	(v1.ModelLaunchTier)(0),           // 54: lgtm.v1.ModelLaunchTier
+	(*TurnModelUsage)(nil),            // 55: lgtm.link.v1.TurnModelUsage
+	(v1.RegistryCheckFailure)(0),      // 56: lgtm.v1.RegistryCheckFailure
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
 	12, // 1: lgtm.link.v1.StartAgent.permission_level:type_name -> lgtm.link.v1.PermissionLevel
 	2,  // 2: lgtm.link.v1.StartAgent.tool_set:type_name -> lgtm.link.v1.AgentToolSet
-	46, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
+	47, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 4: lgtm.link.v1.StartAgent.run_mode:type_name -> lgtm.link.v1.AgentRunMode
-	47, // 5: lgtm.link.v1.StartAgent.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	48, // 6: lgtm.link.v1.StartAgent.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	45, // 7: lgtm.link.v1.StartAgent.checkout_recovery:type_name -> lgtm.link.v1.CheckoutRecovery
+	48, // 5: lgtm.link.v1.StartAgent.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	49, // 6: lgtm.link.v1.StartAgent.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	46, // 7: lgtm.link.v1.StartAgent.checkout_recovery:type_name -> lgtm.link.v1.CheckoutRecovery
 	1,  // 8: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
-	49, // 9: lgtm.link.v1.AgentTerminalReport.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	50, // 9: lgtm.link.v1.AgentTerminalReport.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	19, // 10: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
 	3,  // 11: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
 	19, // 12: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
@@ -5176,37 +5291,37 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	5,  // 14: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
 	31, // 15: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
 	6,  // 16: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
-	44, // 17: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
-	50, // 18: lgtm.link.v1.HarnessDescription.local_model_failure:type_name -> lgtm.v1.LocalModelFailure
+	45, // 17: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
+	51, // 18: lgtm.link.v1.HarnessDescription.local_model_failure:type_name -> lgtm.v1.LocalModelFailure
 	32, // 19: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
 	32, // 20: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
 	33, // 21: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	51, // 22: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	52, // 22: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
 	12, // 23: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
 	32, // 24: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	52, // 25: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	53, // 26: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
-	52, // 27: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
+	53, // 25: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	54, // 26: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
+	53, // 27: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
 	35, // 28: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	49, // 29: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	50, // 29: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	11, // 30: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 31: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	50, // 31: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	8,  // 32: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 33: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 34: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 35: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 36: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	49, // 37: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	39, // 33: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	40, // 34: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	42, // 35: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	41, // 36: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	50, // 37: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	13, // 38: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
 	7,  // 39: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
 	9,  // 40: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
 	10, // 41: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	54, // 42: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	49, // 43: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	55, // 42: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	50, // 43: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	11, // 44: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 45: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	55, // 46: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
-	47, // 47: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
+	50, // 45: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	56, // 46: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
+	48, // 47: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
 	48, // [48:48] is the sub-list for method output_type
 	48, // [48:48] is the sub-list for method input_type
 	48, // [48:48] is the sub-list for extension type_name
@@ -5233,8 +5348,8 @@ func file_lgtm_link_v1_agents_proto_init() {
 	file_lgtm_link_v1_agents_proto_msgTypes[19].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[20].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[21].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[22].OneofWrappers = []any{}
-	file_lgtm_link_v1_agents_proto_msgTypes[23].OneofWrappers = []any{
+	file_lgtm_link_v1_agents_proto_msgTypes[23].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[24].OneofWrappers = []any{
 		(*ThreadOutput_Text)(nil),
 		(*ThreadOutput_Tool)(nil),
 		(*ThreadOutput_Note)(nil),
@@ -5242,16 +5357,16 @@ func file_lgtm_link_v1_agents_proto_init() {
 		(*ThreadOutput_OwnerPrompt)(nil),
 		(*ThreadOutput_InteractiveProgress)(nil),
 	}
-	file_lgtm_link_v1_agents_proto_msgTypes[27].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[28].OneofWrappers = []any{}
 	file_lgtm_link_v1_agents_proto_msgTypes[29].OneofWrappers = []any{}
+	file_lgtm_link_v1_agents_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_agents_proto_rawDesc), len(file_lgtm_link_v1_agents_proto_rawDesc)),
 			NumEnums:      14,
-			NumMessages:   32,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

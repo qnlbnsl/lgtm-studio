@@ -399,6 +399,9 @@ func (f *workersFixture) record(t *testing.T, agentID string) *webv1.Agent {
 	if err != nil {
 		t.Fatalf("The agents watch could not read agent %s: %v", agentID, err)
 	}
+	if err := f.service.loadCanResume(t.Context(), f.observer, record); err != nil {
+		t.Fatal(err)
+	}
 	return record
 }
 
@@ -554,4 +557,37 @@ func TestLastPlaceGoesToOneStart(t *testing.T) {
 	if workers := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agents WHERE started_by_agent_id = $1", f.leadReport.agent); refused != 1 || workers != 1 {
 		t.Fatalf("Two starts for one place gave %d workers and %d refusals.", workers, refused)
 	}
+}
+
+func TestImportReviewerNamesSurviveStops(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 6)
+	lead := f.leadReport
+	r := WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true, AssignmentSprintID: "s", AssignmentLabel: "1. Capture pages"}
+	one, err := f.start(t, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.observer, "UPDATE projects SET import_request_id='import' WHERE id=$1", lead.project)
+	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", one.ID)
+	if a := f.record(t, one.ID); a.ReviewTeamId == "" || a.GetAssignmentSprintId() != "s" || a.GetStartedByAgentId() != lead.agent {
+		t.Fatal(a)
+	}
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		for _, parent := range []string{lead.agent, "another-team"} {
+			next, err := workerLabel(ctx, tx, lead.project, parent, "reviewer", "Reviewer", "")
+			if err != nil || next == one.Name {
+				t.Fatal(next, err)
+			}
+		}
+		reopened, err := workerLabel(ctx, tx, lead.project, lead.agent, "reviewer", "Reviewer", one.Name)
+		if err != nil || reopened != one.Name {
+			t.Fatal(reopened, err)
+		}
+		// Discovery must be able to lock the project while a start holds settings.
+		if _, err := f.observer.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR UPDATE NOWAIT", lead.project); err != nil {
+			t.Fatal("allocating a reviewer name locked the project", err)
+		}
+		return nil
+	})
 }

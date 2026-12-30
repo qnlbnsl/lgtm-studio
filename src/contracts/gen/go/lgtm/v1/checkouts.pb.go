@@ -5074,15 +5074,21 @@ type ArchitectureComponent struct {
 	Tests uint32 `protobuf:"varint,6,opt,name=tests,proto3" json:"tests,omitempty"`
 	// Files that look like screens, such as a page or a view of a user interface framework.
 	Screens uint32 `protobuf:"varint,7,opt,name=screens,proto3" json:"screens,omitempty"`
-	// True when the scan could not read every test file or screen candidate of the component. Its counts are then
-	// a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
-	CountsPartial bool `protobuf:"varint,8,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
+	// True when the scan could not read every file of the component that can hold a test. The count of tests is then
+	// a lower bound without an estimate, which differs from a measured zero.
+	TestsPartial bool `protobuf:"varint,8,opt,name=tests_partial,json=testsPartial,proto3" json:"tests_partial,omitempty"`
 	// At least one tracked, non-test view file supplies interface components, even without routes.
 	HasInterfaceComponents bool `protobuf:"varint,9,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
 	// Tracked folders inside this group. Their counts are already included above.
-	Subpaths      []*ImportSubpath `protobuf:"bytes,10,rep,name=subpaths,proto3" json:"subpaths,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Subpaths []*ImportSubpath `protobuf:"bytes,10,rep,name=subpaths,proto3" json:"subpaths,omitempty"`
+	// Shared workspace lockfiles for this folder in the starting scan.
+	WorkspaceLockfiles []string `protobuf:"bytes,11,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
+	// Repository-relative manifests of the packages that own this cell's interface files.
+	PackageManifests []string `protobuf:"bytes,12,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	// The same as tests_partial, for the files that can hold a screen.
+	ScreensPartial bool `protobuf:"varint,13,opt,name=screens_partial,json=screensPartial,proto3" json:"screens_partial,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ArchitectureComponent) Reset() {
@@ -5164,9 +5170,9 @@ func (x *ArchitectureComponent) GetScreens() uint32 {
 	return 0
 }
 
-func (x *ArchitectureComponent) GetCountsPartial() bool {
+func (x *ArchitectureComponent) GetTestsPartial() bool {
 	if x != nil {
-		return x.CountsPartial
+		return x.TestsPartial
 	}
 	return false
 }
@@ -5183,6 +5189,27 @@ func (x *ArchitectureComponent) GetSubpaths() []*ImportSubpath {
 		return x.Subpaths
 	}
 	return nil
+}
+
+func (x *ArchitectureComponent) GetWorkspaceLockfiles() []string {
+	if x != nil {
+		return x.WorkspaceLockfiles
+	}
+	return nil
+}
+
+func (x *ArchitectureComponent) GetPackageManifests() []string {
+	if x != nil {
+		return x.PackageManifests
+	}
+	return nil
+}
+
+func (x *ArchitectureComponent) GetScreensPartial() bool {
+	if x != nil {
+		return x.ScreensPartial
+	}
+	return false
 }
 
 // The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
@@ -5440,25 +5467,27 @@ func (x *StudioWorkflow) GetWorkflowSha256() string {
 }
 
 type RepositoryInventory struct {
-	state           protoimpl.MessageState   `protogen:"open.v1"`
-	ActionTriggers  []*StudioActionTrigger   `protobuf:"bytes,130,rep,name=action_triggers,json=actionTriggers,proto3" json:"action_triggers,omitempty"`
-	StudioWorkflows []*StudioWorkflow        `protobuf:"bytes,131,rep,name=studio_workflows,json=studioWorkflows,proto3" json:"studio_workflows,omitempty"`
-	SetupObject     string                   `protobuf:"bytes,132,opt,name=setup_object,json=setupObject,proto3" json:"setup_object,omitempty"`
-	Head            string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
-	Branch          string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	Upstream        *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
-	Settings        []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
-	Designs         []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
-	Mockups         []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
-	Components      []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
-	Partial         bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
-	Files           uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
-	Summary         string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
-	Invalid         bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
-	Source          string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
-	Changed         bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
-	Design          string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
-	Screens         []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ActionTriggers  []*StudioActionTrigger `protobuf:"bytes,130,rep,name=action_triggers,json=actionTriggers,proto3" json:"action_triggers,omitempty"`
+	StudioWorkflows []*StudioWorkflow      `protobuf:"bytes,131,rep,name=studio_workflows,json=studioWorkflows,proto3" json:"studio_workflows,omitempty"`
+	SetupObject     string                 `protobuf:"bytes,132,opt,name=setup_object,json=setupObject,proto3" json:"setup_object,omitempty"`
+	// Digest of stale asset paths, empty when all recorded assets match.
+	StaleAssets string                   `protobuf:"bytes,133,opt,name=stale_assets,json=staleAssets,proto3" json:"stale_assets,omitempty"`
+	Head        string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Branch      string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	Upstream    *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Settings    []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
+	Designs     []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
+	Mockups     []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
+	Components  []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
+	Partial     bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
+	Files       uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
+	Summary     string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
+	Invalid     bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	Source      string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
+	Changed     bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
+	Design      string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
+	Screens     []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Only sent from the checkout to the server during test discovery.
 	TestDefinition *string             `protobuf:"bytes,16,opt,name=test_definition,json=testDefinition,proto3,oneof" json:"test_definition,omitempty"`
 	SetupRead      RepositorySetupRead `protobuf:"varint,17,opt,name=setup_read,json=setupRead,proto3,enum=lgtm.v1.RepositorySetupRead" json:"setup_read,omitempty"`
@@ -5480,6 +5509,9 @@ type RepositoryInventory struct {
 	TargetedImport bool `protobuf:"varint,26,opt,name=targeted_import,json=targetedImport,proto3" json:"targeted_import,omitempty"`
 	// Sent to the server for a full restore, never sent on a chat check.
 	AssetIndex []byte `protobuf:"bytes,27,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	// The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+	// then empty. Zero when the reply alone carries it.
+	AssetIndexSize uint64 `protobuf:"varint,280,opt,name=asset_index_size,json=assetIndexSize,proto3" json:"asset_index_size,omitempty"`
 	// Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
@@ -5536,6 +5568,13 @@ func (x *RepositoryInventory) GetStudioWorkflows() []*StudioWorkflow {
 func (x *RepositoryInventory) GetSetupObject() string {
 	if x != nil {
 		return x.SetupObject
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetStaleAssets() string {
+	if x != nil {
+		return x.StaleAssets
 	}
 	return ""
 }
@@ -5722,6 +5761,13 @@ func (x *RepositoryInventory) GetAssetIndex() []byte {
 	return nil
 }
 
+func (x *RepositoryInventory) GetAssetIndexSize() uint64 {
+	if x != nil {
+		return x.AssetIndexSize
+	}
+	return 0
+}
+
 func (x *RepositoryInventory) GetTests() uint32 {
 	if x != nil {
 		return x.Tests
@@ -5811,7 +5857,8 @@ func (x *ImportLeadChoice) GetSignInId() string {
 	return ""
 }
 
-// Empty action scans. All changes including start_import require an owner request key.
+// Empty action scans, and applies a committed setup that Studio did not apply yet. All other changes
+// including start_import require an owner request key.
 type RepositorySetupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The reviewed list for import or save_triggers, or one pair to approve or withdraw.
@@ -5825,7 +5872,8 @@ type RepositorySetupRequest struct {
 	ExpectedBranch *string                `protobuf:"bytes,7,opt,name=expected_branch,json=expectedBranch,proto3,oneof" json:"expected_branch,omitempty"`
 	// For the initial read in repository chat. Actions always rescan in full.
 	SetupOnly bool `protobuf:"varint,8,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
-	// Omit for the configured high-complexity planning order.
+	// Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+	// harness and its sign-in, takes the best model of that order for it.
 	ImportLead *ImportLeadChoice `protobuf:"bytes,9,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
 	// The invitation showed the local base and explained delivery after review.
 	MergeLocalImport bool `protobuf:"varint,11,opt,name=merge_local_import,json=mergeLocalImport,proto3" json:"merge_local_import,omitempty"`
@@ -5990,8 +6038,17 @@ type RepositorySetupResponse struct {
 	ProposedDefinitions uint32 `protobuf:"varint,100,opt,name=proposed_definitions,json=proposedDefinitions,proto3" json:"proposed_definitions,omitempty"`
 	// The files of the .lgtm folder that are not valid at that commit, each with its reason.
 	DefinitionProblems []string `protobuf:"bytes,101,rep,name=definition_problems,json=definitionProblems,proto3" json:"definition_problems,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The harnesses that can lead the import on this machine, best first by the planning order. One
+	// whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+	ImportLeadHarnesses []string `protobuf:"bytes,132,rep,name=import_lead_harnesses,json=importLeadHarnesses,proto3" json:"import_lead_harnesses,omitempty"`
+	// Why Studio could not apply the committed setup of this checkout by itself. The next read tries
+	// again. Empty when nothing failed.
+	SetupProblem string `protobuf:"bytes,133,opt,name=setup_problem,json=setupProblem,proto3" json:"setup_problem,omitempty"`
+	// The committed setup is not the applied one, and Studio left it to the owner, because the repository
+	// has newer records or because the checkout is not newer than the applied setup.
+	SavedSetupDiffers bool `protobuf:"varint,134,opt,name=saved_setup_differs,json=savedSetupDiffers,proto3" json:"saved_setup_differs,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -6129,6 +6186,27 @@ func (x *RepositorySetupResponse) GetDefinitionProblems() []string {
 	return nil
 }
 
+func (x *RepositorySetupResponse) GetImportLeadHarnesses() []string {
+	if x != nil {
+		return x.ImportLeadHarnesses
+	}
+	return nil
+}
+
+func (x *RepositorySetupResponse) GetSetupProblem() string {
+	if x != nil {
+		return x.SetupProblem
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetSavedSetupDiffers() bool {
+	if x != nil {
+		return x.SavedSetupDiffers
+	}
+	return false
+}
+
 // A product may occupy only one folder inside a scanner group.
 // Each name is repository-relative. Its counts include its descendants.
 type ImportSubpath struct {
@@ -6136,10 +6214,15 @@ type ImportSubpath struct {
 	Name                   string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Tests                  uint32                 `protobuf:"varint,2,opt,name=tests,proto3" json:"tests,omitempty"`
 	Screens                uint32                 `protobuf:"varint,3,opt,name=screens,proto3" json:"screens,omitempty"`
-	CountsPartial          bool                   `protobuf:"varint,4,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
+	TestsPartial           bool                   `protobuf:"varint,4,opt,name=tests_partial,json=testsPartial,proto3" json:"tests_partial,omitempty"`
 	HasInterfaceComponents bool                   `protobuf:"varint,5,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Shared workspace lockfiles for this folder in the starting scan.
+	WorkspaceLockfiles []string `protobuf:"bytes,6,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
+	// Repository-relative manifests of the packages that own this cell's interface files.
+	PackageManifests []string `protobuf:"bytes,7,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	ScreensPartial   bool     `protobuf:"varint,8,opt,name=screens_partial,json=screensPartial,proto3" json:"screens_partial,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportSubpath) Reset() {
@@ -6193,9 +6276,9 @@ func (x *ImportSubpath) GetScreens() uint32 {
 	return 0
 }
 
-func (x *ImportSubpath) GetCountsPartial() bool {
+func (x *ImportSubpath) GetTestsPartial() bool {
 	if x != nil {
-		return x.CountsPartial
+		return x.TestsPartial
 	}
 	return false
 }
@@ -6203,6 +6286,27 @@ func (x *ImportSubpath) GetCountsPartial() bool {
 func (x *ImportSubpath) GetHasInterfaceComponents() bool {
 	if x != nil {
 		return x.HasInterfaceComponents
+	}
+	return false
+}
+
+func (x *ImportSubpath) GetWorkspaceLockfiles() []string {
+	if x != nil {
+		return x.WorkspaceLockfiles
+	}
+	return nil
+}
+
+func (x *ImportSubpath) GetPackageManifests() []string {
+	if x != nil {
+		return x.PackageManifests
+	}
+	return nil
+}
+
+func (x *ImportSubpath) GetScreensPartial() bool {
+	if x != nil {
+		return x.ScreensPartial
 	}
 	return false
 }
@@ -6490,7 +6594,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xdc\x02\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xe1\x03\n" +
 	"\x15ArchitectureComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6498,11 +6602,14 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
 	"\fdependencies\x18\x05 \x03(\tR\fdependencies\x12\x14\n" +
 	"\x05tests\x18\x06 \x01(\rR\x05tests\x12\x18\n" +
-	"\ascreens\x18\a \x01(\rR\ascreens\x12%\n" +
-	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\x128\n" +
+	"\ascreens\x18\a \x01(\rR\ascreens\x12#\n" +
+	"\rtests_partial\x18\b \x01(\bR\ftestsPartial\x128\n" +
 	"\x18has_interface_components\x18\t \x01(\bR\x16hasInterfaceComponents\x122\n" +
 	"\bsubpaths\x18\n" +
-	" \x03(\v2\x16.lgtm.v1.ImportSubpathR\bsubpaths\"\xf0\x01\n" +
+	" \x03(\v2\x16.lgtm.v1.ImportSubpathR\bsubpaths\x12/\n" +
+	"\x13workspace_lockfiles\x18\v \x03(\tR\x12workspaceLockfiles\x12+\n" +
+	"\x11package_manifests\x18\f \x03(\tR\x10packageManifests\x12'\n" +
+	"\x0fscreens_partial\x18\r \x01(\bR\x0escreensPartial\"\xf0\x01\n" +
 	"\x12ImportPartEstimate\x12'\n" +
 	"\x04part\x18\x01 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +
@@ -6522,11 +6629,13 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xfb\t\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xca\n" +
+	"\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
-	"\fsetup_object\x18\x84\x01 \x01(\tR\vsetupObject\x12\x12\n" +
+	"\fsetup_object\x18\x84\x01 \x01(\tR\vsetupObject\x12\"\n" +
+	"\fstale_assets\x18\x85\x01 \x01(\tR\vstaleAssets\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
 	"\bupstream\x18\x03 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\x12\x1a\n" +
@@ -6558,7 +6667,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x11outstanding_parts\x18\x19 \x03(\tR\x10outstandingParts\x12'\n" +
 	"\x0ftargeted_import\x18\x1a \x01(\bR\x0etargetedImport\x12\x1f\n" +
 	"\vasset_index\x18\x1b \x01(\fR\n" +
-	"assetIndex\x12\x14\n" +
+	"assetIndex\x12)\n" +
+	"\x10asset_index_size\x18\x98\x02 \x01(\x04R\x0eassetIndexSize\x12\x14\n" +
 	"\x05tests\x18\x1c \x01(\rR\x05tests\x12!\n" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
 	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimatesB\x12\n" +
@@ -6591,7 +6701,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
 	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xed\x05\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xf9\x06\n" +
 	"\x17RepositorySetupResponse\x12L\n" +
 	"\x11approved_triggers\x18\x82\x01 \x03(\v2\x1e.lgtm.v1.StudioTriggerApprovalR\x10approvedTriggers\x12$\n" +
 	"\rmain_checkout\x18\x83\x01 \x01(\bR\fmainCheckout\x12:\n" +
@@ -6609,15 +6719,21 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12=\n" +
 	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectId\x121\n" +
 	"\x14proposed_definitions\x18d \x01(\rR\x13proposedDefinitions\x12/\n" +
-	"\x13definition_problems\x18e \x03(\tR\x12definitionProblemsJ\x04\b\n" +
+	"\x13definition_problems\x18e \x03(\tR\x12definitionProblems\x123\n" +
+	"\x15import_lead_harnesses\x18\x84\x01 \x03(\tR\x13importLeadHarnesses\x12$\n" +
+	"\rsetup_problem\x18\x85\x01 \x01(\tR\fsetupProblem\x12/\n" +
+	"\x13saved_setup_differs\x18\x86\x01 \x01(\bR\x11savedSetupDiffersJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
-	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb4\x01\n" +
+	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb9\x02\n" +
 	"\rImportSubpath\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05tests\x18\x02 \x01(\rR\x05tests\x12\x18\n" +
-	"\ascreens\x18\x03 \x01(\rR\ascreens\x12%\n" +
-	"\x0ecounts_partial\x18\x04 \x01(\bR\rcountsPartial\x128\n" +
-	"\x18has_interface_components\x18\x05 \x01(\bR\x16hasInterfaceComponents*\x92\x01\n" +
+	"\ascreens\x18\x03 \x01(\rR\ascreens\x12#\n" +
+	"\rtests_partial\x18\x04 \x01(\bR\ftestsPartial\x128\n" +
+	"\x18has_interface_components\x18\x05 \x01(\bR\x16hasInterfaceComponents\x12/\n" +
+	"\x13workspace_lockfiles\x18\x06 \x03(\tR\x12workspaceLockfiles\x12+\n" +
+	"\x11package_manifests\x18\a \x03(\tR\x10packageManifests\x12'\n" +
+	"\x0fscreens_partial\x18\b \x01(\bR\x0escreensPartial*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +

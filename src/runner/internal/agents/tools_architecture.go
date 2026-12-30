@@ -323,9 +323,11 @@ func architectureToolDefinitions(str func(string) map[string]any,
 				"descriptions": list(400, description, "Plain names for single files, endpoints, stores and outside services, at most 400."),
 			}, "name", "summary", "areas")},
 		{architectureDescribeTool, object("Name and describe files and routes in batches, after LGTM Studio accepted "+
-			"your boundaries. Every mapped source file and every route needs a plain name of two to six words and one "+
-			"sentence that says what it does for the product today. A name that repeats the file name, a sentence that "+
-			"only restates the path or the defined names, and one sentence used for many items are refused. Send at most "+
+			"your boundaries. The important files and routes, which the answer lists, need a plain name of two to six words "+
+			"and one sentence that says what only that item does for the product today. Read its source when the facts do "+
+			"not say it. A name that repeats the file name, a sentence that only restates the path or the defined names, "+
+			"one sentence used for many items, and a pattern in which only the names differ are refused. Send an item that "+
+			"you cannot describe without label and summary, and the map shows the comment of its code. Send at most "+
 			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
 			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
 			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
@@ -339,10 +341,11 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"when the code calls a service of another company or system through it, never for its name alone.",
 			map[string]any{
 				"descriptions": list(architectureDescribeBatch, record(map[string]any{
-					"item":    item,
-					"label":   text(120, "A plain name of two to six words, such as Order store."),
-					"summary": text(400, "One sentence on what the item does for the product today."),
-				}, "item", "label", "summary"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
+					"item":      item,
+					"label":     text(120, "A plain name of two to six words, such as Order store."),
+					"summary":   text(400, "One sentence on what only this item does for the product today."),
+					"technical": text(400, "One sentence in developer terms on how it works. It may name identifiers, and it may not repeat the summary."),
+				}, "item"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
 				"notes": list(architectureNotes, record(map[string]any{
 					"item": item,
 					"note": text(architectureNoteBytes, "One or two plain sentences: what changed on this card and why the task needed it."),

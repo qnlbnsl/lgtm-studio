@@ -38,6 +38,7 @@ message lgtm.link.v1.Event
   62 folder_scanned lgtm.link.v1.FolderScanned oneof=report
   63 children_listed lgtm.link.v1.ChildrenListed oneof=report
   64 signing_key_made lgtm.link.v1.SigningKeyMade oneof=report
+  65 agent_start_installing lgtm.link.v1.AgentStartInstalling oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts

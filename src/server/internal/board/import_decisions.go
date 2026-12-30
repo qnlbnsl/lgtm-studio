@@ -179,3 +179,26 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 	}
 	return rounds >= limit, nil
 }
+
+const resolveVerification = " Keep this submission. Resolve the verification issue before retrying."
+
+// StalledVerification tells the lead of a sprint which failure stopped its verification
+// and who resolves it. It is empty when the newest verification did not stall.
+func StalledVerification(ctx context.Context, q querier, sprint string) (string, error) {
+	var text string
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify' ORDER BY number DESC LIMIT 1),'')`, sprint).Scan(&text)
+	if err != nil || !strings.HasPrefix(text, verificationHold) {
+		return "", err
+	}
+	return " " + cut(text, 1024) + resolveVerification, nil
+}
+
+// ReviewOnHold reports a review that waits for a person. A sweep cannot override
+// that decision. A stalled verification is not one, because the lead resolves it.
+func ReviewOnHold(ctx context.Context, q querier, sprint string) (bool, error) {
+	var held bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprint_outputs o WHERE o.sprint_id=$1 AND o.phase_id='verify'
+ AND o.number=(SELECT max(x.number) FROM sprint_outputs x WHERE x.sprint_id=$1)
+ AND o.text LIKE $2)`, sprint, importPaused+"%").Scan(&held)
+	return held, err
+}

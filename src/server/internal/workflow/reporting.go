@@ -43,7 +43,7 @@ func DutyOf(ctx context.Context, q Querier, agentID string) (Duty, error) {
 	case a.StepID != "":
 		return Duty{Report: ReportAssignment, Step: a.RunID + "/" + a.StepID + "/" + strconv.Itoa(a.Attempt),
 			StepName: Step(a.run.workflow, a.StepID).GetName()}, nil
-	case KindOf(a.run.workflow, a.PlaceID) != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD:
+	case a.run.kindOf(a.PlaceID) != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD:
 		return Duty{Report: ReportAssignment}, nil
 	case a.run.workflow.GetId() == repositoryAgent:
 		return Duty{Report: ReportWork}, nil

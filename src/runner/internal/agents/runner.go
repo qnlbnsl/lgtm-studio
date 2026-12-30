@@ -45,6 +45,8 @@ type Runtime struct {
 	Tools ToolCaller
 	// KeeperTaken is the link's value for Options.KeeperTaken.
 	KeeperTaken KeeperTakenStore
+	// Previews is the link's value for Options.Previews.
+	Previews FolderPreviews
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -99,6 +101,10 @@ type Options struct {
 	// Workspace is the runner's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
+
+	// Previews holds the previews of the machine. The runner stops those in a worktree before it
+	// removes the worktree. Nil means that no preview runs.
+	Previews FolderPreviews
 
 	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
 	// the first report. Zero means the production value of 120 seconds.
@@ -227,7 +233,10 @@ type Runner struct {
 
 type lead struct {
 	agent, id, run string
-	promotion      *promotionLedger
+	// reportTurns holds the turn that made each call of submit_discovery_report, by the identifier of
+	// the call, because a later try can reach the runner in another turn. Runner.mu guards it.
+	reportTurns map[string]uint64
+	promotion   *promotionLedger
 	// A promotion waiting for this chat joins the release job even if a
 	// keeper handover replaces the connection before the job exists.
 	promotionRelease chan struct{}
@@ -243,10 +252,14 @@ type lead struct {
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
 
-	preparing      bool
-	startDone      chan struct{}
-	startNumber    chan struct{}
-	startAbort     chan struct{}
+	preparing   bool
+	startDone   chan struct{}
+	startNumber chan struct{}
+	startAbort  chan struct{}
+	// startLost says that the agent may have worked although its AgentStarted is never numbered: its
+	// keeper died without naming an end, the runner stopped first, or the report was refused.
+	// Runner.mu guards it.
+	startLost      bool
 	spawnAttempted bool
 	spawnCancel    context.CancelFunc
 	process        *guardProcess
@@ -1001,6 +1014,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	role, repositoryText := l.roleInstructions, l.repositoryText
 	setup.promotion = request.GetPromotionSourceAgentId() != ""
 	setup.globalChat = request.GetGlobalChat()
+	setup.readOnly = request.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
 	var revision uint64
@@ -1118,7 +1132,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		box.RunnerProgram = r.opts.HelperExecutable
 		launch.LocalModel = request.GetModelId()
 	}
-	setup.Instructions = withRepositoryFile(withToolGuide(role, request, setup.toolServer()), repositoryText)
+	setup.Instructions = withRepositoryFile(withHiddenCheckout(withToolGuide(role, request, setup.toolServer()), launch.Sandbox), repositoryText)
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
 		if runtime.GOOS == "darwin" && launch.Sandbox != nil && request.GetHarness() == codexHarness {
@@ -1248,8 +1262,27 @@ func (r *Runner) finishStartupReport(ctx context.Context, l *lead, reason linkv1
 	job := r.startReleaseLocked(l, releaseEvidence{
 		Reason: l.endReason, BeforeStart: beforeStart, ErrorMessage: message, AdapterRefusal: adapterRefusal,
 	})
+	outcome := l.unstartedOutcomeLocked()
 	r.mu.Unlock()
-	return actionFailed, waitRelease(ctx, job)
+	return outcome, waitRelease(ctx, job)
+}
+
+// loseStartLocked notes that no AgentStarted of the start is numbered any more. Runner.mu is held.
+func (l *lead) loseStartLocked() {
+	select {
+	case <-l.startNumber:
+	default:
+		l.startLost = true
+	}
+}
+
+// unstartedOutcomeLocked answers the command of a start that ended without a numbered AgentStarted.
+// Runner.mu is held.
+func (l *lead) unstartedOutcomeLocked() linkv1.CommandOutcome {
+	if l.startLost {
+		return actionInterrupted
+	}
+	return actionFailed
 }
 
 func (r *Runner) safeKey(value string, limit int) bool {
@@ -1428,6 +1461,10 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		evidence.BeforeStart = false
 	}
 	r.mu.Lock()
+	if l.startLost && evidence.Reason == reasonStopped {
+		// The server takes a stop without an AgentStarted as the proof that the agent did no work.
+		evidence.Reason = reasonExited
+	}
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
 	r.mu.Unlock()
@@ -1522,7 +1559,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 			keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 			r.mu.Unlock()
 			if !keepCheckout {
-				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Previews, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
 			}
 		}
 	}
@@ -1936,6 +1973,10 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 			if l.keeper != nil && l.keeper.keeps(l) && l.release == nil {
 				l.keeper.conn.close()
 				continue
+			}
+			if l.keeper != nil && l.release == nil {
+				// The keeper named no end, and it can hold the AgentStarted of the start.
+				l.loseStartLocked()
 			}
 			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED, true)
 			if !l.preparing && l.release == nil {

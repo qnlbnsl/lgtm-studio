@@ -1,0 +1,782 @@
+[
+  {
+    "page": "project-settings-agent-files-empty",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": "#af-skills .af-skills > span:text-is(\"None\")",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Agent file sections include editors, mode selects and fixed harness configuration. History and skills buttons include icons; restart includes a count. Section, Empty, Field, Badge and text controls with these children remain page-drawn."
+    ],
+    "wait_note": "The empty fixture still supplies a level and renders blank document editors. The Skills None text is rendered only inside the loaded level, after the loading Empty has disappeared. There is no top-level empty-files message for this fixture."
+  },
+  {
+    "page": "project-settings-agent-files",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": "#af-doc-claude:has(.af-doc-edit > textarea) > .section-head > h2:text-is(\"Claude Code settings\")",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Agent file sections include editors, mode selects and fixed harness configuration. History and skills buttons include icons; restart includes a count. Section, Empty, Field, Badge and text controls with these children remain page-drawn."
+    ],
+    "wait_note": "These fixtures have a Claude Code settings document in an editor, not a repository file row or skill file row. The document section and textarea are rendered only after useLevel supplies the saved level; the af-head also exists while loading."
+  },
+  {
+    "page": "project-settings-agents",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": ".wf-nav > a[aria-current=\"page\"][href$=\"/settings/agents\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn."
+    ]
+  },
+  {
+    "page": "project-settings-general-code-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".side-label > a.icon-btn"
+    ],
+    "wait": ".dialog[aria-label=\"Code of Agent console\"]",
+    "instances": [
+      {
+        "component": "shared-count",
+        "state": "default-field",
+        "selector": ".home-head > span.count",
+        "overrides": [
+          {
+            "property": "count",
+            "value": "8"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "The All projects sidebar link is current on /projects: aria-current=page gives it a raised background and text-colour icon. The table-2-field master is inactive and there is no current-state icon-button master, so draw this link from the page.",
+      "The background is the All projects list, not project settings. Its Search field belongs to a compound search wrapper with an icon; leave the wrapper and input page-drawn. The All / Open requests / Archived filter has three choices and seg-n counts, unlike the two-choice shared Segmented samples.",
+      "New project is a small button with a plus icon and label; changing only the shared Button text cannot supply its differing icon/children. Project rows contain route-specific status, agent, branch and action children; draw those composites from the page.",
+      "Code of Agent console is a narrow dialog containing ProjectCode facts and a merge-target form. Those body children differ from the shared Dialog sample, so draw the dialog and its contents from the page."
+    ]
+  },
+  {
+    "page": "project-settings-general-delete-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]",
+      ".tree-row.repo:has(> a[href=\"#/r/lgtm\"]) > .dot.working.pulse",
+      ".side-top > a[href=\"#/home\"] > .count.warn"
+    ],
+    "wait": ".dialog[aria-label=\"Delete Agent console?\"]",
+    "instances": [
+      {
+        "component": "shared-count",
+        "state": "warn-field",
+        "selector": ".side-top > a[href=\"#/home\"] > .count.warn",
+        "overrides": [
+          {
+            "property": "count",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn.",
+      "The lgtm repository row has no working-pulse dot in this state; omit that placement."
+    ]
+  },
+  {
+    "page": "project-settings-general",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": "#ps-name",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn."
+    ]
+  },
+  {
+    "page": "project-settings-models",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": ".models-page:not(:has(.model-loading)) .model-table-scroll > table.model-matrix",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "ModelsMatrix, model-check, model filters, model badges, scope fields and save bar use custom classes, counts or option children. They are not generic Field, Checkbox, Segmented, Badge or Section masters."
+    ]
+  },
+  {
+    "page": "project-settings-previews-empty",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": ".pv-table tbody tr:only-child input[aria-label=\"Name of the new preview\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn."
+    ]
+  },
+  {
+    "page": "project-settings-previews",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": ".pv-table tbody .bw-state",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn."
+    ]
+  },
+  {
+    "page": "project-settings-workflow",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)",
+      ".tabrow > a.tab[href$=\"/settings\"]"
+    ],
+    "wait": ".view-body:has(.wfb-stepper > b:text-is(\"3\")) #wf-check-action:not([disabled]):has(option[value=\".github/workflows/publish.yml\"])",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/settings\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Settings"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Project settings use Row labels/help and controls with custom hints, option lists, number sizing and icons. Whole Section, Field, Dialog, Checkbox, Switch and preview row masters would replace different children; these remain page-drawn."
+    ]
+  },
+  {
+    "page": "shared-actions-approval",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".ac-notes",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-empty",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".ac-list [data-empty]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-error",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".ac-list [role=\"alert\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-log",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".wf-step-row.open .wf-log[aria-busy=\"false\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-run-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".dialog[aria-label=\"Run Publish\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      },
+      {
+        "component": "shared-button",
+        "state": "default-field",
+        "selector": ".dialog-foot > button:first-child",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Cancel"
+          }
+        ]
+      },
+      {
+        "component": "shared-button",
+        "state": "primary-field",
+        "selector": ".dialog-foot > button:last-child",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Run action"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-run-failed",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".wf-step-row.open .wf-log[aria-busy=\"false\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-triggers-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "repository-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".dialog[aria-label=\"Studio triggers\"] fieldset",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/design\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Design"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      },
+      {
+        "component": "shared-tabs",
+        "state": "inactive-field",
+        "selector": ".tabrow > a.tab[href$=\"/tests\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Tests"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions-withdraw-dialog",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".dialog[aria-label=\"Withdraw approval\"]",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      },
+      {
+        "component": "shared-button",
+        "state": "default-field",
+        "selector": ".dialog-foot > button:first-child",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Cancel"
+          }
+        ]
+      },
+      {
+        "component": "shared-button",
+        "state": "danger-field",
+        "selector": ".dialog-foot > button:last-child",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Withdraw approval"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  },
+  {
+    "page": "shared-actions",
+    "sets": [
+      "sidebar",
+      "top-bar",
+      "project-tabs"
+    ],
+    "without": [
+      ".topbar .bell:has(.count.warn)"
+    ],
+    "wait": ".wf-runlist > li:first-child > button:has(b:text-is(\"Check console\"))",
+    "instances": [
+      {
+        "component": "shared-tabs",
+        "state": "current-field",
+        "selector": ".tabrow > a.tab[href$=\"/actions\"]",
+        "overrides": [
+          {
+            "property": "label",
+            "value": "Actions"
+          }
+        ]
+      }
+    ],
+    "undrawn": [
+      "Use the shell set reasons for sidebar and top-bar. The counted Bell is excluded while its master is held by the lead.",
+      "Composer, ChatConversation and ThreadView are excluded by the lead. Conversation controls, context meters, model picks and avatars are drawn from the page because their children and configuration differ.",
+      "Other navigation and nested settings links use wf-tab or icon/short/custom children, unlike the plain Tabs master. Chats and fixture-specific count tabs are drawn from the page.",
+      "Workflow list, run details, job/step logs, action tabs and StudioTriggers use workflow-specific structure, icons and counts. Whole Dialog, Section, Segmented, Menu, Empty and trigger masters do not match these children."
+    ]
+  }
+]

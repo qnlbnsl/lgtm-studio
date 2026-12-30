@@ -47,11 +47,12 @@ export function Together({ version }: { version: wf.DefinitionVersion }) {
 }
 
 const versionLink = (r: { ref?: wf.DefinitionEntry['ref']; version: number }) => { const ref = wf.refOf(r), url = placePath(ref) + (r.version ? `?version=${r.version}` : ''); return <a class="link" href={href(url)}>{ref.id}{r.version > 0 && ' ' + t('workflows.list.short_version', { version: r.version })}</a>; };
-/** What the commit of a proposed version has beside it: the definitions that keep it from its approval, and the versions that its workflow goes on to use. */
+/** What the commit of a proposed version has beside it: the definitions that keep it from its approval, the versions that its workflow goes on to use, and the workflows that it can start. */
 export function Beside({ version }: { version: wf.DefinitionVersion }) {
   const uses = version.replaces.flatMap((r) => r.uses);
   return <>{version.blockers.map((b) => <span class="wfb-together wfb-warn" key={b.version!.ref!.id}><Icon name="triangle-alert" size={14} />{t('workflows.decision.blocked')} {b.problem ? b.problem : <>{versionLink(b.version!)} {stateName(b.state)}</>}</span>)}
-    {uses.length > 0 && <span class="wfb-together muted">{t('workflows.decision.uses')} {uses.map((r) => <span key={r.ref!.id}>{versionLink(r)}{r.version === 0 && ' · ' + t('workflows.place.shipped')}</span>)}</span>}</>;
+    {uses.length > 0 && <span class="wfb-together muted">{t('workflows.decision.uses')} {uses.map((r) => <span key={r.ref!.id}>{versionLink(r)}{r.version === 0 && ' · ' + t('workflows.place.shipped')}</span>)}</span>}
+    {version.starts.length > 0 && <span class="wfb-together muted">{t('workflows.decision.starts')} {version.starts.map((r) => <span key={r.ref!.id}>{versionLink(r)}</span>)}</span>}</>;
 }
 
 /** Accepts or refuses a proposed version. Only a version that a commit has can be accepted, together with the rest of its commit. */

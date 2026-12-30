@@ -36,11 +36,13 @@ func TestProjectClient(t *testing.T) {
 	}
 	t.Run("approved without presence", func(t *testing.T) {
 		// Serial. The cases share the machine records and their state.
+		machine := e.mustGet(t, waiting.ID)
 		want := &lgtmv1.Runner{
 			Id: waiting.ID, Name: "Approved Box", HostsServer: true,
 			State: lgtmv1.RunnerState_RUNNER_STATE_OFFLINE,
+			Start: &lgtmv1.RunnerStart{HostName: "waiting-box", ApprovedAt: timestamppb.New(*machine.ApprovedAt)},
 		}
-		if got := machines.Project(e.mustGet(t, waiting.ID)); !proto.Equal(got, want) {
+		if got := machines.Project(machine); !proto.Equal(got, want) {
 			t.Fatalf("Project returned %v, want offline machine %v.", got, want)
 		}
 	})
@@ -73,7 +75,7 @@ func TestProjectClient(t *testing.T) {
 			}
 			_, err = e.obs.Exec(t.Context(), `
 UPDATE machines SET facts = $2, harnesses = $3, harnesses_scanned = true,
-    last_seen_at = $4, last_address = $5 WHERE id = $1`, waiting.ID, facts, harnesses, lastSeen, "192.0.2.14")
+    last_seen_at = $4, last_address = $5, ready_at = $4 WHERE id = $1`, waiting.ID, facts, harnesses, lastSeen, "192.0.2.14")
 			if err != nil {
 				t.Fatalf("Setting the fixture's reported facts failed: %v", err)
 			}

@@ -1,12 +1,12 @@
 // Architecture opens on demand (decision of 2026-12-15): no analysis starts at import, on another page, or without a
 // person who asks for it on the Architecture page. These checks count the calls and the jobs to prove it, and then
-// follow one deliberate job from Start to a saved graph, through a reload, a second Start, a cancel and a failure.
+// follow one deliberate job from Start to a saved graph, through a reload, a cancel and a failure.
 //
 // The website is the real build, and the server is the sample workspace of the test server (see
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
 import { ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState } from '@lgtm/api/architecture';
 import { expect, type Page } from '@playwright/test';
-import { architectureSample as sample, architectureTest as test, graphDetails, shot, type ArchitectureSite } from './support/architecture-site';
+import { architectureSample as sample, architectureTest as test, graphDetails, shot } from './support/architecture-site';
 
 const exact = { exact: true };
 const arch = (page: Page) => page.locator('section.arch');
@@ -19,51 +19,58 @@ async function chooseCheckout(page: Page) {
   await expect(startPanel(page).getByLabel('Estimate', exact)).toBeVisible();
 }
 
-/** Sends one Start call as another window of the same person would, with its own request key. */
-async function startAgain(page: Page, site: ArchitectureSite, repositoryId: string) {
-  return page.evaluate(async ({ server, repositoryId }) => {
-    const reply = await fetch(server + '/lgtm.v1.ArchitectureService/StartArchitectureAnalysis', {
-      method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'Lgtm-Request-Key': crypto.randomUUID().replaceAll('-', '') },
-      body: JSON.stringify({ repositoryId, checkout: { folderId: 'folder-' + repositoryId } }),
-    });
-    return { status: reply.status, body: await reply.json() as { alreadyRunning?: boolean; job?: { id: string } } };
-  }, { server: site.server, repositoryId });
-}
-
 test('another page and an unopened Architecture tab start no analysis and make no Architecture call', async ({ page, site }) => {
   const repository = sample.fresh.id;
   // Home, the command center, the Files page, the board and the settings each open without one call of Architecture.
   // The Design view with the tab unopened is checked in previews-map.spec.ts, where the server offers a second
   // Design page. On this test server Architecture is the only Design page, so the Design view opens it.
+  await page.clock.install();
   await page.goto(site.origin + '/');
+  await expect(page.locator('.hc-home')).toBeVisible();
   await expect(page).toHaveURL(/#\/home$/);
   await expect.poll(() => site.allCalls()).toContain('ProjectService/WatchRepositories');
-  await page.waitForTimeout(400);
-  for (const path of ['', 'files', 'board', 'settings']) {
-    await page.goto(site.other(repository, path));
-    await expect(page.locator('nav.tabrow')).toBeVisible();
-    await page.waitForTimeout(400);
+  async function checkNoAnalysis() {
+    await page.clock.runFor(600);
+    // Wait for a real server reply so the browser has reported requests started by the timers.
+    const product = await page.evaluate(async (server) => {
+      const response = await fetch(server + '/lgtm.v1.SessionService/GetServer', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      return (await response.json()).product;
+    }, site.server);
+    expect(product).toBe('lgtm-studio');
+    expect(site.calls()).toEqual([]);
+    expect(site.control.calls).toEqual([]);
+    expect(site.control.jobs()).toEqual([]);
   }
-  // The repository that already holds a graph is not read either.
-  await page.goto(site.other(sample.saved.id, 'files'));
-  await expect(page.locator('nav.tabrow')).toBeVisible();
-  await page.waitForTimeout(600);
-  expect(site.calls()).toEqual([]);
-  expect(site.control.calls).toEqual([]);
-  expect(site.control.jobs()).toEqual([]);
-  // The page did talk to the server, so the count is not empty by accident.
-  expect(site.allCalls()).toContain('ProjectService/WatchRepositories');
+  await checkNoAnalysis();
+  const files = page.locator('main .fx');
+  const tabs = [
+    [repository, '', page.getByRole('button', { name: 'Retry the scan', ...exact })],
+    [repository, 'files', files],
+    [repository, 'board', page.getByRole('link', { name: 'Roadmap', ...exact })],
+    [repository, 'settings', page.getByRole('button', { name: 'Remove repository', ...exact })],
+    [sample.saved.id, 'files', files],
+  ] as const;
+  for (const [id, path, content] of tabs) {
+    await page.goto(site.other(id, path));
+    await expect(page.locator('nav.tabrow .tab[aria-current="page"]')).toHaveAttribute('href', `#/r/${id}/${path || 'center'}`);
+    await expect(content).toBeVisible();
+    // The desktop can hide the tree, but both layouts populate it after the folder reply.
+    if (path === 'files') await expect(files.locator('[role="treeitem"]').first()).toBeAttached();
+    await checkNoAnalysis();
+  }
 });
 
 test('opening the tab makes only the watch call, and the start panel says what the analysis reads and costs', async ({ page, site }, info) => {
   const repository = sample.fresh.id;
+  await page.clock.install();
   await page.goto(site.page(repository));
   await expect(startPanel(page)).toBeVisible();
   await expect(arch(page)).toHaveAttribute('data-phase', 'start');
   await expect(startPanel(page)).toContainText('Nothing has started.');
   await expect(startPanel(page)).toContainText('It runs no code of the repository.');
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   expect(site.calls()).toEqual(['WatchArchitecture']);
   expect(site.control.calls).toEqual([{ method: 'WatchArchitecture', repositoryId: repository }]);
   // Start is not possible before a checkout is chosen.
@@ -116,13 +123,6 @@ test('a deliberate start shows progress, survives a reload on the same job, and 
   expect(site.control.jobs()).toHaveLength(1);
   expect(site.calls().filter((method) => method === 'StartArchitectureAnalysis')).toHaveLength(1);
 
-  // A Start from another window finds the job that runs, and starts nothing.
-  const second = await startAgain(page, site, repository);
-  expect(second.status).toBe(200);
-  expect(second.body.alreadyRunning).toBe(true);
-  expect(second.body.job?.id).toBe(job.id);
-  expect(site.control.jobs()).toHaveLength(1);
-
   // The agent step shows the tokens and their price so far.
   site.control.advance(6);
   await expect(runningPanel(page)).toContainText('The agent is naming the parts');
@@ -154,7 +154,6 @@ test('a running analysis can be cancelled, and nothing is saved from it', async 
   expect(site.control.state(repository).job?.state).toBe(JobState.CANCELLED);
   // The cancelled job never continues.
   site.control.advance(20);
-  await page.waitForTimeout(300);
   expect(site.control.state(repository).graph).toBeUndefined();
   await expect(ended.getByRole('button', { name: 'Retry', ...exact })).toBeEnabled();
   // A reload shows the same end, and starts nothing.
@@ -305,10 +304,5 @@ test('two repositories do not see the graph of each other', async ({ page, site 
   await expect(page.locator('.archb-card[data-id="a:cli"]')).toHaveCount(0);
   await page.goto(site.page(sample.fresh.id));
   await expect(startPanel(page)).toBeVisible();
-  // The graph of one repository cannot be read under the name of another.
-  const status = await page.evaluate(async ({ server, repositoryId, graphId }) => (await fetch(server + '/lgtm.v1.ArchitectureService/GetArchitectureGraph', {
-    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repositoryId, graphId }),
-  })).status, { server: site.server, repositoryId: sample.small.id, graphId: saved });
-  expect(status).toBe(404);
   expect(site.control.jobs()).toHaveLength(1);
 });

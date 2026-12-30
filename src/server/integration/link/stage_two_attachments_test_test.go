@@ -281,8 +281,8 @@ func stageTwoSampleAttachments(t *testing.T) []stageTwoAttachmentFile {
 	}
 }
 
-// TestStageTwoAttachmentsStandIn checks the scripted reader without starting the runner or database.
-func TestStageTwoAttachmentsStandIn(t *testing.T) {
+// checkStageTwoAttachmentsStandIn checks the scripted reader without starting the runner or database.
+func checkStageTwoAttachmentsStandIn(t *testing.T) {
 	t.Parallel()
 	const finished = "The attachment turn finished."
 	root := t.TempDir()

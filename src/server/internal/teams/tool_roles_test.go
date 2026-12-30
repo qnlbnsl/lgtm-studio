@@ -28,7 +28,11 @@ func TestServerRefusesToolsOutsideTheAssignment(t *testing.T) {
 VALUES ($1, 'p1', $2, $1, 'lead', $3, 'claude', 'working')`, agent, testMachine, testLead)
 		var profile *webv1.AgentProfile
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			a, err := workflow.NewService(f.db).Assign(ctx, tx, "p1", agent, place.GetId(), "", 0)
+			run, err := workflowtest.RunOf(ctx, tx, "p1")
+			if err != nil {
+				return err
+			}
+			a, err := workflow.NewService(f.db).Assign(ctx, tx, run, agent, place.GetId(), "", 0)
 			if err == nil {
 				profile = a.Profile
 			}

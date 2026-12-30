@@ -111,7 +111,7 @@ func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID strin
 	// The lead comes first, then its workers in the order they were started.
 	rows, err := tx.Query(ctx, `
 SELECT machine_id, id, start_id, state, active_turn FROM agents
-WHERE project_id = $1 AND state NOT IN ('stopped', 'failed')
+WHERE project_id = $1 AND (state NOT IN ('stopped', 'failed') OR resume_mark IS NOT NULL)
 ORDER BY role <> 'lead', id`, projectID)
 	if err != nil {
 		return err
@@ -144,6 +144,9 @@ ORDER BY role <> 'lead', id`, projectID)
 		if err := s.stopAgent(ctx, tx, on, target.actionLead); err != nil && !errors.Is(err, errActionEnded) {
 			return err
 		}
+	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
 	}
 	return nil
 }

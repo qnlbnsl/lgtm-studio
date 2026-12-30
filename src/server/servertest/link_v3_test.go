@@ -39,7 +39,7 @@ import (
 const (
 	// testedLinkRevision is pinned independently of the server and scripted peer constants.
 	// Revision 4 keeps every budget of revision 3, so these checks run at the current revision.
-	testedLinkRevision = 7
+	testedLinkRevision = 9
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152
@@ -509,6 +509,12 @@ func beginRevisionThreeCall[T any](t *testing.T, call func(context.Context) (*co
 	return task
 }
 
+// endFirstStart makes an approved machine ready. These peers report facts but no harnesses.
+func endFirstStart(t *testing.T, observer *pgx.Conn, machineID string) {
+	t.Helper()
+	storetest.Exec(t, observer, "UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1", machineID)
+}
+
 func beginRepositoryCreation(t *testing.T, projects lgtmv1connect.ProjectServiceClient, machineID, name, key string) *storetest.Task[revisionThreeCall[webv1.CreateRepositoryResponse]] {
 	t.Helper()
 	return beginRevisionThreeCall(t, func(ctx context.Context) (*connect.Response[webv1.CreateRepositoryResponse], error) {
@@ -617,6 +623,7 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
 	observer := fixtureLinkObserver(t, server)
+	endFirstStart(t, observer, machine.ID)
 	web := revisionThreeWebClient(t, server)
 	projects := lgtmv1connect.NewProjectServiceClient(web, server.URL)
 
@@ -805,6 +812,7 @@ func testRevisionThreeRootToCommand(t *testing.T) {
 	// Facts from a waiting machine keep their ordinary handling and withhold the root.
 	peer.event(t, revisionThreeFacts("Root fixture", &root))
 	approveFixtureWiringMachine(t, clients, machine.ID)
+	endFirstStart(t, observer, machine.ID)
 	refused("waiting-root", "A creation after a root reported while waiting")
 
 	peer.event(t, revisionThreeFacts("Root fixture", &root))
@@ -839,6 +847,7 @@ func testRevisionThreeRootReplay(t *testing.T) {
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
 	observer := fixtureLinkObserver(t, server)
+	endFirstStart(t, observer, machine.ID)
 	projects := lgtmv1connect.NewProjectServiceClient(revisionThreeWebClient(t, server), server.URL)
 	root := revisionThreeRoot
 	peer := connectRevisionThree(t, server.Link(), machine, 0)
@@ -1116,6 +1125,7 @@ func testRevisionThreeInnerLimits(t *testing.T) {
 
 func testRevisionThreeInventoryBudget(t *testing.T) {
 	f := startRevisionThreeFrames(t)
+	endFirstStart(t, f.observer, f.machine.ID)
 	peer := f.redial(t)
 	root := revisionThreeRoot
 	peer.event(t, revisionThreeFacts("Inventory budget", &root))

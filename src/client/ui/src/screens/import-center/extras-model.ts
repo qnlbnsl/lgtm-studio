@@ -13,8 +13,8 @@ export type Level = 1 | 2 | 3 | 4 | 5;
 
 /** The range of elapsed time of one extra, in minutes, with its complexity and what it was counted from. */
 export interface Estimate { level: Level; low: number; high: number; count: number }
-/** Only a measured absence removes a cell. A partial count or a missing estimate leaves the choice available. */
-export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' | 'unknown' };
+/** Only a measured absence removes a cell. A partial count or a missing estimate leaves the choice available. `least` is what a partial scan found. */
+export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' | 'unknown'; least?: number };
 export interface ExtrasComponent { name: string; path: string; shared: boolean; database?: boolean; signIn?: boolean; tests: Cell; ui: Cell }
 
 export const keyOf = (component: ExtrasComponent, cap: Cap): string => component.path + ':' + cap;
@@ -28,9 +28,10 @@ export const eligible = (cell: Cell) => 'estimate' in cell || cell.absent !== 'n
 const toLevel = (n: number): Level => (n >= 5 ? 5 : n <= 1 ? 1 : n) as Level;
 const cellOf = (estimates: ImportPartEstimate[], part: ImportPart, component: ArchitectureComponent): Cell => {
   const found = estimates.find(e => e.part === part && e.component === component.name);
-  if (component.countsPartial) return { absent: 'partial' };
+  const tests = part === ImportPart.TESTS;
+  if (tests ? component.testsPartial : component.screensPartial) return { absent: 'partial', least: tests ? component.tests : component.screens };
   if (found) return { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } };
-  const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
+  const available = tests ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
   return { absent: available ? 'unknown' : 'none' };
 };
 
@@ -70,13 +71,13 @@ export function componentsOf(components: ArchitectureComponent[], estimates: Imp
 
 export interface ExtraRow { component: ExtrasComponent; cap: Cap; key: string; timing: Timing }
 
-/** A saved grid has no draft. A missing saved cell must never acquire permission from a new estimate. */
+/** Every offered cell starts at Now. A saved grid has no draft, and a missing saved cell must never acquire permission. */
 export function rowsOf(components: ExtrasComponent[], caps: Cap[], initial: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[],
   draft?: ReadonlyMap<string, Timing>): ExtraRow[] {
   const choices = new Map(initial.map(c => [c.component + ':' + (c.part === ImportPart.TESTS ? 'tests' : 'ui'), c.timing]));
   return components.flatMap(component => caps.map(cap => {
     const key = keyOf(component, cap);
-    const fallback = estimateOf(component[cap]) ? Timing.NOW : Timing.SKIP;
+    const fallback = eligible(component[cap]) ? Timing.NOW : Timing.SKIP;
     const timing = draft?.get(key) ?? choices.get(key) ?? (draft ? fallback : Timing.SKIP);
     return { component, cap, key, timing };
   }));
@@ -85,28 +86,33 @@ export function rowsOf(components: ExtrasComponent[], caps: Cap[], initial: Pick
 /** One selected cell. */
 export interface Item { component: ExtrasComponent; cap: Cap; estimate?: Estimate }
 
-/** The estimate of a selection. */
-export interface Combined { items: Item[]; low: number; high: number; level: Level; agents: number; drivers: Item[] }
+/** How many screens or tests a selection holds. A partial scan gives a lower bound, and a missing count gives none. */
+export function sizeOf(items: Pick<Item, 'component' | 'cap'>[], cap: Cap): { count: number; least: boolean } {
+  const cells = items.filter(i => i.cap === cap).map(i => i.component[cap]);
+  return {
+    count: cells.reduce((sum, cell) => sum + ('estimate' in cell ? cell.estimate.count : cell.least ?? 0), 0),
+    least: cells.some(cell => !('estimate' in cell)),
+  };
+}
+
+/** How many agents work side by side when the owner chose no number, as the server decides it. */
+export const DEFAULT_AGENTS = 4;
 
 /**
- * Agents work side by side, so the elapsed time is the longest piece plus a third of the rest, rounded to five minutes.
- * The complexity is the largest of the pieces, and one more when more than three are selected.
+ * The elapsed time of a selection. Agents share the work beside the longest extra, and a fifth is added for the hand-over
+ * between them. More agents than extras make it no faster. The result is rounded to five minutes.
  */
-export function combine(items: Item[]): Combined | null {
+export function combine(items: Item[], agents: number): { low: number; high: number } | null {
   const estimates = items.flatMap(i => i.estimate ? [i.estimate] : []);
   if (!items.length || estimates.length !== items.length) return null;
-  const par = (values: number[]) => {
+  if (estimates.length === 1) return { low: estimates[0]!.low, high: estimates[0]!.high };
+  const share = 1.2 / Math.min(agents, items.length);
+  const elapsed = (values: number[]) => {
     const longest = Math.max(...values);
-    return Math.round((longest + 0.3 * (values.reduce((a, b) => a + b, 0) - longest)) / 5) * 5;
+    return Math.max(longest, Math.round((longest + share * (values.reduce((a, b) => a + b, 0) - longest)) / 5) * 5);
   };
-  const level = Math.min(5, Math.max(...estimates.map(e => e.level)) + (items.length > 3 ? 1 : 0)) as Level;
-  const low = estimates.length === 1 ? estimates[0]!.low : Math.max(1, par(estimates.map(e => e.low)));
-  const high = estimates.length === 1 ? estimates[0]!.high : Math.max(low + 1, par(estimates.map(e => e.high)));
-  return {
-    items, level, agents: Math.min(items.length, 4),
-    low, high,
-    drivers: items.slice().sort((a, b) => b.estimate!.high - a.estimate!.high).slice(0, 3),
-  };
+  const low = Math.max(1, elapsed(estimates.map(e => e.low)));
+  return { low, high: Math.max(low + 1, elapsed(estimates.map(e => e.high))) };
 }
 
 /** A time as the mockups write it: minutes up to an hour and a half, hours with one decimal above. */

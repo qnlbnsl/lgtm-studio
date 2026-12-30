@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Samples of list marks, spaces and tabs</title>
+<style>
+@font-face { font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/mono.woff2") format("woff2"); font-weight: 400 800; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20.3px 24px; color: #1d2433; font: 13px/1.45 "Inter", sans-serif; display: grid; gap: 19px; justify-items: start; }
+body > [id] { width: 300px; margin: 0; }
+ol, ul { padding-left: 34px; }
+#numbers { font-feature-settings: "tnum" 1, "cv11" 1; }
+#numbers-bold { font-weight: 700; letter-spacing: 1px; }
+#right-to-left { padding: 0 34px 0 0; }
+#no-numbers { list-style-position: inside; }
+#no-numbers li::marker { content: ""; }
+#own-numbers li::marker { content: "\2013  "; }
+#counted li::marker { content: counter(list-item) ". "; }
+#counted-roman li::marker { content: "No " counter(list-item, lower-roman) ".  "; }
+#counted-spoken li::marker { content: counter(list-item) ")  " / "step"; }
+#unmarked-spoken li::marker { content: "" / "step"; }
+#signs-marks li::marker { content: "🚀 " counter(list-item) "  "; color: #2457d6; }
+.key { padding: 4px 10px; background: #eef1f7; }
+#signs-placed .key { width: 300px; margin-bottom: 8px; }
+#wrapped { width: 60px; }
+#wrapped button { display: block; margin-top: 6px; padding: 2px 10px; border: 0; background: #2457d6; color: #fff; font: inherit; }
+#words-wide { width: max-content; word-spacing: .25px; }
+#digits { font-variant-numeric: tabular-nums; }
+.code { font: 12px/1.6 "JetBrains Mono"; white-space: pre; background: #f4f6fa; padding: 6px 8px; }
+.code b { font-weight: 400; color: #2457d6; }
+textarea, input { display: block; font: 12px/1.6 "JetBrains Mono"; }
+</style>
+<ol id="numbers" start="9"><li>Collected</li><li>Sorted at the depot</li><li value="111">Out for delivery</li></ol>
+<ol id="numbers-plain" reversed><li>Collected</li><li hidden>Lost</li><li><p style="margin:0">Sorted at the depot</p></li><li value="111">Out for delivery</li></ol>
+<ol id="numbers-bold"><li>Collected</li><li value="10">Sorted at the depot</li></ol>
+<ol id="letters" type="a"><li>Collected</li><li>Sorted at the depot</li><li value="28">Out for delivery</li></ol>
+<ol id="roman" type="i"><li>Collected</li><li value="4">Sorted at the depot</li><li value="18">Out for delivery</li></ol>
+<ol id="padded" style="list-style: decimal-leading-zero inside; padding: 0"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="right-to-left" dir="rtl"><li>Collected</li><li value="10">Sorted at the depot</li></ol>
+<ol id="no-numbers"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="own-numbers"><li>Collected</li><li>Sorted at the depot</li></ol>
+<div id="words-wide">Leave it at desk 4 or ask for Isla</div>
+<div id="digits">Total 1111.11</div>
+<div id="code-line" class="code"><b>const</b><span> garden = </span><b>open</b>()</div>
+<div id="code-middle" class="code" style="text-align: center"><span> garden = </span></div>
+<pre id="code-block" class="code">npm run build   
+  next line  
+last</pre>
+<pre id="code-tabs" class="code">if ready	then
+	open	gate	</pre>
+<div id="words-tabs" style="white-space: pre">Gate	Hour		Driver
+	Early	Isla</div>
+<div id="signs" class="code">❯ npm run build ✓ done ▲</div>
+<div id="signs-words">Sorted ✓ and ▲ on the way</div>
+<div id="japanese">東京 station</div>
+<div id="emoji">Ship 🚀 it now</div>
+<div id="signs-label">Ship 🚀 it ✓ now</div>
+<div id="signs-entry"><input value="❯ ship 🚀 it"></div>
+<div id="entry"><input value="  gate 4  "></div>
+<textarea id="editor" rows="4">first line   
+	second	
+end  </textarea>
+<ol id="counted" start="9"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="counted-roman"><li>Collected</li><li value="4">Sorted at the depot</li></ol>
+<ol id="counted-spoken"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="unmarked-spoken"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="signs-marks"><li>Collected</li><li>Sorted at the depot</li></ol>
+<div id="sign-only" class="key">🚀</div>
+<div id="signs-only" class="key">🚀 🎉<i></i></div>
+<div id="word-only" class="key">Open</div>
+<div id="signs-placed"><div class="key one">🚀</div><div class="key one">🎉</div><div class="key two">🚀 up</div><div class="key two">Shut</div></div>
+<div id="wrapped"><span>Alpha Bravo</span><button>Go</button></div>
+</html>

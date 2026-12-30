@@ -49,10 +49,18 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(addVoice).toBeVisible();
       if (!phone) {
         await expect(row('Studio MCP server').getByRole('cell', { name: 'Built in', exact: true })).toBeVisible();
-        await expect(row('Release watch').getByRole('cell', { name: 'tomas-lind', exact: true })).toBeVisible();
+        await expect(row('Release watch').getByRole('cell', { name: 'Example author', exact: true })).toBeVisible();
       }
       await expect(row('Grok bot')).toContainText('Needs Studio MCP server');
       await expectWarning(row('Grok bot').locator('.addons-needs-mark'));
+      // The warning stays beside the name, so it does not make its row taller, and its text shows on hover.
+      const height = (name: string) => row(name).evaluate((item) => item.getBoundingClientRect().height);
+      expect(await height('Grok bot')).toBeCloseTo(await height('ChatGPT Live voice'), 1);
+      const mark = row('Grok bot').locator('.addons-row-needs');
+      if (!phone) {
+        await mark.hover();
+        await expect.poll(() => mark.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('"Needs Studio MCP server"');
+      }
       await search.fill('built in');
       await expect(addVoice).toBeVisible();
       await expect(row('Release watch')).toHaveCount(0);

@@ -257,15 +257,12 @@ func TestMigrateUsesStartupBudget(t *testing.T) {
 	t.Parallel()
 	// Every subtest needs the database, so a run without it reports this test as skipped.
 	storetest.SkipWithoutDatabase(t)
-	if testing.Short() {
-		t.Skip("this test runs for about 35 seconds")
+	if migrationTimeout != 5*time.Minute {
+		t.Fatalf("migration timeout = %v, want 5 minutes", migrationTimeout)
 	}
 	ctx := context.Background()
 
-	// This case runs a statement of 20 seconds and holds the migration lock for 12 seconds on purpose: they prove that
-	// the migration runs without the ordinary statement and lock limits. It took 32 seconds alone with the race
-	// detector on 2026-11-29. Each case opens its own database, so the two cases run side by side.
-	t.Run("waiting and a long statement stay inside the budget", func(t *testing.T) {
+	t.Run("concurrent startups use the migration budget", func(t *testing.T) {
 		t.Parallel()
 		stores, obs := migrateOpen(t, "budget", 2)
 		parts := []Migrations{{Part: "slow", Files: migrateFiles(map[string]string{
@@ -273,19 +270,18 @@ func TestMigrateUsesStartupBudget(t *testing.T) {
 CREATE TABLE budget_probe AS
     SELECT current_setting('statement_timeout') AS statement_timeout,
            current_setting('lock_timeout') AS lock_timeout;
-SELECT pg_sleep(20);`,
+SELECT pg_advisory_xact_lock(47125);`,
 		})}}
-		observerPID := poolBackendPID(t, obs)
-		key := storetest.BigintKey(migrationLockID)
-		release := storetest.HoldAdvisoryGate(t, obs, migrationLockID)
+		// Hold the first migration inside its statement while the second waits for it.
+		const probe = 47125
+		release := storetest.HoldAdvisoryGate(t, obs, probe)
 		start := time.Now()
 		first := migrateStart(stores[0], ctx, parts...)
+		holder := poolWaitBlocked(t, obs, storetest.BigintKey(probe), 1)[0]
 		second := migrateStart(stores[1], ctx, parts...)
-		for _, pid := range poolWaitBlocked(t, obs, key, 2) {
-			storetest.WaitForBlock(t, obs, pid, observerPID, key)
-		}
-		// Twelve seconds exceed the ten-second lock wait of an ordinary write.
-		time.Sleep(12 * time.Second)
+		key := storetest.BigintKey(migrationLockID)
+		waiter := poolWaitBlocked(t, obs, key, 1)[0]
+		storetest.WaitForBlock(t, obs, waiter, holder, key)
 		release()
 		migrateAwait(t, "the first startup", first, 60*time.Second)
 		migrateAwait(t, "the second startup", second, 60*time.Second)
@@ -310,13 +306,13 @@ SELECT pg_sleep(20);`,
 		parts := []Migrations{{Part: "sleepy", Files: migrateFiles(map[string]string{
 			"0001_sleep.sql": "CREATE TABLE sleepy_table (id integer); SELECT pg_sleep(30);",
 		})}}
-		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		callCtx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 		defer cancel()
 		done := migrateStart(stores[0], callCtx, parts...)
 
 		// The migration must be running when the deadline arrives.
 		started := false
-		for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		for ; callCtx.Err() == nil; time.Sleep(10 * time.Millisecond) {
 			var n int
 			err := obs.QueryRow(ctx, `
 SELECT count(*) FROM pg_stat_activity

@@ -227,3 +227,117 @@ func TestNameWordsSplitsAtSeparatorsAndCapitals(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyUsesTestEvidence(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, content string
+		want          linkv1.ArchitectureFileCategory
+	}{
+		{"docs/specs/design.md", "", catDocumentation},
+		{"pkg/docs/specs/mockups/demo.js", "", catTest},
+		{"internal/docs/spec/render.go", "", catCode},
+		{"apps/docs/specs/home.cy.ts", "", catTest},
+		{"web/home.cy.jsx", "", catTest},
+		{"locales/messages.cy.json", "", catData},
+		{"apps/docs/spec/rails_helper.rb", "", catTest},
+		{"docs/spec/render.go", "", catCode},
+		{"docs/specs/render.ts", "export function render() {}", catCode},
+		{"docs/specs/render.rb", "", catCode},
+		{"docs/specs/mockups/render.go", "", catCode},
+		{"docs/specs/mockups/view.cy.ts", "", catTest},
+		{"docs/specs/home.cy.ts", "", catTest},
+		{"docs/spec/rails_helper.rb", "", catTest},
+		{"docs/specs/mockups/kit.js", "", catDocumentation},
+		{"docs/specs/mockups/demo.html", "", catDocumentation},
+		{"doc/spec/demo.html", "", catDocumentation},
+		{"documentation/specs/layout.css", "", catDocumentation},
+		{"docs/specs/design/page.html", "", catDocumentation},
+		{"doc/spec/render.ts", "", catCode},
+		{"documentation/specs/render.js", "", catCode},
+		{"doc/spec/mockups/kit.mjs", "", catDocumentation},
+		{"documentation/specs/mockups/kit.cjs", "", catDocumentation},
+		{"docs/specs/mockups/kit.jsx", "", catDocumentation},
+		{"docs/specs/mockups/kit.ts", "", catDocumentation},
+		{"docs/specs/mockups/kit.tsx", "", catDocumentation},
+		{"docs/specs/mockups/demo.png", "", catAsset},
+		{"tests/README", "", catDocumentation},
+		{"testdata/README.txt", "", catTest},
+		{"testdata/input.md", "", catTest},
+		{"testdata/docs/a.proto", "", catTest},
+		{"testdata/plans/a.proto", "", catTest},
+		{"tests/__snapshots__/a.md", "", catTest},
+		{"tests/data/words.txt", "", catTest},
+		{"internal/testing/data/reader.go", "", catCode},
+		{"internal/testing/data/reader_test.go", "", catTest},
+		{"testdata/golden/orders.txt", "", catTest},
+		{"fixtures/expected.txt", "", catTest},
+		{"specs/guide.txt", "", catDocumentation},
+		{"docs/specs/view.test.ts", "", catTest},
+		{"docs/specs/view_test.go", "", catTest},
+		{"spec/guide.rst", "", catDocumentation},
+		{"tests/guide.test.mdx", "", catDocumentation},
+		{"src/server/tests.ts", "import { TestService } from './api/tests'", catCode},
+		{"src/test.ts", "// import { test } from 'vitest'", catCode},
+		{"src/tests.js", "export const tests = []", catCode},
+		{"src/test.js", "const help = \"require('node:test')\"", catCode},
+		{"src/tests.ts", "import { expect } from 'vitest'", catTest},
+		{"src/test.js", "const test = require('node:test')", catTest},
+		{"src/test.ts", "describe('settings', () => {})", catTest},
+		{"src/tests.ts", "import { test } from '@playwright/test'", catTest},
+		{"src/tests/test.ts", "", catTest},
+		{"specs/helper.ts", "", catTest},
+		{"app/specs/view.spec.tsx", "", catTest},
+		{"worker/tests.py", "", catTest},
+		{"src/service_test.go", "", catTest},
+		{"src/service_spec.rb", "", catTest},
+		{"src/ServiceTest.java", "", catTest},
+		{"src/ServiceTests.cs", "", catTest},
+		{"src/ServiceTests.swift", "", catTest},
+		{"src/ServiceSpec.kt", "", catTest},
+		{"src/worker_test.rs", "", catTest},
+		{"tests/ServiceTest.php", "", catTest},
+		{"test/service_test.cpp", "", catTest},
+		{"tests/run.sh", "", catTest},
+		{"doc/orders.proto", "", catDocumentation},
+		{"api/planning/orders.proto", "", catCode},
+		{"proto/acme/plans/v1/plans.proto", "", catCode},
+		{"google/docs/v1/doc.proto", "", catCode},
+		{"api/draft/v1/api.proto", "", catCode},
+		{"api/.plans/orders.proto", "", catDocumentation},
+		{"api/.planning/orders.proto", "", catDocumentation},
+		{"api/.drafts/orders.proto", "", catDocumentation},
+		{"plans/orders.proto", "", catDocumentation},
+		{"docs/specs/orders.proto", "", catDocumentation},
+		{".plans/v1/orders.proto", "", catDocumentation},
+		{"contracts/Drafts/orders.proto", "", catCode},
+		{"src/floorplans/orders.proto", "", catCode},
+	} {
+		if got, _ := Classify(c.name, []byte(c.content)); got != c.want {
+			t.Errorf("Classify(%q, %q) = %v, want %v", c.name, c.content, got, c.want)
+		}
+	}
+}
+
+func TestBareScriptTestEvidence(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"const assert = require('assert')", "require('node:assert')", "import assert from 'node:assert/strict'",
+		"Deno.test('x', () => {})", "QUnit.test('x', () => {})", "import tape from 'tape'",
+		"import { suite } from 'uvu'", "const request = require('supertest')", "import { expectType } from 'tsd'",
+		"import { TestBed } from '@angular/core/testing'",
+	} {
+		for _, name := range []string{"test.js", "src/tests.ts", "src/test.ts", "tests.js", "src/client.ts"} {
+			want := catTest
+			if name == "src/client.ts" {
+				want = catCode
+			}
+			if got, _ := Classify(name, []byte(source)); got != want {
+				t.Errorf("%s with %s = %v, want %v", name, source, got, want)
+			}
+		}
+	}
+	if got, _ := Classify("test.ts", []byte("// Deno.test()\nconst help = \"require('assert')\"")); got != catCode {
+		t.Error("comments and strings are not test evidence")
+	}
+}

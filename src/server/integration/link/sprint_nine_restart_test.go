@@ -334,6 +334,9 @@ func testSprintNineSupervisorKilled(t *testing.T) {
 		}
 	}
 	if f.restartOrExit(t) != nil {
+		if !slices.ContainsFunc(records, func(record sprintNineGuardRecord) bool { return sprintFiveGroupAlive(record.GroupID) }) {
+			t.Fatal("Every earlier agent ended by itself before the next runner connected, so the check could not observe the refusal.")
+		}
 		t.Fatalf("The next runner connected while an earlier agent's group still ran. Its output: %s", sprintNineRunnerLog(f.proc))
 	}
 	output := sprintNineRunnerLog(f.proc)

@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -47,6 +48,12 @@ func (s *Service) openPullRequest(ctx context.Context, credential, repository st
 	if err := s.github.post(ctx, credential, "/repos/"+repository+"/pulls", pull, reply); err != nil {
 		if rate := s.rateLimitError(err); rate != nil {
 			return rate
+		}
+		switch {
+		case hasGitHubStatus(err, http.StatusForbidden, http.StatusNotFound):
+			return connect.NewError(connect.CodePermissionDenied, errors.New("GitHub denied permission to open a pull request in "+repository+"."))
+		case hasGitHubStatus(err, http.StatusUnprocessableEntity):
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("GitHub refused to open the pull request."))
 		}
 		return publicError(err)
 	}

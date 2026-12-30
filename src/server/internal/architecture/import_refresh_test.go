@@ -2,29 +2,22 @@ package architecture
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportRefreshSQLite(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "refresh.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, projects.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations())
 	s := Service{limits: Limits{MaxScanBytes: 1 << 20}}
 	w := importWatch{Project: "p", Repo: "repo", Since: "base"}
-	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text,state text);
  CREATE TABLE link_commands(id text PRIMARY KEY,outcome text,expires_at timestamptz);
  CREATE TABLE architecture_graphs(repository_id text,job_id text,seq int,scan blob);
@@ -109,6 +102,27 @@ func TestImportRefreshSQLite(t *testing.T) {
 			}
 			if webv1.ImportStatus(got) != webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH || session.Report != "saved" || session.GetRemaining().GetRevision() != "new" || !session.Remaining.GetArchitecture() || len(session.Remaining.GetCells()) != 1 || len(session.Remaining.GetChangedPaths()) != 2 {
 				t.Fatal(got, session)
+			}
+		}
+		// A cell that misses its first evidence is not a changed cell.
+		web := &webv1.ImportExtraChoice{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}
+		for path, unaffected := range map[string]int{"api/main.go": 1, "web/new.ts": 0} {
+			data, err := proto.Marshal(&link.ImportSession{Archived: true, Remaining: &link.ImportRemainder{Cells: []*webv1.ImportExtraChoice{web}}})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=$1,import_session=$2", int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), data); err != nil {
+				return err
+			}
+			if err := s.applyImportCommits(ctx, tx, w, request, &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Hash: "external", Paths: []string{path}}}}); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&data); err != nil {
+				return err
+			}
+			session := new(link.ImportSession)
+			if err := proto.Unmarshal(data, session); err != nil || len(session.Remaining.GetCells()) != 1 || len(session.Remaining.UnaffectedCells) != unaffected {
+				t.Fatal(path, session, err)
 			}
 		}
 		// A base change outside the selected paths still blocks the

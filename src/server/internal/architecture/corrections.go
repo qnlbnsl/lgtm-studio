@@ -234,6 +234,9 @@ func (s *Service) redraw(ctx context.Context, repositoryID string) (*built, erro
 		return nil, err
 	}
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := saveRefusals(ctx, tx, repositoryID, "", entry.reader, s.now()); err != nil {
+			return err
+		}
 		if err := updateGraphAnalysis(ctx, tx, row); err != nil {
 			return err
 		}

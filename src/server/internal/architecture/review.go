@@ -372,7 +372,7 @@ func (s *Service) stepSaveReview(ctx context.Context, job jobRow) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err = s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		b, _, has, err := reviewedPlan(ctx, tx, *j)
 		if err != nil {
 			return err

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,8 +53,16 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
-	modelPolicy       *modelpolicy.Service
-	LoadContextTarget func(context.Context, *store.ReadTx, *webv1.Agent) error
+	// StartForLead starts a worker for a lead that did not ask for it, by the rules of its start_worker. It
+	// returns why the start waits, or nothing.
+	StartForLead func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
+	// DrawingsPending reports whether a list of drawings of one of the agents is queued. Such a list also
+	// needs the machine of the project lead.
+	DrawingsPending     func(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error)
+	FinishPendingImport func(context.Context, *store.Tx, string) error
+	CancelImportMap     func(context.Context, *store.Tx, string) error
+	modelPolicy         *modelpolicy.Service
+	LoadContextTarget   func(context.Context, *store.ReadTx, *webv1.Agent) error
 	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
 	lgtmv1connect.UnimplementedAgentServiceHandler
 	store         *store.Store
@@ -63,6 +73,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// unreadable holds the agents whose saved record the agents watch could not read.
+	unreadable sync.Map
 	// started is when this server began to watch its machines.
 	started time.Time
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
@@ -73,8 +85,8 @@ type Service struct {
 	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
-	// Direct imports have no parent to receive a worker notice.
-	ContinueImport func(context.Context, *store.Tx, string) error
+	// LeadChanged hears each change of a project lead that no agent started, such as the lead of an import.
+	LeadChanged WorkerChangeFunc
 	// A board also tracks claims that must survive a stopped worker.
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
@@ -86,6 +98,8 @@ type Service struct {
 	// Workflows holds the assignments of the agents. Each start gets the prompt, the tools and the
 	// place in a run from it. Without it a start carries the shipped text of its role and no tools.
 	Workflows *workflow.Service
+	// AfterPause hands the waiting work of an agent that a pause stopped to the start that continues it.
+	AfterPause func(ctx context.Context, tx *store.Tx, agentID, from, to string) error
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
@@ -111,6 +125,8 @@ type Service struct {
 // 18 and 21 of part 10). Without role instructions a start carries none of them.
 func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, sprintID string) (roles.Instructions, roles.StartPlan, error) {
 	prompt, err := s.equip(ctx, tx, start, sprintID)
+	// Only an explorer that holds a part of a discovery reports it (composeWorkerStart).
+	start.Tools = slices.DeleteFunc(start.Tools, func(tool string) bool { return tool == "submit_discovery_report" })
 	if err != nil || s.roles == nil {
 		return roles.Instructions{}, nil, err
 	}
@@ -150,6 +166,10 @@ func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role web
 			prompt, err := s.equip(ctx, tx, start, sprintID)
 			if err != nil {
 				return roles.Instructions{}, nil, err
+			}
+			if part != "" && len(start.Tools) > 0 {
+				// The explorer that holds a part has the tool that hands in its report.
+				start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 			}
 			return s.roles.ComposeImportWorker(ctx, tx, role, name, projectID, harness, start, part, prompt)
 		}
@@ -218,6 +238,18 @@ type SignInChoice struct {
 // the identifier that the machine reported for the sign-in, and it is empty while unknown.
 type SignInUsageFunc func(ctx context.Context, tx *store.Tx, machineID, harness, signInID string) (accountID string, limits selection.Usage, found bool, err error)
 
+// StartStanding is what is known about the sign-ins that a start could use on a machine. SignInID and
+// Harness name the one that a reason speaks about.
+type StartStanding struct {
+	SignInID, Harness string
+	// Refused says why none of them can start an agent. It is empty while one can be tried.
+	Refused string
+	// Gone is true for a named sign-in that was removed or turned off, and that no answer brings back.
+	Gone bool
+	// Waits says which answer the machine still owes about one of them.
+	Waits string
+}
+
 // SignInHooks are the answers of the Sign-ins part that each start, description and report needs.
 // The app wires them in, so that this package does not import that part. Stage 2, part 6.
 type SignInHooks struct {
@@ -246,6 +278,9 @@ type SignInHooks struct {
 	// CheckSecret asks the machine to check a sign-in whose current secret it has not checked yet. It
 	// reports whether it asked.
 	CheckSecret func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error)
+	// StartStanding returns what is known about the sign-in for a new agent on the machine, or without
+	// one, about every enabled sign-in of the harness.
+	StartStanding func(ctx context.Context, q machines.Querier, machineID, harness, id string) (StartStanding, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

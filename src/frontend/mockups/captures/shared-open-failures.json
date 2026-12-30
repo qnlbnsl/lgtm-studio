@@ -1,0 +1,62 @@
+[
+  {
+    "component": "shared-cited",
+    "state": "single-paragraph-field",
+    "key": "a181c59ee7ea20c77809fb464e393f9c5c29835438ac7f7878d58b59d5cf6d84",
+    "check": "visual",
+    "layer": "A single paragraph",
+    "browser": "The text and its full stop.",
+    "drawing": "On the shared component, the text and its full stop stand exactly one pixel lower. The letters, size and color are the same.",
+    "cause": "Known limit. The owner accepted text that sits one pixel too high or low on 2026-12-28.",
+    "regions": [
+      {
+        "element": "A single paragraph \"A single paragraph\"",
+        "x": 16,
+        "y": 0,
+        "width": 124,
+        "height": 24,
+        "evidence_hash": "24ea96385b9a16e71785c9e68f01fe6f5bfddf5938a0912f80fbb98f066d5c56",
+        "verdict": "false_positive"
+      },
+      {
+        "element": ". \".\"",
+        "x": 152,
+        "y": 15,
+        "width": 8,
+        "height": 8,
+        "evidence_hash": "38243cb1d172fdddb598d8f847297373a0d385c171de1c9cf846715364cc8f49",
+        "verdict": "false_positive"
+      }
+    ]
+  },
+  {
+    "component": "shared-cited",
+    "state": "single-paragraph-dusk",
+    "key": "3dc7fe9009c644aa87bd21fab4701f82c05b077a42c901940aa431e9186ae6f9",
+    "check": "visual",
+    "layer": "A single paragraph",
+    "browser": "The text and its full stop.",
+    "drawing": "On the shared component, the text and its full stop stand exactly one pixel lower. The letters, size and color are the same.",
+    "cause": "Known limit. The owner accepted text that sits one pixel too high or low on 2026-12-28.",
+    "regions": [
+      {
+        "element": "A single paragraph \"A single paragraph\"",
+        "x": 16,
+        "y": 0,
+        "width": 124,
+        "height": 24,
+        "evidence_hash": "51359ea7c29e4979e32cfce7782d5e08fdcb04fe7fba417ee0b1f381a92ecf42",
+        "verdict": "false_positive"
+      },
+      {
+        "element": ". \".\"",
+        "x": 152,
+        "y": 15,
+        "width": 8,
+        "height": 8,
+        "evidence_hash": "715d310577bee4bdc5ac7d4b460399acb72e70868fe545a2633f36734f463943",
+        "verdict": "false_positive"
+      }
+    ]
+  }
+]

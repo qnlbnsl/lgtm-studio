@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Layered backgrounds and clipped lines</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2); font-weight: 100 900; }
+  @font-face { font-family: "JetBrains Mono"; src: url(/fonts/mono.woff2); font-weight: 100 800; }
+  body { margin: 20px; font: 12px/1.45 Inter; background: #fff; color: #202836; }
+  #glow { width: 480px; height: 300px; background:
+    radial-gradient(340px 160px at 50% -8%, color-mix(in srgb, #3660cb 23%, transparent), transparent 70%),
+    linear-gradient(#fbfcff, #d1defa); }
+  #clamped { width: 240px; padding: 12px; }
+  #clamped p { width: 139px; margin: 0; font: 600 22px/1.1 Inter; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; transform: scale(.515); transform-origin: top left; }
+  #clamped p + p { transform: none; overflow-wrap: anywhere; }
+  #shortened { width: 250px; }
+  #shortened div { width: 238.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shortened div + div { width: 245.25px; }
+  #bordered-placed { width: 250px; padding: 8px; background: #e0e6f0; }
+  #bordered-lines { width: 220px; height: 260px; box-sizing: border-box; padding: 8px 10px; margin: 0;
+    overflow: hidden; border: 1px solid #8495b3; background: #eef3ff; font: 12px/1.55 "JetBrains Mono"; }
+  .story { width: 220px; padding: 12px; background: #f4f6fa; font: 14px/1.5 Inter; }
+  .story p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .story footer { margin-top: 6px; }
+  #unclamped p { display: block; }
+  #empty-line p { white-space: pre-wrap; }
+  .placed { width: 280px; padding: 10px; background: white; }
+  .save { width: 100px; font: 600 14px/40px Inter; text-align: center; color: white; }
+  .placed .save { width: 260px; }
+  .diagonal { background: linear-gradient(135deg, #3344dd, #dd44aa); }
+  .circular { background: radial-gradient(circle at 0% 0%, #3344dd, #dd44aa); }
+  #scaled-save, #scaled-save-copy .save { width: 120px; }
+  #scaled-save-copy { padding: 20px; }
+  #scaled-save-copy .save { transform: scale(1.25); }
+  .wash { background: linear-gradient(135deg, rgba(51, 68, 221, .5), transparent) white; color: #222; }
+  #wash-copy .wash { background-color: #ffe08a; }
+  #mixed { width: 300px; padding: 20px; background: white; }
+  #mixed div { height: 80px; background: linear-gradient(90deg, color-mix(in srgb, red 90%, white), blue); }
+</style>
+<div id="glow"></div>
+<div id="clamped"><p>Paper lanterns outdoors</p><p>A warm evening near the dunes</p></div>
+<div id="shortened">
+  <div><span>Minutes from the monthly studio planning meeting</span></div>
+  <div><span>Minutes from the monthly studio planning meeting</span></div>
+</div>
+<div id="bordered-placed">
+<pre id="bordered-lines">April
+May
+June
+July
+August
+September
+October
+November
+December
+January
+February
+March
+April
+MMMMMMMMMMMMMMMMMMMM
+June</pre>
+</div>
+<div class="placed" id="short-copy"><article class="story"><p>Small village</p><footer>Read more</footer></article></div>
+<div class="placed" id="long-copy"><article class="story"><p>A quiet harbour town with two markets, a museum and a long sandy beach</p><footer>Read more</footer></article></div>
+<article class="story" id="unclamped"><p>A quiet harbour town with two markets, a museum and a long sandy beach</p></article>
+<article class="story" id="empty-line"><p>First
+
+Third
+Fourth</p></article>
+<div class="save diagonal" id="diagonal">Save</div>
+<div class="placed" id="diagonal-copy"><div class="save diagonal">Save</div></div>
+<div class="save circular" id="circular">Save</div>
+<div class="placed" id="circular-copy"><div class="save circular">Save</div></div>
+<div id="nested"><div class="save diagonal">Save</div></div>
+<div class="placed" id="nested-copy"><div><div class="save diagonal">Save</div></div></div>
+<div id="mixed"><div></div></div>
+<div class="save diagonal" id="scaled-save">Save</div>
+<div class="placed" id="scaled-save-copy"><div class="save diagonal">Save</div></div>
+<div class="save wash" id="wash">Save</div>
+<div class="placed" id="wash-copy"><div class="save wash">Save</div></div>
+</html>

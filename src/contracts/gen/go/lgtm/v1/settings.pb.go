@@ -321,8 +321,11 @@ type ServiceSettings struct {
 	ModelDefaults *ModelDefaults `protobuf:"bytes,17,opt,name=model_defaults,json=modelDefaults,proto3" json:"model_defaults,omitempty"`
 	// The inert checklist from the last restore. Only RestorePortableSetup can change it.
 	SetupChecklist *SetupChecklist `protobuf:"bytes,18,opt,name=setup_checklist,json=setupChecklist,proto3" json:"setup_checklist,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// True when an import is published as one commit. True by default. A write that omits it keeps
+	// the saved value.
+	SquashImports *bool `protobuf:"varint,19,opt,name=squash_imports,json=squashImports,proto3,oneof" json:"squash_imports,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServiceSettings) Reset() {
@@ -472,6 +475,13 @@ func (x *ServiceSettings) GetSetupChecklist() *SetupChecklist {
 		return x.SetupChecklist
 	}
 	return nil
+}
+
+func (x *ServiceSettings) GetSquashImports() bool {
+	if x != nil && x.SquashImports != nil {
+		return *x.SquashImports
+	}
+	return false
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -2936,7 +2946,7 @@ var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x93\a\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xd2\a\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -2957,12 +2967,14 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\tsite_port\x18\x0f \x01(\rH\x02R\bsitePort\x88\x01\x01\x12B\n" +
 	"\x1bsite_check_interval_seconds\x18\x10 \x01(\rH\x03R\x18siteCheckIntervalSeconds\x88\x01\x01\x12=\n" +
 	"\x0emodel_defaults\x18\x11 \x01(\v2\x16.lgtm.v1.ModelDefaultsR\rmodelDefaults\x12@\n" +
-	"\x0fsetup_checklist\x18\x12 \x01(\v2\x17.lgtm.v1.SetupChecklistR\x0esetupChecklistB\x0f\n" +
+	"\x0fsetup_checklist\x18\x12 \x01(\v2\x17.lgtm.v1.SetupChecklistR\x0esetupChecklist\x12*\n" +
+	"\x0esquash_imports\x18\x13 \x01(\bH\x04R\rsquashImports\x88\x01\x01B\x0f\n" +
 	"\r_git_messagesB\x0f\n" +
 	"\r_site_enabledB\f\n" +
 	"\n" +
 	"_site_portB\x1e\n" +
-	"\x1c_site_check_interval_secondsJ\x04\b\x05\x10\x06\"w\n" +
+	"\x1c_site_check_interval_secondsB\x11\n" +
+	"\x0f_squash_importsJ\x04\b\x05\x10\x06\"w\n" +
 	"\x10GitMessagesModel\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12 \n" +

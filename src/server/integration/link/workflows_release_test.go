@@ -4,15 +4,17 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// twoPasses is longer than the time in which the server looks at the queue of starts twice.
-const twoPasses = 7 * time.Second
+func (f *workflowsFixture) twoPasses(t *testing.T) {
+	t.Helper()
+	f.server.PassQueue(t)
+	f.server.PassQueue(t)
+}
 
 func queueSays(text string) func(*webv1.WorkflowRun) bool {
 	return func(run *webv1.WorkflowRun) bool {
@@ -23,7 +25,11 @@ func queueSays(text string) func(*webv1.WorkflowRun) bool {
 func (f *workflowsFixture) staysIdle(t *testing.T, agentID, why string) {
 	t.Helper()
 	f.waitAgent(t, agentID, webv1.AgentState_AGENT_STATE_IDLE)
-	time.Sleep(twoPasses)
+	f.twoPasses(t)
+	// A queue pass can deliver a notice that starts another turn.
+	waitFor(t, sprintSixWait, "the lead to finish handling notices", func() bool {
+		return scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", agentID) == "idle" || f.stops(t) != ""
+	})
 	if state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", agentID); state != "idle" || f.stops(t) != "" {
 		t.Fatalf("%s, and the agent is %s with the stops %q.", why, state, f.stops(t))
 	}
@@ -69,7 +75,7 @@ func TestWorkflowAgentStaysForTheOwnersAnswer(t *testing.T) {
 				t.Fatalf("The owner could not answer the agent: %v", err)
 			}
 			f.waitAgent(t, lead, webv1.AgentState_AGENT_STATE_WORKING)
-			time.Sleep(twoPasses)
+			f.twoPasses(t)
 			if f.stops(t) != "" {
 				t.Fatal("The agent was stopped while it read the answer.")
 			}
@@ -198,7 +204,7 @@ func TestWorkflowHelpersEndWithTheirStep(t *testing.T) {
 				request = partThreeAText(f.succeeded(t, helperStart, "asked"), "request_id")
 				f.waitAgent(t, helper, webv1.AgentState_AGENT_STATE_IDLE)
 			}
-			time.Sleep(twoPasses)
+			f.twoPasses(t)
 			if f.stops(t) != "" {
 				t.Fatal("A helper was stopped while its step went on.")
 			}
@@ -206,7 +212,7 @@ func TestWorkflowHelpersEndWithTheirStep(t *testing.T) {
 			f.release(t, start, "report")
 			f.waitAgent(t, team, webv1.AgentState_AGENT_STATE_STOPPED)
 			f.waitAgent(t, lead, webv1.AgentState_AGENT_STATE_STOPPED)
-			time.Sleep(twoPasses)
+			f.twoPasses(t)
 			state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", helper)
 			if want := map[bool]string{true: "idle", false: "working"}[c.asks]; state != want || f.stops(t) != "done done" {
 				t.Fatalf("The helper is %s with the stops %q, want %s.", state, f.stops(t), want)
@@ -256,7 +262,10 @@ func TestWorkflowDeletedProjectGivesItsFoldersBack(t *testing.T) {
 	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: project.GetProjectId()})); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(twoPasses)
+	f.twoPasses(t)
+	if !scalar[bool](t, f.db, "SELECT bool_or(folder_kept) FROM workflow_assignments") {
+		t.Fatal("The server released the archived project's folders before deletion.")
+	}
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatalf("The folder of an archived project is gone: %v", err)
 	}

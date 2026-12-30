@@ -3,6 +3,7 @@ package linktest
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"image/jpeg"
 	"image/png"
 	"os"
@@ -58,6 +59,17 @@ func (a *uiActor) inventory(team *uiActor) *orderDrawing {
 	return &orderDrawing{master: master, home: screens[0], receipt: screens[1]}
 }
 
+// Exercise the same list submission and saved detail reads as the harness.
+// Wait on the fixture database so the agent sends no calls between states.
+func (a *uiActor) runUIList(tool, preview string, state uiArgs) {
+	a.t.Helper()
+	id := fmt.Sprintf("%s-%d", a.start, a.seq)
+	a.call(tool, uiArgs{"list_id": id, "preview_id": preview, "states": []uiArgs{state}})
+	waitFor(a.t, 95*time.Second, "the interface list", func() bool {
+		return scalar[bool](a.t, a.db, "SELECT status='finished' FROM ui_lists WHERE project_id=$1 AND list_id=$2", a.project, id)
+	})
+}
+
 func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label string, edited bool) {
 	t := a.t
 	t.Helper()
@@ -68,7 +80,8 @@ func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label strin
 	case d.home:
 		script["instances"] = []uiArgs{{"key": d.master.Key, "selector": "button", "overrides": []uiArgs{{"property": "Label", "value": ""}}}}
 	}
-	got := a.call("capture_ui_page", uiArgs{"preview_id": preview, "key": item.Key, "script": script}).GetCaptureUiPage()
+	a.runUIList("capture_ui_page", preview, uiArgs{"key": item.Key, "script": script})
+	got := a.call("capture_ui_page", uiArgs{"detail_key": item.Key}).GetCaptureUiPage()
 	if got.GetNodeId() == "" || got.DesignPath != drawing || got.PreservedEdit != edited || got.Recreated || item.NodeId != "" && item.NodeId != got.NodeId {
 		t.Fatalf("capture of %v: %v", item, got)
 	}
@@ -196,8 +209,10 @@ func (d *orderDrawing) progress(a *uiActor, documented bool, passed ...*pb.UiIte
 func (a *uiActor) check(item *pb.UiItem, preview string, interaction bool) {
 	t := a.t
 	t.Helper()
-	args := uiArgs{"key": item.Key, "preview_id": preview}
-	check := func() *pb.CheckUiItemResult { return a.call("check_ui_item", args).GetCheckUiItem() }
+	check := func() *pb.CheckUiItemResult {
+		a.runUIList("check_ui_item", preview, uiArgs{"key": item.Key})
+		return a.call("check_ui_item", uiArgs{"detail_key": item.Key}).GetCheckUiItem()
+	}
 	got := check()
 	// Only a split vote confined to the tiny glyphs can be font rasterization
 	// noise. Never waive a unanimous defect, a structural error or a bad click.
@@ -217,7 +232,8 @@ func (a *uiActor) check(item *pb.UiItem, preview string, interaction bool) {
 
 func (a *uiActor) reviewColor(receipt *pb.UiItem, red string) {
 	t := a.t
-	got := a.call("check_ui_item", uiArgs{"key": receipt.Key, "preview_id": red}).GetCheckUiItem()
+	a.runUIList("check_ui_item", red, uiArgs{"key": receipt.Key})
+	got := a.call("check_ui_item", uiArgs{"detail_key": receipt.Key}).GetCheckUiItem()
 	if !got.PlacementOk || !got.InteractionOk || got.VisualOk {
 		t.Fatal("the planted theme difference did not fail only visual comparison")
 	}
@@ -276,16 +292,17 @@ func TestUIImportEndToEnd(t *testing.T) {
 	// A failed launch blocks this team. The lead can still draw a master.
 	failed := team.launch("Paid orders", true)
 	failure := lead.call("read_import_extras", nil).GetReadImportExtras().PreviewFailure
-	blocked := team.refused("capture_ui_page", uiArgs{"key": d.receipt.Key, "preview_id": main, "script": uiArgs{"route": "/receipt"}}, "")
+	blocked := team.refused("capture_ui_page", uiArgs{"list_id": "blocked", "preview_id": main, "states": []uiArgs{{"key": d.receipt.Key, "script": uiArgs{"route": "/receipt"}}}}, "")
 	if failure.GetPreviewId() != failed || !proto.Equal(failure, blocked.PreviewFailure) {
 		t.Fatal("different team and lead blockers", failure, blocked)
 	}
 	d.capture(lead, d.master, main, "1", false)
-	d.progress(lead, false)
+	// A passed check counts at once, before the drawing is registered.
+	d.progress(lead, false, d.master)
 	old := f.previews.state(t, 10*time.Second, failed, web.PreviewState_PREVIEW_STATE_FAILED)
 	restAWrite(t, team.dir, "ready", []byte("ready"))
 	restAWrite(t, team.dir, "red", []byte("red"))
-	retry := team.call("start_import_preview", uiArgs{"name": old.Name, "command": old.Command, "port": old.Port, "retry_failed": true}).GetStartImportPreview()
+	retry := team.call("start_import_preview", uiArgs{"name": old.Name, "component": "shop", "command": old.Command, "port": old.Port, "retry_failed": true}).GetStartImportPreview()
 	if retry.PreviewId != failed {
 		t.Fatal("retry changed preview", retry)
 	}
@@ -293,27 +310,56 @@ func TestUIImportEndToEnd(t *testing.T) {
 	if lead.call("read_import_extras", nil).GetReadImportExtras().PreviewFailure != nil {
 		t.Fatal("failure survived recovery")
 	}
-	d.progress(lead, false)
+	d.progress(lead, false, d.master)
 	d.capture(team, d.home, main, "", false)
 	d.capture(team, d.receipt, main, "", false)
-	flow := lead.call("add_ui_flow", uiArgs{"screen_key": d.home.Key, "instance_id": d.instance, "destination_key": d.receipt.Key}).GetAddUiFlow()
-	if flow.GetDestinationNodeId() != d.receipt.NodeId || flow.InstanceId != d.instance {
+	placed := uiArgs{"instance_id": d.instance, "destination_key": d.receipt.Key}
+	orders := uiArgs{"layer_name": "orders", "destination_key": d.receipt.Key}
+	links := func(entries ...uiArgs) uiArgs { return uiArgs{"screen_key": d.home.Key, "links": entries} }
+	originalDrawing := uiRead(t, lead.dir, drawing)
+	for _, name := range []string{"missing", "duplicate", "status", "+"} {
+		lead.refused("add_ui_flow", links(placed, uiArgs{"layer_name": name, "destination_key": d.receipt.Key}), "layer_name")
+	}
+	if !bytes.Equal(originalDrawing, uiRead(t, lead.dir, drawing)) {
+		t.Fatal("a refused batch changed the drawing")
+	}
+	second := uiArgs{"layer_name": "duplicate", "layer_number": 2, "destination_key": d.receipt.Key}
+	pages := lead.call("add_ui_flow", uiArgs{"pages": []uiArgs{
+		links(second),
+		{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "destination_key": d.home.Key}}},
+	}}).GetAddUiFlow().GetPages()
+	if len(pages) != 2 || pages[0].ScreenKey != d.home.Key || len(pages[0].Links) != 1 || pages[0].Links[0].DestinationNodeId != d.receipt.NodeId ||
+		pages[1].ScreenKey != d.receipt.Key || len(pages[1].Links) != 1 || pages[1].Links[0].DestinationNodeId != d.home.NodeId {
+		t.Fatal("two-page save", pages)
+	}
+	lead.call("add_ui_flow", uiArgs{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "remove": true}}})
+	removeSecond := links(uiArgs{"layer_name": "duplicate", "layer_number": 2, "remove": true})
+	lead.call("add_ui_flow", removeSecond)
+	lead.call("add_ui_flow", removeSecond)
+	flow := lead.call("add_ui_flow", links(placed, orders)).GetAddUiFlow()
+	if len(flow.GetLinks()) != 2 || flow.Links[0].SourceNodeId != d.instance || flow.Links[1].SourceNodeId == "" ||
+		flow.Links[0].DestinationNodeId != d.receipt.NodeId || flow.Links[1].DestinationNodeId != d.receipt.NodeId {
 		t.Fatal("prototype", flow)
 	}
+	d.capture(team, d.home, main, "", false)
+	d.editor(f, lead.dir, "initial")
+	lead.call("add_ui_flow", links(uiArgs{"layer_name": "orders", "remove": true}))
+	lead.call("add_ui_flow", links(orders))
 	lead.register("Draw order and receipt")
 	d.editor(f, lead.dir, "initial")
-	lead.refused("check_ui_item", uiArgs{"key": d.home.Key}, "fresh instance")
+	lead.refused("check_ui_item", uiArgs{"detail_key": d.home.Key}, "")
 	lead.check(d.master, main, true)
 	team.reviewColor(d.receipt, failed)
 	d.progress(lead, false, d.master)
 	lead.check(d.receipt, main, true)
 	lead.check(d.home, main, false)
 	d.progress(lead, false, d.master, d.receipt)
-	left := lead.finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 	want := &pb.ImportRemainder{Delivery: true, Cells: []*web.ImportExtraChoice{
 		{Component: "shop", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW},
 		{Component: "shop", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
 	}}
+	lead.end(want)
+	left := lead.finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 	if !proto.Equal(left, want) {
 		t.Fatal("partial remainder", left)
 	}
@@ -343,10 +389,11 @@ func TestUIImportEndToEnd(t *testing.T) {
 	empty := sprintNineCommit(t, lead.dir, "Empty the drawing")
 	// The zero-byte drawing fails on Link before the server saves a revision.
 	lead.invoke("record_design", uiArgs{"file": drawing, "commit": empty}, "The mockups name no design file.")
-	lead.refused("move_project", move, "Include the recorded design")
+	lead.refused("move_project", move, "Check it and record the current version before delivery.")
 	restAWrite(t, lead.dir, drawing, []byte("replaced"))
 	lead.register("Replace the checked drawing")
-	d.progress(lead, true)
+	// The shown count keeps the checks, and the delivery refuses the drawing that they do not describe.
+	d.progress(lead, true, d.master, d.home, d.receipt)
 	lead.refused("move_project", move, "different drawing")
 	restAWrite(t, lead.dir, drawing, original)
 	lead.register("Restore the approved drawing")

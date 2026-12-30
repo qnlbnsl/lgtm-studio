@@ -78,7 +78,7 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 
 	reply, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceAskArchitectureProcedure, msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			repo, err := lockRepo(ctx, tx, repositoryID)
+			repo, err := s.lockForAgent(ctx, tx, repositoryID, machineID)
 			if err != nil {
 				return nil, err
 			}

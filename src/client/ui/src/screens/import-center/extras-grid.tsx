@@ -7,7 +7,7 @@ import { CAP_ICON, Time, absentText, capName, countText, options, timingName, ti
 
 export function ExtrasGrid({ components, caps, rows, focus, show, choose, locked }: {
   components: ExtrasComponent[]; caps: Cap[]; rows: ExtraRow[]; focus?: string; show: (key: string) => void;
-  choose: (rows: ExtraRow[], value: Timing) => void; locked: boolean;
+  choose: (rows: ExtraRow[], value: Timing) => void; locked: (rows: ExtraRow[]) => boolean;
 }) {
   const [byExtra, groupByExtra] = useState(false);
   const grouped = new Map<Cap | ExtrasComponent, ExtraRow[]>();
@@ -38,7 +38,7 @@ export function ExtrasGrid({ components, caps, rows, focus, show, choose, locked
         <th scope="col">{t(byExtra ? 'import_center.extras.col_extra' : 'import_center.extras.col_component')}</th>
         <th scope="col">{t('import_center.extras.estimate_label')}</th>
         {options.map(value => <th key={value} scope="col" class="ex-center">
-          <button type="button" class={cx('ex-all', timingClass(value))} disabled={locked} onClick={() => choose(all, value)}
+          <button type="button" class={cx('ex-all', timingClass(value))} disabled={locked(all)} onClick={() => choose(all, value)}
             aria-label={t('import_center.extras.all', { choice: timingName(value) })}>
             <Icon name={timingIcon(value)} size={12} />{timingName(value)} <span>{all.filter(r => r.timing === value).length}</span>
           </button>
@@ -57,7 +57,7 @@ export function ExtrasGrid({ components, caps, rows, focus, show, choose, locked
             {options.map(value => {
               const count = active.filter(r => r.timing === value).length;
               return <td key={value} class="ex-center">{active.length > 0 && <button type="button"
-                class={cx('ex-set', timingClass(value))} disabled={locked} onClick={() => choose(active, value)}
+                class={cx('ex-set', timingClass(value))} disabled={locked(active)} onClick={() => choose(active, value)}
                 aria-pressed={count === active.length ? true : count ? 'mixed' : false}
                 aria-label={t('import_center.extras.group', { choice: timingName(value), group: c?.path ?? group.name })}><i /></button>}</td>;
             })}
@@ -78,7 +78,7 @@ export function ExtrasGrid({ components, caps, rows, focus, show, choose, locked
               {!eligible(cell) ? <td colSpan={4} class="ex-muted">{details}</td> : <>
                 <td class={timing === Timing.NOW ? '' : 'ex-dim'}>{estimate ? <Time {...estimate} /> : '—'}</td>
                 {options.map(value => <td key={value} class="ex-center"><label class={cx('ex-radio', timingClass(value))}>
-                  <input type="radio" name={'extra-' + key} checked={timing === value} disabled={locked}
+                  <input type="radio" name={'extra-' + key} checked={timing === value} disabled={locked([row])}
                     aria-label={t('import_center.extras.group', { choice: timingName(value), group: label })}
                     onChange={() => { show(key); choose([row], value); }} />
                 </label></td>)}

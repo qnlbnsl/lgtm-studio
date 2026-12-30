@@ -1044,6 +1044,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 		want := append(slices.Clone(allowed),
 			"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+			"CLAUDE_CODE_DISABLE_WORKFLOWS=1", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0",
 			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false", "DISABLE_AUTOUPDATER=1")
 		slices.Sort(got)
 		slices.Sort(want)
@@ -1079,8 +1080,12 @@ func TestSprint5CleanSession(t *testing.T) {
 				r.Plugins = append(r.Plugins, acpPlugins("user-plugin")...)
 				return r
 			}},
-			{name: "skill_outside_builtins", refused: true, report: func(r acpStartReport) acpStartReport {
-				r.Skills = append(r.Skills, "user-skill")
+			{name: "skill_of_an_account_switch", report: func(r acpStartReport) acpStartReport {
+				r.Skills = append(r.Skills, "new-skill")
+				return r
+			}},
+			{name: "skill_of_another_plugin", refused: true, report: func(r acpStartReport) acpStartReport {
+				r.Skills = append(r.Skills, "user-plugin:user-skill")
 				return r
 			}},
 			{name: "no_builtin_set_supplied", refused: true, builtins: &acpBuiltins{},
@@ -1401,7 +1406,7 @@ func acpCleanReport(cwd string) acpStartReport {
 func acpPlugins(names ...string) []acpFields {
 	plugins := make([]acpFields, 0, len(names))
 	for _, name := range names {
-		plugins = append(plugins, acpFields{"name": name, "path": "/fixture/builtin/" + name})
+		plugins = append(plugins, acpFields{"name": name})
 	}
 	return plugins
 }
@@ -1445,13 +1450,14 @@ func acpCleanSessionParams(dir string) json.RawMessage {
 		"_meta": acpFields{"claudeCode": acpFields{
 			"options": acpFields{
 				"settingSources": []any{}, "strictMcpConfig": true,
+				"disallowedTools": []string{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage"},
 				"settings": acpFields{
 					"disableRemoteControl": true, "remoteControlAtStartup": false,
 					"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 					"syncClaudeAiSkills": false, "syncClaudeAiPlugins": false,
 				},
 			},
-			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}},
+			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}, {"type": "system", "subtype": "task_started"}},
 		}},
 	})
 	if err != nil {

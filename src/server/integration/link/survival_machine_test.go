@@ -42,7 +42,7 @@ const survivalRestartText = "The machine restarted during your last turn"
 
 // survivalRepeatText is the line before a message that a resume sends again although it may have
 // reached the agent before the restart (issue 194).
-const survivalRepeatText = "LGTM Studio sent this message before the restart, and it may be a repeat."
+const survivalRepeatText = "LGTM Studio sent this message before this conversation resumed, and it may be a repeat."
 
 func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	goal, task, message := "survival machine goal", "survival machine builder task", "survival machine waiting message"

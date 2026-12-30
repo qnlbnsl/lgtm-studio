@@ -9,6 +9,7 @@ import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
 import { openPreviewTab } from '../server/preview-tabs';
+import { displayAnswers } from '../server/display';
 import { machineRoles } from '../server/tests';
 import { offers, type Api } from '../server/api';
 import { actionOptions, requestKey } from '../server/agent-actions';
@@ -116,7 +117,12 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
     let closed = false; let opened: server.PreviewFrame | null = null;
     server.openPreview(scope, running).then((f) => {
       if (closed || !current()) void server.releasePreview(scope, f.id);
-      else { opened = f; setFrame(f); }
+      else {
+        opened = f; setFrame(f);
+        if (!f.url.startsWith('data:')) void displayAnswers(f.url, scope.signal).then((answers) => {
+          if (!answers && !closed && current()) setError(t('mocks.server.frame_unavailable'));
+        });
+      }
     }, (e) => { if (!closed && current()) setError(server.reason(e)); });
     // A quiet page may have no socket. Renew it while visible, and recover
     // a frame that expired while the browser was asleep.
@@ -178,7 +184,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
         <div class="seg bw-sizes" role="group" aria-label={t('browser.browser_page.size')}>
           {SIZES.map((x) => <button key={x.id} type="button" aria-pressed={size.id === x.id} data-tip={x.w ? `${x.w} × ${x.h}` : undefined} onClick={() => show(cur.id, x.id)}>{x.label}</button>)}
         </div>
-        <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
+        <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => { setError(''); setTurn(turn + 1); }}><Icon name="refresh-cw" size={14} /></button>
         {frame && !frame.url.startsWith('data:') && <button type="button" class="icon-btn" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left" onClick={openTab}>
           <Icon name="external-link" size={14} />
         </button>}

@@ -12,6 +12,9 @@ rpc lgtm.v1.ProjectService.ArchiveProject lgtm.v1.ArchiveProjectRequest lgtm.v1.
 rpc lgtm.v1.ProjectService.ApproveMerge lgtm.v1.ApproveMergeRequest lgtm.v1.ApproveMergeResponse
 rpc lgtm.v1.ProjectService.DeclineMerge lgtm.v1.DeclineMergeRequest lgtm.v1.DeclineMergeResponse
 rpc lgtm.v1.ProjectService.ReadBaseBranch lgtm.v1.ReadBaseBranchRequest lgtm.v1.ReadBaseBranchResponse
+rpc lgtm.v1.ProjectService.PauseProject lgtm.v1.PauseProjectRequest lgtm.v1.PauseProjectResponse
+rpc lgtm.v1.ProjectService.ResumeProject lgtm.v1.ResumeProjectRequest lgtm.v1.ResumeProjectResponse
+rpc lgtm.v1.ProjectService.ActOnStalledWork lgtm.v1.ActOnStalledWorkRequest lgtm.v1.ActOnStalledWorkResponse
 message lgtm.v1.WatchRepositoriesRequest
 message lgtm.v1.WatchRepositoriesResponse
   1 all lgtm.v1.RepositoryList oneof=change
@@ -97,9 +100,14 @@ message lgtm.v1.Project
   27 import_choices lgtm.v1.ImportScopeChoice repeated
   28 import_scope_ready bool
   29 import_status lgtm.v1.ImportStatus
+  260 import_discovery_settled bool
   100 without_repository bool
   101 workflow_id string
   102 run lgtm.v1.ProjectRun
+  276 import_end_requested bool
+  280 pause lgtm.v1.AgentPause
+  281 stall lgtm.v1.ProjectStall
+  282 waits lgtm.v1.WorkWait repeated
   reserved 21-21
 enum lgtm.v1.ImportStatus
   0 IMPORT_STATUS_UNSPECIFIED
@@ -114,6 +122,7 @@ message lgtm.v1.ImportDiscoveryPart
   4 detail string
   5 job_id string
   6 single_product bool
+  260 waived bool
 message lgtm.v1.CreateRepositoryRequest
   1 runner_id string
   2 name string
@@ -160,6 +169,7 @@ message lgtm.v1.CreateProjectRequest
   18 recover_disconnected_start_id string
   100 workflow_id string
   101 without_repository bool
+  102 sign_in_preferred bool
   reserved 19-19
 message lgtm.v1.CreateProjectResponse
   1 project_id string
@@ -412,6 +422,8 @@ message lgtm.v1.ListSessionBackupsResponse
 message lgtm.v1.ImportExtras
   2 cells lgtm.v1.ImportExtraChoice repeated
   3 suites string repeated
+  260 test_definition_sha256 string
+  261 agents uint32
 message lgtm.v1.ImportExtraChoice
   1 component string
   2 part lgtm.v1.ImportPart
@@ -429,3 +441,77 @@ message lgtm.v1.ProjectRun
   1 state lgtm.v1.WorkflowRunState
   2 step_name string
   3 step_state lgtm.v1.WorkflowStepState
+message lgtm.v1.ProjectStall
+  1 id string
+  2 announced_at google.protobuf.Timestamp
+  3 work lgtm.v1.StalledWork repeated
+message lgtm.v1.StalledWork
+  1 id string
+  2 kind lgtm.v1.StalledWorkKind
+  3 title string
+  4 text string
+  5 task_id string optional
+  6 sprint_id string optional
+  7 agent_id string optional
+  8 runner_id string optional
+  9 since google.protobuf.Timestamp
+  10 cause lgtm.v1.StalledWorkCause
+  11 action lgtm.v1.StalledWorkAction
+  12 action_agent_id string optional
+  13 revision string
+message lgtm.v1.WorkWait
+  1 sprint_id string
+  2 task_id string optional
+  3 reason string
+  4 for_sprint_id string
+  5 for_task_id string optional
+  6 by_agent_id string
+  7 since google.protobuf.Timestamp
+message lgtm.v1.PauseProjectRequest
+  1 project_id string
+  2 team_id string optional
+message lgtm.v1.PauseProjectResponse
+  1 pause lgtm.v1.AgentPause
+message lgtm.v1.ResumeProjectRequest
+  1 project_id string
+  2 team_id string optional
+message lgtm.v1.ResumeProjectResponse
+message lgtm.v1.ActOnStalledWorkRequest
+  1 project_id string
+  2 stall_id string
+  3 work_id string
+  4 action lgtm.v1.StalledWorkAction
+  5 revision string
+message lgtm.v1.ActOnStalledWorkResponse
+  1 waits_because string optional
+enum lgtm.v1.StalledWorkKind
+  0 STALLED_WORK_KIND_UNSPECIFIED
+  1 STALLED_WORK_KIND_TASK
+  2 STALLED_WORK_KIND_SPRINT
+  3 STALLED_WORK_KIND_REVIEW
+  4 STALLED_WORK_KIND_PROJECT
+  5 STALLED_WORK_KIND_START
+  6 STALLED_WORK_KIND_REVIEW_BROWSER
+  7 STALLED_WORK_KIND_MACHINE
+  8 STALLED_WORK_KIND_HELD_FOLDER
+  9 STALLED_WORK_KIND_DELIVERY
+enum lgtm.v1.StalledWorkCause
+  0 STALLED_WORK_CAUSE_UNSPECIFIED
+  1 STALLED_WORK_CAUSE_OTHER
+  2 STALLED_WORK_CAUSE_NO_REVIEWER
+  3 STALLED_WORK_CAUSE_AGENT_STOPPED
+  4 STALLED_WORK_CAUSE_AGENT_NO_RESULT
+  5 STALLED_WORK_CAUSE_LEAD_IDLE
+  6 STALLED_WORK_CAUSE_AGENT_ERRORED
+  7 STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER
+  8 STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE
+  9 STALLED_WORK_CAUSE_MACHINE_OFFLINE
+  10 STALLED_WORK_CAUSE_AGENT_SILENT
+enum lgtm.v1.StalledWorkAction
+  0 STALLED_WORK_ACTION_UNSPECIFIED
+  1 STALLED_WORK_ACTION_NONE
+  2 STALLED_WORK_ACTION_START_REVIEWER
+  3 STALLED_WORK_ACTION_START_AGENT
+  4 STALLED_WORK_ACTION_WAKE_LEAD
+  5 STALLED_WORK_ACTION_RESUME_AGENT
+  6 STALLED_WORK_ACTION_OPEN_MACHINES

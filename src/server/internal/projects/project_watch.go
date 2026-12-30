@@ -76,6 +76,9 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 		if err := attachModelRevision(ctx, tx, p); err != nil {
 			return nil, err
 		}
+		if err := attachPauseAndStall(ctx, tx, p); err != nil {
+			return nil, err
+		}
 		if p.Run, err = workflow.ProjectRun(ctx, tx, p.Id); err != nil {
 			return nil, err
 		}
@@ -94,6 +97,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	}
 	if err == nil {
 		err = attachDiscovery(ctx, tx, project)
+	}
+	if err == nil {
+		err = attachPauseAndStall(ctx, tx, project)
 	}
 	if err == nil {
 		project.Run, err = workflow.ProjectRun(ctx, tx, id)
@@ -153,8 +159,8 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 		return nil
 	}
 	var status int32
-	if err := tx.QueryRow(ctx, `SELECT import_status, coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
-    coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'') FROM projects WHERE id=$1`, p.Id).Scan(&status, &p.LocalImportBase, &p.ImportGithubRepository); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT import_status, import_end_requested, coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
+    coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'') FROM projects WHERE id=$1`, p.Id).Scan(&status, &p.ImportEndRequested, &p.LocalImportBase, &p.ImportGithubRepository); err != nil {
 		return err
 	}
 	p.ImportStatus = webv1.ImportStatus(status)
@@ -163,13 +169,18 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 		return err
 	}
 	p.ImportScopeReady = scope.Ready()
-	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
+	discovery, err := importscope.ReadDiscovery(ctx, tx, p.Id)
+	if err != nil {
+		return err
+	}
+	p.ImportDiscoverySettled = discovery.Settled
+	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product,waived FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
 	if err != nil {
 		return err
 	}
 	p.ImportDiscovery, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.ImportDiscoveryPart, error) {
 		part := new(webv1.ImportDiscoveryPart)
-		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId, &part.SingleProduct)
+		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId, &part.SingleProduct, &part.Waived)
 	})
 	if err != nil {
 		return err

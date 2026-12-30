@@ -60,6 +60,11 @@ message lgtm.v1.Agent
   48 context_target lgtm.v1.ContextTarget
   49 handoff lgtm.v1.AgentHandoff
   100 highest_level lgtm.v1.PermissionLevel
+  101 renewing_sign_in bool
+  280 paused bool
+  281 finished bool
+  102 review_team_id string
+  103 installing_tool string optional
   reserved 32-32
   reserved 33-33
   reserved control
@@ -112,6 +117,8 @@ enum lgtm.v1.AgentFailureReason
   25 AGENT_FAILURE_REASON_START_REPORT_REFUSED
   26 AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED
   180 AGENT_FAILURE_REASON_MODEL_UNAVAILABLE
+  181 AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE
+  182 AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -382,6 +389,12 @@ message lgtm.v1.RequestHandoffRequest
   1 agent_id string
 message lgtm.v1.RequestHandoffResponse
   1 request_id string
+message lgtm.v1.AgentPause
+  1 paused_at google.protobuf.Timestamp
+  2 by_agent_id string optional
+  3 agents uint32
+  4 stopped uint32
+  5 runner_ids string repeated
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices

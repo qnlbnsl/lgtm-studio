@@ -38,7 +38,7 @@ func mutationAssertion(plugin, item, output string) bool {
 }
 
 // Match the exact selected test on the same operating system in the original
-// passing run. Missing items, skips, timeouts and runner failures prove nothing.
+// run. Missing items, skips, timeouts and runner failures prove nothing.
 func mutationVerdict(ctx context.Context, tx *store.Tx, parent, id, outcome string, selection testdefinition.Selection, def Definition) (string, []string, error) {
 	if outcome != legPassed && outcome != legFailed {
 		return "inconclusive", nil, nil
@@ -53,8 +53,9 @@ func mutationVerdict(ctx context.Context, tx *store.Tx, parent, id, outcome stri
 		}
 	}
 	rows, err := tx.Query(ctx, `
-SELECT r.suite_key, r.os, r.item, r.outcome, coalesce(r.output, ''), coalesce(b.outcome, 0)
-FROM test_results r LEFT JOIN test_results b ON b.run_id = $2 AND (b.suite_key, b.os, b.item) = (r.suite_key, r.os, r.item)
+SELECT r.suite_key, r.os, r.item, r.outcome, coalesce(r.output, ''), coalesce(b.outcome, 0),
+       p.accepted_failures <> '[]'
+FROM test_results r JOIN test_runs p ON p.id=$2 LEFT JOIN test_results b ON b.run_id = $2 AND (b.suite_key, b.os, b.item) = (r.suite_key, r.os, r.item)
 WHERE r.run_id = $1 ORDER BY r.suite_key, r.os, r.item`, id, parent)
 	if err != nil {
 		return "", nil, err
@@ -65,12 +66,19 @@ WHERE r.run_id = $1 ORDER BY r.suite_key, r.os, r.item`, id, parent)
 	for rows.Next() {
 		var key itemKey
 		var actual, original int32
+		var accepted bool
 		var output string
-		if err := rows.Scan(&key.suite, &key.os, &key.item, &actual, &output, &original); err != nil {
+		if err := rows.Scan(&key.suite, &key.os, &key.item, &actual, &output, &original, &accepted); err != nil {
 			return "", nil, err
 		}
 		plugin := want[key]
 		delete(want, key)
+		// A known failure cannot catch the edit. Its recurrence must not
+		// hide a newly failing assertion in a different selected test.
+		if accepted && plugin != "" && original == int32(linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED) &&
+			actual == original && mutationAssertion(plugin, key.item, output) {
+			continue
+		}
 		if plugin == "" || original != int32(linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED) {
 			valid = false
 			continue
@@ -152,6 +160,14 @@ FROM test_mutations WHERE parent_id = $1 ORDER BY source_path, byte_offset`, par
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	// The server stopped the proof with a reason. A change that no test caught stays the more useful answer.
+	var stopped string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(c.selection_error), '') FROM test_mutations m JOIN test_runs c ON c.id = m.run_id WHERE m.parent_id = $1 AND c.state = 'stopped'", parent).Scan(&stopped); err != nil {
+		return err
+	}
+	if stopped != "" && verdict != "failed" {
+		verdict, findings = "unavailable", []string{stopped}
 	}
 	if err := saveMutationState(ctx, tx, parent, verdict, findings); err != nil {
 		return err

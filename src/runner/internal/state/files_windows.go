@@ -1,7 +1,6 @@
 package state
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +11,7 @@ import (
 
 func checkState(dir string, info os.FileInfo, _ uint32) error {
 	if !platform.PrivatePath(dir, info) {
-		return fmt.Errorf("%w: %s", ErrFolderExposed, dir)
+		return &RefusedFolder{Path: dir, Reason: ErrFolderExposed}
 	}
 	return nil
 }
@@ -28,7 +27,7 @@ func resolveParents(path string) (string, error) {
 
 func checkParent(path string, info os.FileInfo, _ uint32) error {
 	if !info.IsDir() || !platform.TrustedParent(path) {
-		return fmt.Errorf("%w: %s", ErrParentUnsafe, path)
+		return &RefusedFolder{Path: path, Reason: ErrParentUnsafe}
 	}
 	return nil
 }

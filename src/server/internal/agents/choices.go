@@ -263,13 +263,25 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 		if current, err := link.CurrentRegistryCheck(ctx, tx, machineID, report.CommandId, command, check.Revision); err != nil || !current {
 			return err
 		}
-		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
-			return err
-		}
 		if !check.Works {
 			if _, known := webv1.RegistryCheckFailure_name[int32(check.Failure)]; !known {
 				return link.ErrInvalidMessage
 			}
+			// A check that could not run says nothing about the account.
+			// Retain a verified profile for this revision and retry the check.
+			if check.Failure != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+				tag, err := tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3
+ WHERE sign_in_id=$1 AND machine_id=$2 AND state='works'
+ AND description_revision=session_revision AND harness_description IS NOT NULL`, command.GetSignInId(), machineID, int32(check.Failure))
+				if err != nil || tag.RowsAffected() != 0 {
+					return err
+				}
+			}
+		}
+		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
+			return err
+		}
+		if !check.Works {
 			_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3, harness_description=NULL WHERE sign_in_id=$1 AND machine_id=$2 AND state='refused'`,
 				command.GetSignInId(), machineID, int32(check.Failure))
 			return err

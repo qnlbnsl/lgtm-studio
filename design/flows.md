@@ -12,6 +12,9 @@ The flows marked "walked" were also tried in a browser.
 The Models routes below were added on 2026-12-08.
 The Architecture page, its place in the address and the line of a file were
 added on 2026-12-15.
+On 2026-12-28 the addresses were compared with the router of the interface and
+corrected. The walked flows remain a record of their date.
+Studio removed the mock server and the sample data on 2026-12-23.
 
 ## The four kinds of move
 
@@ -63,8 +66,13 @@ Inside a project, `/p/<project>/` and then:
 - `questions`: the list of questions.
 - `questions/<question>`: one question, beside the list.
 - `status`: the Status view, on its Overview page. `status/review` is its Reviews page.
-- `message-board/<channel>`: one channel. `?t=<post>` opens one thread.
-- `end-result`: the end result.
+- `message-board/<channel>`: one channel. `?t=<post>` opens one thread. It has
+  its own tab, Messages, in the row of views.
+- `end-result`: the end result. In an import it moves to `deliverables`, which
+  is the Deliverables tab of an import.
+- `center`: the command center.
+- `chats` and `chats/<chat>`: the chats of the project.
+- `agents`: the agents of the project.
 - `actions`: the Actions view. `?action=<file>&run=<run>` is its choice.
 - `design`: the Design view, on its list of drawn screens. It was named Mocks,
   and the old address `mocks` opens it.
@@ -72,8 +80,9 @@ Inside a project, `/p/<project>/` and then:
   what was drawn.
 - `design/screen/<screen>`: one drawn screen.
 - `design/file/<category>/<item>`: the design file on its canvas.
-- `design/browser`: the running product. `?show=<preview>&size=<size>` is its
-  choice.
+- `design/browser`: the browser tab of the desktop.
+- `design/previews`: the running product. `?show=<preview>&size=<size>` is its
+  choice. An old address `design/browser?show=<preview>` opens it.
 - `design/architecture`: the Architecture page. The old address `map` opens it.
   Its query keeps the place of the reader, and the section "The Architecture
   page" below lists its parts.
@@ -85,32 +94,38 @@ Inside a project, `/p/<project>/` and then:
   A number below 1, or text that is not a number, is ignored.
   A line after the end of the file opens the file and marks nothing.
 - `git`: the Git view.
-- `settings`, `settings/agents`, `settings/models`, `settings/workflow` and `settings/previews`:
-  the General, Agents, Models, Workflow and Previews pages of Settings.
+- `settings`, `settings/agents`, `settings/models`, `settings/workflow`, `settings/previews` and
+  `settings/agent-files`: the General, Agents, Models, Workflow, Previews and Agent files pages
+  of Settings.
 - `conversation/<agent>`: another agent's thread, in the conversation's column.
 - `team/<team>`: one team's page.
 
 Outside a project:
 
 - `home`, `projects`, `machines`, `harnesses`, `usage`, `notifications`,
-  `workflows` and `settings`.
+  `workflows` and `settings`. The old addresses `subscriptions` and
+  `home/projects` move to `harnesses` and `projects`.
 - `r/<repository>` and `r/<repository>/design/...`.
 - `r/<repository>/settings/models`: the repository's Models page.
+- `r/<repository>/settings/agent-files` and `r/<repository>/settings/import`:
+  the agent files and the import of the repository.
+- `r/<repository>/actions` and `r/<repository>/tests`: its actions and tests.
 - `settings?section=models`: the service's Models page.
 - `setup`: the guided first run, whose Models step follows Agents.
-- `workflows/<place>/<view>`: the full-width workflow editor.
-  A place is `default`, `server`, or `repo/<repository>`.
-  Its views are `diagram` and `text`.
-  The query can select `phase`, `block`, `transition`, or `details`.
+- `workflows/<kind>/<place>/<identifier>/<view>`: the full-width workflow editor.
+  A kind is `flow` or `agent`.
+  A place is `shipped`, `global`, or `repo:<repository>`.
+  The views of a workflow are `diagram`, `text`, `agents` and `steps`.
+  The query can select `phase`, `block`, `transition`, `version`, or `details`.
 
 ## Switches, which show no Back
 
 - The row of views of a project.
 - The sidebar: its pages, its repositories, its projects, its teams and its agents.
 - The path in the top bar.
-- The sub-tabs of Status: Overview, Reviews, Message board, End result.
+- The sub-tabs of Status: Overview, Reviews, End result, Finished, Message board.
 - The sub-tabs of Design: Screens, Changes, Components, Data, Design file,
-  Browser, Architecture.
+  Browser, Previews, Architecture. Browser shows in the desktop only.
 - The sub-tabs of the board and of Settings.
 - The tabs of a sprint. A tab also takes the place of the last one in the
   browser's history.
@@ -123,7 +138,8 @@ Each entry names the screen, then every control that opens it.
 ### Models in setup and Settings
 
 The owner decided on 2026-12-08 that the guided order is the path,
-Agents, Models, Repositories and Done. Continue or Skip for now on
+Agents, Models, Repositories and Done. On 2026-12-14 the step Add-ons
+came between Repositories and Done. Continue or Skip for now on
 Agents opens Models. Back on Models returns to Agents with the draft.
 Back on Repositories returns to Models. The step rail is an in-page
 move rather than a separate address for each step.
@@ -134,7 +150,7 @@ button. “Preview in project” stays in repository Settings. It changes
 the preview without changing the editing scope. Leaving with an unsaved
 draft or unapplied ladder edit requires a discard decision.
 
-All four deployment modes use these same routes. Multiple-client modes
+All four deployment modes use these same routes. Modes with several runners
 offer a machine constraint within Models. Changing that constraint
 updates availability without navigating to another scope.
 
@@ -192,8 +208,8 @@ repository, and the checkout is the one that the graph was drawn from.
 - Link: a line of evidence under a step of a flow.
 
 The four deployment modes use the same link.
-The file is read from the client that holds the checkout.
-When that client is offline, the Files view says so, and the graph stays
+The file is read from the runner that holds the checkout.
+When that runner is offline, the Files view says so, and the graph stays
 readable on Architecture.
 
 ### The Architecture page
@@ -234,12 +250,17 @@ place.
 - `from=<item>&to=<item>`: the link whose details are open beside the board.
 - `list=<name>`: the list beside the board. The names are the flows, the
   screens, the entry points, the recent changes, the health findings, the
-  coverage, the history and the corrections.
+  coverage, the history and the corrections. `list=answer` shows the whole
+  text of the answer.
 - `flow=<flow>&step=<number>`: the flow that is played, and its step.
 - `tour=<number>`: the stop of the tour "Start here".
 - `tf=<item>&tt=<item>`: the two ends of a traced path.
 - `answer=<answer>&step=<number>`: the answer of the agent that is marked on
   the board, and its item.
+- `finding=<finding>`: the health finding whose items the board marks.
+- `one=1`: the board holds only the items of the flow or the answer.
+- `rw=1`: the board holds the files of the recent work together.
+- `hc=0`: the board leaves out the marks of recent changes.
 - `ask=1`: the Architecture conversation is open beside the board.
 - `hk=<kinds>` and `hs=<statuses>`: the kinds of link and the statuses that
   the filters hide.
@@ -275,11 +296,11 @@ The slash key goes to the search.
 The plus, minus and zero keys zoom and fit.
 
 The four deployment modes use these same moves.
-The analysis runs on the client that holds the chosen checkout, and the server
+The analysis runs on the runner that holds the chosen checkout, and the server
 keeps the job and the graph.
-In a mode with several clients the start panel names the client of each
-checkout, and it does not start on a client that is offline.
-When the client of the graph is offline, the board, the details, the flows and
+In a mode with several runners the start panel names the runner of each
+checkout, and it does not start on a runner that is offline.
+When the runner of the graph is offline, the board, the details, the flows and
 the conversation's history still open, and the refresh says why it cannot
 start.
 
@@ -290,7 +311,8 @@ Back: built, at the start of the bar that names the worktree.
 - Link: "Open in Git" in the header of a changed file, in the Files view.
 - Link: "Open in Git" on a task.
 - Link: "Git" on a team's page.
-- Link: "Open its worktree in Git" in the menu of the conversation.
+- Link: "Open its worktree in Git" in the menu of the conversation. The
+  interface does not have this text on 2026-12-28.
 - Switch: "Git" in the row of views.
 
 ### A sprint
@@ -317,7 +339,8 @@ Back: built, in the header of its sprint.
 
 Back: built, on a line of its own above the question's title.
 
-- Link: "Open in Questions" on a question in the conversation.
+- Link: "Open in Questions" on a question in the conversation. The interface
+  does not have this text on 2026-12-28.
 - Link: "Details" on a question's card in the conversation.
 - Link: "Open requests" above the conversation, which opens the list.
 - Link: a row of "Needs attention" on Home.
@@ -382,18 +405,19 @@ Back: built, at the start of the sub-tabs of Status.
 - Link: "Team channel" on a team's page and on an agent's page.
 - Link: a post shown in the conversation, which opens its thread.
 - Choice: a channel in the list of channels.
-- Switch: "Message board" in the sub-tabs of Status.
+- Switch: "Message board" in the sub-tabs of Status, and "Messages" in the row
+  of views.
 
 ### The Design view
 
 Back: built, at the start of the sub-tabs of Design.
 
 - Link: "Open the design" on the board of a project that is in its Design
-  stage.
+  stage. The interface does not have this text on 2026-12-28.
 - Link: "Design" among the things a phase made, on the Status view.
 - Switch: "Design" in the row of views.
-- Switch: each of its seven sub-tabs.
-- Choice: a preview and a size on the Browser page.
+- Switch: each of its sub-tabs.
+- Choice: a preview and a size on the Previews page.
 - Choice: a category and an item on the Design file page.
 
 ### One drawn screen of the Design view
@@ -405,7 +429,7 @@ screens is what shows.
 - Open inside: a row of the list of screens.
 - Link: a screen named in a review of the design. No Back: the same view.
 
-### The Browser page, from a preview in Settings
+### The Previews page of Design, from a preview in Settings
 
 Back: built, at the start of the sub-tabs of Design.
 
@@ -582,7 +606,7 @@ Each flow has a start, the moves, and the place Back returns to.
   readable. The new graph takes its place, and "Recent changes" in "Lists"
   names the files. Walked on 2026-12-15, against the sample server, on desktop
   and phone.
-- **F-48. The client of the graph is offline.** Take the client offline. The
+- **F-48. The runner of the graph is offline.** Take the runner offline. The
   strip says so. Boards and details still open, also after a reload. The
   refresh form says why it cannot start, and its button is disabled. Walked
   on 2026-12-15, against the sample server, on desktop and phone.

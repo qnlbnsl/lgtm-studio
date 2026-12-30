@@ -36,6 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -74,11 +75,8 @@ func openOperationStore(t *testing.T, config *pgxpool.Config) *store.Store {
 
 func newOperationFixture(t *testing.T) *operationFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "project_operations_test")
+	config := migrated.NewDatabase(t, "project_operations_test", auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations())
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatal("The operation fixture could not apply the server migrations.")
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The independent operation observer could not connect.")
@@ -182,12 +180,28 @@ func (f *operationFixture) awaitPresence(t *testing.T, want bool) {
 	})
 }
 
+// approve approves the machine and ends its first start, as the report of its runner does.
 func (f *operationFixture) approve(t *testing.T) {
+	t.Helper()
+	f.approveStarting(t)
+	f.ready(t)
+}
+
+func (f *operationFixture) approveStarting(t *testing.T) {
 	t.Helper()
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return f.registry.SetApproved(ctx, tx, f.machine, "Operation fixture")
 	}); err != nil {
 		t.Fatal("The operation fixture could not approve its machine.")
+	}
+}
+
+func (f *operationFixture) ready(t *testing.T) {
+	t.Helper()
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.NoteReady(ctx, tx, f.machine)
+	}); err != nil {
+		t.Fatal("The operation fixture could not end the first start of its machine.")
 	}
 }
 
@@ -891,10 +905,6 @@ func testOperationLostCommit(t *testing.T, rollback bool) {
 	f.requireCounts(t, operationCounts{1, 1, 1, 1})
 }
 
-// The case of the server deadline waits for the production folder wait of 25 seconds on purpose: it is the proof
-// of that value at the service, which has no setting for it. Alone with the race detector it took 25.5 seconds on
-// 2026-11-29. A short wait is proven through app.Limits.FolderWait in servertest.TestLimitsFolderWait. Each case
-// opens its own database, so the cases run side by side.
 func TestProjectOperationDeadlineAndDisconnect(t *testing.T) {
 	t.Parallel()
 	t.Run("open wait releases the connection", parallelOperation(testOperationIndependentWrite))
@@ -1001,10 +1011,12 @@ func testOperationWaitDeadline(t *testing.T) {
 			}
 		}
 	})
-	s := f.service(t, openOperationStore(t, config), f.state)
+	const wait = 500 * time.Millisecond
+	db := openOperationStore(t, config)
+	s := projects.NewService(db, auth.NewSessions(db, auth.Password{}), f.registry, f.state, nil, t.Context(), projects.Limits{FolderWait: wait})
 	call := operationCall{key: "server-deadline-fixture", machine: f.machine, path: "/workspace/checkout"}
 	// Leave enough room for the service to answer before the caller's deadline.
-	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	task := call.start(t, ctx, s)
 	id, _ := f.awaitOperation(t, call, task)
@@ -1016,8 +1028,8 @@ func testOperationWaitDeadline(t *testing.T) {
 		t.Fatal("The caller's deadline elapsed before the Projects deadline.")
 	}
 	// The allowance covers the start of the read's transaction and the answer under the race detector.
-	if elapsed := time.Since(started); elapsed < 24500*time.Millisecond || elapsed > 26*time.Second {
-		t.Errorf("The call waited %v after its first read. Want the service to end its open wait after 25 seconds.", elapsed)
+	if elapsed := time.Since(started); elapsed < wait-100*time.Millisecond || elapsed > wait+time.Second {
+		t.Errorf("The call waited %v after its first read. Want the service to end its open wait after %v.", elapsed, wait)
 	}
 	requireOperationRefusal(t, task.Result(), connect.CodeDeadlineExceeded, operationDeadline)
 	if !storetest.Scalar[bool](t, f.observer, `
@@ -1076,7 +1088,20 @@ func testOperationUnavailable(t *testing.T) {
 	call := operationCall{key: "available-after-approval", machine: f.machine, path: "/workspace/checkout"}
 	requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeUnavailable, operationUnavailable)
 	f.requireCounts(t, operationCounts{})
-	f.approve(t)
+	// A connected machine takes no request before its first start ended.
+	f.approveStarting(t)
+	add := call
+	add.add = true
+	requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, add.run(t.Context(), s, "add-while-starting"), connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, createRepositoryCall{machine: f.machine, name: "new"}.run(t.Context(), s, "create-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, runProjectCall(t.Context(), s.ScanFolders, &webv1.ScanFoldersRequest{RunnerId: f.machine, Folders: []string{"/workspace"}}, "scan-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, runProjectCall(t.Context(), s.ListFolders, &webv1.ListFoldersRequest{RunnerId: f.machine, Path: "/workspace"}, "list-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	f.requireCounts(t, operationCounts{})
+	f.ready(t)
 	task := call.start(t, t.Context(), s)
 	id, _ := f.awaitOperation(t, call, task)
 	want := f.settleFixtureReply(t, id, inspectOperationReply())

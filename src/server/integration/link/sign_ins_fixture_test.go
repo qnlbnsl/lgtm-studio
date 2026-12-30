@@ -345,6 +345,8 @@ func (m *signInMachine) beforeReply(ctx context.Context, frame *linkv1.OpenRespo
 func signInSession() itemSevenSession {
 	session := modelPolicySession()
 	session.models = []itemSevenOption{session.models[1], session.models[0]}
+	// An overall chat of Claude Code runs in the mode default.
+	session.modes = append(slices.Clone(session.modes), itemSevenOption{"default", "Default"})
 	return session
 }
 

@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -224,8 +225,14 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 	f := newCreateProjectFixture(t, base)
 	f.applyLimit(t, f.machine, 4)
 	s := f.projectService(t, f.db, f.commands)
+	var ended []string
+	s.StopPreviews = func(_ context.Context, _ *store.Tx, project string) error {
+		ended = append(ended, project)
+		return nil
+	}
 	// The Agents part owns this table on the server. The fixture keeps only what an archive reads.
-	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL)")
+	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL, machine_id text, start_id text, writer_closed boolean, resume_mark text, sign_in_renewal text, role text, started_by_agent_id text)")
+	execProjectMigrationSQL(t, f.observer, "CREATE TABLE teams (id text PRIMARY KEY, project_id text NOT NULL, deleted boolean NOT NULL)")
 	repo := seedSprintFiveRepository(t, f.observer)
 	f.addFolder(t, f.machine, repo, "/work/settings", nil)
 	repositoryMsg := createProjectRequest(f.machine, repo)
@@ -283,6 +290,51 @@ INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1,
 				tc.code, tc.sentence)
 		}
 	})
+	t.Run("PauseAndResume", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
+		id, team := work.GetProjectId(), work.GetLeadAgentId()
+		first := runProjectCall(t.Context(), s.PauseProject, &webv1.PauseProjectRequest{ProjectId: id}, "pause")
+		reply, ok := first.reply.(*webv1.PauseProjectResponse)
+		if first.err != nil || !ok || reply.GetPause().GetPausedAt() == nil || reply.GetPause().ByAgentId != nil {
+			t.Fatalf("PauseProject returned %v, %v.", first.reply, first.err)
+		}
+		again := runProjectCall(t.Context(), s.PauseProject, &webv1.PauseProjectRequest{ProjectId: id}, "pause-again")
+		if again.err != nil || !proto.Equal(again.reply, reply) {
+			t.Fatalf("A repeated pause returned %v, %v, want the first one.", again.reply, again.err)
+		}
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			all, err := projects.ListProjectsForTest(ctx, tx)
+			if err != nil {
+				return err
+			}
+			for _, p := range all {
+				if want := reply.GetPause(); p.Id == id && !proto.Equal(p.GetPause(), want) || p.Id != id && p.Pause != nil {
+					t.Errorf("The project %s shows the pause %v.", p.Id, p.Pause)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// The pause of one team stands beside the pause of the project.
+		if result := runProjectCall(t.Context(), s.PauseProject, &webv1.PauseProjectRequest{ProjectId: id, TeamId: &team}, "pause-team"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		for range 2 {
+			key := projectMigrationID(t)
+			if result := runProjectCall(t.Context(), s.ResumeProject, &webv1.ResumeProjectRequest{ProjectId: id}, key); result.err != nil {
+				t.Fatal(result.err)
+			}
+		}
+		if left := observeCreateProject[string](t, f, "SELECT string_agg(team_id, ',') FROM project_pauses WHERE project_id = $1", id); left != team {
+			t.Fatalf("The pauses that stay are %q, want the one of the team.", left)
+		}
+		unknown := projectMigrationID(t)
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.PauseProject, &webv1.PauseProjectRequest{ProjectId: unknown}, "pause-unknown"),
+			connect.CodeNotFound, settingsNoProject)
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.PauseProject, &webv1.PauseProjectRequest{ProjectId: id, TeamId: &unknown}, "pause-other-team"),
+			connect.CodeNotFound, "The team was not found.")
+	})
 	t.Run("Archive", func(t *testing.T) {
 		// Serial. The cases share the project fixture and its database.
 		msg := &webv1.ArchiveProjectRequest{ProjectId: work.GetProjectId()}
@@ -318,8 +370,11 @@ INSERT INTO project_merges (project_id, state, target, approved, requested_at, r
 		if result.err != nil || !ok || !reply.GetProject().GetArchived() || reply.GetProject().GetId() != work.GetProjectId() {
 			t.Fatal("ArchiveProject must archive a work project whose agents are all final.")
 		}
+		if !slices.Equal(ended, []string{work.GetProjectId()}) {
+			t.Errorf("The archive ended the previews of %v, want those of %s.", ended, work.GetProjectId())
+		}
 		if !observeCreateProject[bool](t, f, `
-SELECT p.archived AND EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = p.id)
+SELECT p.archived AND NOT EXISTS (SELECT FROM project_pauses WHERE project_id = p.id) AND EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = p.id)
     AND EXISTS (SELECT FROM feed WHERE topic = 'agents' AND key = '!refresh')
 FROM projects p WHERE p.id = $1`, work.GetProjectId()) {
 			t.Error("An archive must store the project as archived, and publish the project and a refresh of the agents.")
@@ -357,7 +412,18 @@ INSERT INTO repository_imports (repository_id, folder_id, state) SELECT reposito
 		if !observeCreateProject[bool](t, f, "SELECT EXISTS (SELECT FROM repository_imports i JOIN projects p ON p.folder_id=i.folder_id AND p.repository_id=i.repository_id WHERE p.id=$1 AND i.state='importing')", first.GetProjectId()) {
 			t.Fatal("Restore did not reclaim the unfinished import for its original folder")
 		}
-		execProjectMigrationSQL(t, f.observer, "UPDATE repository_imports SET state='ready', commit_id='saved' WHERE repository_id=$1", repo)
+		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET import_status=3 WHERE id=$1", first.GetProjectId())
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_imports SET state='ready' WHERE repository_id=$1", repo)
+		if result := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-partial"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if observeCreateProject[bool](t, f, "SELECT EXISTS(SELECT FROM repository_imports WHERE repository_id=$1)", repo) {
+			t.Error("An archived Partial still blocks the first setup.")
+		}
+		if result := runProjectCall(t.Context(), s.RestoreProject, &webv1.RestoreProjectRequest{ProjectId: first.GetProjectId()}, "restore-partial"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		execProjectMigrationSQL(t, f.observer, "INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) SELECT repository_id,folder_id,'ready','saved' FROM projects WHERE id=$1 ON CONFLICT(repository_id) DO UPDATE SET state='ready',commit_id='saved'", first.GetProjectId())
 		if result := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-ready"); result.err != nil {
 			t.Fatal(result.err)
 		}

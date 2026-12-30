@@ -140,8 +140,14 @@ func ocReview(t *testing.T, m *ocModel, capabilities ...webv1.ModelCapability) (
 		t.Skip("Set LGTM_TEST_OPENCODE_ARCHIVE to the pinned Linux package.")
 	}
 	f, _, _ := settingsInstallMachine(t, "opencode")
-	if _, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{RunnerId: f.m.id, Harness: "opencode", LocalModelUrl: m.server.URL + "/v1"})); err != nil {
+	receipt, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{RunnerId: f.m.id, Harness: "opencode", LocalModelUrl: m.server.URL + "/v1"}))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Follow the install while the runner unpacks the archive. Check the
+	// automatic inventory update separately once the install has ended.
+	if end := installEnd(t, f, receipt.Msg.InstallId); end.State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED {
+		t.Fatalf("OpenCode installation ended in state %v.", end.State)
 	}
 	waitInstalledHarness(t, f, "opencode", "1.19.6", "")
 	waitInstalledChoice(t, f, "opencode")
@@ -204,17 +210,25 @@ func ocAllowAll(t *testing.T, f *filesFixture) func() []ocAsked {
 	client := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	var mu sync.Mutex
 	var asked []ocAsked
-	done, ended := make(chan struct{}), make(chan struct{})
+	// Keep the watch open for the whole test, including runs longer than
+	// the request client's timeout. Answers still have their own deadline.
+	streams := copyProjectHTTPClient(f.server.HTTPClient)
+	streams.Timeout = 0
+	watch, err := lgtmv1connect.NewRequestServiceClient(streams, f.server.URL).WatchRequests(t.Context(), connect.NewRequest(&webv1.WatchRequestsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
+		defer watch.Close()
 		known := map[string]bool{}
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(150 * time.Millisecond):
+		for watch.Receive() {
+			requests := watch.Msg().GetAll().GetRequests()
+			if saved := watch.Msg().GetSaved(); saved != nil {
+				requests = []*webv1.Request{saved}
 			}
-			for _, q := range stageOneRequestList(t, client) {
+			for _, q := range requests {
 				if q.State != webv1.RequestState_REQUEST_STATE_OPEN || known[q.Id] {
 					continue
 				}
@@ -227,8 +241,11 @@ func ocAllowAll(t *testing.T, f *filesFixture) func() []ocAsked {
 				}
 			}
 		}
+		if t.Context().Err() == nil {
+			t.Errorf("The permission watch ended early: %v", watch.Err())
+		}
 	}()
-	t.Cleanup(func() { close(done); <-ended })
+	t.Cleanup(func() { <-ended })
 	return func() []ocAsked { mu.Lock(); defer mu.Unlock(); return append([]ocAsked(nil), asked...) }
 }
 
@@ -294,6 +311,7 @@ func TestOpenCodeResumeAfterReorder(t *testing.T) {
 }
 
 func TestOpenCodeInventoryResumeAndAttachment(t *testing.T) {
+	t.Parallel()
 	m := newOCModel()
 	defer m.server.Close()
 	f, profiles := ocReview(t, m)
@@ -354,6 +372,7 @@ func TestOpenCodeInventoryResumeAndAttachment(t *testing.T) {
 }
 
 func TestOpenCodePermissionsAndSearch(t *testing.T) {
+	t.Parallel()
 	m := newOCModel()
 	defer m.server.Close()
 	f, profiles := ocReview(t, m)
@@ -400,6 +419,7 @@ func TestOpenCodePermissionsAndSearch(t *testing.T) {
 }
 
 func TestOpenCodeOverflow(t *testing.T) {
+	t.Parallel()
 	m := newOCModel()
 	defer m.server.Close()
 	var overflow atomic.Bool
@@ -460,30 +480,13 @@ func TestOpenCodeFailedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := fixtureContext(t, 30*time.Second)
-	defer cancel()
-	progress, err := page.FollowHarnessInstall(ctx, connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: receipt.Msg.InstallId}))
-	if err != nil {
-		t.Fatal(err)
+	progress := installEnd(t, f, receipt.Msg.InstallId)
+	if progress.State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_FAILED || !strings.Contains(string(progress.Output), "unavailable") {
+		t.Errorf("wrong configuration state %v or missing reason", progress.State)
 	}
-	defer progress.Close()
-	for progress.Receive() {
-		state := progress.Msg().State
-		if state == webv1.HarnessInstallState_HARNESS_INSTALL_STATE_RUNNING {
-			continue
-		}
-		if state != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_FAILED || !strings.Contains(string(progress.Msg().Output), "unavailable") {
-			t.Errorf("wrong configuration state %v or missing reason", state)
-		}
-		var raw []byte
-		if err := f.db.QueryRow(ctx, `SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='opencode'`, f.m.id).Scan(&raw); err != nil {
-			t.Fatal(err)
-		}
-		var choice webv1.HarnessChoice
-		if proto.Unmarshal(raw, &choice) != nil || choice.GetDescription().GetLocalModelFailure() != webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH {
-			t.Error("missing card reason for invalid server path")
-		}
-		return
+	raw := scalar[[]byte](t, f.db, `SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='opencode'`, f.m.id)
+	var choice webv1.HarnessChoice
+	if proto.Unmarshal(raw, &choice) != nil || choice.GetDescription().GetLocalModelFailure() != webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH {
+		t.Error("missing card reason for invalid server path")
 	}
-	t.Fatalf("missing final configuration state: %v", progress.Err())
 }

@@ -33,7 +33,7 @@ const toMachine = (c: Runner): Machine => ({
   failedRequests: c.failedRequests?.flatMap<FailedMachineRequest>(({ id, kind, failedAt }) =>
     id && failedAt && (kind === FailedRunnerRequestKind.SCAN_HARNESSES || kind === FailedRunnerRequestKind.RESTART)
       ? [{ id, kind, failedAt: timestampMs(failedAt) }] : []) ?? [],
-  here: c.hostsServer, slots: { used: 0, limit: c.agentLimit },
+  slots: { used: 0, limit: c.agentLimit },
   lastSeen: c.lastSeen ? timestampMs(c.lastSeen) : Number.NaN,
   address: c.address, workspace: c.workspace, os: c.os, connectedFor: c.connectedAt ? Date.now() - timestampMs(c.connectedAt) : 0,
   cpu: c.cpuPercent, mem: c.memoryPercent,
@@ -43,10 +43,12 @@ const toMachine = (c: Runner): Machine => ({
   roles: rolesOf(c),
 });
 const toJoining = (c: Runner): JoiningRunner => ({
-  id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
+  id: c.id, host: c.start?.hostName || c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
   hostsServer: c.hostsServer,
+  start: c.start && { name: c.name, since: c.start.approvedAt ? timestampMs(c.start.approvedAt) : Date.now() },
 });
-const waits = (c: Runner) => c.state === RunnerState.WAITING_FOR_APPROVAL;
+// A machine joins the list of machines, and every choice of a machine, once it is ready for the first time.
+const waits = (c: Runner) => c.state === RunnerState.WAITING_FOR_APPROVAL || !!c.start;
 
 /** What a failed call says, as a sentence for the page. */
 export function reason(e: unknown): string {
@@ -241,7 +243,7 @@ function clearRepositorySession(s: State, retainDrafts = false): void {
   s.repos = [];
   Object.assign(s, {
     expanded: {}, inspecting: {}, ui: {}, dialog: null, toasts: [],
-    subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined,
+    subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined, deliverables: undefined, stages: undefined,
     epics: [], sprints: [], tasks: [], requests: [], threads: {}, channels: [], posts: [], notifications: [],
     gitUi: {},
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },

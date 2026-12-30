@@ -295,6 +295,11 @@ var webProcedures = map[string]bool{
 	// The restore and the deletion of a project, stage 2, part 9, sprint B.
 	lgtmv1connect.ProjectServiceRestoreProjectProcedure: true,
 	lgtmv1connect.ProjectServiceDeleteProjectProcedure:  true,
+	// The pause of a project or of one team, 2026-12-29.
+	lgtmv1connect.ProjectServicePauseProjectProcedure:  true,
+	lgtmv1connect.ProjectServiceResumeProjectProcedure: true,
+	// The action on a piece of work of a stall notice, 2026-12-29.
+	lgtmv1connect.ProjectServiceActOnStalledWorkProcedure: true,
 	// The folder scan and the folder tree of the guided first run of 2026-12-07.
 	lgtmv1connect.ProjectServiceScanFoldersProcedure: true,
 	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
@@ -377,6 +382,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure: true,
 	lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure:    true,
 	lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure:   true,
+	lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure:        true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure:         true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure:         true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure:          true,
@@ -424,6 +430,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkServiceAddTaskProcedure:            true,
 	lgtmv1connect.WorkServiceGetWorkflowProcedure:        true,
 	lgtmv1connect.WorkServiceGetImportProgressProcedure:  true,
+	lgtmv1connect.WorkServiceEndImportProcedure:          true,
 	lgtmv1connect.WorkServiceWatchTeamsProcedure:         true,
 	lgtmv1connect.WorkServiceDeleteTeamProcedure:         true,
 	lgtmv1connect.WorkServiceWatchProjectStagesProcedure: true,
@@ -475,6 +482,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.RequestServiceAnswerRequestProcedure:            true,
 	lgtmv1connect.RequestServiceGetImportExtrasInventoryProcedure: true,
 	lgtmv1connect.RequestServiceFinishImportExtrasProcedure:       true,
+	lgtmv1connect.RequestServiceReopenImportChoiceProcedure:       true,
 	lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure:  true,
 	lgtmv1connect.RequestServiceSetPermissionSettingsProcedure:    true,
 	lgtmv1connect.RequestServiceWatchRulesProcedure:               true,
@@ -607,6 +615,7 @@ var workProcedures = []string{
 	lgtmv1connect.WorkServiceAddTaskProcedure,
 	lgtmv1connect.WorkServiceGetWorkflowProcedure,
 	lgtmv1connect.WorkServiceGetImportProgressProcedure,
+	lgtmv1connect.WorkServiceEndImportProcedure,
 	lgtmv1connect.WorkServiceWatchTeamsProcedure,
 	lgtmv1connect.WorkServiceDeleteTeamProcedure,
 	lgtmv1connect.WorkServiceWatchProjectStagesProcedure,
@@ -750,6 +759,11 @@ func NewHandler(options Options) http.Handler {
 			// Stage 2, part 9, sprint B: the restore and the deletion of a project.
 			lgtmv1connect.ProjectServiceRestoreProjectProcedure,
 			lgtmv1connect.ProjectServiceDeleteProjectProcedure,
+			// The pause of a project or of one team, 2026-12-29.
+			lgtmv1connect.ProjectServicePauseProjectProcedure,
+			lgtmv1connect.ProjectServiceResumeProjectProcedure,
+			// The action on a piece of work of a stall notice, 2026-12-29.
+			lgtmv1connect.ProjectServiceActOnStalledWorkProcedure,
 			// The guided first run of 2026-12-07: the folder scan and the folder tree.
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
@@ -903,6 +917,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.RequestServiceAnswerRequestProcedure,
 			lgtmv1connect.RequestServiceGetImportExtrasInventoryProcedure,
 			lgtmv1connect.RequestServiceFinishImportExtrasProcedure,
+			lgtmv1connect.RequestServiceReopenImportChoiceProcedure,
 			lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure,
 			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure,
 			lgtmv1connect.RequestServiceWatchRulesProcedure,
@@ -1024,6 +1039,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure,
 			lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure,
 			lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure,
+			lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure,

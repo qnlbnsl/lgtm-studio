@@ -2,14 +2,13 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestObservedOutcome(t *testing.T) {
@@ -22,12 +21,20 @@ func TestObservedOutcome(t *testing.T) {
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":""},"changes":[true]}`, 1, "failed"},
 		{`{"before":{"elements":1,"frames":{"visible":1,"populated":1}}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":2,"populated":1}}}`, 0, "failed"},
+		{`{"before":{"elements":1,"frames":{"visible":1,"populated":0,"blocked":[2]}}}`, 0, "blocked:2:viewed"},
+		{`{"before":{"elements":2,"controls":["button Save"],"frames":{"visible":1,"populated":0,"blocked":[2]}}}`, 0, "blocked:2:interactive"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":2,"populated":0,"blocked":[2]}}}`, 0, "failed"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":2,"populated":0,"blocked":[2,2]}}}`, 0, "failed"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":1,"populated":0,"blocked":[2]}},"runtimeFailure":true}`, 0, "runtime-failure"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":1,"populated":0,"blocked":[2]}},"errors":["broken"]}`, 0, "failed"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":1,"populated":0,"blocked":[2]}}}`, 1, "failed"},
 		{`{"before":{"elements":2,"text":"Plan","frames":{"incomplete":true}}}`, 0, "failed"},
 		{`{"before":{"elements":0}}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Save"},"changes":[false]}`, 1, "unchanged"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":2,"after":{"elements":2,"text":"Open"},"changes":[false,true]}`, 2, "unchanged"},
+		{`{"before":{"elements":1,"controls":["button Preview"]},"completed":2,"after":{"elements":1,"controls":["button Preview"]},"changes":[true,true],"frames":{"blocked":[2]}}`, 2, "blocked:2:changed"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`, 1, "changed"},
 	} {
@@ -44,18 +51,10 @@ func TestReviewObservations(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
-			var err error
 			if mode == "sqlite" {
-				db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.sqlite"))
+				db = migrated.OpenSQLite(t, projects.Migrations())
 			} else {
-				db, err = store.Open(ctx, storetest.NewDatabase(t, "reviewproof"), store.ConnectionPolicy{})
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(db.Close)
-			if err := db.Migrate(ctx, projects.Migrations()); err != nil {
-				t.Fatal(err)
+				db = migrated.NewStore(t, "reviewproof", projects.Migrations())
 			}
 			// Worker history reads this table while migrating the board.
 			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -67,7 +66,7 @@ func TestReviewObservations(t *testing.T) {
 			if err := db.Migrate(ctx, projects.Migrations(), board.Migrations(), Migrations()); err != nil {
 				t.Fatal(err)
 			}
-			err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 				for i, stmt := range []string{
 					`INSERT INTO agents VALUES ('review','p','reviewer',2,'working')`,
 					`INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)

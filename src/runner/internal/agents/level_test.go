@@ -157,3 +157,40 @@ func TestKeeperSetsLevel(t *testing.T) {
 	}
 	f.buffer.wait(t, f.ctx, "the end of the turn", func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil })
 }
+
+// TestClaudeChatHasNoPlanMode checks that a global chat of Claude Code runs outside the plan mode,
+// in which the model refuses the start's own tools, and that no wider mode is kept.
+func TestClaudeChatHasNoPlanMode(t *testing.T) {
+	t.Parallel()
+	readOnly := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	config := func(mode string) acpFields { return acpConfigResult(acpFixtureConfig(mode, "local", "medium")) }
+	script := acpScript{}.open(acpFixtureConfig("plan", "local", "medium")).
+		config("mode", "default", acpFixtureConfig("default", "local", "medium")).
+		turn(acpFixtureGoal).
+		frame(levelModeUpdate("default")).
+		frame(levelModeUpdate("acceptEdits")).
+		expect(acpSetConfigMethod, acpSelection("mode", "default")).reply(config("default")).mark("set-back").
+		promptReply(acpFields{"stopReason": "end_turn"})
+	f := buildACPFixture(t).start(t, script)
+	start := f.command(readOnly)
+	session, err := openSession(f.ctx, f.guard, f.dir)
+	requireACPSession(t, session, err)
+	session.setup.globalChat = true
+	choices, err := session.configure(f.ctx, start)
+	requireACPChoices(t, choices, err, "default", "local", "medium")
+	outcome := requireACPPrompt(t, f, session, start.Goal, acpPermissionOutput(new(outputEventRecorder)))
+	f.requireMarker(t, "set-back")
+	requireACPOutcome(t, f.ctx, outcome, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if session.setLevel(f.ctx, linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE) {
+		t.Fatal("a global chat was raised above Read only")
+	}
+
+	for _, other := range []*acpSession{
+		{harness: claudeHarness},
+		{harness: codexHarness, setup: acpSessionSetup{globalChat: true}},
+	} {
+		if got, want := other.levelMode(readOnly), harnessPermissionMode(other.harness, readOnly); got != want || other.modeLevel("default") == readOnly {
+			t.Fatalf("%s: the mode of Read only is %q, want %q", other.harness, got, want)
+		}
+	}
+}

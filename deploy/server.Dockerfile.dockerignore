@@ -19,7 +19,9 @@ src/server/integration/**
 !src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
 !src/contracts/importdestination/**
+!src/contracts/importlimits/**
 !src/contracts/importpaths/**
+!src/contracts/agentreports/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
 !src/contracts/localmodel/**

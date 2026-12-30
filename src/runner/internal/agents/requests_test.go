@@ -343,3 +343,66 @@ func TestRequestHeldUntilAnswered(t *testing.T) {
 		t.Fatalf("the turn's output holds %d events, want only the tool call and no refusal note", len(events))
 	}
 }
+
+// A level refusal arrives as a denial. Codex can continue only if it offered decline.
+func TestCodexCommandRefusal(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	for _, tc := range []struct {
+		name, want string
+		extra      int
+	}{
+		{"decline after cancel", "decline", 0},
+		{"decline outside the displayed list", "decline", requestOptionLimit},
+		{"only cancel", "cancel", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options := []acpFields{acpPermissionOption("allow_once", "allow_once"), acpPermissionOption("cancel", "reject_once")}
+			for i := range tc.extra {
+				options = append(options, acpPermissionOption("policy-"+string(rune('a'+i)), "allow_always"))
+			}
+			if tc.want == "decline" {
+				options = append(options, acpPermissionOption("decline", "reject_once"))
+			}
+			request := acpFields{"id": 41, "method": "session/request_permission", "params": acpFields{
+				"sessionId": acpFixtureSession, "options": options,
+				"toolCall": acpFields{"toolCallId": "check", "title": "Check files", "kind": "execute", "rawInput": acpFields{"command": "node scripts/check-private.mjs", "cwd": "/work"}},
+			}}
+			stop, outcome := "cancelled", linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED
+			script := acpScript{}.initialize().expect("session/new", nil).
+				reply(acpFields{"sessionId": acpFixtureSession, "configOptions": codexFixtureConfig("read-only")}).
+				config("mode", "read-only", codexFixtureConfig("read-only")).
+				turn(acpFixtureGoal).frame(request).permissionReply(tc.want)
+			if tc.want == "decline" {
+				stop, outcome = "end_turn", linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+				script = script.frame(runnerText("The check was refused."))
+			}
+			f := build.start(t, script.promptReply(acpFields{"stopReason": stop}))
+			session, err := openHarnessSession(f.ctx, f.guard, f.dir, codexHarness, "")
+			requireACPSession(t, session, err)
+			session.filter = fixtureFilter()
+			start := f.command(linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+			start.Harness = codexHarness
+			choices, err := session.configure(f.ctx, start)
+			requireACPChoices(t, choices, err, "read-only", "gpt-fixture", "medium")
+			asked := make(chan *linkv1.RequestAsked, 1)
+			session.requests.beginTurn(requestTurn{number: 1, emit: func(_ context.Context, e *linkv1.Event) error { asked <- e.GetRequestAsked(); return nil }})
+			recorded := new(outputEventRecorder)
+			end := requireACPPrompt(t, f, session, acpFixtureGoal, acpPermissionOutput(recorded))
+			select {
+			case req := <-asked:
+				ok, err := session.answerRequest(f.ctx, &linkv1.AnswerRequest{Request: req.Request, Answer: &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_DENY}})
+				if err != nil || !ok {
+					t.Fatalf("Denial failed: %v", err)
+				}
+			case <-f.ctx.Done():
+				t.Fatal("No permission request.")
+			}
+			f.requirePermissionReply(t, "41", tc.want)
+			requireACPOutcome(t, f.ctx, end, outcome)
+			if tc.want == "decline" && runnerTurnText(recorded.snapshot(), 1) != "The check was refused." {
+				t.Fatal("The answer after the denial was lost.")
+			}
+		})
+	}
+}

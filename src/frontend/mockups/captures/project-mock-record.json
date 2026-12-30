@@ -1,0 +1,1884 @@
+{
+ "about": "Part of deliverable 4 for the mockup record. Not saved yet. The Import lead saves all parts once from the import branch, because that branch also holds the demo pages of the shared components. The components name only the screens of this deliverable, so keep the screens that other parts name. The links come from the placements in the capture lists, the source audit in records/project-links.md, the common frame in app.tsx and the panes with a context meter. Styles without an exported component, such as .btn, .seg and .input, are linked only where a capture list places them, so further screens can use them.",
+ "screens": [
+  {
+   "id": "shared-files",
+   "name": "Files",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/shared-files.html",
+   "states": [
+    {
+     "name": "text-file",
+     "path": "src/frontend/mockups/site/shared-files.html"
+    },
+    {
+     "name": "tree",
+     "path": "src/frontend/mockups/site/shared-files-tree.html"
+    },
+    {
+     "name": "unsaved",
+     "path": "src/frontend/mockups/site/shared-files-unsaved.html"
+    },
+    {
+     "name": "commit-dialog",
+     "path": "src/frontend/mockups/site/shared-files-commit-dialog.html"
+    },
+    {
+     "name": "new-entry-dialog",
+     "path": "src/frontend/mockups/site/shared-files-new-entry-dialog.html"
+    },
+    {
+     "name": "archive-dialog",
+     "path": "src/frontend/mockups/site/shared-files-archive-dialog.html"
+    },
+    {
+     "name": "no-file-open",
+     "path": "src/frontend/mockups/site/shared-files-no-file-open.html"
+    },
+    {
+     "name": "offline",
+     "path": "src/frontend/mockups/site/shared-files-offline.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/shared-files-reading.html"
+    }
+   ]
+  },
+  {
+   "id": "shared-git",
+   "name": "Git",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/shared-git.html",
+   "states": [
+    {
+     "name": "changes",
+     "path": "src/frontend/mockups/site/shared-git.html"
+    },
+    {
+     "name": "split",
+     "path": "src/frontend/mockups/site/shared-git-split.html"
+    },
+    {
+     "name": "history",
+     "path": "src/frontend/mockups/site/shared-git-history.html"
+    },
+    {
+     "name": "conflict",
+     "path": "src/frontend/mockups/site/shared-git-conflict.html"
+    },
+    {
+     "name": "clean",
+     "path": "src/frontend/mockups/site/shared-git-clean.html"
+    },
+    {
+     "name": "no-commits",
+     "path": "src/frontend/mockups/site/shared-git-no-commits.html"
+    },
+    {
+     "name": "no-worktrees",
+     "path": "src/frontend/mockups/site/shared-git-no-worktrees.html"
+    },
+    {
+     "name": "offline",
+     "path": "src/frontend/mockups/site/shared-git-offline.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/shared-git-error.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/shared-git-reading.html"
+    },
+    {
+     "name": "merge-review-dialog",
+     "path": "src/frontend/mockups/site/shared-git-merge-review-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "shared-terminal",
+   "name": "Terminal",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/shared-terminal.html",
+   "states": [
+    {
+     "name": "open",
+     "path": "src/frontend/mockups/site/shared-terminal.html"
+    },
+    {
+     "name": "ended",
+     "path": "src/frontend/mockups/site/shared-terminal-ended.html"
+    },
+    {
+     "name": "offline",
+     "path": "src/frontend/mockups/site/shared-terminal-offline.html"
+    },
+    {
+     "name": "where-dialog",
+     "path": "src/frontend/mockups/site/shared-terminal-where-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "project-board",
+   "name": "Project board",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-board.html",
+   "states": [
+    {
+     "name": "board",
+     "path": "src/frontend/mockups/site/project-board.html"
+    },
+    {
+     "name": "table",
+     "path": "src/frontend/mockups/site/project-board-table.html"
+    },
+    {
+     "name": "roadmap",
+     "path": "src/frontend/mockups/site/project-board-roadmap.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-board-empty.html"
+    },
+    {
+     "name": "archived",
+     "path": "src/frontend/mockups/site/project-board-archived.html"
+    }
+   ]
+  },
+  {
+   "id": "project-sprint",
+   "name": "Sprint",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-sprint.html",
+   "states": [
+    {
+     "name": "tasks",
+     "path": "src/frontend/mockups/site/project-sprint.html"
+    },
+    {
+     "name": "requests",
+     "path": "src/frontend/mockups/site/project-sprint-requests.html"
+    },
+    {
+     "name": "acceptance",
+     "path": "src/frontend/mockups/site/project-sprint-acceptance.html"
+    },
+    {
+     "name": "plan",
+     "path": "src/frontend/mockups/site/project-sprint-plan.html"
+    },
+    {
+     "name": "no-tasks",
+     "path": "src/frontend/mockups/site/project-sprint-no-tasks.html"
+    },
+    {
+     "name": "add-task",
+     "path": "src/frontend/mockups/site/project-sprint-add-task.html"
+    },
+    {
+     "name": "not-found",
+     "path": "src/frontend/mockups/site/project-sprint-not-found.html"
+    }
+   ]
+  },
+  {
+   "id": "project-task",
+   "name": "Task",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-task.html",
+   "states": [
+    {
+     "name": "claimed",
+     "path": "src/frontend/mockups/site/project-task.html"
+    },
+    {
+     "name": "review",
+     "path": "src/frontend/mockups/site/project-task-review.html"
+    },
+    {
+     "name": "done",
+     "path": "src/frontend/mockups/site/project-task-done.html"
+    }
+   ]
+  },
+  {
+   "id": "project-teams",
+   "name": "Teams",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-teams.html",
+   "states": [
+    {
+     "name": "list",
+     "path": "src/frontend/mockups/site/project-teams.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-teams-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "project-team",
+   "name": "Team details",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-team.html",
+   "states": [
+    {
+     "name": "team",
+     "path": "src/frontend/mockups/site/project-team.html"
+    },
+    {
+     "name": "not-found",
+     "path": "src/frontend/mockups/site/project-team-not-found.html"
+    }
+   ]
+  },
+  {
+   "id": "project-agents",
+   "name": "Agent roster",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-agents.html",
+   "states": [
+    {
+     "name": "roster",
+     "path": "src/frontend/mockups/site/project-agents.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-agents-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "project-agent",
+   "name": "Agent details",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-agent.html",
+   "states": [
+    {
+     "name": "working",
+     "path": "src/frontend/mockups/site/project-agent.html"
+    },
+    {
+     "name": "no-task",
+     "path": "src/frontend/mockups/site/project-agent-no-task.html"
+    }
+   ]
+  },
+  {
+   "id": "project-lead-chat",
+   "name": "Lead conversation",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-lead-chat.html",
+   "states": [
+    {
+     "name": "conversation",
+     "path": "src/frontend/mockups/site/project-lead-chat.html"
+    },
+    {
+     "name": "open-question",
+     "path": "src/frontend/mockups/site/project-lead-chat-open-question.html"
+    },
+    {
+     "name": "permission-request",
+     "path": "src/frontend/mockups/site/project-lead-chat-permission-request.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-lead-chat-loading.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-lead-chat-empty.html"
+    },
+    {
+     "name": "machine-offline",
+     "path": "src/frontend/mockups/site/project-lead-chat-machine-offline.html"
+    }
+   ]
+  },
+  {
+   "id": "project-message-board",
+   "name": "Message board",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-message-board.html",
+   "states": [
+    {
+     "name": "channel",
+     "path": "src/frontend/mockups/site/project-message-board.html"
+    },
+    {
+     "name": "thread",
+     "path": "src/frontend/mockups/site/project-message-board-thread.html"
+    },
+    {
+     "name": "open-posts",
+     "path": "src/frontend/mockups/site/project-message-board-open-posts.html"
+    },
+    {
+     "name": "no-posts",
+     "path": "src/frontend/mockups/site/project-message-board-no-posts.html"
+    },
+    {
+     "name": "no-match",
+     "path": "src/frontend/mockups/site/project-message-board-no-match.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-message-board-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "project-questions",
+   "name": "Questions",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-questions.html",
+   "states": [
+    {
+     "name": "open",
+     "path": "src/frontend/mockups/site/project-questions.html"
+    },
+    {
+     "name": "permission-request",
+     "path": "src/frontend/mockups/site/project-questions-permission-request.html"
+    },
+    {
+     "name": "answered",
+     "path": "src/frontend/mockups/site/project-questions-answered.html"
+    },
+    {
+     "name": "cancelled",
+     "path": "src/frontend/mockups/site/project-questions-cancelled.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-questions-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "shared-chats",
+   "name": "Project chats",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/shared-chats.html",
+   "states": [
+    {
+     "name": "list",
+     "path": "src/frontend/mockups/site/shared-chats.html"
+    },
+    {
+     "name": "conversation",
+     "path": "src/frontend/mockups/site/shared-chats-conversation.html"
+    },
+    {
+     "name": "new-chat",
+     "path": "src/frontend/mockups/site/shared-chats-new-chat.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/shared-chats-empty.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/shared-chats-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/shared-chats-error.html"
+    }
+   ]
+  },
+  {
+   "id": "project-center",
+   "name": "Project command center",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-center.html",
+   "states": [
+    {
+     "name": "active",
+     "path": "src/frontend/mockups/site/project-center.html"
+    },
+    {
+     "name": "waiting",
+     "path": "src/frontend/mockups/site/project-center-waiting.html"
+    },
+    {
+     "name": "no-widgets",
+     "path": "src/frontend/mockups/site/project-center-no-widgets.html"
+    },
+    {
+     "name": "merge-waiting",
+     "path": "src/frontend/mockups/site/project-center-merge-waiting.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-center-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "project-end-result",
+   "name": "End result",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-end-result.html",
+   "states": [
+    {
+     "name": "draft",
+     "path": "src/frontend/mockups/site/project-end-result.html"
+    },
+    {
+     "name": "agreed",
+     "path": "src/frontend/mockups/site/project-end-result-agreed.html"
+    },
+    {
+     "name": "proposal",
+     "path": "src/frontend/mockups/site/project-end-result-proposal.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-end-result-loading.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-end-result-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "project-status",
+   "name": "Status overview",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-status.html",
+   "states": [
+    {
+     "name": "overview",
+     "path": "src/frontend/mockups/site/project-status.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-status-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "project-review",
+   "name": "Review rounds",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-review.html",
+   "states": [
+    {
+     "name": "rounds",
+     "path": "src/frontend/mockups/site/project-review.html"
+    },
+    {
+     "name": "stuck",
+     "path": "src/frontend/mockups/site/project-review-stuck.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-review-empty.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-review-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "project-finished",
+   "name": "Finished project",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-finished.html",
+   "states": [
+    {
+     "name": "merged",
+     "path": "src/frontend/mockups/site/project-finished.html"
+    },
+    {
+     "name": "unresolved",
+     "path": "src/frontend/mockups/site/project-finished-unresolved.html"
+    }
+   ]
+  },
+  {
+   "id": "project-import-discover",
+   "name": "Import discover",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-import-discover.html",
+   "states": [
+    {
+     "name": "running",
+     "path": "src/frontend/mockups/site/project-import-discover.html"
+    },
+    {
+     "name": "part-needs-decision",
+     "path": "src/frontend/mockups/site/project-import-discover-part-needs-decision.html"
+    },
+    {
+     "name": "incomplete",
+     "path": "src/frontend/mockups/site/project-import-discover-incomplete.html"
+    },
+    {
+     "name": "done",
+     "path": "src/frontend/mockups/site/project-import-discover-done.html"
+    },
+    {
+     "name": "lead-stopped",
+     "path": "src/frontend/mockups/site/project-import-discover-lead-stopped.html"
+    }
+   ]
+  },
+  {
+   "id": "project-import-products",
+   "name": "Import products",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-import-products.html",
+   "states": [
+    {
+     "name": "choose",
+     "path": "src/frontend/mockups/site/project-import-products.html"
+    },
+    {
+     "name": "closed",
+     "path": "src/frontend/mockups/site/project-import-products-closed.html"
+    }
+   ]
+  },
+  {
+   "id": "project-import-extras",
+   "name": "Import extras",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-import-extras.html",
+   "states": [
+    {
+     "name": "choose",
+     "path": "src/frontend/mockups/site/project-import-extras.html"
+    },
+    {
+     "name": "cell-panel",
+     "path": "src/frontend/mockups/site/project-import-extras-cell-panel.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/project-import-extras-reading.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/project-import-extras-failed.html"
+    },
+    {
+     "name": "settled",
+     "path": "src/frontend/mockups/site/project-import-extras-settled.html"
+    },
+    {
+     "name": "preview-refused",
+     "path": "src/frontend/mockups/site/project-import-extras-preview-refused.html"
+    }
+   ]
+  },
+  {
+   "id": "project-import-progress",
+   "name": "Import progress",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-import-progress.html",
+   "states": [
+    {
+     "name": "running",
+     "path": "src/frontend/mockups/site/project-import-progress.html"
+    },
+    {
+     "name": "waiting-owner",
+     "path": "src/frontend/mockups/site/project-import-progress-waiting-owner.html"
+    },
+    {
+     "name": "ending",
+     "path": "src/frontend/mockups/site/project-import-progress-ending.html"
+    },
+    {
+     "name": "end-dialog",
+     "path": "src/frontend/mockups/site/project-import-progress-end-dialog.html"
+    },
+    {
+     "name": "complete",
+     "path": "src/frontend/mockups/site/project-import-progress-complete.html"
+    },
+    {
+     "name": "partial",
+     "path": "src/frontend/mockups/site/project-import-progress-partial.html"
+    },
+    {
+     "name": "needs-refresh",
+     "path": "src/frontend/mockups/site/project-import-progress-needs-refresh.html"
+    },
+    {
+     "name": "preview-failure",
+     "path": "src/frontend/mockups/site/project-import-progress-preview-failure.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/project-import-progress-loading.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-import-progress-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "project-deliverables",
+   "name": "Import deliverables",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-deliverables.html",
+   "states": [
+    {
+     "name": "waiting-approval",
+     "path": "src/frontend/mockups/site/project-deliverables.html"
+    },
+    {
+     "name": "approved",
+     "path": "src/frontend/mockups/site/project-deliverables-approved.html"
+    },
+    {
+     "name": "retry-decision",
+     "path": "src/frontend/mockups/site/project-deliverables-retry-decision.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-center",
+   "name": "Repository command center",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-center.html",
+   "states": [
+    {
+     "name": "widgets",
+     "path": "src/frontend/mockups/site/repo-center.html"
+    },
+    {
+     "name": "finish-setup",
+     "path": "src/frontend/mockups/site/repo-center-finish-setup.html"
+    },
+    {
+     "name": "importing",
+     "path": "src/frontend/mockups/site/repo-center-importing.html"
+    },
+    {
+     "name": "no-agent",
+     "path": "src/frontend/mockups/site/repo-center-no-agent.html"
+    },
+    {
+     "name": "no-widgets",
+     "path": "src/frontend/mockups/site/repo-center-no-widgets.html"
+    },
+    {
+     "name": "pull-request-dialog",
+     "path": "src/frontend/mockups/site/repo-center-pull-request-dialog.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/repo-center-reading.html"
+    },
+    {
+     "name": "scan-failed",
+     "path": "src/frontend/mockups/site/repo-center-scan-failed.html"
+    },
+    {
+     "name": "start-import",
+     "path": "src/frontend/mockups/site/repo-center-start-import.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-board",
+   "name": "Repository board",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-board.html",
+   "states": [
+    {
+     "name": "board",
+     "path": "src/frontend/mockups/site/repo-board.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/repo-board-empty.html"
+    },
+    {
+     "name": "table",
+     "path": "src/frontend/mockups/site/repo-board-table.html"
+    },
+    {
+     "name": "roadmap",
+     "path": "src/frontend/mockups/site/repo-board-roadmap.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-tests",
+   "name": "Repository tests",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-tests.html",
+   "states": [
+    {
+     "name": "runs",
+     "path": "src/frontend/mockups/site/repo-tests.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/repo-tests-empty.html"
+    },
+    {
+     "name": "proposals-budgets",
+     "path": "src/frontend/mockups/site/repo-tests-proposals-budgets.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/repo-tests-reading.html"
+    },
+    {
+     "name": "run-detail",
+     "path": "src/frontend/mockups/site/repo-tests-run-detail.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-settings-models",
+   "name": "Repository model settings",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-settings-models.html",
+   "states": [
+    {
+     "name": "models",
+     "path": "src/frontend/mockups/site/repo-settings-models.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-settings-agent-files",
+   "name": "Repository agent files",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-settings-agent-files.html",
+   "states": [
+    {
+     "name": "agent-files",
+     "path": "src/frontend/mockups/site/repo-settings-agent-files.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/repo-settings-agent-files-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-setup",
+   "name": "Repository setup",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-setup.html",
+   "states": [
+    {
+     "name": "saved-scan",
+     "path": "src/frontend/mockups/site/repo-setup.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/repo-setup-error.html"
+    },
+    {
+     "name": "reading",
+     "path": "src/frontend/mockups/site/repo-setup-reading.html"
+    },
+    {
+     "name": "remove-dialog",
+     "path": "src/frontend/mockups/site/repo-setup-remove-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "shared-actions",
+   "name": "Actions",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/shared-actions.html",
+   "states": [
+    {
+     "name": "runs",
+     "path": "src/frontend/mockups/site/shared-actions.html"
+    },
+    {
+     "name": "approval",
+     "path": "src/frontend/mockups/site/shared-actions-approval.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/shared-actions-empty.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/shared-actions-error.html"
+    },
+    {
+     "name": "log",
+     "path": "src/frontend/mockups/site/shared-actions-log.html"
+    },
+    {
+     "name": "run-dialog",
+     "path": "src/frontend/mockups/site/shared-actions-run-dialog.html"
+    },
+    {
+     "name": "run-failed",
+     "path": "src/frontend/mockups/site/shared-actions-run-failed.html"
+    },
+    {
+     "name": "triggers-dialog",
+     "path": "src/frontend/mockups/site/shared-actions-triggers-dialog.html"
+    },
+    {
+     "name": "withdraw-dialog",
+     "path": "src/frontend/mockups/site/shared-actions-withdraw-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-general",
+   "name": "Project settings: general",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-general.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-general.html"
+    },
+    {
+     "name": "delete-dialog",
+     "path": "src/frontend/mockups/site/project-settings-general-delete-dialog.html"
+    },
+    {
+     "name": "code-dialog",
+     "path": "src/frontend/mockups/site/project-settings-general-code-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-agents",
+   "name": "Project settings: agents",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-agents.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-agents.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-models",
+   "name": "Project settings: models",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-models.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-models.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-workflow",
+   "name": "Project settings: workflow",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-workflow.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-workflow.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-previews",
+   "name": "Project settings: previews",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-previews.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-previews.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-settings-previews-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "project-settings-agent-files",
+   "name": "Project settings: agent files",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/project-settings-agent-files.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/project-settings-agent-files.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/project-settings-agent-files-empty.html"
+    }
+   ]
+  },
+  {
+   "id": "repo-not-set-up",
+   "name": "Repository clone setup",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/repo-not-set-up.html",
+   "states": [
+    {
+     "name": "form",
+     "path": "src/frontend/mockups/site/repo-not-set-up.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/repo-not-set-up-failed.html"
+    },
+    {
+     "name": "setting-up",
+     "path": "src/frontend/mockups/site/repo-not-set-up-setting-up.html"
+    },
+    {
+     "name": "unknown-repository",
+     "path": "src/frontend/mockups/site/repo-not-set-up-unknown-repository.html"
+    }
+   ]
+  }
+ ],
+ "components": [
+  {
+   "id": "shared-icon",
+   "name": "Icon",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-icon.html",
+   "source_path": "src/client/ui/src/lib.tsx",
+   "note": "Every icon of the set, drawn by the product's own component. A click shows the name.",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-button",
+   "name": ".btn",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-button.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "project-sprint",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "repo-setup",
+    "shared-actions",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-badge",
+   "name": ".badge",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-badge.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "project-end-result",
+    "project-deliverables"
+   ]
+  },
+  {
+   "id": "shared-count",
+   "name": ".count",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-count.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-tag",
+   "name": ".tag",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tag.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "project-sprint",
+    "project-task"
+   ]
+  },
+  {
+   "id": "shared-status-dot",
+   "name": ".dot",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-status-dot.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-switch",
+   "name": "Switch",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-switch.html",
+   "source_path": "src/client/ui/src/screens/service.tsx",
+   "screen_ids": [
+    "project-settings-agents",
+    "project-settings-workflow"
+   ]
+  },
+  {
+   "id": "shared-section",
+   "name": "Section",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-section.html",
+   "source_path": "src/client/ui/src/screens/service.tsx",
+   "screen_ids": [
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-workflow",
+    "project-settings-previews"
+   ]
+  },
+  {
+   "id": "shared-setting-help",
+   "name": "SettingHelp",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-setting-help.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-workflow"
+   ]
+  },
+  {
+   "id": "shared-avatar",
+   "name": "Avatar",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-avatar.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-owner-avatar",
+   "name": "OwnerAvatar",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-owner-avatar.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-git",
+    "project-message-board"
+   ]
+  },
+  {
+   "id": "shared-agent-line",
+   "name": "AgentLine",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-agent-line.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-task"
+   ]
+  },
+  {
+   "id": "shared-kbd",
+   "name": "Kbd",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-kbd.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-tabs",
+   "name": "Tabs",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tabs.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files"
+   ]
+  },
+  {
+   "id": "shared-back",
+   "name": "Back",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-back.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-git",
+    "project-sprint",
+    "project-task",
+    "project-team",
+    "project-questions",
+    "shared-actions"
+   ]
+  },
+  {
+   "id": "shared-empty",
+   "name": "Empty",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-empty.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-git",
+    "project-board",
+    "project-sprint",
+    "project-team",
+    "project-agents",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "repo-tests",
+    "repo-settings-agent-files"
+   ]
+  },
+  {
+   "id": "shared-menu",
+   "name": "Menu",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-menu.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-dialog",
+   "name": "Dialog",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-dialog.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-import-progress",
+    "repo-center",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general"
+   ]
+  },
+  {
+   "id": "shared-resizer",
+   "name": "Resizer",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-resizer.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-rich",
+   "name": "Rich",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-rich.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-sprint",
+    "project-lead-chat",
+    "project-message-board",
+    "shared-chats",
+    "project-import-progress"
+   ]
+  },
+  {
+   "id": "shared-cited",
+   "name": "Cited",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-cited.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-questions"
+   ]
+  },
+  {
+   "id": "shared-code-box",
+   "name": "CodeBox",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-code-box.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-lead-chat",
+    "project-questions"
+   ]
+  },
+  {
+   "id": "shared-tool-body",
+   "name": "ToolBody",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tool-body.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-lead-chat"
+   ]
+  },
+  {
+   "id": "shared-code-editor",
+   "name": "CodeEditor",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-code-editor.html",
+   "source_path": "src/client/ui/src/editor.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-actions"
+   ]
+  },
+  {
+   "id": "shared-question-form",
+   "name": "QuestionForm",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-question-form.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "project-sprint",
+    "project-lead-chat",
+    "project-questions",
+    "shared-chats",
+    "project-import-progress"
+   ]
+  },
+  {
+   "id": "shared-merge-facts",
+   "name": "MergeFacts",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-merge-facts.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-git"
+   ]
+  },
+  {
+   "id": "shared-context-meter",
+   "name": "ContextMeter",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-context-meter.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files"
+   ]
+  },
+  {
+   "id": "shared-workflow-stepper",
+   "name": "WorkflowStepper",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-workflow-stepper.html",
+   "source_path": "src/client/ui/src/screens/workflows/stepper.tsx",
+   "screen_ids": [
+    "project-status",
+    "project-import-extras",
+    "project-settings-workflow"
+   ]
+  },
+  {
+   "id": "shared-main-branch",
+   "name": "MainBranch",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-main-branch.html",
+   "source_path": "src/client/ui/src/screens/main-branch.tsx",
+   "screen_ids": [
+    "repo-center",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-studio-triggers",
+   "name": "StudioTriggers",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-studio-triggers.html",
+   "source_path": "src/client/ui/src/screens/studio-triggers.tsx",
+   "screen_ids": [
+    "repo-center",
+    "repo-setup",
+    "shared-actions"
+   ]
+  },
+  {
+   "id": "shared-work-label",
+   "name": "WorkLabel",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-work-label.html",
+   "source_path": "src/client/ui/src/work-label.tsx",
+   "screen_ids": [
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-questions",
+    "project-center",
+    "project-review",
+    "project-finished",
+    "repo-center",
+    "repo-board"
+   ]
+  },
+  {
+   "id": "shared-assignment-label",
+   "name": "AssignmentLabel",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-assignment-label.html",
+   "source_path": "src/client/ui/src/work-label.tsx",
+   "screen_ids": [
+    "project-team",
+    "project-agents",
+    "project-center",
+    "repo-center"
+   ]
+  },
+  {
+   "id": "shared-request-card",
+   "name": "ServerRequestCard",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-request-card.html",
+   "source_path": "src/client/ui/src/thread.tsx",
+   "screen_ids": [
+    "project-sprint",
+    "project-lead-chat",
+    "shared-chats",
+    "project-import-progress"
+   ]
+  },
+  {
+   "id": "shared-thread-view",
+   "name": "ThreadView",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-thread-view.html",
+   "source_path": "src/client/ui/src/thread.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files"
+   ]
+  },
+  {
+   "id": "shared-composer",
+   "name": "Composer",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-composer.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files"
+   ]
+  },
+  {
+   "id": "shared-chat-conversation",
+   "name": "ChatConversation",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-chat-conversation.html",
+   "source_path": "src/client/ui/src/screens/scoped-chat.tsx",
+   "screen_ids": [
+    "shared-chats"
+   ]
+  },
+  {
+   "id": "shared-input",
+   "name": ".input",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-input.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "project-board"
+   ]
+  },
+  {
+   "id": "shared-bell",
+   "name": "Bell",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-bell.html",
+   "source_path": "src/client/ui/src/app.tsx",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  },
+  {
+   "id": "shared-icon-button",
+   "name": ".icon-btn",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-icon-button.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "shared-files",
+    "shared-git",
+    "shared-terminal",
+    "project-board",
+    "project-sprint",
+    "project-task",
+    "project-teams",
+    "project-team",
+    "project-agents",
+    "project-agent",
+    "project-lead-chat",
+    "project-message-board",
+    "project-questions",
+    "shared-chats",
+    "project-center",
+    "project-end-result",
+    "project-status",
+    "project-review",
+    "project-finished",
+    "project-import-discover",
+    "project-import-products",
+    "project-import-extras",
+    "project-import-progress",
+    "project-deliverables",
+    "repo-center",
+    "repo-board",
+    "repo-tests",
+    "repo-settings-models",
+    "repo-settings-agent-files",
+    "repo-setup",
+    "shared-actions",
+    "project-settings-general",
+    "project-settings-agents",
+    "project-settings-models",
+    "project-settings-workflow",
+    "project-settings-previews",
+    "project-settings-agent-files",
+    "repo-not-set-up"
+   ]
+  }
+ ]
+}

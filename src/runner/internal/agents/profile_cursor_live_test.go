@@ -19,6 +19,9 @@ import (
 // or logs credentials, and never logs the command's account or response output.
 func TestCursorLiveReadsTheComposedInstructionsFile(t *testing.T) {
 	t.Parallel()
+	if os.Getenv("LGTM_TEST_CURSOR_LIVE") == "" {
+		t.Skip("The live check sends one request to a real model; set LGTM_TEST_CURSOR_LIVE to run it.")
+	}
 	program, err := exec.LookPath("cursor-agent")
 	if err != nil {
 		program, err = exec.LookPath("agent")

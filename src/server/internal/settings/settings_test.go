@@ -44,7 +44,7 @@ func TestServiceSettingsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	if first.GetRevision() != 1 || first.GetGithubAs() != lgtmv1.GithubAs_GITHUB_AS_BOT || !first.GetStall().GetOn() ||
-		first.GetStall().GetWorkerMinutes() != 10 || first.GetPublicAddress() != "" {
+		first.GetStall().GetWorkerMinutes() != 10 || first.GetPublicAddress() != "" || !first.GetSquashImports() {
 		t.Fatalf("The settings of a new server are %v.", first)
 	}
 
@@ -56,6 +56,9 @@ func TestServiceSettingsRecord(t *testing.T) {
 	if got := saved.Msg.GetSettings(); got.GetRevision() != 2 || got.GetPublicAddress() != "https://studio.example.com" ||
 		!got.GetRemoveAgentCredits() || got.GetGithubAs() != lgtmv1.GithubAs_GITHUB_AS_BOT {
 		t.Fatalf("The saved settings are %v.", got)
+	}
+	if !saved.Msg.GetSettings().GetSquashImports() {
+		t.Fatal("A change that does not name the squash of imports turned it off.")
 	}
 	// The same key answers the same record without a second write.
 	again, err := service.SetServiceSettings(ctx, setRequest("key-1", 1, next))

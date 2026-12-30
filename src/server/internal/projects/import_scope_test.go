@@ -53,15 +53,15 @@ func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text, import_status smallint);
-INSERT INTO projects VALUES('p','original',true,'{}',3);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text, import_status smallint, import_end_requested boolean);
+INSERT INTO projects VALUES('p','original',true,'{}',3,false);
 CREATE TABLE import_local_delivery(project_id text, base_branch text);
 CREATE TABLE import_github_delivery(project_id text, repository text);
-CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false);
+CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false, waived boolean DEFAULT false);
 CREATE TABLE requests(project_id text, id text, outcome smallint, body bytea, open boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text, kind text, request_id text);
-INSERT INTO import_discovery VALUES('p','products','reported','worker','','',false);
-INSERT INTO import_choices VALUES('p','products','answer'), ('p','testing','replacement');
+INSERT INTO import_discovery VALUES('p','products','reported','worker','','',false,false), ('p','tests','failed','','The report is missing.','',false,true);
+INSERT INTO import_choices VALUES('p','products','answer'), ('p','environment','replacement');
 INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); err != nil {
 			return err
 		}
@@ -82,9 +82,50 @@ INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); er
 	if err != nil {
 		t.Fatal(err)
 	}
-	if project.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_PARTIAL || work.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_UNSPECIFIED || project.ImportScopeReady || len(work.ImportChoices)+len(work.ImportDiscovery) != 0 || len(project.ImportDiscovery) != 1 ||
-		len(project.ImportChoices) != 2 || !project.ImportChoices[0].Answered || project.ImportChoices[1].Answered ||
-		!slices.Equal(project.ImportChoices[0].ProductLabels, []string{"App", "Library"}) {
+	if project.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_PARTIAL || work.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_UNSPECIFIED || project.ImportScopeReady || len(work.ImportChoices)+len(work.ImportDiscovery) != 0 || len(project.ImportDiscovery) != 2 || !project.ImportDiscoverySettled || !project.ImportDiscovery[1].Waived || project.ImportDiscovery[1].Detail == "" ||
+		len(project.ImportChoices) != 2 || project.ImportChoices[0].Answered || !project.ImportChoices[1].Answered ||
+		!slices.Equal(project.ImportChoices[1].ProductLabels, []string{"App", "Library"}) {
 		t.Fatalf("work %v, import %v", work, project)
+	}
+	// Extras decides about the tests, so an earlier question about them that closed needs no other one.
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE import_choices SET kind='testing' WHERE kind='environment'")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() *webv1.Project {
+		t.Helper()
+		again := &webv1.Project{Id: "p", Kind: webv1.ProjectKind_PROJECT_KIND_IMPORT}
+		if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error { return attachDiscovery(ctx, tx, again) }); err != nil {
+			t.Fatal(err)
+		}
+		return again
+	}
+	if !read().ImportScopeReady {
+		t.Fatal("The closed question about tests holds the scope.")
+	}
+	// A part without its report holds the scope until the owner goes on without it.
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE import_discovery SET waived=false")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := read(); again.ImportScopeReady || again.ImportDiscoverySettled {
+		t.Fatal("A failed explorer passed the discovery.")
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=true WHERE id='p'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return attachDiscovery(ctx, tx, project)
+	}); err != nil || !project.ImportEndRequested || project.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS {
+		t.Fatal("Missing pending end in the project watch", err, project)
 	}
 }

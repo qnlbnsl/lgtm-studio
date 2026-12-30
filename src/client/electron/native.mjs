@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
 import { serviceLog } from './service-logs.mjs';
+import { refusedFolder } from './refused-folder.mjs';
 import { startLocalChecks } from './local-checks.mjs';
 import { checkContract } from './contract.mjs';
 import { localSessions } from './local-sessions.mjs';
@@ -78,12 +79,14 @@ async function passwordFor(data, safeStorage, resources) {
   }
 }
 
-// Never attach a helper's raw stderr, command arguments or token to a diagnostic.
+// Never attach a helper's raw stderr, command arguments or token to a diagnostic. Only a folder
+// that the runner refused is named.
 function command(program, args, signal, failure, input = '', timeout = 30000) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = execFile(program.file, [...program.prefix, ...args], { ...program.options, signal, timeout, killSignal: 'SIGKILL',
-      maxBuffer: 65536 }, (error, output) => error ? reject(new Error(failure)) : resolve(output.toString().trim()));
+      maxBuffer: 65536 }, (error, output, log) => error
+      ? reject(new Error(refusedFolder(log.toString(), program.options.env.LGTM_RUNNER_STATE_DIR) ?? failure)) : resolve(output.toString().trim()));
     child.stdin.on('error', () => {}); // The helper may exit before reading the pipe.
     child.stdin.end(input);
   });
@@ -119,6 +122,7 @@ function launch(kind, program, onExit, report) {
   log.on('line', line => {
     report(kind, line);
     if (ready) return;
+    if (!server) diagnostic = refusedFolder(line, options.env.LGTM_RUNNER_STATE_DIR) ?? diagnostic;
     try {
       if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'runner_starting')) return;
       ready = true;

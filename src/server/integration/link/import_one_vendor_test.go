@@ -3,6 +3,7 @@ package linktest
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // The review of an import deliverable has no board task. With one vendor signed in, the Import lead
@@ -102,6 +104,12 @@ func newImportTeam(t *testing.T) *importTeam {
 	t.Helper()
 	requirePostgres(t)
 	f := newScriptedImport(t)
+	// An import changes files only in design/, the mockups and docs/, so its sample work is a document.
+	if err := os.MkdirAll(filepath.Join(f.checkout, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	restAWrite(t, f.checkout, "docs/service.md", []byte("The order service.\n"))
+	sprintNineCommit(t, f.checkout, "Describe the order service")
 	f.scripts.plan9 = func(id string, start *pb.StartAgent, _ bool) sprintNineConfig {
 		config := f.scripts.base(id, start)
 		steps := []sprintNineAction{nineWhere("place")}
@@ -119,7 +127,7 @@ func newImportTeam(t *testing.T) *importTeam {
 	}).GetStartWorker().GetWorkerId())
 	team.call("move_sprint", uiArgs{"sprint_id": f.sprint, "to_phase_id": "decompose", "output": "One described command."})
 	team.call("add_tasks", uiArgs{"sprint_id": f.sprint, "tasks": []any{
-		partThreeATask("Start guide", "build", []string{"START.md"}), partThreeATask("Stop guide", "build", []string{"STOP.md"})}})
+		partThreeATask("Start guide", "build", []string{"docs/START.md"}), partThreeATask("Stop guide", "build", []string{"docs/STOP.md"})}})
 	team.call("move_sprint", uiArgs{"sprint_id": f.sprint, "to_phase_id": "execute", "output": "Two files, two builders."})
 	return &importTeam{uiFixture: f, lead: lead, team: team, tasks: scalar[[]string](t, f.db, "SELECT array_agg(id ORDER BY number) FROM tasks WHERE sprint_id=$1", f.sprint)}
 }
@@ -158,9 +166,9 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 	f := newImportTeam(t)
 	lead, team, task := f.lead, f.team, f.tasks[0]
 	builder := f.builder(task)
-	restAWrite(t, builder.dir, "START.md", []byte("Run python3 product.py.\n"))
+	restAWrite(t, builder.dir, "docs/START.md", []byte("Run python3 product.py.\n"))
 	finished := strings.TrimSpace(sprintNineCommit(t, builder.dir, "Describe the start"))
-	builder.call("finish_task", uiArgs{"task_id": task, "outcome": "complete", "summary": "START.md describes the start.", "files_changed": []string{"START.md"}})
+	builder.call("finish_task", uiArgs{"task_id": task, "outcome": "complete", "summary": "docs/START.md describes the start.", "files_changed": []string{"docs/START.md"}})
 	review := scalar[string](t, f.db, "SELECT id FROM tasks WHERE subject_task_id=$1", task)
 	if head := scalar[string](t, f.db, "SELECT coalesce(commit, 'none') || ' ' || coalesce(head_commit, 'none') FROM tasks WHERE id=$1", task); head != "none "+finished {
 		t.Fatalf("The task holds the commit and the head %q, want none and %s.", head, finished)
@@ -178,7 +186,7 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 	f.sql("UPDATE tasks SET head_commit=$2 WHERE id=$1", task, finished)
 
 	start["user_model_grant_id"] = f.allowReview(review)
-	restAWrite(t, builder.dir, "START.md", []byte("Something else entirely.\n"))
+	restAWrite(t, builder.dir, "docs/START.md", []byte("Something else entirely.\n"))
 	sprintNineCommit(t, builder.dir, "Replace the description")
 	start["in_lead_checkout"] = true
 	team.refused("start_worker", start, "Omit in_lead_checkout")
@@ -198,7 +206,7 @@ func TestImportTeamReviewsWithOneVendor(t *testing.T) {
 // Git, so each of these observations is the runner's own.
 func TestImportFinishNeedsCommittedWork(t *testing.T) {
 	t.Parallel()
-	for name, file := range map[string]string{"changed": "target.txt", "new": "START.md"} {
+	for name, file := range map[string]string{"changed": "docs/service.md", "new": "docs/START.md"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newImportTeam(t)
@@ -316,11 +324,41 @@ func TestImportFinishInAnUnreadableCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish := uiArgs{"task_id": f.tasks[0], "outcome": "complete", "summary": "The guide describes the start.",
-		"files_changed": []string{"START.md"}}
+		"files_changed": []string{"docs/START.md"}}
 	builder.refused("finish_task", finish, "could not read your checkout")
 	finish["outcome"], finish["summary"] = "blocked", "Git cannot read my checkout."
 	builder.call("finish_task", finish)
 	if got := scalar[string](t, f.db, "SELECT state || ' ' || (SELECT count(*) FROM tasks r WHERE r.subject_task_id=t.id) FROM tasks t WHERE id=$1", f.tasks[0]); got != "blocked 0" {
 		t.Fatalf("The task is %q, want blocked without a review.", got)
+	}
+}
+
+// The import has no finished map, so a claim of a screen file asks the real runner whether the file existed when
+// the import started. A new file needs no original, and a tracked one does.
+func TestClaimOfANewScreenAsksTheRunner(t *testing.T) {
+	t.Parallel()
+	f := newImportTeam(t)
+	head := scalar[string](t, f.db, "SELECT import_start_commit FROM projects WHERE id=$1", f.project)
+	var tracked string
+	for _, file := range strings.Fields(sprintSevenGit(t, f.checkout, "ls-tree", "-r", "--name-only", head, "src/detail/")) {
+		if importpaths.MayDrawScreen(file) {
+			tracked = file
+		}
+	}
+	if tracked == "" {
+		t.Fatal("The sample application has no screen that waits for its first change.")
+	}
+	builder := f.builder(f.tasks[0])
+	builder.call("finish_task", uiArgs{"task_id": f.tasks[0], "outcome": "handoff", "summary": "Another builder describes the start."})
+	// The team now works in a later project, after the import without a map.
+	f.sql(`UPDATE projects SET kind='work',import_request_id=NULL WHERE id=$1`, f.project)
+	f.sql(`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_start_commit,import_extras)
+ SELECT '01900000-0000-7000-8000-000000000001',repository_id,folder_id,machine_id,'importer','Import','Import it.','earlier','import',merge_target,import_start_commit,import_extras FROM projects WHERE id=$1`, f.project)
+	claim := uiArgs{"task_id": f.tasks[1]}
+	f.sql("UPDATE tasks SET files=ARRAY[$2::text] WHERE id=$1", f.tasks[1], tracked)
+	builder.refused("claim_task", claim, "must record the original sample-data page")
+	f.sql("UPDATE tasks SET files=ARRAY['src/detail/BrandNew.tsx'] WHERE id=$1", f.tasks[1])
+	if got := builder.call("claim_task", claim).GetClaimTask().GetTask().GetTask().GetTaskId(); got != f.tasks[1] {
+		t.Fatalf("The builder holds %q.", got)
 	}
 }

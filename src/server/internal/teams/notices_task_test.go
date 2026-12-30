@@ -16,7 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// A submitted task needs a reviewer. A later failed process needs recovery once.
+// A submitted task needs a reviewer. Recovery of the next claim belongs to the sweep.
 func TestTaskHandoffAndRecovery(t *testing.T) {
 	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_tasks"), store.ConnectionPolicy{})
@@ -38,11 +38,12 @@ func TestTaskHandoffAndRecovery(t *testing.T) {
 		})
 	}
 	exec("The stand-in tables could not be made", `
-CREATE TABLE import_discovery(worker_id text,state text);
+CREATE TABLE import_discovery(worker_id text,state text,project_id text,detail text NOT NULL DEFAULT '');
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
-    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
+    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL, resume_mark text, sign_in_renewal text, finished_start text);
+CREATE TABLE project_pauses(project_id text,team_id text,paused_at timestamptz,by_agent_id text);
 CREATE TABLE thread_items (agent_id text NOT NULL, number bigint NOT NULL, turn bigint NOT NULL, kind text NOT NULL,
     began_at timestamptz NOT NULL, PRIMARY KEY (agent_id, number));
 INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1');
@@ -114,7 +115,17 @@ INSERT INTO agents VALUES
 			return n.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: kind, WorkerID: "builder-1", LeadID: "lead-1", Turn: 2, State: "failed", Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FAILED})
 		})
 	}
+	if len(woke) != 1 {
+		t.Fatalf("A claimed task woke the lead before the sweep could remind or replace its holder: %v", woke)
+	}
+	// An unrelated failure without a claim still needs its original notice.
+	exec("Release the claim", "UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE holder_agent_id='builder-1'")
+	for range 2 {
+		write("Recovery without a claim", func(ctx context.Context, tx *store.Tx) error {
+			return n.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerEnded, WorkerID: "builder-1", LeadID: "lead-1", Turn: 3, State: "failed"})
+		})
+	}
 	if len(woke) != 2 {
-		t.Fatalf("Expected one recovery after the review handoff, got %v", woke)
+		t.Fatalf("Expected one recovery for the unassigned worker, got %v", woke)
 	}
 }

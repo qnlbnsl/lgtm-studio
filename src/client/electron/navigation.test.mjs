@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { guardStudioNavigation } from './navigation.mjs';
+import { matches } from './sites.mjs';
 
 const studio = 'http://127.0.0.1:18878';
 const outside = 'https://example.com/path?q=1#page';
@@ -20,16 +21,17 @@ function contents() {
 
 function windows() {
   const primary = contents(), popup = contents(), opened = [];
-  let retries = 0;
+  let retries = 0, restarts = 0;
   guardStudioNavigation(primary, {
-    ownAddress: url => URL.parse(url)?.origin === studio,
+    ownAddress: matches(new URL(studio)),
     shell: { openExternal(url) { opened.push(url); } },
     retry() { retries++; },
+    restart() { restarts++; },
     attachPopup(child) { assert.equal(child.webContents, popup); },
   });
   assert.equal(primary.open(studio + '/project'), 'allow');
   primary.emit('did-create-window', { webContents: popup });
-  return { primary, popup, opened, retries: () => retries };
+  return { primary, popup, opened, retries: () => retries, restarts: () => restarts };
 }
 
 for (const name of ['primary', 'popup']) {
@@ -66,6 +68,17 @@ test('outside new-window links work from either window without allowing nested p
   assert.deepEqual(opened, [outside, otherPort]);
 });
 
+test('a page of an agent at the address of Studio opens in the browser and never in a window of Studio', () => {
+  const { primary, popup, opened } = windows();
+  const pages = ['/frames/key/', '/frames/key/next.html', '/%66rames/key/', '/x/../frames/key/', '/lgtm/frames/key/'].map(path => studio + path);
+  for (const page of pages) {
+    assert.equal(primary.open(page), 'deny', page);
+    assert.equal(popup.prevented('will-navigate', page), true, page);
+  }
+  assert.equal(opened.length, 2 * pages.length);
+  assert.equal(primary.open(studio + '/framesets'), 'allow');
+});
+
 test('only the offline page in the primary window can retry loading Studio', () => {
   const { primary, popup, opened, retries } = windows();
   const retry = 'about:blank#retry';
@@ -96,4 +109,18 @@ test('the offline page retries after its navigation to about:blank commits witho
   assert.equal(retries(), 1);
   primary.emit('did-navigate', {}, 'about:blank#retry');
   assert.equal(retries(), 1);
+});
+
+test('the page of a missing interface restarts the app once from the primary window only', () => {
+  const { primary, popup, retries, restarts } = windows();
+  const restart = 'about:blank#restart';
+  assert.equal(primary.prevented('will-navigate', restart), true);
+  primary.getURL = popup.getURL = () => 'data:text/html,replaced';
+  for (const host of [popup, primary]) {
+    host.emit('did-start-navigation', { url: restart, isMainFrame: true });
+    host.emit('did-navigate', {}, restart);
+    host.emit('did-navigate', {}, restart);
+  }
+  assert.equal(restarts(), 1);
+  assert.equal(retries(), 0);
 });

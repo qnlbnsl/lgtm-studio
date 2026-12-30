@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
@@ -20,6 +22,7 @@ type taskTestEvidence struct {
 	Failed         bool
 	Proof          string
 	ChangedTests   []string
+	Accepted       []*webv1.AcceptedTestFailure
 }
 
 // testGateInstalled lets the Board part also run with its own isolated schema.
@@ -82,7 +85,7 @@ func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.Finish
 SELECT r.id, r.state, r.mutation_state, r.mutation_findings, r.selection_error,
        coalesce(r.selection,'{}'), r.logic_hashes, NOT r.changed_paths_known, r.test_files <> '{}'
 FROM test_runs r JOIN projects p USING (repository_id)
-WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' AND r.comparison_suite='' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
 		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &selection, &hashes, &unknownBase, &indexed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
@@ -95,7 +98,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_
 	case problem != "":
 		return nil, refuse(refusal, problem)
 	case indexed && unknownBase:
-		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a recorded base and a bounded diff.")
+		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a known merge base and a bounded diff.")
 	case len(selection.Uncovered) > 0:
 		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", selection.Uncovered[0]))
 	case indexed && missing != "":
@@ -103,7 +106,7 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_
 	case proof == "pending" || proof == "inconclusive" || proof == "failed":
 		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
 	}
-	need := "A passing run is required."
+	need := "A passing run or named failures verified on the merge base are required. Check read_test_run for the comparison."
 	if testsFirst {
 		need = "A run with a failed test item is required before the implementation."
 	}
@@ -112,15 +115,20 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_
 }
 
 // A run of uncommitted work counts for the commit of the same tree. The runner
-// computes the changed paths from its worktree base. A different base can give
+// computes the changed paths from the merge base. A different base can give
 // a different selection even on that tree, so check the task's files as well.
 func matchingTaskRun(ctx context.Context, tx querier, task taskRow, req *linkv1.FinishTaskRequest, testsFirst bool) (*taskTestEvidence, error) {
+	base := req.GetBaseCommit()
+	if !commitForm.MatchString(base) {
+		base = ""
+	}
 	state := "passed"
 	if testsFirst {
 		state = "failed"
+		base = ""
 	}
 	rows, err := tx.Query(ctx, `
-SELECT r.id, r.definition, r.scope = 1 AND r.changed_paths_known, r.changed_paths,
+SELECT r.id, r.definition, r.accepted_failures, r.scope = 1 AND r.changed_paths_known, r.changed_paths,
        coalesce(r.selection,'{}'), r.test_files, r.logic_hashes, r.mutation_state, r.changed_paths_known,
        jsonb_object_agg(l.suite_key || '/' || l.os,
            CASE WHEN r.test_files ? l.suite_key THEN
@@ -137,7 +145,9 @@ FROM projects p JOIN test_runs r USING (repository_id)
 JOIN test_legs l ON l.run_id = r.id
 LEFT JOIN test_definitions d ON d.repository_id = r.repository_id
 LEFT JOIN test_repository_presets preset ON preset.repository_id = r.repository_id
-WHERE p.id = $1 AND r.tree_id = $2 AND r.state = $3
+WHERE p.id = $1 AND r.tree_id = $2 AND (r.state = $3 OR
+ (r.state='failed' AND $7<>'' AND r.base_commit=$7 AND r.accepted_failures<>'[]' AND r.project_id=p.id))
+  AND r.comparison_suite=''
   AND r.class <> 'mutation' AND r.selection_error = ''
   AND r.definition_sha256 = coalesce(d.sha256, preset.sha256)
   AND r.definition = coalesce(d.definition, preset.definition)
@@ -146,19 +156,25 @@ WHERE p.id = $1 AND r.tree_id = $2 AND r.state = $3
        AND (cardinality($5::text[]) = 0 OR r.changed_paths && $5)))
 GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 		task.ProjectID, req.GetTreeId(), state, nonNil(req.GetFilesChanged()), nonNil(task.Files),
-		int32(linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED))
+		int32(linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED), base)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		found := taskTestEvidence{Failed: testsFirst}
-		var definition string
+		var definition, accepted string
 		var run runCoverage
-		if err := rows.Scan(&found.RunID, &definition, &run.known, &run.changed, &run.selected, &run.testFiles, &run.hashes, &found.Proof, &run.diff, &run.items, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
+		if err := rows.Scan(&found.RunID, &definition, &accepted, &run.known, &run.changed, &run.selected, &run.testFiles, &run.hashes, &found.Proof, &run.diff, &run.items, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
 			return nil, err
 		}
-		if testsFirst != (len(run.failed) > 0) {
+		if !testsFirst && accepted != "[]" {
+			if err := json.Unmarshal([]byte(accepted), &found.Accepted); err != nil {
+				return nil, err
+			}
+			run.accepted = len(found.Accepted) > 0
+		}
+		if (testsFirst || run.accepted) != (len(run.failed) > 0) {
 			continue
 		}
 		parsed, err := testdefinition.Parse(definition)
@@ -173,7 +189,7 @@ GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 }
 
 type runCoverage struct {
-	known, diff             bool
+	known, diff, accepted   bool
 	selected                testdefinition.Selection
 	hashes                  map[string]string
 	testFiles               map[string]map[string][]string
@@ -253,16 +269,17 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 				for _, item := range items {
 					outcome := linkv1.TestItemOutcome(actual[item])
 					failed := outcome == linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED
-					if outcome != linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED && !(failed && slices.Contains(run.failed, leg)) {
+					verifiedSkip := run.accepted && outcome == linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_SKIPPED
+					if outcome != linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED && !verifiedSkip && !(failed && slices.Contains(run.failed, leg)) {
 						return false
 					}
-					if (len(run.failed) == 0 || failed) && run.related(suite, item, files) {
+					if (run.accepted || len(run.failed) == 0 || failed) && run.related(suite, item, files) {
 						relevant = true
 					}
 				}
 				continue
 			}
-			if len(run.failed) == 0 || slices.Contains(run.failed, leg) {
+			if run.accepted || len(run.failed) == 0 || slices.Contains(run.failed, leg) {
 				relevant = relevant || len(files) == 0 || len(suite.MatchingPaths(files)) != 0
 			}
 		}

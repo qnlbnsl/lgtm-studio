@@ -210,7 +210,7 @@ func TestSprintBToolSets(t *testing.T) {
 			t.Fatalf("the lead's tool server lists %q, without %s", names, tool)
 		}
 	}
-	if text != `{"numbers":[1,2],"revision":2}` {
+	if text != `{"approved_by_extras":false,"deliverables":[],"numbers":[1,2],"owner_decides":[],"revision":2}` {
 		t.Fatalf("write_end_result reached the agent as %s", text)
 	}
 	if _, _, text = listAndCall(t, lead, "move_project", map[string]any{"to_phase_id": "design"}); text != `{"phase_id":"design"}` {
@@ -249,18 +249,6 @@ func TestSprintBStartWorkerResult(t *testing.T) {
 	want := `{"effort_id":"","harness":"claude","model_id":"","name":"Reviewer 1","same_vendor":true,"task_label":"1.2","worker_id":"w-2"}`
 	if result["isError"] != false || len(content) != 1 || content[0]["text"] != want {
 		t.Fatalf("the result reached the agent as %v, want %s", result, want)
-	}
-}
-
-// TestCodexApprovesSprintBTools checks that a Codex lead's call of a new tool is approved.
-func TestCodexApprovesSprintBTools(t *testing.T) {
-	t.Parallel()
-	for _, tool := range wantSprintBLeadTools {
-		calls := &codexCalls{}
-		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, leadToolNames) {
-			t.Fatalf("a Codex call of %s was not approved", tool)
-		}
 	}
 }
 

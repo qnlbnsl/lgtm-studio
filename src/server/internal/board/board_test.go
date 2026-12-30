@@ -71,17 +71,22 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text, kind text);
-CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false);
+CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false,waived boolean DEFAULT false,waived_commit text NOT NULL DEFAULT '');
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
-CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
+CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',test_definition text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_checked_commit text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN import_extras_inventory text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_session_number bigint DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
 CREATE TABLE thread_items (agent_id text, text text, number bigint, turn bigint, kind text);
+CREATE TABLE machines (id text, approval text, facts bytea);
 INSERT INTO repositories VALUES ('r1', 'HT'), ('r2', 'LS');
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code)
 VALUES ('p1', 'r1', 'm1', 'lead-1', 'B03'), ('p2', 'r2', 'm1', 'lead-2', 'A01');
@@ -91,7 +96,13 @@ INSERT INTO agents VALUES
     ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude-code', 'sonnet', 'medium', 'idle'),
     ('builder-2', 'p1', 'm1', 'Builder 2', 'builder', 'lead-1', 'codex', 'gpt', 'high', 'idle'),
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle');
-ALTER TABLE agents ADD COLUMN active_turn bigint`)
+ALTER TABLE agents ADD COLUMN active_turn bigint;
+ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN start_id text;
+ALTER TABLE agents ADD COLUMN finished_start text;
+CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text);
+CREATE TABLE work_waits (project_id text, sprint_id text, task_id text, reason text, for_sprint_id text, for_task_id text,
+    by_agent_id text, since timestamptz, PRIMARY KEY (sprint_id, task_id))`)
 		return err
 	})
 	if err := f.migrate(migrations...); err != nil {
@@ -209,6 +220,10 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	if req.Commit != nil && req.TreeId == nil {
 		req.TreeId = proto.String(strings.Repeat("c", 40))
 	}
+	// A pass of a single task needs the evidence line of each check.
+	if subject := f.task(req.GetTaskId()).GetSubjectTaskId(); subject != "" && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+		req.Summary += f.evidence(subject)
+	}
 	// It also names the head of a clean checkout.
 	if req.HeadCommit == nil {
 		req.HeadCommit = proto.String(strings.Repeat("a", 40))
@@ -219,6 +234,16 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	return must(f, "finish_task", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return f.board.FinishTask(ctx, tx, workerID, req)
 	})
+}
+
+// evidence returns an evidence line for each check of a task, to append to the summary of its review.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	text := ""
+	for _, check := range f.task(taskID).GetAcceptance() {
+		text += "\n" + check.GetId() + ": Observed the expected result."
+	}
+	return text
 }
 
 func (f *fixture) task(id string) *webv1.Task {
@@ -282,6 +307,33 @@ func TestWorkRecordsCarryProjectIdentifiers(t *testing.T) {
 // with its own workflow file starts in that file's first phase. A worker takes the oldest ready
 // task of its role. A task whose dependency is open, or that names a file of a claimed task, is
 // not ready. A lead's claim is refused as "not a worker".
+func TestPausePreventsClaim(t *testing.T) {
+	t.Parallel()
+	for name, makeFixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := makeFixture(t)
+			sprint := f.plan(lead, "Pause")
+			task := f.add(sprint.SprintId, build("The store", nil))[0].TaskId
+			f.write("Pause the project", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "INSERT INTO project_pauses (project_id,team_id) VALUES ('p1','')")
+				return err
+			})
+			var wait *Refusal
+			if _, err := f.claim(builder1, nil); !errors.As(err, &wait) || !wait.Passes || f.task(task).GetHolderAgentId() != "" {
+				t.Fatalf("The paused claim did not wait: %v", err)
+			}
+			f.write("Resume the project", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "DELETE FROM project_pauses")
+				return err
+			})
+			if _, err := f.claim(builder1, nil); err != nil || f.task(task).GetHolderAgentId() != builder1 {
+				t.Fatalf("The claim did not succeed after the pause: %v", err)
+			}
+		})
+	}
+}
+
 func TestPlanAndClaim(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -1,12 +1,17 @@
-// Package display serves frames on the server's display ports, stage 2, part 9, sprint G. A frame
-// is an address at which the website shows a page that an agent or a running product made. Each
-// open frame has a display port of its own, so the page never shares the website's origin. The key
-// in the frame's address is its only pass, and the page never receives the owner's session.
+// Package display serves frames, stage 2, part 9, sprint G. A frame is an address at which the
+// website shows a page that an agent or a running product made. A running product and the design
+// editor need an origin of their own, so each of their frames has a display port. A recorded page
+// needs none: the server's own listener serves it below /frames/ (Pages), and its sandbox keeps it
+// out of the website's origin. The key in the frame's address is its only pass, and the page never
+// receives the owner's session.
 package display
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
 	"errors"
 	"mime"
@@ -15,12 +20,15 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -105,16 +113,25 @@ type Spec struct {
 	// Handler answers every request that carries the frame's key or cookie. The listener has
 	// removed the website's cookies and the frame's key from the request.
 	Handler http.Handler
-	// KeyInPath puts the frame's key in a path prefix of its address, /lgtm-frame/<key>/. A
-	// sandboxed page without an origin of its own sends no cookie, so its relative assets carry the
-	// key in their path instead.
+	// KeyInPath puts the frame's key in the path of its address. A sandboxed page without an origin
+	// of its own sends no cookie, so its relative assets carry the key in their path instead. Such a
+	// frame is served by Pages at /frames/<key>/ and takes no display port. A frame of the review
+	// browser is the exception: it is at /lgtm-frame/<key>/ on a display port.
 	KeyInPath bool
+	// Share names the folder of a recorded page at its commit. The frames of one session with the
+	// same Share have the same address, one after the other and side by side, so the browser fetches
+	// each of the folder's files once. The address answers while one of them is open. Empty means an
+	// address of its own.
+	Share string
 }
 
 // Frame is an open frame as the website receives it.
 type Frame struct {
-	ID        string
-	URL       string
+	ID string
+	// URL is the whole address of a frame on a display port, or the path of a frame that Pages
+	// serves, which holds at every address of the server.
+	URL string
+	// Port is the display port, or 0 without one.
 	Port      int
 	ExpiresAt time.Time
 }
@@ -122,6 +139,8 @@ type Frame struct {
 // Listener holds the open frames and their ports.
 type Listener struct {
 	options Options
+	// shareSecret makes the keys of shared addresses, so that nobody can guess one.
+	shareSecret []byte
 
 	mu     sync.Mutex
 	frames map[string]*frame
@@ -148,6 +167,8 @@ type frame struct {
 	secure bool
 	// keyInPath is true when the frame's address carries its key in a path prefix.
 	keyInPath bool
+	// onPages is true when Pages serves the frame, so that it has no server and no slot.
+	onPages bool
 	// slot is the configured port that the frame holds.
 	slot int
 
@@ -180,7 +201,9 @@ func New(options Options) *Listener {
 	if len(options.Ports) > MaxFrames {
 		options.Ports = options.Ports[:MaxFrames]
 	}
-	return &Listener{options: options, frames: make(map[string]*frame), busy: make(map[int]bool)}
+	secret := make([]byte, keyBytes)
+	_, _ = rand.Read(secret) // It never fails: the runtime ends the program instead.
+	return &Listener{options: options, shareSecret: secret, frames: make(map[string]*frame), busy: make(map[int]bool)}
 }
 
 // Open gives a new frame a free display port and returns its address.
@@ -213,11 +236,14 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview) {
 		return Frame{}, errors.New("A frame needs a handler and a kind.")
 	}
-	if len(l.options.Ports) == 0 {
+	onPages := spec.KeyInPath && !spec.Internal
+	if len(l.options.Ports) == 0 && !onPages {
 		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
 	scheme, host, plain := "http", "", false
-	if host, plain = l.pageHost(ctx); !plain {
+	if onPages {
+		// The website knows the address at which it reaches the server.
+	} else if host, plain = l.pageHost(ctx); !plain {
 		var err error
 		if loopback, ok := l.loopbackPageHost(ctx); ok {
 			scheme, host = "https", loopback
@@ -233,15 +259,25 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	if _, err := rand.Read(raw); err != nil {
 		return Frame{}, err
 	}
+	if onPages && spec.Share != "" {
+		mac := hmac.New(sha256.New, l.shareSecret)
+		mac.Write(verifier[:])
+		mac.Write([]byte(spec.Share))
+		raw = mac.Sum(nil)
+	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
-		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath,
+		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath, onPages: onPages,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	listener, slot, index, err := l.takePort()
+	take := l.takePort
+	if onPages {
+		take = func() (net.Listener, int, int, error) { return nil, 0, 0, l.admit() }
+	}
+	listener, slot, index, err := take()
 	for err != nil {
 		l.mu.Unlock()
 		reclaimed := l.reclaim()
@@ -249,7 +285,14 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		if !reclaimed {
 			return Frame{}, err
 		}
-		listener, slot, index, err = l.takePort()
+		listener, slot, index, err = take()
+	}
+	life, cancel := context.WithCancel(context.Background())
+	f.life, f.cancel, f.session = life, cancel, verifier
+	if onPages {
+		l.frames[id] = f
+		f.address = pagesPrefix + f.key + "/"
+		return Frame{ID: id, URL: f.address, ExpiresAt: f.deadline}, nil
 	}
 	f.slot = slot
 	f.port = listener.Addr().(*net.TCPAddr).Port
@@ -258,8 +301,6 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		published = l.options.PlainPorts[index]
 	}
 	f.origin = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(published))
-	life, cancel := context.WithCancel(context.Background())
-	f.life, f.cancel, f.session = life, cancel, verifier
 	f.server = &http.Server{
 		BaseContext:       func(net.Listener) context.Context { return life },
 		Handler:           l.serveFrame(f),
@@ -278,11 +319,10 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	return Frame{ID: id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, nil
 }
 
-// takePort opens the first free display port and returns its slot and its index among the
-// configured ports. The caller holds the lock.
-func (l *Listener) takePort() (net.Listener, int, int, error) {
+// admit refuses a frame above the limit of open frames. The caller holds the lock.
+func (l *Listener) admit() error {
 	if l.closed {
-		return nil, 0, 0, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
+		return connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
 	used := 0
 	for _, f := range l.frames {
@@ -291,7 +331,16 @@ func (l *Listener) takePort() (net.Listener, int, int, error) {
 		}
 	}
 	if used >= MaxFrames {
-		return nil, 0, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+		return connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+	}
+	return nil
+}
+
+// takePort opens the first free display port and returns its slot and its index among the
+// configured ports. The caller holds the lock.
+func (l *Listener) takePort() (net.Listener, int, int, error) {
+	if err := l.admit(); err != nil {
+		return nil, 0, 0, err
 	}
 	for i, port := range l.options.Ports {
 		// A port 0 is a free port of the system, so each of them is its own slot.
@@ -504,7 +553,7 @@ func (l *Listener) Owner(id string) (string, bool) {
 	return f.owner, true
 }
 
-// end closes a frame's port. It reports whether this call ended it.
+// end closes a frame and its port. It reports whether this call ended it.
 func (l *Listener) end(f *frame) bool {
 	return l.endWhen(f, func(*frame) bool { return true })
 }
@@ -520,10 +569,14 @@ func (l *Listener) endWhen(f *frame, due func(*frame) bool) bool {
 	f.ended = true
 	f.cancel()
 	f.mu.Unlock()
-	_ = f.server.Close()
+	if !f.onPages {
+		_ = f.server.Close()
+	}
 	l.mu.Lock()
 	delete(l.frames, f.id)
-	delete(l.busy, f.slot)
+	if !f.onPages {
+		delete(l.busy, f.slot)
+	}
 	l.mu.Unlock()
 	return true
 }
@@ -601,9 +654,40 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 	f.mu.Unlock()
 }
 
+// pageSandbox gives a recorded page an opaque origin, also in a tab of its own.
+const pageSandbox = "sandbox allow-scripts allow-popups allow-forms"
+
 const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
-	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups allow-forms"
+	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; " + pageSandbox
+
+// paintedScript tells the website that a page has drawn something. The website cannot look into the
+// page, and a page can finish loading long before it draws. It removes itself, and a page in a tab of
+// its own has nobody to tell.
+const paintedScript = `<script>document.currentScript.remove();if(parent!==window)new PerformanceObserver((list,observer)=>{` +
+	`if(list.getEntriesByName("first-contentful-paint").length){observer.disconnect();parent.postMessage("lgtm-frame-painted","*")}` +
+	`}).observe({type:"paint",buffered:true})</script>`
+
+// withPaintedScript adds the script to a page: at its end, or before a content policy of the page's
+// own, which would refuse the script after it.
+func withPaintedScript(page []byte) []byte {
+	at, offset := len(page), 0
+	for tokens := html.NewTokenizer(bytes.NewReader(page)); tokens.Next() != html.ErrorToken; {
+		start := offset
+		offset += len(tokens.Raw())
+		token := tokens.Token()
+		if token.DataAtom == atom.Body {
+			break
+		}
+		if token.DataAtom == atom.Meta && slices.ContainsFunc(token.Attr, func(a html.Attribute) bool {
+			return a.Key == "http-equiv" && strings.EqualFold(strings.TrimSpace(a.Val), "content-security-policy")
+		}) {
+			at = start
+			break
+		}
+	}
+	return slices.Concat(page[:at], []byte(paintedScript), page[at:])
+}
 
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.
@@ -633,24 +717,32 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
+		header := w.Header()
 		media := mime.TypeByExtension(path.Ext(name))
 		if media == "" {
 			media = http.DetectContentType(data)
 		}
-		w.Header().Set("Content-Type", media)
+		header.Set("Content-Type", media)
 		// Sandboxed modules, stylesheets and fonts are fetched from an
-		// opaque origin. Keep the frame keyed and omit credentials.
+		// opaque origin. A proxy can replace the Origin of a request, so the
+		// answer does not depend on it. The key in the address is the pass,
+		// and a wildcard never carries credentials.
+		// A file of a commit never changes. The browser keeps the files beside a
+		// page, and asks for the page itself, so a released address stays closed.
 		if ext := path.Ext(name); ext != ".html" && ext != ".htm" {
-			w.Header().Add("Vary", "Origin")
-			if r.Header.Get("Origin") == "null" {
-				w.Header().Set("Access-Control-Allow-Origin", "null")
+			header.Set("Access-Control-Allow-Origin", "*")
+			header.Set("Cache-Control", "private, max-age=3600, immutable")
+		} else {
+			header.Set("Cache-Control", "no-store")
+			if r.Context().Value(onPagesKey{}) != nil {
+				data = withPaintedScript(data)
 			}
 		}
-		w.Header().Set("Content-Security-Policy", mockPagePolicy)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		header.Set("Content-Security-Policy", mockPagePolicy)
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "no-referrer")
+		data = compress(r, header, media, data)
+		header.Set("Content-Length", strconv.Itoa(len(data)))
 		if r.Method == http.MethodGet {
 			_, _ = w.Write(data)
 		}

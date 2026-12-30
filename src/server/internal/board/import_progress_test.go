@@ -150,7 +150,6 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 	f := newFixture(t)
 	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
@@ -198,7 +197,6 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 	f := newFixture(t)
 	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','baseline','run','{"suites":[
@@ -273,7 +271,6 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	f.plan(lead, "Repository guide")
 	f.write("read documentation and baseline together", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  INSERT INTO import_options(project_id,testing,test_definition)
  VALUES ('p1','discover','{"suites":[
  {"key":"whole","kind":"command","paths":["web/**"],"command":{"whole":"make test"}},
@@ -327,7 +324,9 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text DEFAULT '',source_path text,design_path text DEFAULT '',node_id text DEFAULT '',snapshot text DEFAULT '',capture bytea,checked boolean DEFAULT false,placement_ok boolean DEFAULT false,interaction_ok boolean DEFAULT false,visual_ok boolean DEFAULT false,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start',valid_digest bytea,placement_problem text DEFAULT '',blocked_frames text DEFAULT '',link_checks bytea);
+ CREATE TABLE ui_evidence(repository_id text,evidence_hash text,verdict text,reason text DEFAULT '');
+ CREATE TABLE ui_regions(repository_id text,item_key text,evidence_hash text);`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -447,7 +446,7 @@ func TestProgressPendingDrawingAssignments(t *testing.T) {
 			ScreensRecorded: measure(1, 1, true), ScreensVerified: measure(1, 1, true),
 			ComponentsRecorded: measure(1, 1, true), ComponentsVerified: measure(1, 1, true),
 		}
-		if err := drawingAssignments(ctx, tx, "p1", out); err != nil {
+		if _, err := drawingAssignments(ctx, tx, "p1", out); err != nil {
 			return err
 		}
 		if len(out.Parts) != 2 || !out.Parts[0].InventoryPending || out.Parts[0].SprintId != screen ||
@@ -575,7 +574,14 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 			{Component: "web/later", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
 		}}
 		var out webv1.GetImportProgressResponse
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
+			t.Fatal("a valid check waits for the registered drawing", &out)
+		}
+		out.Reset()
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil, true); err != nil {
 			t.Fatal(err)
 		}
 		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Total != 1 || out.ComponentsVerified.Count != 0 {
@@ -608,18 +614,18 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest,source_commit) VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,$2,$2,'')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
 		}
-		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',checked_digest=NULL"} {
+		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',valid_digest=NULL"} {
 			if _, err := tx.Exec(ctx, change); err != nil {
 				return err
 			}
 			gap(change, true)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", digest); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", digest); err != nil {
 			return err
 		}
 		gap("verified", false)
@@ -634,7 +640,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("the original was registered after the combined drawing", false)
 		both := acceptance.Checks("s", "- [design-edit:design.fig] Check the drawing\n- [design:original.pen] Check the original", "")
-		if problem, err := validateImportRecords(ctx, tx, "p1", both); err != nil || problem != "" || len(both) != 2 {
+		if problem, err := validateImportRecords(ctx, tx, "p1", "", both); err != nil || problem != "" || len(both) != 2 {
 			t.Fatal(problem, err)
 		}
 		if after, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, ""); err != nil || after != before {
@@ -645,29 +651,44 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		gap("same path replaced", true)
-		file, latest, err := registeredUIDrawing(ctx, tx, "p1")
+		file, _, latest, err := registeredUIDrawing(ctx, tx, "p1")
 		if err != nil {
 			return err
 		}
 		var out webv1.GetImportProgressResponse
 		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
 			t.Fatal("replacement kept progress credit", &out)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
+		// The shown count follows the checks that are valid now, in the drawing as it is.
+		for _, valid := range []uint32{0, 1} {
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=$1", valid); err != nil {
+				return err
+			}
+			for _, final := range []bool{false, true} {
+				out.Reset()
+				if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, final); err != nil {
+					return err
+				}
+				if done := valid == 1 && !final; (out.ScreensVerified.Count == 1) != done || (len(remainingCells(extras, &out)) == 0) != done {
+					t.Fatal("the shown count and the final count", valid, final, &out)
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", latest); err != nil {
 			return err
 		}
 		out.Reset()
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest, true); err != nil {
 			return err
 		}
 		if out.ScreensVerified.Count != 1 {
-			t.Fatal("recheck missing", &out)
+			t.Fatal("carried check missing", &out)
 		}
-		gap("rechecked", false)
+		gap("carried to the registered drawing", false)
 		return nil
 	})
 }
@@ -675,17 +696,27 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 func TestSQLiteUIReviewInventory(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text);
- UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+		if _, err := tx.Exec(ctx, progressItems+`
+ UPDATE projects SET import_start_commit='start',import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
  {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
  {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
+ INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state) VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
 			return err
 		}
 		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
 		if err != nil || !strings.Contains(got, "Unmapped") || !strings.Contains(got, "Unlinked") || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
 			t.Fatal(got, err)
+		}
+		if strings.Contains(got, " at commit ") || strings.Contains(got, "no evidence") {
+			t.Fatal("an import without a refresh changed its accepted scope", got)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit=CASE WHEN route='/home' THEN '' ELSE 'later' END"); err != nil {
+			return err
+		}
+		moved, err := reviewUIInventory(ctx, tx, "p1", "s1")
+		if err != nil || !strings.Contains(moved, `"Active" at commit later`) || !strings.Contains(moved, `"Ready" has no evidence`) {
+			t.Fatal("the review is not bound to the source commit", moved, err)
 		}
 		return nil
 	})
@@ -700,7 +731,6 @@ func TestProgressSharedGoSuite(t *testing.T) {
 func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 	f.write("read the two-package baseline", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','baseline','run','{"suites":[{"key":"unit","kind":"go","paths":["docs/**"],"go":{"packages":["./apps/web","./apps/server","./apps/web/cmd"]}}]}');
@@ -748,5 +778,59 @@ func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 			t.Fatal("mapped executions keep their individual directories", out)
 		}
 		return nil
+	})
+}
+
+func TestImportReviewProgress(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		sprint := f.plan(lead, "Guide").SprintId
+		f.write("track an independent review through delivery", func(ctx context.Context, tx *store.Tx) error {
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := tx.Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`ALTER TABLE agents ADD COLUMN assignment_sprint_id text;
+ ALTER TABLE agents ADD COLUMN created_at timestamptz;
+ UPDATE agents SET role='reviewer',state='stopped' WHERE id IN ('builder-1','builder-2');`)
+			exec("UPDATE agents SET assignment_sprint_id=$1 WHERE role='reviewer'", sprint)
+			read := func(state, delivery, reviewer string) {
+				t.Helper()
+				out := new(webv1.GetImportProgressResponse)
+				if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
+					t.Fatal(err)
+				}
+				if len(out.Reviews) != 1 || out.Reviews[0].SprintId != sprint || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
+					t.Fatal(out)
+				}
+			}
+			exec("UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint)
+			read("queued", "queued", builder2)
+			exec("UPDATE agents SET state='working' WHERE id='builder-1'")
+			exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'collect','Ready',false)", sprint)
+			if err := (ImportReview{Sprint: sprint, Submission: 1}).Bind(ctx, tx, builder1); err != nil {
+				return err
+			}
+			read("running", "queued", builder1)
+			exec("UPDATE sprints SET phase_id='paused' WHERE id=$1", sprint)
+			read("blocked", "queued", builder1)
+			exec("DELETE FROM import_reviews")
+			exec("UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32))
+			exec("UPDATE project_stages SET phase_id='delivery'")
+			read("done", "queued", builder2)
+			exec("UPDATE project_stages SET delivery_problem='The base changed.'")
+			read("done", "blocked", builder2)
+			exec("UPDATE project_stages SET phase_id='publishing',delivery_problem=''")
+			read("done", "running", builder2)
+			exec("UPDATE project_stages SET phase_id='handover'")
+			read("done", "running", builder2)
+			exec("UPDATE projects SET import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL))
+			read("done", "blocked", builder2)
+			exec("UPDATE projects SET import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE))
+			read("done", "done", builder2)
+			return nil
+		})
 	})
 }

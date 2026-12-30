@@ -16,13 +16,9 @@ var crashSteps = []string{"temp-created", "temp-written", "temp-synced", "placed
 
 func bigData(b byte) []byte { return bytes.Repeat([]byte{b}, 256*1024) }
 
-// TestHelperStateProcess is the child of the crash tests. It returns at once in a normal run.
-func TestHelperStateProcess(t *testing.T) {
+func runCrashProcess(t *testing.T, mode string) {
 	// Serial. This case installs a process-wide state hook.
-	mode := os.Getenv("LGTM_TEST_HELPER")
-	if mode == "" {
-		return
-	}
+
 	dir, step := os.Getenv("LGTM_TEST_DIR"), os.Getenv("LGTM_TEST_STEP")
 	fail := func(err error) {
 		fmt.Println("error:", err)
@@ -82,6 +78,10 @@ func runCrashChild(t *testing.T, mode, dir, step string) int {
 }
 
 func TestWriteAtomicCrashAtEachStep(t *testing.T) {
+	if mode := os.Getenv("LGTM_TEST_HELPER"); mode != "" {
+		runCrashProcess(t, mode)
+		return
+	}
 	t.Parallel()
 	for i, step := range crashSteps {
 		placed := i >= 3

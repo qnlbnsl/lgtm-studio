@@ -24,6 +24,10 @@ type sqliteStore struct {
 	listeners              map[chan struct{}]struct{}
 }
 
+// sqliteOpenTimeout bounds the opening of the file. A busy disk only delays it, and no other server can
+// answer instead, so it is longer than the limit of a network connection.
+const sqliteOpenTimeout = 30 * time.Second
+
 // OpenSQLite opens a local database inside an existing private directory.
 // The caller owns the same instance lock and migration lifecycle as for Open.
 // Only a filesystem path is accepted. SQLite URI options are controlled here.
@@ -59,7 +63,7 @@ func OpenSQLite(ctx context.Context, path string) (*Store, error) {
 		uriPath = "/" + uriPath
 	}
 	uri := url.URL{Scheme: "file", Path: uriPath}
-	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	ctx, cancel := context.WithTimeout(ctx, sqliteOpenTimeout)
 	defer cancel()
 	open := func(write bool, limit int) (*sql.DB, error) {
 		options := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "case_sensitive_like(1)"}}

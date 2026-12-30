@@ -767,7 +767,7 @@ func TestWriterFenceClosesTheEarlierWriter(t *testing.T) {
 // preflight waits for the owner's sign-in, fails with "other" before anything is launched.
 func TestInteractiveRefusesAnUnprovenHarness(t *testing.T) {
 	t.Parallel()
-	build := buildACPFixture(t)
+	build := acpFixtureBuild{}
 	launches := 0
 	f := newRunnerFixture(t, build, 2, func(o *Options) {
 		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {

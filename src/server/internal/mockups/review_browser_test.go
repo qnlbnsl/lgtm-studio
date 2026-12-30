@@ -39,7 +39,7 @@ func TestBundlePreviewAssets(t *testing.T) {
 			if got != tc.want || (got == "") != (w.Code == 404) {
 				t.Errorf("%s: %d %q", tc.src, w.Code, got)
 			}
-			if got != "" && (w.Header().Get("Access-Control-Allow-Origin") != "null" || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'none'") || strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-same-origin")) {
+			if got != "" && (w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'none'") || strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-same-origin")) {
 				t.Error("asset lost origin isolation")
 			}
 		}
@@ -62,13 +62,21 @@ func TestPreviewSelection(t *testing.T) {
 	}
 }
 
-// Set LGTM_TEST_REVIEW_BROWSER to exercise a real browser on the same host.
+func reviewBrowserAddress(t *testing.T) string {
+	t.Helper()
+	address, requested := os.LookupEnv("LGTM_TEST_REVIEW_BROWSER")
+	if !requested && os.Getenv("LGTM_UI_TEST_EDITOR") == "" {
+		t.Skip("Run deploy/test/ui-import.sh.")
+	}
+	if address == "" {
+		t.Fatal("The review browser address is missing.")
+	}
+	return address
+}
+
 func TestReviewBrowser(t *testing.T) {
 	t.Parallel()
-	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
-	if address == "" {
-		t.Skip("no review browser")
-	}
+	address := reviewBrowserAddress(t)
 	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"
@@ -173,10 +181,7 @@ func TestLiveBrowserBoundary(t *testing.T) {
 
 func TestReviewBrowserLive(t *testing.T) {
 	t.Parallel()
-	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
-	if address == "" {
-		t.Skip("no review browser")
-	}
+	address := reviewBrowserAddress(t)
 	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"

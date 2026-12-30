@@ -3,7 +3,6 @@ package teams_test
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -58,7 +58,8 @@ func boardToolsFixtureOn(t *testing.T, db *store.Store, workers *fakeWorkers) to
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
-    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL, active_turn bigint);
+    role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL, active_turn bigint, finished_start text, resume_mark text, sign_in_renewal text);
+CREATE TABLE project_pauses(project_id text,team_id text,paused_at timestamptz,by_agent_id text);
 CREATE TABLE thread_items (agent_id text, number bigint, turn bigint, kind text)`); err != nil {
 			return err
 		}
@@ -251,14 +252,7 @@ func TestBoardTools(t *testing.T) {
 }
 
 func TestSQLiteBoardPreviewRefusal(t *testing.T) {
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "board.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t)
 	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
 	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), previews.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)

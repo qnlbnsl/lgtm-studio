@@ -15,6 +15,6 @@ process.env["LGTM_HOME"] = stateDirectory;
 // run before the test page is taken down. useRealTimers covers a file that ends on fake timers.
 afterAll(async () => {
   vi.useRealTimers();
-  await new Promise((done) => setTimeout(done, 150));
+  if (typeof window !== "undefined") await new Promise((done) => setTimeout(done, 150));
 });
 afterAll(() => rmSync(stateDirectory, { recursive: true, force: true }));

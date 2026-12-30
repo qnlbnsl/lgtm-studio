@@ -137,7 +137,10 @@ func TestTerminalDialogThatFlickersIsNoWait(t *testing.T) {
 	waiting := linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING
 	reportDialog(t, f, native, start, waiting, dialogFirst)
 	reportDialog(t, f, native, start, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING, "")
-	time.Sleep(3 * f.service.limits.Dialog)
+	after := time.Now().Add(3 * f.service.limits.Dialog)
+	if _, err := f.service.confirmDialogs(t.Context(), native.agent, &after); err != nil {
+		t.Fatal(err)
+	}
 	if d := f.storedDialog(t, native.agent); d.shown || d.text != nil {
 		t.Fatalf("A dialog that closed within the limit counts as a wait: %+v.", d)
 	}

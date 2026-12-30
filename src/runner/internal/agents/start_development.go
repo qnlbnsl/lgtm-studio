@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/devenv"
 )
@@ -50,6 +52,8 @@ func (r *Runner) prepareStartDevelopment(ctx context.Context, l *lead) (devenv.S
 	}
 	installCtx, cancel := context.WithCancel(ctx)
 	l.spawnCancel = cancel
+	// The server measures the time limit of a start. A handover to another keeper has none.
+	starting := l.preparing
 	var folder string
 	if l.checkout != nil {
 		folder = l.checkout.Path
@@ -61,11 +65,29 @@ func (r *Runner) prepareStartDevelopment(ctx context.Context, l *lead) (devenv.S
 		l.spawnCancel = nil
 		r.mu.Unlock()
 	}()
-	return r.opts.Isolation.checkoutDevelopment(installCtx, folder, func(name string) {
+	installing := false
+	report := func(tool string) {
+		if !starting {
+			return
+		}
+		installing = tool != ""
+		if _, err := r.emit(installCtx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStartInstalling{AgentStartInstalling: &linkv1.AgentStartInstalling{
+			AgentId: l.agent, StartId: l.id, RunId: l.run, Tool: tool,
+		}}}); err != nil && r.opts.Logger != nil && installCtx.Err() == nil {
+			r.opts.Logger.WarnContext(installCtx, "agent_start_installing_tool",
+				"message", "The wait for a development tool could not be reported.", "agent", l.agent, "start", l.id, "error", err)
+		}
+	}
+	development, err := r.opts.Isolation.checkoutDevelopment(installCtx, folder, func(name string) {
 		if logger := r.opts.Logger; logger != nil {
 			logger.InfoContext(installCtx, "agent_start_installing_tool",
 				"message", "The agent start is waiting for a development tool to install.",
 				"agent", l.agent, "start", l.id, "tool", name)
 		}
+		report(name)
 	})
+	if err == nil && installing {
+		report("")
+	}
+	return development, err
 }

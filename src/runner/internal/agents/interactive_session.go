@@ -568,7 +568,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 			launch.Sandbox = &shown
 		}
 	}
-	plan, err := planNative(launch, request, l.checkout.Path, withRepositoryFile(instructions, given))
+	plan, err := planNative(launch, request, l.checkout.Path, withRepositoryFile(withHiddenCheckout(instructions, launch.Sandbox), given))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1045,10 +1045,16 @@ func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool)
 			r.mu.Lock()
 			s := l.native
 			closes := s != nil && l.agent == request.GetAgentId()
-			if closes {
+			if closes && !request.GetMayRefuse() {
 				s.stopping = true
 			}
 			r.mu.Unlock()
+			if closes && request.GetMayRefuse() {
+				if holds := s.reserveStop(request.GetKeepCheckout()); holds != "" {
+					s.emitIdleClose(linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, holds)
+					return actionFailed, nil
+				}
+			}
 			if closes {
 				s.close(ctx, nativeExitGrace)
 			}

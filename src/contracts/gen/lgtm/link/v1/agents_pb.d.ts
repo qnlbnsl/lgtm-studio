@@ -334,7 +334,8 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   /**
    * The commit or the local branch from which the runner creates worktree_branch when that branch
    * does not exist, at most 255 bytes. Absent means the commit that the checkout holds at that
-   * moment. Ignored when the branch exists or the start has no worktree_branch.
+   * moment. A resume keeps this value even for an existing worktree. The runner also uses it
+   * to detect unreported changes when a worker finishes without naming a commit.
    *
    * @generated from field: optional string worktree_start_point = 16;
    */
@@ -549,6 +550,14 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: repeated string tools = 100;
    */
   tools: string[];
+
+  /**
+   * The local branch that receives this work. The runner computes the merge
+   * base with this branch when testing and again when finishing the task.
+   *
+   * @generated from field: string test_base_branch = 101;
+   */
+  testBaseBranch: string;
 };
 
 /**
@@ -1113,6 +1122,16 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
    * @generated from field: bool keep_checkout = 3;
    */
   keepCheckout: boolean;
+
+  /**
+   * True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+   * runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+   * terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+   * cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+   *
+   * @generated from field: bool may_refuse = 200;
+   */
+  mayRefuse: boolean;
 };
 
 /**
@@ -1157,7 +1176,8 @@ export declare const CloseWhenIdleSchema: GenMessage<CloseWhenIdle>;
 
 /**
  * AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
- * AgentEnded. The interactive parity design, rule 4.
+ * AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+ * refusal of a StopAgent with may_refuse, whose command then ends as failed.
  *
  * @generated from message lgtm.link.v1.AgentIdleClose
  */
@@ -1733,6 +1753,50 @@ export declare type RepositoryFile = Message<"lgtm.link.v1.RepositoryFile"> & {
  * Use `create(RepositoryFileSchema)` to create a new message.
  */
 export declare const RepositoryFileSchema: GenMessage<RepositoryFile>;
+
+/**
+ * AgentStartInstalling reports that a start waits for the installation of a development tool.
+ * The runner sends it before each installation, and once with an empty tool when no installation runs
+ * any more. The server measures the time limit of the start again from every report, and gives an
+ * installation its own time limit.
+ *
+ * @generated from message lgtm.link.v1.AgentStartInstalling
+ */
+export declare type AgentStartInstalling = Message<"lgtm.link.v1.AgentStartInstalling"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The runner run that prepares the start.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The name of the tool that installs, at most 64 bytes. Empty when the start no longer waits.
+   *
+   * @generated from field: string tool = 4;
+   */
+  tool: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AgentStartInstalling.
+ * Use `create(AgentStartInstallingSchema)` to create a new message.
+ */
+export declare const AgentStartInstallingSchema: GenMessage<AgentStartInstalling>;
 
 /**
  * AgentStartFailed confirms cleanup of a start that never succeeded.
@@ -3088,6 +3152,14 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
    */
   ACCOUNT_BLOCKED = 22,
+
+  /**
+   * The harness did not start or died during the account check of a start. It says nothing about
+   * the account.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED = 23;
+   */
+  ACCOUNT_CHECK_DIED = 23,
 }
 
 /**

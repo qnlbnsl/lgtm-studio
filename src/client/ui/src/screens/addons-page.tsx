@@ -117,7 +117,8 @@ function GroupRows({ label, rows, byId, page, setPage, selected, narrow, busy, o
       const update = addon.offer && tx('addons.page.update_available', { version: addon.offer.version });
       const by = addonAuthor(addon);
       const needs = (addon.manifest?.needs ?? []).map(({ id }) => byId.get(id)?.manifest?.name || id);
-      const needsLabel = needs.length && addonEffectiveState(addon) !== 'needs'
+      // The State column already names a missing add-on, and an add-on that is on has what it needs.
+      const needsLabel = needs.length && !['needs', 'on'].includes(addonEffectiveState(addon))
         ? tx('addons.shared.state_needs_named', { names: list(needs) }) : undefined;
       return <tr key={addon.id} class="addons-row" data-selected={selected === addon.id}
         onClick={(event) => {
@@ -129,8 +130,10 @@ function GroupRows({ label, rows, byId, page, setPage, selected, narrow, busy, o
           aria-expanded={selected === addon.id} title={description ? `${name} · ${description}` : name} disabled={busy}
           onClick={(event) => open(addon, event.currentTarget, false)}>
           <span class="addons-kind-icon"><KindIcon kind={addon.manifest?.kind} size={14} /></span>
-          <span class="addons-row-text"><strong>{name}</strong>{description && <> <small>{description}</small></>}
-            {needsLabel && <> <small title={needsLabel}><NeedsWarning>{needsLabel}</NeedsWarning></small></>}
+          <span class="addons-row-text"><span class="addons-row-name"><strong>{name}</strong>
+            {needsLabel && <> <span class="addons-row-needs" title="" data-tip={needsLabel} data-tip-side="right">
+              <NeedsWarning><span class="sr">{needsLabel}</span></NeedsWarning></span></>}
+          </span>{description && <> <small>{description}</small></>}
           </span>
         </button></td>
         <td class="addons-kind-cell" title={kindLabel(addon.manifest?.kind)}>{kindLabel(addon.manifest?.kind)}</td>

@@ -2,7 +2,7 @@
 # This recipe is LGTM Studio's own. It follows third_party/open-pencil/Dockerfile.editor, the frozen
 # recipe of the build that third_party/open-pencil/BUILD.md records, with these changes:
 #   - The source is the named build context "openpencil", OpenPencil's repository at the pinned
-#     commit cb717376a6252b0387f95d1e8bf33a0b196eb9bf. deploy/compose.yaml names it.
+#     0.19.0 commit 67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294. deploy/compose.yaml names it.
 #   - The source-file manifest of the frozen build is not in this repository, so this recipe checks
 #     the pinned lock files and the licence instead, as the frozen recipe also does.
 #   - The final stage serves the editor with its own Caddy configuration on port 8080, as a user
@@ -11,8 +11,8 @@
 # The build context is third_party/open-pencil, which holds the unchanged upstream licence.
 # OpenPencil is licensed under the MIT License; the image keeps that licence, the generated notices
 # of its dependencies and the font licences in /usr/share/lgtm-editor-provenance.
-FROM docker.io/oven/bun@sha256:3f23864d3e8c923975c61971cabe67ee3d5a728f1e25a559256b95af719a3478 AS bun
-FROM mcr.microsoft.com/playwright@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7 AS build
+FROM docker.io/oven/bun@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS bun
+FROM mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27 AS build
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 ENV PATH=/root/.cargo/bin:$PATH \
@@ -40,27 +40,34 @@ WORKDIR /src
 COPY --from=openpencil . /src
 # The licence of the pinned source must be the one that this repository keeps beside the recipe.
 COPY LICENSE /tmp/vendored-LICENSE
+# Fetch the checksum-verified CanvasKit and Taffy releases explicitly with install scripts off.
+# The base image provides browser libraries. The lockfile selects a newer Chromium shell.
 RUN cmp /tmp/vendored-LICENSE LICENSE \
     && printf '%s  bun.lock\n%s  Cargo.lock\n%s  LICENSE\n' \
-      463f8d35a926e9230ab832c248f250934f6b2e01924fd1e0ba74483c399077f0 \
-      d9ee81a697a889e0aa0009f2ae33ca8af9542660a7ebf30c0a7da4e32f457229 \
+      ab8e39cfe5217cec715957616f382235af130c36ce0a9b8d9f1823431bdb932e \
+      2a057eee67ab398e3481468c8c4187bdfb49ffdfc1d549ac6bd3673d6023190b \
       38ac54d3b48ccb6b3c0044b37bec1d75c21c3dc38b34a5a8c52a3cea34ba514b \
       > /tmp/upstream-inputs.sha256 \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
-    && test "$(bun --version)" = 1.4.4 \
-    && bun install --frozen-lockfile --ignore-scripts
+    && test "$(bun --version)" = 1.5.0 \
+    && bun install --frozen-lockfile --ignore-scripts \
+    && bun tools/release/fork-releases/src/cli.ts fetch \
+    && ./node_modules/.bin/playwright install chromium --only-shell
 # The integration patches go in before the packages are built, since some of them change package
 # source that the tools and the command line run from the built output.
 COPY --from=integration . /tmp/lgtm-editor
 RUN bun /tmp/lgtm-editor/install.mjs
 # This is upstream's public-package build graph. It compiles packages and starts no service.
 RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
-COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-fonts.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
-RUN mkdir /tmp/editor-tools-runtime \
+# Run the offline collaboration check where the upstream workspace dependencies resolve.
+RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
+    && bun ./lgtm-shared-document.mjs
+COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
+RUN --network=none mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
     && cd /tmp/editor-tools-runtime \
-    && bun install --frozen-lockfile --ignore-scripts --production \
+    && bun install --backend=copyfile --frozen-lockfile --ignore-scripts --production \
        --filter @open-pencil/cli --filter @open-pencil/mcp \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
     && bun packages/mcp/editor.mjs --verify \
@@ -73,12 +80,29 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
     && mkdir -p /tmp/editor-provenance/font-licences \
     && cp LICENSE /tmp/editor-provenance/OpenPencil-LICENSE \
     && cp packages/core/assets/*-OFL.txt /tmp/editor-provenance/font-licences/ \
+    && cp packages/canvaskit/release.json /tmp/editor-provenance/canvaskit.json \
+    && cp packages/taffy/release.json /tmp/editor-provenance/taffy.json \
     && cp /tmp/upstream-inputs.sha256 /tmp/rustup-bootstrap.sha256 /tmp/rustup-init.sha256 /tmp/build-os-packages.txt /tmp/editor-provenance/ \
     && cp /tmp/editor-tools.sha256 /tmp/editor-provenance/ \
     && bun --version > /tmp/editor-provenance/bun-version.txt \
     && rustc --version > /tmp/editor-provenance/rustc-version.txt \
     && find dist -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/editor-provenance/distribution.sha256 \
-    && printf '%s\n' '{"upstream":"https://github.com/open-pencil/open-pencil","commit":"cb717376a6252b0387f95d1e8bf33a0b196eb9bf"}' > /tmp/editor-provenance/source.json
+    && printf '%s\n' '{"upstream":"https://github.com/open-pencil/open-pencil","commit":"67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294"}' > /tmp/editor-provenance/source.json
+
+# Optional export for a runner with Node installed. Keep the website and server out of this target.
+FROM build AS worker-build
+COPY --from=openpencil_adapter session.mjs session.test.mjs build-session.sh /src/packages/mcp/
+RUN sh packages/mcp/build-session.sh /tmp/worker
+
+FROM build AS organizer-build
+COPY --from=openpencil_adapter ui-organize.mjs ui-layout.mjs ui-area-export.mjs ui-area-export.test.mjs ui-catalog.mjs ui-organize.test.mjs ui-catalog.test.mjs build-session.sh /src/packages/mcp/
+RUN sh packages/mcp/build-session.sh /tmp/organizer organize
+
+FROM scratch AS design-organizer
+COPY --from=organizer-build /tmp/organizer/ /
+
+FROM scratch AS design-worker
+COPY --from=worker-build /tmp/worker/ /
 
 FROM docker.io/library/caddy@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83 AS caddy
 FROM bun AS runtime
@@ -95,5 +119,5 @@ ENV XDG_CONFIG_HOME=/tmp/caddy-config XDG_DATA_HOME=/tmp/caddy-data
 USER 10004:10004
 EXPOSE 8080 8081
 LABEL org.opencontainers.image.source="https://github.com/open-pencil/open-pencil" \
-      org.opencontainers.image.revision="cb717376a6252b0387f95d1e8bf33a0b196eb9bf"
+      org.opencontainers.image.revision="67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294"
 ENTRYPOINT ["/usr/local/bin/bun", "/src/packages/mcp/editor.mjs"]

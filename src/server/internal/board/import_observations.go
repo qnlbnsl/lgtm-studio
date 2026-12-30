@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -68,6 +70,130 @@ func assignedScreens(ctx context.Context, q querier, project, sprint, inventory 
 	return ids, nil
 }
 
+// A mockShare is the part of the shared mockup record that the review of one sprint covers. Teams add
+// their parts at different times, so an unfinished part of another team is no finding against this one.
+type mockShare struct {
+	// screens are the assigned screens. They are nil when no inventory names any.
+	screens map[string]bool
+	// linked are the screens whose links to components the review checks.
+	linked map[string]bool
+	// unlinked tells that a component without any screen is a finding, unless an inventory names it as standalone.
+	// It is false while the record still lacks a screen that another sprint names, because the component can belong there.
+	unlinked bool
+	// demos are the components whose demo the review opens.
+	demos map[string]bool
+	// standalone are the components that the inventories of the whole import name without a screen.
+	standalone map[string]bool
+	// whole tells that nothing limits the review, so it covers the complete record.
+	whole bool
+}
+
+// readMockShare divides the record. A sprint with a check for linked components also covers the components
+// that its own inventory names, and each component and screen that no other sprint with such a check covers.
+func readMockShare(ctx context.Context, q querier, project, sprint, inventory string, checks []*acceptance.Check, screens map[string]bool, m *linkv1.RecordMocksRequest) (mockShare, error) {
+	share := mockShare{screens: screens, linked: screens, demos: map[string]bool{}}
+	linked, standalone := acceptance.ComponentChecks(checks)
+	counted := slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return acceptance.Tag(c, "screens") != "" })
+	share.whole = screens == nil && (counted || linked || !standalone)
+	var err error
+	if share.standalone, err = importscope.StandaloneComponents(ctx, q, project); err != nil {
+		return share, err
+	}
+	if standalone || linked {
+		for _, id := range acceptance.InventoryComponents(inventory) {
+			share.demos[id] = true
+		}
+	}
+	if linked {
+		others, named, err := linkedElsewhere(ctx, q, project, sprint)
+		if err != nil {
+			return share, err
+		}
+		share.linked = map[string]bool{}
+		for _, screen := range m.Screens {
+			share.linked[screen.Id] = screens[screen.Id] || !others[screen.Id]
+			delete(named, screen.Id)
+		}
+		share.unlinked = len(named) == 0
+		for _, c := range m.Components {
+			if slices.ContainsFunc(c.ScreenIds, func(id string) bool { return share.linked[id] }) {
+				share.demos[c.Id] = true
+			}
+		}
+	}
+	return share, nil
+}
+
+// linkedElsewhere returns the assigned screens of the other sprints that check linked components, and the
+// screens that any other sprint names in its requirement.
+func linkedElsewhere(ctx context.Context, q querier, project, sprint string) (covered, named map[string]bool, err error) {
+	rows, err := q.Query(ctx, "SELECT id,goal FROM sprints WHERE project_id=$1 AND id<>$2", project, sprint)
+	if err != nil {
+		return nil, nil, err
+	}
+	type peer struct{ ID, Goal string }
+	peers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[peer])
+	if err != nil {
+		return nil, nil, err
+	}
+	covered, named = map[string]bool{}, map[string]bool{}
+	for _, p := range peers {
+		checks := acceptance.Checks("peer", p.Goal, "")
+		for _, c := range checks {
+			if id := acceptance.Tag(c, "screen"); id != "" {
+				named[id] = true
+			}
+		}
+		if linked, _ := acceptance.ComponentChecks(checks); !linked {
+			continue
+		}
+		inventory, err := importStageOutput(ctx, q, p.ID, "inventory")
+		if err != nil {
+			return nil, nil, err
+		}
+		screens, err := assignedScreens(ctx, q, project, p.ID, inventory, checks)
+		if err != nil {
+			return nil, nil, err
+		}
+		for id := range screens {
+			covered[id] = true
+		}
+	}
+	return covered, named, nil
+}
+
+// coversField reports whether the review checks a field. A field without a screen belongs to every review.
+func (s mockShare) coversField(f *linkv1.MockFieldRecord) bool {
+	return s.whole || len(f.ScreenIds) == 0 || slices.ContainsFunc(f.ScreenIds, func(id string) bool { return s.screens[id] })
+}
+
+// linkGap checks the sources and demos of the components in this share, and their links to the screens
+// whose links it covers. The other reviews check the other links.
+func (s mockShare) linkGap(record *linkv1.RecordMocksRequest) string {
+	m, unlinked := new(linkv1.RecordMocksRequest), maps.Clone(s.standalone)
+	for _, screen := range record.Screens {
+		if s.linked[screen.Id] {
+			m.Screens = append(m.Screens, screen)
+		}
+	}
+	for _, c := range record.Components {
+		if !s.demos[c.Id] && (!s.unlinked || len(c.ScreenIds) > 0 || s.standalone[c.Id]) {
+			continue
+		}
+		if len(c.ScreenIds) > 0 || !s.unlinked {
+			unlinked[c.Id] = true
+		}
+		c = proto.CloneOf(c)
+		c.ScreenIds = slices.DeleteFunc(c.ScreenIds, func(id string) bool { return !s.linked[id] })
+		m.Components = append(m.Components, c)
+	}
+	// Other reviews can cover the whole record of a team that names no component itself.
+	if len(m.Components) == 0 && len(m.Screens) == 0 && len(record.Components) > 0 {
+		return ""
+	}
+	return acceptance.ComponentCoverage(m, true, unlinked)
+}
+
 func requiresClick(c *acceptance.Check) bool {
 	return strings.Contains(strings.ToLower(c.ExpectedResult), "click")
 }
@@ -83,10 +209,11 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 // Each result records which assigned screens and component demos have all
 // the browser observations required by this review.
 type browserResult struct {
-	gap        string
-	repair     bool
-	screens    map[string]bool
-	components map[string]bool
+	gap         string
+	repair      bool
+	screens     map[string]bool
+	components  map[string]bool
+	limitations []string
 }
 
 // browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
@@ -144,10 +271,12 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 	}
 	if linked {
-		for _, demo := range m.Components {
-			if len(demo.ScreenIds) > 0 {
-				demos["demo:"+demo.Id] = true
-			}
+		share, err := readMockShare(ctx, q, project, sprint, inventory, checks, screens, &m)
+		if err != nil {
+			return none, err
+		}
+		for id := range share.demos {
+			demos["demo:"+id] = true
 		}
 	}
 	// Reuse observations only after comparing the record actually viewed.
@@ -195,6 +324,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	needsImage := map[previewKey]bool{}
 	interactive := map[previewKey]bool{}
 	changed := map[previewKey]bool{}
+	blocked := map[previewKey][]string{}
 	for rows.Next() {
 		var k previewKey
 		var outcome string
@@ -209,6 +339,11 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			continue
 		}
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
+		if rest, ok := strings.CutPrefix(outcome, "blocked:"); ok {
+			numbers, action, _ := strings.Cut(rest, ":")
+			blocked[k] = append(blocked[k], strings.Split(numbers, ",")...)
+			outcome = action
+		}
 		switch outcome {
 		case "runtime-failure":
 			return browserResult{gap: "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", repair: true}, nil
@@ -232,6 +367,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		return none, err
 	}
 	var gaps []string
+	var limitations []string
 	check := func(k previewKey, action bool) {
 		label := k.target + " (" + k.viewport + ")"
 		if k.state != "" {
@@ -245,6 +381,9 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			gaps = append(gaps, "open "+label)
 		} else if (action || interactive[k]) && !changed[k] {
 			gaps = append(gaps, "show a working interaction on "+label)
+		} else if numbers := blocked[k]; len(numbers) > 0 {
+			slices.Sort(numbers)
+			limitations = append(limitations, "Studio blocked frame "+strings.Join(slices.Compact(numbers), ", frame ")+" on "+label+".")
 		}
 	}
 	checked := map[string]bool{}
@@ -273,7 +412,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 	}
 	if len(gaps) == 0 {
-		return browserResult{screens: checked, components: components}, nil
+		return browserResult{screens: checked, components: components, limitations: limitations}, nil
 	}
 	return browserResult{screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }

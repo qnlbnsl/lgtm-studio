@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -22,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
@@ -99,7 +101,8 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 	logger := newOutgoingLogger(opts.Stderr, filter)
 	folder, err := openState(opts)
 	if err != nil {
-		return joinFailure(logger, "state_open_failed", err.Error())
+		reportStateFailure(logger, "join_failed", err)
+		return err
 	}
 	defer func() {
 		if err := folder.Close(); err != nil && result == nil {
@@ -131,6 +134,20 @@ func Join(ctx context.Context, opts Options, address, token string) (result erro
 	return nil
 }
 
+// CheckFolder reports whether Run could open the state folder, and it leaves the folder as it was.
+func CheckFolder(opts Options) int {
+	opts = withDefaults(opts)
+	folder, err := openState(opts)
+	if err != nil {
+		reportStateFailure(newOutgoingLogger(opts.Stderr, link.NewOutgoingFilter()), "runner_start_failed", err)
+		return 1
+	}
+	if folder.Close() != nil {
+		return 1
+	}
+	return 0
+}
+
 // The systemd unit leaves the runner stopped after this status.
 const unsafeStoreExitStatus = 78
 
@@ -142,7 +159,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	logger := newOutgoingLogger(opts.Stderr, filter, capture.Handler())
 	folder, err := openState(opts)
 	if err != nil {
-		logger.Error("runner_start_failed", "message", err.Error())
+		reportStateFailure(logger, "runner_start_failed", err)
 		return 1
 	}
 	var outcome link.RunOutcome
@@ -179,9 +196,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("runner_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
-	if err := serve.CheckUIRuntime(ctx); err != nil {
-		logger.Warn("ui_capture_unavailable", "message", err.Error())
-	}
+	captureCtx, stopCapture := context.WithCancel(ctx)
+	captureChecked := make(chan struct{})
+	go func() {
+		defer close(captureChecked)
+		watchUICapture(captureCtx, logger, serve.CheckUIRuntime, time.Minute)
+	}()
+	defer func() { stopCapture(); <-captureChecked }()
 	// A clone that a stop of the runner cut off left its temporary folder, which its note names.
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
@@ -286,6 +307,20 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		serviceOptions.StageChatPromotion = agents.StageChatPromotion
 	}
+	// Accept a single installed executable, never a shell command supplied by a checkout.
+	if worker := opts.Getenv("LGTM_OPENPENCIL_WORKER"); worker != "" {
+		if !filepath.IsAbs(worker) {
+			logger.Error("runner_start_failed", "message", "LGTM_OPENPENCIL_WORKER must name an absolute executable path.")
+			return 1
+		}
+		if info, err := os.Stat(worker); err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
+			logger.Error("runner_start_failed", "message", "The OpenPencil worker executable is unavailable.")
+			return 1
+		}
+		editor := designsession.New([]string{worker})
+		defer editor.Close()
+		serviceOptions.Designs = editor
+	}
 	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -302,6 +337,32 @@ func Run(ctx context.Context, opts Options) (status int) {
 	outcome, err = runLink(ctx, linkOptions)
 	stopLimits()
 	return linkExitStatus(outcome, err, logger)
+}
+
+// watchUICapture writes whether the machine can capture an interface. A check that ran out of time
+// on a busy machine leaves that open, so it runs again until it has an answer. A capture never waits
+// for this check: it opens its own browser.
+func watchUICapture(ctx context.Context, logger *slog.Logger, check func(context.Context) error, again time.Duration) {
+	for {
+		err := check(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			logger.Info("ui_capture_available")
+			return
+		}
+		if !errors.Is(err, serve.ErrUIBusy) {
+			logger.Warn("ui_capture_unavailable", "message", err.Error())
+			return
+		}
+		logger.Warn("ui_capture_unchecked", "message", err.Error())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(again):
+		}
+	}
 }
 
 func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {
@@ -588,7 +649,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options.MachineID = runtime.MachineID
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
-		options.KeeperTaken = runtime.KeeperTaken
+		options.KeeperTaken, options.Previews = runtime.KeeperTaken, runtime.Previews
 		// Every launch runs in the machine's sandbox (stage 2, part 12).
 		options.Isolation = linkOptions.Isolation
 		return agents.New(ctx, options)
@@ -678,7 +739,10 @@ func openState(opts Options) (*state.Folder, error) {
 		return nil, errors.New("The runner state folder path must be absolute.")
 	}
 	folder, err := state.Open(dir)
+	var refused *state.RefusedFolder
 	switch {
+	case errors.As(err, &refused):
+		return nil, refused
 	case errors.Is(err, state.ErrFolderLocked):
 		return nil, errors.New("Another runner is using the state folder.")
 	case err != nil:
@@ -686,6 +750,22 @@ func openState(opts Options) (*state.Folder, error) {
 	default:
 		return folder, nil
 	}
+}
+
+// reportStateFailure names a refused folder. The desktop reads the code, the folder and the
+// permissions of this record, and shows them to the person.
+func reportStateFailure(logger *slog.Logger, event string, err error) {
+	var refused *state.RefusedFolder
+	if !errors.As(err, &refused) {
+		logger.Error(event, "code", "state_open_failed", "message", err.Error())
+		return
+	}
+	details := []any{"code", "folder_refused", "message", "Another account owns, can open or can change a folder that this runner needs.",
+		"folder", refused.Path, "foreign", refused.Foreign}
+	if refused.Permissions != 0 {
+		details = append(details, "permissions", fmt.Sprintf("%03o", refused.Permissions))
+	}
+	logger.Error(event, details...)
 }
 
 func joinFailure(logger *slog.Logger, code, message string) error {

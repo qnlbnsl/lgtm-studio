@@ -24,7 +24,16 @@ import (
 const productVariable = "LGTM_PREVIEW_TEST_PRODUCT"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(productVariable) == "serve" {
+	switch os.Getenv(productVariable) {
+	case "memory":
+		data := make([]byte, 24<<20)
+		for i := 0; i < len(data); i += os.Getpagesize() {
+			data[i] = 1
+		}
+		serveProduct()
+		runtime.KeepAlive(data)
+		return
+	case "serve":
 		serveProduct()
 		return
 	}
@@ -404,6 +413,31 @@ func TestPreviewRunsAndStops(t *testing.T) {
 	}
 }
 
+func TestPreviewMemoryLimit(t *testing.T) {
+	// The shell stays small. Only the child serving the product exceeds the test limit.
+	runner := newRunner(t, t.TempDir())
+	t.Cleanup(runner.Shutdown)
+	runner.memoryLimit = 16 << 20
+	command := strings.Replace(productCommand(t), "=serve", "=memory", 1)
+	if runtime.GOOS != "windows" {
+		command = strings.Replace(command, " exec ", " ", 1) + "; wait"
+	}
+	req := &linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: command, Port: freePort(t)}
+	got := newReports()
+	runner.Run(req, got.emit)
+	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+	last := events[len(events)-1]
+	if last.FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED || !strings.Contains(last.Error, "memory limit") || strings.Contains(last.Error, "product listening") {
+		t.Fatalf("The agent received %v.", last)
+	}
+	portReleased(t, req.Port)
+	req.Command = productCommand(t)
+	retry := newReports()
+	runner.Run(req, retry.emit)
+	retry.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+}
+
 // A product that exits shows failed with its output, and the PORT of the preview reaches it.
 func TestPreviewThatExitsFailsWithItsOutput(t *testing.T) {
 	t.Parallel()
@@ -483,6 +517,7 @@ func TestPreviewPreflightReasons(t *testing.T) {
 				req.FolderTarget = nil
 			case "packages":
 				req.PreparePackages = true
+				req.ComponentPath = "."
 				if err := os.WriteFile(req.CheckoutPath+"/package.json", []byte("{}"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -496,5 +531,21 @@ func TestPreviewPreflightReasons(t *testing.T) {
 				t.Fatal(reports)
 			}
 		})
+	}
+}
+
+func TestManagedPreviewChecksTheFolderWithoutInstalling(t *testing.T) {
+	t.Parallel()
+	r, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(context.Context) (string, error) { return "", fmt.Errorf("unexpected sandbox") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Shutdown()
+	req := &linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "exit 0", FolderTarget: inWorktree(), ComponentPath: "missing"}
+	got := newReports()
+	r.Run(req, got.emit)
+	reports := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+	if reports[0].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT {
+		t.Fatal(reports)
 	}
 }

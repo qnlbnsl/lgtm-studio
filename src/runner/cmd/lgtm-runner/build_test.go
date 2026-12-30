@@ -50,9 +50,9 @@ func TestBuildsForLinuxAndMacOS(t *testing.T) {
 						t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 					}
 				}
-				build("build", "./src/runner/...")
-				program := filepath.Join(t.TempDir(), "lgtm-runner")
-				build("build", "-o", program, "./src/runner/cmd/lgtm-runner")
+				dir := t.TempDir()
+				build("build", "-o", dir, "./src/runner/...")
+				program := filepath.Join(dir, "lgtm-runner")
 				if _, err := os.Stat(program); err != nil {
 					t.Fatalf("the program file is missing: %v", err)
 				}

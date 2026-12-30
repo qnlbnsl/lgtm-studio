@@ -30,7 +30,8 @@ func TestRepositoryOpeningSeedsOnceFromCanonicalThread(t *testing.T) {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE repositories (id text PRIMARY KEY, removed boolean DEFAULT false);
 CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY, body text NOT NULL);
-CREATE TABLE projects (id text, repository_id text, lead_agent_id text, kind text, archived boolean, deleted boolean);
+CREATE TABLE projects (id text, repository_id text, lead_agent_id text, kind text, archived boolean, deleted boolean, machine_id text);
+CREATE TABLE machines (id text PRIMARY KEY);
 CREATE TABLE agents (id text, project_id text);
 CREATE TABLE thread_items (agent_id text, number integer, kind text, origin text, delivery text, text text);
 INSERT INTO repositories (id) VALUES ('repo'), ('other'), ('empty');

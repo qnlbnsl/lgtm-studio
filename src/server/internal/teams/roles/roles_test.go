@@ -77,6 +77,9 @@ func TestImportLeadInstructions(t *testing.T) {
 			}
 			if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
 				for _, text := range []string{got.Text, DiscoveryPrompt("head", nil), DiscoveryPrompt("head", []string{"tests"})} {
+					if !strings.Contains(text, "Save and start import") || strings.Contains(text, "Finish in Extras") || strings.Contains(text, "After Finish") {
+						t.Error("The Import lead must use the label on the Extras button.")
+					}
 					if !strings.Contains(text, "finish_import") || !strings.Contains(text, "session_report") {
 						t.Error("The lead needs the final report tool.")
 					}
@@ -114,6 +117,25 @@ func TestImportBrowserInstructions(t *testing.T) {
 			}
 		}
 		isLead := role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD || role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
+		var rules []string
+		if isLead || role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			rules = append(rules, "one pixel higher or lower", "edges of letters, icons and lines", "softer previews",
+				"complete lines, icons and dots", "corners", "wrong text", "colour", "position", "broken links")
+		}
+		if isLead {
+			rules = append(rules, "decide_ui_region", "evidence hash with a reason", "false_positive", "without recapturing or asking the owner",
+				"before handoff", "two linked pages", "second page is visible", "both themes", "once with `record_design`")
+		} else if role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			rules = append(rules, "Reviewers cannot decide regions")
+		}
+		if role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+			rules = append(rules, "same folder", "without a leading slash")
+		}
+		for _, rule := range rules {
+			if !strings.Contains(got.Text, rule) {
+				t.Errorf("%v lacks %q", role, rule)
+			}
+		}
 		if strings.Contains(got.Text, "start_import_preview") != isLead {
 			t.Errorf("%v should receive preview launch instructions only as a lead", role)
 		}
@@ -127,7 +149,8 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`"} {
+	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`",
+		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now"} {
 		if !strings.Contains(team.Text, rule) {
 			t.Errorf("missing team rule %q", rule)
 		}
@@ -136,7 +159,7 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests"} {
+	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests", "Studio never passes this request to the owner."} {
 		if !strings.Contains(builder.Text, rule) {
 			t.Errorf("missing builder rule %q", rule)
 		}

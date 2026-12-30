@@ -49,11 +49,9 @@ export type StartView =
   | { kind: 'failed'; reason: string }
   | { kind: 'importing'; project: string };
 
-/** Maps one scan to the state of the repository. A scan that is loading or failed never reads as not imported. */
+/** Keep showing the last inventory during a refresh. Only an initial read takes over the page. */
 export function startView(scan: { loading: boolean; error?: string | undefined; data?: RepositorySetupResponse | undefined }): StartView {
-  if (scan.loading) return { kind: 'loading' };
-  if (scan.error) return { kind: 'failed', reason: scan.error };
-  if (!scan.data) return { kind: 'failed', reason: '' };
+  if (!scan.data) return scan.loading ? { kind: 'loading' } : { kind: 'failed', reason: scan.error ?? '' };
   const entry = repositoryEntry(scan.data);
   switch (entry.kind) {
     case 'importing': return entry;

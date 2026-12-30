@@ -1,0 +1,1 @@
+export{mt as scopeWork}from"../../../chunks/website.js";

@@ -188,7 +188,7 @@ s4_valid_model() {
         and (.services.web.build | labeled and .context == $tree)
         and (.services.editor.build | labeled and .context == ($tree + "/third_party/open-pencil")
             and .additional_contexts == {
-                openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
+                openpencil: "https://github.com/open-pencil/open-pencil.git#67542b8ea4c1311acab0dc5c2ff3a8d8a0c34294",
                 integration: ($tree + "/deploy/editor"), openpencil_adapter: ($tree + "/deploy/openpencil-tools")})
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)

@@ -78,10 +78,11 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
   const [tick, setTick] = useState(0);
   const graphId = info ? info.id : '';
   const rootId = info ? info.rootId : '';
+  const version = state?.correctionsVersion;
   useEffect(() => {
     if (!scope || !graphId) return;
     setUnavailable('');
-    const reader = graphReader(scope, graphId);
+    const reader = graphReader(scope, graphId, version);
     let current = true;
     let delay = 250;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +104,7 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
     };
     void read();
     return () => { current = false; clearTimeout(timer); };
-  }, [scope, project.repo, graphId, rootId]);
+  }, [scope, project.repo, graphId, rootId, version]);
 
   const assignment = project.importDiscovery?.find(p => p.part === 'architecture');
   const match = graphId && saved?.scope === scope && saved.graph.info?.id === graphId ? saved : undefined;

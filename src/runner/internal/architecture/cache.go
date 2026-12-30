@@ -66,15 +66,16 @@ func cacheSignature() string {
 
 // cachedFile is what the cache keeps of one file that a scan read.
 type cachedFile struct {
-	Path      string     `json:"p"`
-	Hash      string     `json:"h"`
-	Language  string     `json:"g,omitempty"`
-	Lines     uint32     `json:"n,omitempty"`
-	Skipped   string     `json:"s,omitempty"`
-	Doc       string     `json:"d,omitempty"`
-	Generated bool       `json:"t,omitempty"`
-	Failed    bool       `json:"x,omitempty"`
-	Facts     *FileFacts `json:"f,omitempty"`
+	Path        string     `json:"p"`
+	Hash        string     `json:"h"`
+	Language    string     `json:"g,omitempty"`
+	Lines       uint32     `json:"n,omitempty"`
+	Skipped     string     `json:"s,omitempty"`
+	Doc         string     `json:"d,omitempty"`
+	Generated   bool       `json:"t,omitempty"`
+	ProtoSource string     `json:"source,omitempty"`
+	Failed      bool       `json:"x,omitempty"`
+	Facts       *FileFacts `json:"f,omitempty"`
 }
 
 // usable reports whether an entry of the cache describes the content that a file holds now.
@@ -88,7 +89,7 @@ func cacheable(hash string) bool { return hash != "" && !strings.HasPrefix(hash,
 
 func (c *cachedFile) apply(file *scanFile) {
 	file.lines, file.skipped, file.doc, file.generated, file.failed = c.Lines, c.Skipped, c.Doc, c.Generated, c.Failed
-	file.facts = c.Facts
+	file.facts, file.protoSource = c.Facts, c.ProtoSource
 	file.reused = true
 }
 
@@ -158,9 +159,13 @@ func (c *cache) saveFacts(files []*scanFile) {
 			if !file.read || !cacheable(file.rec.Hash) || file.skipped == skipTooLarge || file.skipped == skipUnreadable || file.skipped == skipBudget {
 				continue
 			}
+			facts := file.facts
+			if file.draft != nil {
+				facts = file.draft
+			}
 			_ = encoder.Encode(&cachedFile{
 				Path: file.rec.Path, Hash: file.rec.Hash, Language: file.language, Lines: file.lines, Skipped: file.skipped,
-				Doc: file.doc, Generated: file.generated, Failed: file.failed, Facts: file.facts,
+				Doc: file.doc, Generated: file.generated, Failed: file.failed, Facts: facts, ProtoSource: file.protoSource,
 			})
 		}
 	})

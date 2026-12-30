@@ -64,10 +64,13 @@ ORDER BY id`, projectID, machineID)
 			return err
 		}
 		for _, lead := range living {
-			if err := s.stopAgent(ctx, tx, machine, lead); err != nil {
+			if err := s.stopByOwner(ctx, tx, machine, lead); err != nil {
 				return err
 			}
 		}
+	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
 	}
 	return nil
 }

@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -12,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -72,14 +72,7 @@ func architectureLookup(query string) *linkv1.ArchitectureToolRequest {
 // process, and seeds a dedicated Architecture agent, an ordinary global chat and a project lead.
 func newArchitectureToolsFixture(t *testing.T) (toolsFixture, *architectureAnswers) {
 	t.Helper()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "teams.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations()); err != nil {
-		t.Fatalf("The schema could not migrate on SQLite: %v", err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations())
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	answers := &architectureAnswers{}
 	f.part.SetArchitecture(answers.CallTool)

@@ -149,7 +149,7 @@ func TestAntigravityRecordedProtocol(t *testing.T) {
 		case frame.Method == "session/request_permission":
 			reader := bufio.NewReader(strings.NewReader(scanner.Text() + "\n"))
 			control, err := readACPControl(t.Context(), reader, acpPermissionMethod, &acpPending{proved: true})
-			if err != nil || requestDenyOption(control.permission.options) != "deny" || control.permission.allow != "allow" {
+			if err != nil || control.permission.option != "deny" || control.permission.allow != "allow" {
 				t.Fatalf("The recorded request did not preserve its deny option (%v).", err)
 			}
 			found["permission"] = true

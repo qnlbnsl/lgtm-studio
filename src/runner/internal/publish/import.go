@@ -14,7 +14,7 @@ var errImportChanged = errors.New("The verified import, GitHub destination or ba
 
 // Select the concrete push address once. Even machine credentials must match
 // the displayed repository. Never authorize a push by remote name alone.
-func (repo repository) pushVerifiedImport(ctx context.Context, v *link.VerifiedImportPush, tip string, credentials *link.GetPushTokenResponse, machine string) (*link.PushBranchResult, error) {
+func (repo repository) pushVerifiedImport(ctx context.Context, v *link.VerifiedImportPush, c *link.ImportCommit, tip string, credentials *link.GetPushTokenResponse, machine, key string) (*link.PushBranchResult, error) {
 	if tip != v.VerifiedCommit || credentials.GetRepository() != "" && !strings.EqualFold(credentials.GetRepository(), v.Repository) {
 		return nil, errImportChanged
 	}
@@ -34,11 +34,11 @@ func (repo repository) pushVerifiedImport(ctx context.Context, v *link.VerifiedI
 	if err != nil {
 		return nil, err
 	}
-	return repo.publishImport(ctx, remote, v, credentials, machine)
+	return repo.publishImport(ctx, remote, v, c, credentials, machine, key)
 }
 
-func (repo repository) publishImport(ctx context.Context, destination remote, v *link.VerifiedImportPush, credentials *link.GetPushTokenResponse, machine string) (*link.PushBranchResult, error) {
-	target := transfer{remote: destination, branch: "refs/heads/" + v.BaseBranch}
+func (repo repository) publishImport(ctx context.Context, destination remote, v *link.VerifiedImportPush, c *link.ImportCommit, credentials *link.GetPushTokenResponse, machine, key string) (*link.PushBranchResult, error) {
+	target := transfer{remote: destination, branch: "refs/heads/" + v.BaseBranch, onRemote: v.BaseCommit}
 	base, err := target.remoteTip(ctx)
 	if err != nil || base != v.BaseCommit {
 		return nil, errImportChanged
@@ -50,7 +50,7 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 		return repo.output(ctx, args...)
 	})
 	if !ok {
-		return nil, errors.New("The import history includes changes outside Studio setup and design assets. Review the branch before publishing.")
+		return nil, errImportHistory
 	}
 	target.branch = "refs/heads/" + importdestination.Branch
 	target.tracking = "refs/remotes/origin/" + importdestination.Branch
@@ -61,10 +61,18 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if prior == v.VerifiedCommit {
 		return &link.PushBranchResult{RemoteCommit: prior}, nil
 	}
-	if prior != "" && prior != v.PreviousBasic && (!checkout.MergedImportTip(prior, base, func(args ...string) (string, error) {
+	if c != nil && prior != "" {
+		if prior, err = target.fetch(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if prior != "" && prior != v.PreviousBasic && (c == nil || !repo.publishes(ctx, prior, c)) && (!checkout.MergedImportTip(prior, base, func(args ...string) (string, error) {
 		return repo.output(ctx, append([]string{"--no-replace-objects"}, args...)...)
 	})) {
-		return nil, errors.New("The remote import branch is already in use. Its contents were left unchanged.")
+		return nil, errImportOccupied
+	}
+	if c != nil {
+		return repo.publishCommitOf(ctx, target, c, prior, credentials, machine, key)
 	}
 	result, err := repo.pushTo(ctx, target, v.VerifiedCommit, credentials, machine)
 	if err != nil {

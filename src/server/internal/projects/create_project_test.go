@@ -198,6 +198,18 @@ func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.T
 	return err
 }
 
+func (*createProjectAgentsDouble) PauseAgents(_ context.Context, _ *store.Tx, _, _ string, record func() error) error {
+	return record()
+}
+
+func (*createProjectAgentsDouble) ActOnStall(context.Context, store.Request, *webv1.ActOnStalledWorkRequest) (*webv1.ActOnStalledWorkResponse, error) {
+	return &webv1.ActOnStalledWorkResponse{}, nil
+}
+
+func (*createProjectAgentsDouble) ResumePausedAgents(_ context.Context, _ *store.Tx, _, _ string, clear func() error) error {
+	return clear()
+}
+
 // StopProjectAgents records the stop in the supplied transaction, so a refused write undoes it.
 func (*createProjectAgentsDouble) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO project_test_stops (project_id) VALUES ($1)", projectID)
@@ -426,7 +438,7 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		// since 2026-12-19 the start carries the decision of the Agents part (issue 2447).
 		MapTools: !f.agents.noMapTools,
 		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
-		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
+		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget), TestBaseBranch: mergeTarget,
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
@@ -709,7 +721,12 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		f.commands.currentInventory = false
 		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
 	})
-	base.approve(t)
+	base.approveStarting(t)
+	t.Run("FirstStartBeforeStartGate", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
+		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
+	})
+	base.ready(t)
 	t.Run("OfflineBeforeStartGate", func(t *testing.T) {
 		// Serial. The cases share the project fixture and its database.
 		online := f.commands.state
@@ -1249,6 +1266,8 @@ func (d *createStagesDouble) FirstStartQueued(ctx context.Context, tx *store.Tx,
 
 func (d *createStagesDouble) CancelWaiting(context.Context, *store.Tx, string) error { return nil }
 
+func (d *createStagesDouble) EndProject(context.Context, *store.Tx, string) error { return nil }
+
 func (d *createStagesDouble) FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error {
 	d.calls = append(d.calls, "waits")
 	return d.workflows.EnqueueFirst(ctx, tx, projectID, agentID, machineID, start, reason)
@@ -1269,9 +1288,10 @@ func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *proj
 		t.Fatal(err)
 	}
 	workflowtest.RoleTexts(t, f.db)
+	workflowtest.OtherWork(t, f.db)
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
 CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);
-CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, started_by_agent_id text)`)
+CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, started_by_agent_id text, resume_mark text)`)
 	stages := &createStagesDouble{t: t, workflows: workflow.NewService(f.db), steps: steps}
 	s.SetProjectStages(stages)
 	return f, s, repo, stages

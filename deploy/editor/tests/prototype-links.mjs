@@ -24,6 +24,7 @@ function tool(file, name, args, { save = true, expectError = false } = {}) {
   } catch (error) {
     text = String(error.stdout ?? '') + String(error.stderr ?? '')
   }
+  if (!text.trim()) throw new Error(`${name} returned no result`)
   const start = text.indexOf('{')
   const parsed = start === -1 ? { error: text.trim() } : JSON.parse(text.slice(start))
   if (parsed.error && !expectError) throw new Error(`${name} failed: ${parsed.error}`)
@@ -49,7 +50,7 @@ function html(name, body) {
 // The two screens are the first two top-level frames, each holding one button holding one text.
 function frames(file) {
   const tree = JSON.parse(run(['tree', file, '--json']))
-  const top = (Array.isArray(tree) ? tree : (tree.nodes ?? [tree])).filter((node) => node.type === 'FRAME')
+  const top = tree.children.filter((node) => node.type === 'FRAME')
   const found = {}
   for (const [index, name] of ['A', 'B'].entries()) {
     const screen = top[index]
@@ -69,19 +70,15 @@ function all(file) {
   const tree = JSON.parse(run(['tree', file, '--json']))
   const flat = []
   const walk = (node) => { flat.push(node); for (const child of node.children ?? []) walk(child) }
-  for (const node of Array.isArray(tree) ? tree : [tree]) walk(node)
+  for (const node of tree.children) walk(node)
   return flat
 }
 
 // The frame a clone made is the last top-level frame.
 function lastFrame(file) {
   const tree = JSON.parse(run(['tree', file, '--json']))
-  const top = (Array.isArray(tree) ? tree : [tree]).filter((node) => node.type === 'FRAME')
+  const top = tree.children.filter((node) => node.type === 'FRAME')
   return top[top.length - 1]
-}
-
-function idOf(result) {
-  return result.id ?? result.result?.id ?? result.nodeId ?? result.node?.id ?? result.clone?.id
 }
 
 function links(file, id) {
@@ -107,8 +104,8 @@ function twoScreens(name) {
 // a link on a layer inside an instance is refused.
 {
   const { file, ids } = twoScreens('instances')
-  tool(file, 'create_component', { id: ids['A-button'] })
-    tool(file, 'create_instance', { component_id: all(file).find((node) => node.type === 'COMPONENT')?.id, x: 300, y: 0 })
+  tool(file, 'convert_to_components', { ids: [ids['A-button']] })
+  tool(file, 'create_instance', { component_id: all(file).find((node) => node.type === 'COMPONENT')?.id, x: 300, y: 0 })
   const instanceId = all(file).find((node) => node.type === 'INSTANCE')?.id
   const link = tool(file, 'set_prototype_link', { id: all(file).find((node) => node.type === 'COMPONENT')?.id, destination: ids.B })
   const onInstance = tool(file, 'set_prototype_link', { id: all(file).find((node) => node.type === 'INSTANCE')?.id ?? instanceId, destination: ids.A, trigger: 'ON_HOVER' }, { expectError: true })
@@ -130,7 +127,7 @@ function twoScreens(name) {
 {
   const { file, ids } = twoScreens('deleted')
   tool(file, 'set_prototype_link', { id: ids['A-button'], destination: ids.B })
-  tool(file, 'delete_node', { id: ids.B })
+  tool(file, 'delete_nodes', { ids: [ids.B] })
   tool(file, 'create_shape', { type: 'FRAME', name: 'Stranger', x: 500, y: 0, width: 100, height: 100 })
   const after = links(file, ids['A-button'])
   check('a deleted destination is reported missing', after.length === 1 && after[0].destinationMissing === true, after)
@@ -142,7 +139,7 @@ function twoScreens(name) {
 {
   const { file, ids } = twoScreens('duplicate')
   tool(file, 'set_prototype_link', { id: ids['A-button'], destination: ids.A })
-  tool(file, 'clone_node', { id: ids.A })
+  tool(file, 'clone_nodes', { ids: [ids.A] })
   const copy = lastFrame(file)
   const copyId = copy.id
   const copyLinks = links(file, copy.children[0].id)
@@ -178,7 +175,7 @@ function twoScreens(name) {
 // 9 and 4: a link made to a pasted copy that kept its source id saves to the copy.
 {
   const { file, ids } = twoScreens('twin')
-  tool(file, 'clone_node', { id: ids.B })
+  tool(file, 'clone_nodes', { ids: [ids.B] })
   const twinId = lastFrame(file).id
   tool(file, 'set_prototype_link', { id: ids['A-button'], destination: twinId })
   const before = links(file, ids['A-button'])
@@ -190,7 +187,7 @@ function twoScreens(name) {
 {
   const { file, ids } = twoScreens('rotation')
   tool(file, 'set_prototype_link', { id: ids['A-button'], destination: ids.B })
-  tool(file, 'set_rotation', { id: ids.A, angle: 30 })
+  tool(file, 'update_node', { id: ids.A, rotation: 30 })
   check('a link on a rotated frame is listed', links(file, ids['A-button']).length === 1)
 }
 
@@ -260,7 +257,38 @@ function record(graph, node, id, fields = {}) {
 function refused(label, change) {
   let error
   try { change() } catch (caught) { error = caught }
-  check(label, /instance|top-level frame/i.test(error?.message ?? ''), error?.message)
+  check(label, /instance|top-level frame|document root/i.test(error?.message ?? ''), error?.message)
+}
+
+// A screen in a named section can receive a link and start a flow.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const section = graph.createNode('SECTION', editor.state.currentPageId, { name: 'Billing' })
+  const start = frame(editor, 'Cart')
+  const target = frame(editor, 'Payment', section.id)
+  const nested = frame(editor, 'Card', target.id)
+  setPrototypeLink(graph, start.id, { destinationId: target.id })
+  setFlowStart(graph, target.id, 'Checkout')
+  refused('a nested frame is not a screen', () => setPrototypeLink(graph, start.id, { destinationId: nested.id }))
+  refused('a nested frame cannot start a flow', () => setFlowStart(graph, nested.id, 'Wrong'))
+  const saved = await reopen(graph)
+  const payment = layer(saved, 'Payment')
+  check('a section screen receives navigation', firstLink(saved, layer(saved, 'Cart'))?.destinationId === payment.id)
+  check('a section screen can start a flow', !!payment.source.fig.rawNodeFields.prototypeStartingPoint)
+  editor.dispose()
+}
+
+// OpenPencil 0.19 represents the document root as a frame.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const layer = frame(editor, 'Screen')
+  refused('the document cannot host a link',
+    () => setPrototypeLink(graph, graph.rootId, { destinationId: layer.id }))
+  refused('the document cannot be an overlay',
+    () => setPrototypeLink(graph, layer.id, { destinationId: graph.rootId, navigation: 'OVERLAY' }))
+  editor.dispose()
 }
 
 // Round 2, finding 1. Exercise an actual snapshot paste and both directions of history.
@@ -452,6 +480,7 @@ for (const mode of ['snapshot', 'duplicate', 'system']) {
       prototypeInteractions: [{ actions: [{ transitionNodeID: { sessionID: 8, localID: 2 } }] }]
     })
   }
+  check('appending children after rollback leaves text styles alone', root.styleRuns.length === 0)
   const values = graph.nodes.values
   let scans = 0
   graph.nodes.values = function () { scans++; return values.call(this) }

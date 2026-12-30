@@ -35,6 +35,7 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 	areas, _, structural := readAreas(plan)
 	problems = append(problems, structural...)
 
+	scan = sourceContracts(scan)
 	all := folderTree(scan, nil)
 	files := scan.GetFiles()
 

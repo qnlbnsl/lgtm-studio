@@ -927,8 +927,8 @@ viewTest('lead controls send the displayed turn and stop without the thread', as
       failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT },
     });
     await threadSnapshot(failedPeer, 0, 1n, [watchedGoal]);
-    await expect(region(page).getByText('The harness is signed out on this machine.', exact)).toBeVisible();
-    await expectUnavailableAction(page, () => region(page).getByRole('button', { name: 'Sign in on ' + machine.name, ...exact }).click());
+    await expect(region(page).getByText('The harness is signed out.', exact)).toBeVisible();
+    await expectUnavailableAction(page, () => region(page).getByRole('button', { name: 'Sign in', ...exact }).click());
     await expect(region(page).getByRole('button', { name: 'Resume', ...exact })).toBeDisabled();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await noRpcYet(page, failedPeer, () => failedPeer.stop.calls.length + failedPeer.send.calls.length + failedPeer.cancel.calls.length, 0);

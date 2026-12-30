@@ -173,6 +173,7 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		sprintID = &sprint
 	}
 	var review *string
+	var statement *int32
 	if req.GetSameVendorReview() {
 		if role != "lead" && role != "team_lead" {
 			return nil, askInvalid("Only a lead asks for a reviewer of the author's vendor.")
@@ -189,9 +190,13 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 			return nil, err
 		}
 		review = new(string(data))
+		// A vendor grant is for the submitted deliverable. Use its real
+		// assignment even when the lead did not supply a statement.
+		if ask.Sprint != "" {
+			sprintID, statement = &ask.Sprint, &ask.Statement
+		}
 	}
-	var statement *int32
-	if req.Statement != nil {
+	if req.Statement != nil && statement == nil {
 		var held bool
 		number := int32(min(req.GetStatement(), 1<<31-1))
 		if err := tx.QueryRow(ctx, `
@@ -288,6 +293,9 @@ func toolAnswerText(request stored, question *linkv1.QuestionAsked, msg *webv1.A
 					parts = append(parts, questions[0].GetOptions()[option].GetLabel())
 				}
 			}
+			if answer.GetNone() {
+				parts = append(parts, noProducts)
+			}
 			if answer.Text != nil {
 				parts = append(parts, answer.GetText())
 			}
@@ -375,6 +383,9 @@ func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, reque
 	}
 	subject, start := "the import deliverable of team "+request.review.Subject, "role reviewer, reviewed_subject_id \""+request.review.Subject+
 		"\", the same work_area, complexity and required_capabilities"
+	if request.review.Label != "" {
+		subject = "deliverable " + request.review.Label
+	}
 	if request.review.Task != "" {
 		var label string
 		if err := tx.QueryRow(ctx, "SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id WHERE t.id = $1",

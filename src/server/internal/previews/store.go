@@ -43,6 +43,7 @@ var (
 	errNoPreview    = store.NewDomainError("The preview was not found.")
 	errNoPlace      = store.NewDomainError("The project or repository was not found.")
 	errNotConnected = store.NewDomainError("The machine is not connected.")
+	errNotPermitted = store.NewDomainError("The owner's permission for this import does not cover this preview.")
 	errNoCheckout   = store.NewDomainError("The machine has no checkout for this preview.")
 	errNotRunning   = store.NewDomainError("The preview is not running.")
 	errStopFirst    = store.NewDomainError("Stop the preview before changing its command, port or machine.")

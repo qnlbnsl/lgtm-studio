@@ -2,12 +2,17 @@ package graph
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/webaddress"
 )
 
 // Short names of the kinds of an item.
@@ -163,8 +168,15 @@ type Graph struct {
 	details map[int32]string
 	// technical holds the sentence in developer terms of an item that has one.
 	technical map[int32]string
-	// described is the state of the description of every item that needs one (descriptions.go).
+	// required holds the items that need a description (importance.go). described is the state of
+	// the description of every required item, filler says why a description is not used, and worded
+	// are the descriptions that the map holds (descriptions.go).
+	required  map[int32]bool
 	described map[int32]uint8
+	filler    map[int32]string
+	worded    []wordedItem
+	// refused are the descriptions that this build found to be filler for the first time.
+	refused []Description
 	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
 	fromPlan []Description
 	// planRefused gives the plan's descriptions that did not count the reason, by their index.
@@ -233,11 +245,72 @@ type evidenceAt struct {
 	note string
 }
 
+// sourceContracts keeps the plan, the endpoint index and the coverage counts on the
+// same evidence. A declaration in documentation cannot claim an identifier before
+// the source declaration. A real handler still stands on its own.
+func sourceContracts(scan *linkv1.ArchitectureScan) *linkv1.ArchitectureScan {
+	const documentation = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION
+	docs := map[string]bool{}
+	sources := map[string]bool{}
+	changed := false
+	for _, file := range scan.GetFiles() {
+		if slices.Contains(file.GetHints(), importpaths.ContractSource) {
+			sources[file.GetPath()] = true
+		} else if file.GetCategory() == documentation {
+			docs[file.GetPath()] = true
+		} else if file.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE && importpaths.DocumentationSource(file.GetPath()) {
+			docs[file.GetPath()] = true
+			changed = true
+		}
+	}
+	for _, ep := range scan.GetEndpoints() {
+		if path := ep.GetDeclaredPath(); path != "" && !sources[path] && (docs[path] || importpaths.DocumentationSource(path)) {
+			docs[path] = true
+			changed = true
+		}
+	}
+	if !changed {
+		return scan
+	}
+
+	// The input can be shared with another build. Only copy a scan that disagrees
+	// with its files about which declarations belong to the product.
+	out := proto.Clone(scan).(*linkv1.ArchitectureScan)
+	for _, file := range out.Files {
+		if docs[file.GetPath()] {
+			file.Category = documentation
+		}
+	}
+	removed := map[string]bool{}
+	kept := out.Endpoints[:0]
+	for _, ep := range out.Endpoints {
+		if docs[ep.GetDeclaredPath()] {
+			if ep.GetPath() == "" {
+				removed[ep.GetId()] = true
+				continue
+			}
+			ep.DeclaredPath, ep.DeclaredLine = "", 0
+		}
+		kept = append(kept, ep)
+	}
+	out.Endpoints = kept
+	for _, ep := range kept {
+		delete(removed, ep.GetId())
+	}
+	for _, call := range out.RemoteCalls {
+		if removed[call.GetEndpointId()] {
+			call.EndpointId, call.Match = "", webaddress.None
+		}
+	}
+	return out
+}
+
 // Build makes the graph of one scan.
 func Build(in Input) (*Graph, error) {
 	if in.Scan == nil {
 		return nil, errors.New("A graph needs a scan.")
 	}
+	in.Scan = sourceContracts(in.Scan)
 	g := &Graph{
 		id: in.ID, repositoryID: in.RepositoryID, jobID: in.JobID,
 		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(), blueprint: in.Blueprint,

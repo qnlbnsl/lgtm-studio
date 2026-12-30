@@ -64,11 +64,14 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 		f.exec(t, `UPDATE projects SET import_request_id=$1, import_start_commit=$2 WHERE id=$1`, project, f.mainCommit)
 	}
 	head, remote, merged := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	if direct && !auto {
+		f.exec(t, "CREATE TABLE project_outputs(project_id text,phase_id text,number int,text text)")
+		f.exec(t, "INSERT INTO project_outputs VALUES($1,'import',1,$2)", project, "Verified setup commit "+head)
+	}
 	var blocked int
 	source := branch
 	mergedImport := make(chan string, 2)
-	if auto {
-		source = ""
+	if direct {
 		f.service.SetImportBlocked(func(_ context.Context, _ *store.Tx, id string) error {
 			if id != project {
 				t.Errorf("Blocked unrelated project %s", id)
@@ -76,6 +79,9 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 			blocked++
 			return nil
 		})
+	}
+	if auto {
+		source = ""
 		f.exec(t, `INSERT INTO import_github_delivery(project_id,repository,base_branch,base_commit,verified_commit) VALUES ($1,'octo/shop','main',$2,$3)`, project, strings.Repeat("d", 40), head)
 		f.service.SetImportPublished(func(_ context.Context, _ *store.Tx, id, commit string) error {
 			if id != project || commit != merged {
@@ -125,21 +131,31 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 			f.committedCommand(t, project, "delivery_command", "delivery_phase = 'pushing'") == sent[0].id
 	})
 	push := f.link.sent()[0]
-	if auto {
-		v := push.command.GetPushBranch().GetVerifiedImport()
-		if replacement && (v.GetReplacementProjectId() != project || push.command.GetPushBranch().GetRemoteBranch() != remoteBranch) {
-			t.Fatal("Replacement delivery lost its local or remote branch")
+	if direct {
+		if auto {
+			v := push.command.GetPushBranch().GetVerifiedImport()
+			if replacement && (v.GetReplacementProjectId() != project || push.command.GetPushBranch().GetRemoteBranch() != remoteBranch) {
+				t.Fatal("Replacement delivery lost its local or remote branch")
+			}
+			if v.GetVerifiedCommit() != head || v.GetBaseBranch() != "main" || v.GetRepository() != "octo/shop" {
+				t.Fatalf("Missing delivery binding: %v", v)
+			}
 		}
-		if v.GetVerifiedCommit() != head || v.GetBaseBranch() != "main" || v.GetRepository() != "octo/shop" {
-			t.Fatalf("Missing delivery binding: %v", v)
+		failed := link.Settlement{MachineID: f.machine, Command: &linkv1.Command{Id: push.id}, Outcome: link.OutcomeFailed,
+			PushBranch: &linkv1.PushBranchResult{Failure: "Remote branch in use."}}
+		problem := failed.PushBranch.Failure
+		if !auto {
+			// A successful manual push can still report a different local revision.
+			failed.Outcome = link.OutcomeDone
+			failed.PushBranch = &linkv1.PushBranchResult{LocalCommit: strings.Repeat("e", 40), RemoteCommit: remote}
+			problem = "Studio could not confirm publication of the verified import. Check the remote branch before retrying."
 		}
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			return f.service.SettleMergePush(ctx, tx, link.Settlement{MachineID: f.machine, Command: &linkv1.Command{Id: push.id}, Outcome: link.OutcomeFailed,
-				PushBranch: &linkv1.PushBranchResult{Failure: "Remote branch in use."}})
+			return f.service.SettleMergePush(ctx, tx, failed)
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if blocked != 1 || f.merge(t, project).GetDeliveryError() != "Remote branch in use." || f.committedCommand(t, project, "delivery_command", "delivery_phase='blocked'") != push.id {
+		if blocked != 1 || f.merge(t, project).GetDeliveryError() != problem || f.committedCommand(t, project, "delivery_command", "delivery_phase='blocked'") != push.id {
 			t.Fatal("A refused import must wait for a retry without losing the verified commit.")
 		}
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -149,7 +165,7 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 		}
 		storetest.Poll(t, "the retry of the same commit", func() bool {
 			sent := f.link.sent()
-			return len(sent) > 1 && sent[1].command.GetPushBranch().GetVerifiedImport().GetVerifiedCommit() == head &&
+			return len(sent) > 1 && (!auto || sent[1].command.GetPushBranch().GetVerifiedImport().GetVerifiedCommit() == head) &&
 				f.committedCommand(t, project, "delivery_command", "delivery_phase='pushing'") == sent[1].id
 		})
 		push = f.link.sent()[1]
@@ -180,10 +196,10 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 	}
 	storetest.Poll(t, "the sync of the remote merge", func() bool {
 		sent := f.link.sent()
-		return len(sent) > 1 && sent[1].command.GetMergeBranch().GetGithubSync().GetCommit() == merged &&
-			f.committedCommand(t, project, "command_id", "state = 'merging'") == sent[1].id
+		return len(sent) > 1 && sent[len(sent)-1].command.GetMergeBranch().GetGithubSync().GetCommit() == merged &&
+			f.committedCommand(t, project, "command_id", "state = 'merging'") == sent[len(sent)-1].id
 	})
-	sync := f.link.sent()[1]
+	sync := f.link.sent()[len(f.link.sent())-1]
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyBranchMerged(ctx, tx, f.machine, &linkv1.BranchMerged{
 			CommandId: sync.id, OperationId: sync.command.GetMergeBranch().GetOperationId(),

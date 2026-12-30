@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -60,7 +61,11 @@ INSERT INTO agents VALUES
     ('lead-1', 'p1', 'm1', 'Project lead', 'lead', NULL, 'claude', 'opus', 'high', 'working'),
     ('reviewer-1', 'p1', 'm1', 'Reviewer 1', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working'),
     ('reviewer-2', 'p1', 'm1', 'Reviewer 2', 'reviewer', 'lead-1', 'claude', 'opus', 'high', 'working'),
-    ('reviewer-3', 'p1', 'm1', 'Reviewer 3', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working')`)
+    ('reviewer-3', 'p1', 'm1', 'Reviewer 3', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working');
+ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN finished_start text;
+ALTER TABLE agents ADD COLUMN sign_in_renewal text;
+CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text)`)
 		return err
 	})
 	if err := db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), migrations); err != nil {
@@ -175,12 +180,26 @@ func (f *fixture) addReview(sprintID, reviewer string) string {
 	return taskID
 }
 
+// evidence returns a line for each check that the brief of a review names. A plan review names none.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	brief := must(f, "read the brief", func(ctx context.Context, tx *store.Tx) (string, error) { return board.Brief(ctx, tx, taskID) })
+	lines := ""
+	for line := range strings.Lines(brief) {
+		if check, _, ok := strings.Cut(line, ": "+acceptance.Placeholder); ok && check != "<identifier>" {
+			lines += "\n" + check + ": Observed the expected result."
+		}
+	}
+	return lines
+}
+
 // finish finishes a review task with findings, as the Teams part does for finish_task.
 func (f *fixture) finish(reviewer, taskID string, findings ...*linkv1.Finding) error {
 	f.t.Helper()
+	evidence := f.evidence(taskID)
 	_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		req := &linkv1.FinishTaskRequest{TaskId: taskID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Reviewed.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
+			Summary: "Reviewed." + evidence, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
 		finish, err := CheckFinish(ctx, tx, reviewer, req)
 		if err != nil {
 			return nil, err

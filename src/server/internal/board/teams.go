@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -65,6 +66,19 @@ SELECT coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND $1 = ANY(tm
     (SELECT p.lead_agent_id FROM sprints s JOIN projects p ON p.id = s.project_id WHERE s.id = $1), '')`,
 		sprintID).Scan(&team)
 	return team, err
+}
+
+// ActiveSprintLead returns the current lead or an empty identifier while the lead is down.
+func ActiveSprintLead(ctx context.Context, q querier, sprintID string) (string, error) {
+	id, err := sprintTeam(ctx, q, sprintID)
+	if err != nil || id == "" {
+		return "", err
+	}
+	lead, err := ReadAgent(ctx, q, id)
+	if err != nil || lead.Ended() {
+		return "", err
+	}
+	return id, nil
 }
 
 // errOtherTeam is the refusal of a team lead that acts on a sprint of another team.
@@ -186,7 +200,7 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 	var leading string
 	err = tx.QueryRow(ctx, `
 SELECT tm.name FROM teams tm JOIN agents a ON a.id = tm.id
-WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND a.state NOT IN ('stopped', 'failed')
+WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND (a.state NOT IN ('stopped', 'failed') OR a.resume_mark IS NOT NULL)
     AND NOT `+closingAgent, sprint.ID).Scan(&leading)
 	switch {
 	case err == nil:
@@ -220,6 +234,10 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 	}
 	var head strings.Builder
 	if importing {
+		sprint.Name, err = importTitle(ctx, q, sprint.ProjectID, sprint.Number)
+		if err != nil {
+			return "", err
+		}
 		open, err := importOpenTasks(ctx, q, sprint.ID, "", 4096)
 		if err != nil {
 			return "", err
@@ -244,9 +262,10 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 			return "", err
 		}
 		head.WriteString(preview)
-		head.WriteString("Omit permission_level for builders. If read-only access blocks a build, pause that assignment and report it to the import lead. Only the owner can change the setting. Only Now cells are assigned during import. As you go defers test proposals until first use and screen capture until before the first edit. Skip excludes the cell. Only the Import lead finishes the import and files the report. For a separate design file, call record_design on the committed file before using openpencil in the same worktree. Sample pages can follow. For [design:path], leave the original unchanged. Ask before every change allows registration and inspection of .fig and .pen files. Omit base_sha256 for inspection. For [design-edit:path], OpenPencil saves only .fig files and checks permission to edit without a prompt on each save. If blocked, pause the edit and report it to the import lead for an owner decision. After editing a separate design file, commit it and register it again. Only the Import lead commits and registers the shared drawing.\n")
-		head.WriteString("The Import lead owns the shared interface drawing in the Import lead's checkout. Supply source_path for every component and route at the original import commit. Each team declares and checks only its assigned components and routes. Share master keys across teams. Use other teams' checked masters for instances. Use your own live preview or the Import lead's preview. For interface cells set to Now, use a running sample preview unless the owner skipped previews. A preview_failure pauses that assignment's interface work until the cause is corrected. Report it and continue independent work. Use record_ui_inventory for each assigned component and route. Each declaration replaces the full state list for that symbol or route in this import. Use capture_ui_page for components first, then full pages at laptop width with explicit instances. Use add_ui_flow for each click destination or pass remove=true without a destination to remove a click. Use check_ui_item on the combined drawing, first for masters and fresh instances, then for screens. Keep previews running for state and click checks. Follow every page. Use decide_ui_region once per unique discrepancy, with a reason. Revisit uncertain comparisons in a second pass. Describe defects before fixing the script or library and recapturing. Only three changed fix rounds permit an explained override. Placement and interaction failures require correction. Preserve editor changes. After any drawing change, recheck every state in the Now cells against the final file. After integration the Import lead can start a new preview and pass preview_id to check_ui_item. Before any team sprint targeting the shared drawing moves to verify, the Import lead must commit it and register it with record_design.\n")
-		head.WriteString("You are the team lead for one approved import deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Do not create a plan, change product code or build architecture. Include source_paths for supporting files and directories when registering a design. Use record_mocks for sample screens and component demos. For [components:standalone] list the assigned component IDs on a Components: line in inventory. Build a separate interactive demo per component and verify each saved demo with desktop clicks. For [components:linked] also compose interactive pages. Record source_path, demo_path, real and every applicable screen_ids link. Send empty screens and screen_ids arrays for a library alone. Preserve earlier screens and components. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. For Prepare when needed or Run with existing packages, use start_import_preview in the team checkout without installation steps. Only Prepare when needed permits Studio to install packages. Skip previews forbids launches and installation. Share the running preview_id and route with assigned workers and in submission evidence for independent review. " + importBrowserChecks + " Always verify the integrated record separately through read_design_record kind preview with clicks. Check the commit matches first. A simulated page is not browser evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a saved preview fails to load, check one other saved page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Only after integration call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
+		head.WriteString("Omit permission_level for builders. If read-only access blocks a build, pause that assignment and report it to the import lead. Only the owner can change the setting. Only Now cells are assigned during import. As you go defers test proposals until first use and screen capture until before the first edit. Skip excludes the cell. Only the Import lead finishes the import and files the report. For a separate design file, call record_design on the committed file before using openpencil in the same worktree. Sample pages can follow. For [design:path], leave the original unchanged. Ask before every change allows registration and inspection of .fig and .pen files. Omit base_sha256 for inspection. For [design-edit:path], OpenPencil saves only .fig files and checks permission to edit without a prompt on each save. If blocked, pause the edit and report it to the import lead for an owner decision. Commit and register edits to that separate file again.\n")
+		head.WriteString("Give builders distinct page keys and your team's preview_id. Builders capture no components. Check only your team's states.\n")
+		head.WriteString(importDrawingChecks)
+		head.WriteString("You are the team lead for one approved import deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Do not create a plan, change product code or build architecture. Include source_paths for supporting files and directories when registering a design. Use record_mocks for sample screens and component demos. For [components:standalone] list the assigned component IDs on a Components: line in inventory. Build a separate interactive demo per component and verify each saved demo with desktop clicks. For [components:linked] also compose interactive pages. Record source_path, demo_path, real and every applicable screen_ids link. Send empty screens and screen_ids arrays for a library alone. Preserve earlier screens and components with add_to_record, which adds a part to the saved record. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. For Prepare when needed or Run with existing packages, use start_import_preview in the team checkout without installation steps. Set component to the path of the interface cell on Now that the command runs. Only Prepare when needed permits the installation of project packages, by Studio for a preview and by a builder for the checks of its task, and only for the interface paths on Now. Skip previews forbids launches and installation. Share the running preview_id and route with assigned workers and in submission evidence for independent review. " + importBrowserChecks + " Always verify the integrated record separately through read_design_record kind preview with clicks. Check the commit matches first. A simulated page is not browser evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a saved preview fails to load, check one other saved page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Only after integration call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 	} else {
 		head.WriteString("You lead a team for one sprint of the project.\n")
 	}
@@ -346,6 +365,16 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3,
 		teamLead.ID, p.ID, number, teamName, sprint.ID); err != nil {
 		return err
 	}
+	if p.Import && len(previous) > 0 {
+		// The declared states follow the sprint, with their checks, captures and links. They name a team
+		// and no sprint, so a team that still holds another sprint keeps all of its states.
+		if _, err := tx.Exec(ctx, `
+UPDATE ui_items SET inventory_team = $1 WHERE inventory_team = ANY($2) AND inventory_project = $3
+    AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = ui_items.inventory_team AND cardinality(t.sprint_ids) > 0)`,
+			teamLead.ID, previous, p.ID); err != nil {
+			return err
+		}
+	}
 	// The new team takes the default need-to-know of the service's settings. Stage 2, part 9.
 	if err := b.keepNeedToKnow(ctx, tx, p.ID, teamLead.ID); err != nil {
 		return err
@@ -421,6 +450,33 @@ FROM sprints s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1)`
 	return rows.Err()
 }
 
+// reopenSprintTeam invalidates completion when work returns to the team's sprint.
+func reopenSprintTeam(ctx context.Context, tx *store.Tx, sprint string) error {
+	return reopenTeam(ctx, tx, "SELECT id FROM teams WHERE NOT deleted AND $1=ANY(sprint_ids)", sprint)
+}
+
+// ReopenMemberTeam also covers a new turn of a worker that remained idle when its lead stopped.
+func ReopenMemberTeam(ctx context.Context, tx *store.Tx, member string) error {
+	return reopenTeam(ctx, tx, "SELECT started_by_agent_id FROM agents WHERE id=$1", member)
+}
+
+// Publish both watches when a team gets another task or a member resumes.
+func reopenTeam(ctx context.Context, tx *store.Tx, selectLead, key string) error {
+	var project, lead string
+	err := tx.QueryRow(ctx, `UPDATE agents SET finished_start=NULL WHERE id=(`+selectLead+`)
+        AND role='team_lead' AND finished_start IS NOT NULL RETURNING project_id,id`, key).Scan(&project, &lead)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = recordTeam(tx, project, lead); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead, Change: store.Saved})
+}
+
 // recordTeam records a change of a team for WatchTeams.
 func recordTeam(tx *store.Tx, projectID, teamID string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: topicTeams, Scope: projectID, Key: teamID, Change: store.Saved})
@@ -435,12 +491,14 @@ SELECT l.id, p.id, p.name, NULL::text, ARRAY(
     SELECT s.id FROM sprints s WHERE s.project_id = p.id
         AND NOT EXISTS (SELECT 1 FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids))
     ORDER BY s.number), false, l.created_at, 0,
-    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean)
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean),
+    false
 FROM projects p JOIN agents l ON l.id = p.lead_agent_id
 WHERE NOT p.deleted AND ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
 UNION ALL
 SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number,
-    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean)
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean),
+    coalesce(a.state = 'stopped' AND a.finished_start = a.start_id, false)
 FROM teams tm JOIN projects p ON p.id = tm.project_id AND NOT p.deleted
 LEFT JOIN agents a ON a.id = tm.id
 WHERE ($1 = '' OR tm.project_id = $1) AND ($2 = '' OR tm.id = $2)
@@ -455,15 +513,19 @@ func (b *Board) readTeams(ctx context.Context, q querier, projectID, teamID stri
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Team, error) {
+	teams, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Team, error) {
 		var team webv1.Team
 		var created time.Time
 		var number int32
 		err := row.Scan(&team.Id, &team.ProjectId, &team.Name, &team.Branch, &team.SprintIds, &team.Deleted, &created, &number,
-			&team.NeedToKnow)
+			&team.NeedToKnow, &team.Finished)
 		team.LeadAgentId, team.CreatedAt = team.Id, timestamppb.New(created)
 		return &team, err
 	})
+	for i := 0; i < len(teams) && err == nil; i++ {
+		teams[i].Pause, err = projects.ReadPause(ctx, q, teams[i].ProjectId, teams[i].Id)
+	}
+	return teams, err
 }
 
 // listTeams reads the teams of a project.
@@ -519,7 +581,7 @@ func (b *Board) ownerDeleteTeam(ctx context.Context, tx *store.Tx, teamID string
 	}
 	var living, open bool
 	if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM agents a WHERE (id = $1 OR started_by_agent_id = $1) AND state NOT IN ('stopped', 'failed')
+SELECT EXISTS (SELECT 1 FROM agents a WHERE (id = $1 OR started_by_agent_id = $1) AND (state NOT IN ('stopped', 'failed') OR resume_mark IS NOT NULL)
         AND NOT `+closingAgent+`),
     EXISTS (SELECT 1 FROM tasks WHERE sprint_id = ANY($2) AND state IN ('queued', 'claimed'))`,
 		teamID, nonNil(sprints)).Scan(&living, &open); err != nil {

@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
@@ -613,6 +614,19 @@ func TestStopWithLargeAgentHistory(t *testing.T) {
 	f.requireCheckout(t, lead, false, nil)
 }
 
+// The model order can give an ended lead another harness, so a page that is open hears of the login of each one.
+func TestLoginOfAnotherHarnessReachesEndedLeads(t *testing.T) {
+	t.Parallel()
+	f := newLeadReportsFixture(t)
+	peer, _ := f.signedMachine(t)
+	lead := f.lead(t, peer.ID, "stopped", false)
+	head := recordsFeedHead(t, f.observer)
+	f.apply(t, peer.ID, func(ctx context.Context, tx *store.Tx) error {
+		return recordResumableLeads(ctx, tx, peer.ID, "opencode")
+	})
+	f.requireAgentReferences(t, head, "agents//"+lead.agent)
+}
+
 func testLeadStartupStopWatermark(t *testing.T) {
 	t.Parallel()
 	f := newLeadReportsFixture(t)
@@ -876,12 +890,12 @@ func (p *reportProjectsFault) ReleaseLeadFolder(ctx context.Context, tx *store.T
 	return nil
 }
 
+var reportTemplate = migrated.Template(machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations())
+
 func newLeadReportsFixture(t *testing.T) *leadReportsFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "agents_reports")
+	config := reportTemplate.NewDatabase(t)
 	db := openRecordsStore(t, config)
-	requireRecordsWrite(t, db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()),
-		"The fixture could not migrate Machines, Link, Projects and Agents together.")
 	f := &leadRecordsFixture{config: config, db: db, observer: openRecordsObserver(t, config), registry: machines.NewRegistry()}
 	p := &reportProjectsFault{Service: projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())}
 	f.service = NewService(f.db, nil, f.registry, nil, p, nil, t.Context())
@@ -1147,7 +1161,10 @@ func (f *leadReportsFixture) signedMachine(t *testing.T) (*machinetest.Machine, 
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		return f.registry.NoteReady(ctx, tx, machine.ID)
 	}), "The fixture could not register the signed peer.")
 	return &machinetest.Machine{
 		ID: machine.ID, Key: private, ServerKey: serverPublic, RunID: recordsID(t), FirstEventNumber: 1,

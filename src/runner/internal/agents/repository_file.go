@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
 // Every harness uses the checked AGENTS.md automatically. A CLAUDE.md fallback
@@ -164,6 +165,22 @@ func withRepositoryFile(instructions, text string) string {
 		return text
 	}
 	return instructions + "\n\n" + text
+}
+
+// withHiddenCheckout tells an agent in a linked worktree that its sandbox hides the main checkout.
+// Without it, an agent takes the empty folder for deleted files (issue 2572).
+func withHiddenCheckout(instructions string, box *sandboxLaunch) string {
+	if box == nil {
+		return instructions
+	}
+	path := sandbox.HiddenCheckout(box.AgentFolder, box.GitFolder)
+	if path == "" {
+		return instructions
+	}
+	return withRepositoryFile(instructions, "# The main checkout\n\n"+
+		"The sandbox hides the main checkout of this repository, `"+path+"`, from you. "+
+		"Its files are not deleted. "+
+		"Never report or repair the state of that folder. Its commits and branches are visible from your own folder.")
 }
 
 // repositorySetupEvidence checks known locations on the selected checkout. No

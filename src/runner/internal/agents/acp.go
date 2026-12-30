@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -275,6 +276,8 @@ type acpSessionSetup struct {
 	// mcp.json, which session/new names beside lgtm.
 	UserSettings bool
 	Servers      []acpMCPServer
+	// readOnly says that the session opens at the level Read only (claudePlanTools).
+	readOnly bool
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -292,7 +295,7 @@ func openHarnessSession(ctx context.Context, process *guardProcess, directory *o
 }
 
 // openSessionWithSetup opens a session with the start's options.
-func openSessionWithSetup(ctx context.Context, process *guardProcess, directory *os.File, setup acpSessionSetup) (*acpSession, error) {
+func openSessionWithSetup(ctx context.Context, process *guardProcess, directory *os.File, setup acpSessionSetup) (_ *acpSession, err error) {
 	harness, resumeID := setup.Harness, setup.ResumeID
 	if !acpDirectoryMatches(directory) {
 		return nil, acpFolderChanged
@@ -310,6 +313,19 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	succeeded := false
 	defer func() {
 		if !succeeded {
+			select {
+			case <-s.done:
+				if err == error(acpSetupFailed) && s.readErr == io.EOF {
+					if s.signedIn() {
+						// The account check names a harness that died before it answered.
+						err = fmt.Errorf("%w: %w", errHarnessDied, acpSetupFailed)
+					} else {
+						// The harness said that it is signed out before its output closed.
+						err = acpSignedOut
+					}
+				}
+			default:
+			}
 			_ = process.Input.Close()
 			_ = process.Output.Close()
 			<-s.drained
@@ -416,9 +432,10 @@ func acpNewSessionParams(directory string, removeCredits bool) map[string]any {
 			"options": map[string]any{
 				"settingSources":  []string{},
 				"strictMcpConfig": true,
+				"disallowedTools": claudeHelperTools(),
 				"settings":        claudeSessionSettings(removeCredits),
 			},
-			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}},
+			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}, {"type": "system", "subtype": "task_started"}},
 		}},
 	}
 }
@@ -466,6 +483,15 @@ func codexSessionParams(s *acpSession, directory string) map[string]any {
 	return params
 }
 
+// claudePlanTools are the tools of Claude Code that ask to leave and to enter the plan mode. The
+// plan mode carries the level Read only, so no answer to ExitPlanMode is possible there, and the
+// pinned adapter 0.119.2 ends the turn as cancelled when it is refused. The report that the agent
+// gave as its plan was then lost. Without ExitPlanMode, Claude Code 2.1.355 names no plan file and
+// tells the agent to give the whole answer in its last message. EnterPlanMode goes with it: after a
+// raise of the level, the agent could otherwise enter the plan mode and have no way out. The next
+// start at a higher level has both tools again.
+var claudePlanTools = []string{"ExitPlanMode", "EnterPlanMode"}
+
 // claudeSessionParams are the parameters of a Claude Code session.
 func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	params := acpNewSessionParams(directory, s.setup.RemoveCredits)
@@ -473,6 +499,9 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
 	if s.setup.globalChat {
 		options["tools"] = []string{}
+	}
+	if s.setup.readOnly {
+		options["disallowedTools"] = append(claudeHelperTools(), claudePlanTools...)
 	}
 	if tools := s.setup.Tools; tools != nil {
 		params["mcpServers"] = []any{map[string]any{
@@ -560,7 +589,16 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		return s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: method, Params: params})
+		err := s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: method, Params: params})
+		if err == error(acpSetupFailed) {
+			// The harness no longer reads. What it said before that is still on its way to the reader.
+			select {
+			case <-s.done:
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+		return err
 	})
 	if err != nil {
 		return err
@@ -713,7 +751,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if signedOut {
 		return sessionChoices{}, acpSignedOut
 	}
-	mode := harnessPermissionMode(s.harness, start.GetPermissionLevel())
+	mode := s.levelMode(start.GetPermissionLevel())
 	switch {
 	case !s.safeKey(mode):
 		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio blocked the permission mode during its secret check."}

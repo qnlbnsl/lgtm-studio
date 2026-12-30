@@ -52,7 +52,8 @@ type sprintRow struct {
 	Fix       bool
 }
 
-func (s sprintRow) label() string { return strconv.Itoa(s.Number) }
+func (s sprintRow) label() string       { return strconv.Itoa(s.Number) }
+func (s sprintRow) deliverable() string { return s.label() + ". " + s.Name }
 
 // readSprint reads a sprint of a project. It returns found false when the project has no such
 // sprint.
@@ -514,6 +515,12 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, sentence)
 		}
 	}
+	// Only a tool call can ask the runner. A turn ending can reopen an existing submission.
+	if p.Import && phase.GetId() == "verify" {
+		if err := b.checkImportPaths(ctx, tx, p.ID, callerID, ""); err != nil {
+			return nil, err
+		}
+	}
 	heading := "Sprint " + sprint.label() + ", " + sprint.Name + ", entered " + phase.GetName() + "."
 	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{actor: callerID, text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err
@@ -611,8 +618,19 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	if err := recordSprint(tx, p, sprint.ID); err != nil {
 		return err
 	}
+	if phase.GetId() != "done" {
+		if err := reopenSprintTeam(ctx, tx, sprint.ID); err != nil {
+			return err
+		}
+	}
 	handoff := func(to, text string) error {
 		return b.importHandoff(ctx, tx, p, sprint.ID, phase.GetId(), out.actor, to, text)
+	}
+	if p.Import {
+		sprint.Name, err = importTitle(ctx, tx, p.ID, sprint.Number)
+		if err != nil {
+			return err
+		}
 	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
 	if p.Import && phase.GetId() == "verify" {
@@ -620,10 +638,10 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		if err != nil {
 			return err
 		}
-		return handoff(p.LeadID, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
+		return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
 	if p.Import && phase.GetId() == "paused" {
-		return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Import deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
+		return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
 	}
 	if p.Import && out.byOwner && out.text == retryAuthorized {
 		if _, err := tx.Exec(ctx, "UPDATE sprints SET acceptance_result=NULL WHERE id=$1", sprint.ID); err != nil {
@@ -633,7 +651,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		if err != nil {
 			return err
 		}
-		message := "Deliverable " + sprint.label() + ": " + retryAuthorized + " Reuse verified tasks and address the last findings only."
+		message := "Deliverable " + sprint.deliverable() + ": " + retryAuthorized + " Reuse verified tasks and address the last findings only."
 		if team != "" {
 			return b.tellSprintLead(ctx, tx, p, sprint.ID, message+" Resubmit for independent review.")
 		}
@@ -641,7 +659,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	}
 	if p.Import && out.reviewed && (phase.GetId() == "collect" || phase.GetId() == "execute") {
 		if strings.HasPrefix(out.text, importPaused) {
-			return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
+			return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
 		}
 		team, err := repairTeam(ctx, tx, p, sprint.ID)
 		if err != nil {
@@ -662,7 +680,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 			return err
 		}
 		if queued != "" {
-			return b.importHandoff(ctx, tx, p, queued, "queued", out.actor, p.LeadID, "Import deliverable "+sprint.label()+" passed independent review. "+next)
+			return b.importHandoff(ctx, tx, p, queued, "queued", out.actor, p.LeadID, "Import deliverable "+sprint.deliverable()+" passed independent review. "+next)
 		}
 		if next != "" {
 			// The pass is already visible on the sprint. Another team owns the next move.

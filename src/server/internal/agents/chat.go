@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -30,7 +31,7 @@ var (
 	errChatPromoting    = chats.ErrPromotionReserved
 	errChatParent       = store.NewDomainError("The chat needs an active repository agent or project on this machine.")
 	errChatMachine      = store.NewDomainError("The machine is not configured to run agents.")
-	errChatCapacity     = store.NewDomainError("The machine has reached its agent limit.")
+	errChatCapacity     = machines.ErrAgentLimitReached
 	errChatIsolation    = store.NewDomainError("This machine has not verified isolation for the chat.")
 	errGlobalChatAction = store.NewDomainError("Overall chats require a managed Codex or Claude sign-in and support read-only text conversations.")
 	errChatOpening      = store.NewDomainError("The message and the chat introduction must fit in 32,768 bytes.")
@@ -162,6 +163,11 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		if err != nil {
 			return "", err
 		}
+		if paused, err := startsPaused(ctx, tx, agent.ProjectId, *c.parent, false); err != nil {
+			return "", err
+		} else if paused {
+			return "", projects.ErrPaused
+		}
 		agent.PermissionLevel, err = passedLevel(ctx, tx, *c.parent)
 		if err != nil {
 			return "", err
@@ -211,6 +217,16 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	if err = s.checkChatMachine(ctx, tx, machine, agent.Harness, agent.PermissionLevel); err != nil {
 		return "", err
+	}
+	if c.ownerDefault || req.SignInId != "" {
+		known, err := s.startStanding(ctx, tx, agent.RunnerId, "", agent.GetSignInId())
+		if err != nil {
+			return "", err
+		}
+		// A chat has no queue, so it also names the answer that it would have to wait for.
+		if known.Refused = cmp.Or(known.Refused, known.Waits); known.Refused != "" {
+			return "", errors.Join(workflowRefusal(refusedSignIn(known)), machines.ErrAccountRefused)
+		}
 	}
 	if c.ownerDefault {
 		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.RunnerId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
@@ -353,7 +369,7 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 		if e != nil {
 			return e
 		}
-		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
+		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent, false)
 	} else {
 		if err = modelpolicy.CheckRunner(ctx, tx, a.RunnerId, false); err != nil {
 			return errChoiceUnavailable

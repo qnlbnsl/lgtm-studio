@@ -6,7 +6,7 @@ import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Icon, cx, href, parseRoute, store } from './lib';
+import { Icon, cx, href, keepInView, parseRoute, store } from './lib';
 import { modelName } from './model-policy';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
@@ -273,18 +273,7 @@ export function RealHarnesses({ s }: { s: State }) {
     const list = card?.parentElement;
     const heading = card?.querySelector('h2');
     if (!list || !heading) return;
-    // Accounts and machine reports may arrive after navigation. Keep the heading
-    // in view while cards above it expand, until the owner begins interacting.
-    const reveal = () => heading.scrollIntoView({ block: 'start' });
-    const observer = new ResizeObserver(reveal);
-    observer.observe(list);
-    const controller = new AbortController();
-    const stop = () => { observer.disconnect(); controller.abort(); };
-    for (const event of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
-      window.addEventListener(event, stop, { capture: true, passive: true, signal: controller.signal });
-    }
-    reveal();
-    return stop;
+    return keepInView(heading, list, 'start');
   }, [selected]);
   const list = choices();
   const offered = harnessSettingsOffered();

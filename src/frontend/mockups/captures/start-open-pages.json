@@ -1,0 +1,3290 @@
+{
+ "about": "Result of the start, global and settings screens on 2026-12-28. The 31 open pages were captured again. Every page with links was checked again. The verdicts for the picture differences of the 22 known-limit pages were recorded on 2026-12-29. The page is 1280 x 800.",
+ "totals": {
+  "pages": 173,
+  "passed": 151,
+  "known_limits": 22,
+  "open": 0
+ },
+ "known_limits": {
+  "about": "The owner decided on 2026-12-28 that these small differences are accepted: text, complete lines, icons and dots that sit one pixel off, slightly different shading at edges, tiny differences in rounded corners, and slightly softer previews. No part is missing. No text or colour is wrong. On 2026-12-29 every picture pair was enlarged and compared. All 62 distinct evidence hashes have the verdict false_positive. None is a defect and none is undecided.",
+  "pages": [
+   {
+    "page": "start-loading/default",
+    "key": "d8ec82ac9d037a21ba61d7561189a7b00dea5a8da64e3d8779dfbdd4f6cc8c94",
+    "places": [
+     {
+      "element": "Loading… (the end of the word)",
+      "x": 648,
+      "y": 384,
+      "width": 16,
+      "height": 16,
+      "evidence": "1cacd35a7b9b0ad3380bc53383d5df11ec269c70e3984e932fafbffd29a06c91",
+      "difference": "The edges of the letters \"ng\" have slightly different shading, a fraction of one pixel to the right.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "start-setup-agents/registry-error",
+    "key": "c5586e3114274d1e2d19996070adf50bbb2d1237ab6908083d338a8f7aaa7020",
+    "places": [
+     {
+      "element": "Invented sample refusal",
+      "x": 296,
+      "y": 160,
+      "width": 144,
+      "height": 16,
+      "evidence": "83ef2ab54d5ac8f904ab370f3daa061ce6c2e73e5e7d8494e5589202a866bb4f",
+      "difference": "The text sits one pixel lower in the drawing and is the same in every other way.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "settings-addons/default",
+    "key": "3891bcf91717e762a7837ee351fd95ccb97b4193138632af2754d852a76198cb",
+    "places": [
+     {
+      "element": "Add from a folder or Git link (one letter)",
+      "x": 1040,
+      "y": 72,
+      "width": 8,
+      "height": 8,
+      "evidence": "cc95e4c712b00b7cb37a5cf46e96f91e1ae04b13a76b0a817cedea96a2515259",
+      "difference": "The edges of the letter \"r\" have slightly different shading, a fraction of one pixel to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "settings-addons/source-dialog",
+    "key": "56aa042ef37750b770106219eb8d9d95e34cbae53e1c087d4f523328b18db127",
+    "places": [
+     {
+      "element": "Add from a folder or Git link (one letter, behind the dialog)",
+      "x": 1040,
+      "y": 72,
+      "width": 8,
+      "height": 8,
+      "evidence": "24cd00d4c557e7220f4a1416edaa56acbf6d0594047c0ce4b65e143ad4624e31",
+      "difference": "The edges of the letter \"r\" have slightly different shading, a fraction of one pixel to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "settings-addons/loading",
+    "key": "87716bedca7a1f3e3bb1734ed28bc38ca21d2cb5ab98962a1549fbed17c5c8fd",
+    "places": [
+     {
+      "element": "Add from a folder or Git link (one letter)",
+      "x": 1040,
+      "y": 72,
+      "width": 8,
+      "height": 8,
+      "evidence": "cc95e4c712b00b7cb37a5cf46e96f91e1ae04b13a76b0a817cedea96a2515259",
+      "difference": "The edges of the letter \"r\" have slightly different shading, a fraction of one pixel to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "settings-addons/load-error",
+    "key": "54eaa5a9e2b4aef8e452a19b56624785f9973d7f95926f64b8e6de470a7864e6",
+    "places": [
+     {
+      "element": "Add from a folder or Git link (one letter)",
+      "x": 1040,
+      "y": 72,
+      "width": 8,
+      "height": 8,
+      "evidence": "cc95e4c712b00b7cb37a5cf46e96f91e1ae04b13a76b0a817cedea96a2515259",
+      "difference": "The edges of the letter \"r\" have slightly different shading, a fraction of one pixel to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "settings-addons/no-match",
+    "key": "fe08232b526c4cbf2c73a01d5fcd06d31b817c1e7c0981f96214410e02dc31df",
+    "places": [
+     {
+      "element": "Add from a folder or Git link (one letter)",
+      "x": 1040,
+      "y": 72,
+      "width": 8,
+      "height": 8,
+      "evidence": "cc95e4c712b00b7cb37a5cf46e96f91e1ae04b13a76b0a817cedea96a2515259",
+      "difference": "The edges of the letter \"r\" have slightly different shading, a fraction of one pixel to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-projects/default",
+    "key": "23c59b4c6962f1042fbb5f499bbc567b5546112ba670f8c1ade42aab6f2773a5",
+    "places": [
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 272,
+      "width": 48,
+      "height": 16,
+      "evidence": "f5da7169c07b25705ce7222325a273f802c331afd029eb1502431f998ecd00a5",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 448,
+      "width": 16,
+      "height": 16,
+      "evidence": "2d18791fedd18e3917b6a5b8ca39195a3171e63d6f4273adc7db09142344151f",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 360,
+      "y": 448,
+      "width": 8,
+      "height": 16,
+      "evidence": "d19335ce920bdc2f9809682b0999c323327c3d17a92ef6d967772dc3b7379614",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 624,
+      "width": 32,
+      "height": 16,
+      "evidence": "4e0a01e5144176467cdd0863119b962dd0bbc0fc09b263998b08d769c2f24861",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-projects/open-requests",
+    "key": "1ccc318216fe47863650ba88adbcaf5edd905ede7bee08ad0add8a5760a4f3ce",
+    "places": [
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 272,
+      "width": 48,
+      "height": 16,
+      "evidence": "f5da7169c07b25705ce7222325a273f802c331afd029eb1502431f998ecd00a5",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-projects/archived",
+    "key": "ccf65bde22f221160d8c1b4d91ed26584ef5c4d9aa4c8590b3f72899a2a27610",
+    "places": [
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 272,
+      "width": 32,
+      "height": 16,
+      "evidence": "bcea18116a6eaa014d35764764a35ec9c90faf6371c88af1145daff0e2c235c2",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 376,
+      "y": 272,
+      "width": 8,
+      "height": 16,
+      "evidence": "ad3947c950c7a62231870d5ff966cd08a3353d68b2107bd96851447c6ad79327",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-projects/archive-dialog",
+    "key": "6d5f9e93fe3a5324dd5734c8e75610d899db71146ff92112104cf8054581cbf2",
+    "places": [
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 272,
+      "width": 48,
+      "height": 16,
+      "evidence": "51d14af598ab86adc5ba8168d47c1f2081be6cd620a07fbda4e54470d861ae42",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 448,
+      "width": 16,
+      "height": 16,
+      "evidence": "5f5a7d75cdc852fbba970f2caef4f061f769db7a13b89972aa33ae0072ebc742",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 360,
+      "y": 448,
+      "width": 8,
+      "height": 16,
+      "evidence": "6cbd30ac184f52f0e0fa6ed67298bb45354e6b11441d09c6ae1060244dd1a26d",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.link.mono (project name)",
+      "x": 336,
+      "y": 624,
+      "width": 32,
+      "height": 16,
+      "evidence": "d422fd9a53e9f6f3af7fc0c12af7b1e2115829b2dbf25ea36adf56875f5c6f89",
+      "difference": "The edges of the letters have slightly different shading, a fraction of one pixel. Text and colour are the same.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-machines/details",
+    "key": "46e84278959b09e69389d260889a2e0bdb17331e761d794afc718445a9e9b0c1",
+    "places": [
+     {
+      "element": "icon (arrow that folds the first machine row)",
+      "x": 512,
+      "y": 136,
+      "width": 8,
+      "height": 8,
+      "evidence": "c4984c50888e73c16ab85f024ccfef5ffe8ebb84205bb250e02315fe25987498",
+      "difference": "The edges of the arrow have slightly different shading, because its point lies less than one pixel to the left. Shape and colour are the same.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-workflow-editor/default",
+    "key": "4bc8ade35d5294a982e4d41de494b6fb9558d98a47ab349bf2ca93e7713a90b5",
+    "places": [
+     {
+      "element": "button.wfb-map-node",
+      "x": 712,
+      "y": 400,
+      "width": 8,
+      "height": 8,
+      "evidence": "0ae5a80d44cb7b17f148b17d6e21362c43dbd41008376e92d0a4c059cd0f1f1d",
+      "difference": "The rounded corner of the step border has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 392,
+      "width": 8,
+      "height": 8,
+      "evidence": "3fe8852656e067608639a69a1c83516447a4128c1c5b3d3865a50bd8a353b382",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 688,
+      "width": 16,
+      "height": 24,
+      "evidence": "4d155eb08ae3f94d905e38eaa96fabb0ed18329caf83108e7cf6b116d4c0f5d5",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 464,
+      "width": 8,
+      "height": 8,
+      "evidence": "837875aa3cba222522750790cb0aee38fa021aa5c64b82ebb3657b3c34f83957",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.wfb-connect-handle",
+      "x": 768,
+      "y": 696,
+      "width": 24,
+      "height": 16,
+      "evidence": "9823e8e68162e466c5515002c8ee72ee624d92bd97c8a778e24cbc8a9949683c",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 600,
+      "width": 8,
+      "height": 8,
+      "evidence": "9c3ec1a1f2e1e4eaa2d52bddc0b0b3754c18320753fbfe7504f1b9f28187848d",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 320,
+      "width": 8,
+      "height": 16,
+      "evidence": "a8849e1bee42928b86bdfb711d473c1273495400dae8571d623eaec45ac66e5c",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-workflow-editor/read-only",
+    "key": "840841d69253a27a13f961a64e16ac782a063e93072a3f8e478db2e073eaafb2",
+    "places": [
+     {
+      "element": "Repeats each sprint \"Repeats each sprint\"",
+      "x": 728,
+      "y": 664,
+      "width": 16,
+      "height": 16,
+      "evidence": "1dcec6f5e9825a98dbf85b41caa3e4d5630a85720761f543504c10b668c93b18",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 568,
+      "width": 8,
+      "height": 8,
+      "evidence": "3fe8852656e067608639a69a1c83516447a4128c1c5b3d3865a50bd8a353b382",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "div.wfb-map-size",
+      "x": 728,
+      "y": 296,
+      "width": 8,
+      "height": 8,
+      "evidence": "42f951bb4b6ebef7a6761da944ff9e3bacd3342c4de6b496cfdc408d744b7fdb",
+      "difference": "The border line has a slightly different shade.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "border",
+      "x": 712,
+      "y": 576,
+      "width": 8,
+      "height": 8,
+      "evidence": "67fdae888dfc895f2dba474b08173f93eca705a1e541072d39706a95655a42c8",
+      "difference": "The rounded corner of the step border has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "Repeats each sprint \"Repeats each sprint\"",
+      "x": 768,
+      "y": 664,
+      "width": 24,
+      "height": 16,
+      "evidence": "830aadd25704dd13dde5d3432f85485a2a0ea387a3124703c753a588bb4be894",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 424,
+      "width": 8,
+      "height": 8,
+      "evidence": "9847cd79ba5b49b390f2113dabc75064724abbd050d5e19857a9931b4545a6b4",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 352,
+      "width": 8,
+      "height": 8,
+      "evidence": "9c3ec1a1f2e1e4eaa2d52bddc0b0b3754c18320753fbfe7504f1b9f28187848d",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 496,
+      "width": 8,
+      "height": 8,
+      "evidence": "a2b21930058d21edfa2444937bcd6d5ef57cac3235e40c6480f0ed2e844a8103",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-workflow-editor/conflict",
+    "key": "969890c38c769039bfa047d2273e3df5dfb13441806fdbd476cb8f7cdcc58944",
+    "places": [
+     {
+      "element": "3 Plan \"3 Plan\"",
+      "x": 728,
+      "y": 352,
+      "width": 8,
+      "height": 8,
+      "evidence": "0e996c40703b727dcf1a72982c297797b5f5575eb5f543b65a2135a4ecc05a25",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "1 Define \"1 Define\"",
+      "x": 424,
+      "y": 352,
+      "width": 8,
+      "height": 8,
+      "evidence": "11640d0055a65acb6e365b7cdafefb73ef4e03dc07d118d17cdd6e7d609a68e3",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "h2",
+      "x": 752,
+      "y": 296,
+      "width": 16,
+      "height": 24,
+      "evidence": "16ecabc61ed82886294bbb0612176181f7f36a0339890cb5086752dda8374017",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 736,
+      "y": 576,
+      "width": 8,
+      "height": 8,
+      "evidence": "1948828254aef68a635e2bcabce24bad91be148913146ba529086a472dc37e58",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· 11 steps \"· 11 steps\"",
+      "x": 784,
+      "y": 576,
+      "width": 16,
+      "height": 8,
+      "evidence": "1ef30e25d1fe8daa6cca94ca9388bcf5730c4c5c08141acc6aa2eebc70f01ac9",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "2 Design and teams \"2 Design and teams\"",
+      "x": 448,
+      "y": 408,
+      "width": 40,
+      "height": 24,
+      "evidence": "264873e666211bd1eca5c454972a0922b460b01fda31d98477c1ab7541dcc566",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "h2",
+      "x": 440,
+      "y": 296,
+      "width": 16,
+      "height": 24,
+      "evidence": "286e842015081d96159c5dda11f38be9957f62560441b9c163b452fbf11fc358",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 624,
+      "y": 456,
+      "width": 16,
+      "height": 24,
+      "evidence": "3ec04c62fd6bf59bce80b857bff8d57f77f960f96a5d7796a205d3e701025252",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "7 Hand over \"7 Hand over\"",
+      "x": 720,
+      "y": 632,
+      "width": 24,
+      "height": 8,
+      "evidence": "4eb8854f215a83fb350a47ea2b4fc17cd042d1491556928dabe79d8d1cb38c8b",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 720,
+      "y": 616,
+      "width": 24,
+      "height": 8,
+      "evidence": "4fc6171df34419ceb07f2e8bdcda5d829c2b433ab8b07618b2a68a64c532d334",
+      "difference": "The soft edge above the horizontal line is missing by one pixel row, so the line looks slightly sharper.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 720,
+      "y": 672,
+      "width": 16,
+      "height": 24,
+      "evidence": "58e3330c48b84ddd5c737705f3cfeed6e17bfc7063ffe1a182930dda45be8a89",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "4 Build \"4 Build\"",
+      "x": 728,
+      "y": 424,
+      "width": 8,
+      "height": 8,
+      "evidence": "83845788c5dd958767bd6d927362f68c9b79702eee70005de710e3e8d6cad325",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "5 Verify \"5 Verify\"",
+      "x": 720,
+      "y": 480,
+      "width": 24,
+      "height": 16,
+      "evidence": "83faaafeb8d5b83c7b4825ea61564ccf053dfd215c7ded1a9b33e658c8968d8e",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 680,
+      "y": 600,
+      "width": 16,
+      "height": 16,
+      "evidence": "8a91e4fa2d521c58652f8fa373cadd988e55f7d2f9ff254de0828232d6e2c118",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 632,
+      "y": 392,
+      "width": 16,
+      "height": 16,
+      "evidence": "8df0f277e6d39ac77d1ad6aec14abb8ed5135eaafa918bd81db87bda9393ec07",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· 40 steps \"· 40 steps\"",
+      "x": 784,
+      "y": 368,
+      "width": 16,
+      "height": 8,
+      "evidence": "8ed096d5dc31f898f5558dc9bd177a325b4d3500f0fa82d4f2121a742c3cc659",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 328,
+      "y": 456,
+      "width": 16,
+      "height": 16,
+      "evidence": "a4368a53af8b75961e7629dafe7bb2c84063efaa38c89235861654cb3faf4503",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· 17 steps \"· 17 steps\"",
+      "x": 784,
+      "y": 504,
+      "width": 16,
+      "height": 16,
+      "evidence": "aec718681f7426f7b49af1ef8c2f3e826b4149ca355487590b31200e02fbc224",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 624,
+      "y": 528,
+      "width": 16,
+      "height": 16,
+      "evidence": "b0da1c67e17eb8729fd7f3a14310a9ebcf0c41024b7671f7828eca354cbeba5a",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 736,
+      "y": 544,
+      "width": 8,
+      "height": 8,
+      "evidence": "b6a8a691acaa9138f51b6abd0838ad9fd550b03c3c7ee13b78395c6a67ee6393",
+      "difference": "One faint pixel row at the edge of the line has the background colour.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 736,
+      "y": 504,
+      "width": 16,
+      "height": 8,
+      "evidence": "bb61343b71ebdb4970861ddd4b8b76e6c4af8bb73915e30229b3236635cd50a4",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "8 Keep running \"8 Keep running\"",
+      "x": 424,
+      "y": 480,
+      "width": 32,
+      "height": 32,
+      "evidence": "ce15a3ce20ced36440cf26cbfa0b780072fea22f6c113b7f4dee3158a02c919b",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· 19 steps \"· 19 steps\"",
+      "x": 432,
+      "y": 368,
+      "width": 8,
+      "height": 8,
+      "evidence": "cf2edcbfb1659d30a5d6f0f4acc548b54930ac4ba027ca299d37fa8cad00464a",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 328,
+      "y": 392,
+      "width": 16,
+      "height": 16,
+      "evidence": "d1bf04fb452fa75c03264d738267fec643df6398b07b2a5e2795c7d613ddf36e",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "6 Review \"6 Review\"",
+      "x": 728,
+      "y": 560,
+      "width": 24,
+      "height": 8,
+      "evidence": "ddc28b377df68e0261da3196fa7c42a281f6e657750c0c271ff4b6888f64b156",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 680,
+      "y": 672,
+      "width": 24,
+      "height": 24,
+      "evidence": "e9733236d03ff56c3fe1753c32c1a3231db5783b368e095dec74f33186df72d5",
+      "difference": "The edge of the round plus icon has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· 58 steps \"· 58 steps\"",
+      "x": 784,
+      "y": 440,
+      "width": 16,
+      "height": 8,
+      "evidence": "eb8f4174d59df50a00b86b01950e017cecaf376bfedce505f3bc5fe2dec2321e",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "h2",
+      "x": 416,
+      "y": 296,
+      "width": 16,
+      "height": 16,
+      "evidence": "f2bc63fe360c1c6a20ddba49b03c442e12cf30825d161e35b7f6aa110be5a677",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "· No steps \"· No steps\"",
+      "x": 776,
+      "y": 728,
+      "width": 24,
+      "height": 24,
+      "evidence": "f33417efc7a162752fdbee3c999f64244ce401d5ce676a1b8b11ffee74ae5a7e",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "icon",
+      "x": 1248,
+      "y": 64,
+      "width": 16,
+      "height": 8,
+      "evidence": "c4faeb118eeef4804b865de4bfd96043c322fba10d4c09c41a04d0026a48dbb1",
+      "difference": "The \"more\" icon with three dots sits one whole pixel too far to the left.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-workflow-editor/history",
+    "key": "ec58bc9d0c3869358eb78b43d9bd4032e529ee6461513d753cc6501b320b2b9b",
+    "places": [
+     {
+      "element": "button.wfb-map-node",
+      "x": 712,
+      "y": 400,
+      "width": 8,
+      "height": 8,
+      "evidence": "0ae5a80d44cb7b17f148b17d6e21362c43dbd41008376e92d0a4c059cd0f1f1d",
+      "difference": "The rounded corner of the step border has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 392,
+      "width": 8,
+      "height": 8,
+      "evidence": "3fe8852656e067608639a69a1c83516447a4128c1c5b3d3865a50bd8a353b382",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 688,
+      "width": 16,
+      "height": 24,
+      "evidence": "4d155eb08ae3f94d905e38eaa96fabb0ed18329caf83108e7cf6b116d4c0f5d5",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 464,
+      "width": 8,
+      "height": 8,
+      "evidence": "837875aa3cba222522750790cb0aee38fa021aa5c64b82ebb3657b3c34f83957",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.wfb-connect-handle",
+      "x": 768,
+      "y": 696,
+      "width": 24,
+      "height": 16,
+      "evidence": "9823e8e68162e466c5515002c8ee72ee624d92bd97c8a778e24cbc8a9949683c",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 600,
+      "width": 8,
+      "height": 8,
+      "evidence": "9c3ec1a1f2e1e4eaa2d52bddc0b0b3754c18320753fbfe7504f1b9f28187848d",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "team-lead \"team-lead\"",
+      "x": 728,
+      "y": 320,
+      "width": 8,
+      "height": 16,
+      "evidence": "a8849e1bee42928b86bdfb711d473c1273495400dae8571d623eaec45ac66e5c",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-workflow-editor/step-picker",
+    "key": "1a0d44f91613f62c764948c19411b3860f57ce147fecbf5f108f11d246ce2908",
+    "places": [
+     {
+      "element": "span.wfb-map-doer",
+      "x": 728,
+      "y": 688,
+      "width": 16,
+      "height": 24,
+      "evidence": "4d155eb08ae3f94d905e38eaa96fabb0ed18329caf83108e7cf6b116d4c0f5d5",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "button.wfb-connect-handle",
+      "x": 768,
+      "y": 696,
+      "width": 24,
+      "height": 16,
+      "evidence": "9823e8e68162e466c5515002c8ee72ee624d92bd97c8a778e24cbc8a9949683c",
+      "difference": "The edges of the letters have slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-harnesses/default",
+    "key": "0d86d10eecf8b18be1f32eb80dda52557aca9a649628e8a4c5df99b79989578a",
+    "places": [
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 1256,
+      "y": 104,
+      "width": 8,
+      "height": 8,
+      "evidence": "5206a473c5b9a40b038d7151ac7caf33f0003cb9f718e5d0a14a202635b818f6",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 488,
+      "y": 96,
+      "width": 8,
+      "height": 8,
+      "evidence": "639bea0394c050a7bb042ba79acbc2282f40f28ef4000f25337e23515ff85ce4",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-harnesses/sign-in-add",
+    "key": "8192505a9184a40be6b007b1df63ded9df320fcae31db0cff5b0e6477bab239b",
+    "places": [
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 1256,
+      "y": 104,
+      "width": 8,
+      "height": 8,
+      "evidence": "d57e303cffde5c4a81e002f3cee493347e1e88541c52522c8af4f8726750d622",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-harnesses/machine-sign-in",
+    "key": "ee70634ef9030e7a8be0dcddc4a99179fdfbb635cfe80f2fe1fe03bbba81684f",
+    "places": [
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 1256,
+      "y": 104,
+      "width": 8,
+      "height": 8,
+      "evidence": "d57e303cffde5c4a81e002f3cee493347e1e88541c52522c8af4f8726750d622",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-harnesses/sign-in-remove",
+    "key": "7c5d241325f146a44d5e54f36a6b259ec6ef8fa09faa1006fcbe747c8b187345",
+    "places": [
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 1256,
+      "y": 104,
+      "width": 8,
+      "height": 8,
+      "evidence": "d57e303cffde5c4a81e002f3cee493347e1e88541c52522c8af4f8726750d622",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "global-harnesses/install-dialog",
+    "key": "fc2e797a69fc08a9bee07b1489299439ea6756b260a764554eea0bc168115a19",
+    "places": [
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 488,
+      "y": 96,
+      "width": 16,
+      "height": 8,
+      "evidence": "d2bb0f485c329fade8e2805b8a8a6fa2049b506d04406f3f46e39c5304d82c7c",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     },
+     {
+      "element": "section.svc-card.svc-seg",
+      "x": 1256,
+      "y": 104,
+      "width": 8,
+      "height": 8,
+      "evidence": "d57e303cffde5c4a81e002f3cee493347e1e88541c52522c8af4f8726750d622",
+      "difference": "The rounded corner of the card border has slightly different shading.",
+      "verdict": "false_positive"
+     }
+    ]
+   }
+  ]
+ },
+ "open": [],
+ "notes": [
+  {
+   "page": "start-connect/default",
+   "note": "The link of the Connect button passes the check. In the live preview, the button opens the sign-in page only after a server address is typed. With an empty field it shows an error."
+  },
+  {
+   "page": "start-welcome/default",
+   "note": "The page passed the final check on 2026-12-29 after its two refused links were removed."
+  },
+  {
+   "page": "start-sign-in/default",
+   "note": "The page passed the final check on 2026-12-29 after its refused link was removed."
+  }
+ ],
+ "preserved_edits": {
+  "pages_read": 31,
+  "preserved": 0
+ },
+ "outside_the_frame": {
+  "file": "start-outside-frame.json",
+  "pages": 45,
+  "parts": 277,
+  "reason": "These parts lie below, right of or above the 1280 x 800 pixels of the capture. They are not in the drawing and are no fault. The file names each part with its place, measured at 1280 x 800."
+ },
+ "pictures": {
+  "about": "Layers that are saved as pictures, with their share in percent of the visible area. The entries of the 31 pages that were captured again are new. The other entries are from the check before. A page that is not named here either has no such layer or passed without a list of its pictures.",
+  "pages": {
+   "settings-debug/default": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "settings-debug/records": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "settings-debug/waiting": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    },
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-sign-in/rejected": [
+    {
+     "layer": "main.auth",
+     "share": 89
+    }
+   ],
+   "start-sign-in/expired": [
+    {
+     "layer": "main.auth",
+     "share": 88
+    }
+   ],
+   "start-sign-in/unavailable": [
+    {
+     "layer": "main.auth",
+     "share": 87
+    }
+   ],
+   "start-sign-in/caps-lock": [
+    {
+     "layer": "main.auth",
+     "share": 89
+    }
+   ],
+   "start-sign-in/sign-out-unconfirmed": [
+    {
+     "layer": "main.auth",
+     "share": 87
+    }
+   ],
+   "start-setup-agents/default": [
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-setup-agents/none-signed-in": [
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-setup-agents/machine-approving": [
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-setup-agents/approval-failed": [
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-setup-agents/sign-in-dialog": [
+    {
+     "layer": "select.select",
+     "share": 0
+    }
+   ],
+   "start-setup-models/default": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "start-setup-models/loading": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "start-setup-models/error": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/default": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/loading": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/error": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/changed-elsewhere": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/compare-dialog": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "settings-models/reset-dialog": [
+    {
+     "layer": "input",
+     "share": 0
+    }
+   ],
+   "global-machines/add-dialog": [
+    {
+     "layer": "runner-address",
+     "share": 1
+    },
+    {
+     "layer": "runner-platform",
+     "share": 1
+    }
+   ],
+   "global-workflow-editor/text": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "wfb-lane",
+     "share": 0
+    },
+    {
+     "layer": "select.input",
+     "share": 0
+    }
+   ],
+   "settings-appearance/dusk": [
+    {
+     "layer": "appearance-interface-font",
+     "share": 0
+    }
+   ],
+   "start-setup-addons/no-match": [
+    {
+     "layer": "clear",
+     "share": 0
+    }
+   ],
+   "settings-backup/invalid-file": [
+    {
+     "layer": "setup-file",
+     "share": 0
+    }
+   ],
+   "global-harnesses/default": [
+    {
+     "layer": "registry-agent",
+     "share": 2
+    },
+    {
+     "layer": "P0-3-mode",
+     "share": 2
+    }
+   ],
+   "global-harnesses/sign-in-add": [
+    {
+     "layer": "registry-agent",
+     "share": 0
+    },
+    {
+     "layer": "P0-3-mode",
+     "share": 0
+    },
+    {
+     "layer": "registry-runner",
+     "share": 1
+    }
+   ],
+   "global-harnesses/machine-sign-in": [
+    {
+     "layer": "registry-agent",
+     "share": 0
+    },
+    {
+     "layer": "P0-3-mode",
+     "share": 0
+    },
+    {
+     "layer": "si-machine",
+     "share": 1
+    }
+   ],
+   "global-harnesses/sign-in-remove": [
+    {
+     "layer": "registry-agent",
+     "share": 0
+    },
+    {
+     "layer": "P0-3-mode",
+     "share": 0
+    }
+   ],
+   "global-harnesses/install-dialog": [
+    {
+     "layer": "registry-agent",
+     "share": 0
+    },
+    {
+     "layer": "P0-3-mode",
+     "share": 0
+    }
+   ],
+   "settings-addons/no-match": [
+    {
+     "layer": "clear",
+     "share": 0
+    }
+   ],
+   "global-workflow-editor/step-picker": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "icon",
+     "share": 0
+    },
+    {
+     "layer": "select.input",
+     "share": 1
+    }
+   ],
+   "global-workflow-editor/default": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "icon",
+     "share": 0
+    }
+   ],
+   "global-workflow-editor/history": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "icon",
+     "share": 0
+    }
+   ],
+   "global-workflow-editor/read-only": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "icon",
+     "share": 0
+    }
+   ],
+   "global-workflow-editor/conflict": [
+    {
+     "layer": "input",
+     "share": 0
+    },
+    {
+     "layer": "icon",
+     "share": 0
+    }
+   ]
+  },
+  "read_without_a_picture": [
+   "start-welcome/default",
+   "start-welcome/starting",
+   "start-welcome/error",
+   "global-not-found/default",
+   "global-not-found/project",
+   "start-setup-agents/registry-error",
+   "start-setup-repositories/default",
+   "start-setup-repositories/github-signed-out",
+   "start-setup-repositories/github-code",
+   "start-setup-repositories/github-list",
+   "start-setup-repositories/github-failed",
+   "start-setup-repositories/link",
+   "start-setup-repositories/name-error",
+   "start-setup-done/default",
+   "start-setup-done/adding",
+   "start-setup-done/failed",
+   "global-projects/default",
+   "global-projects/open-requests",
+   "global-projects/archived",
+   "global-projects/archive-dialog",
+   "global-machines/details",
+   "settings-addons/default",
+   "settings-addons/loading",
+   "settings-addons/load-error",
+   "settings-addons/source-dialog",
+   "start-setup-addons/default",
+   "start-setup-addons/loading",
+   "start-setup-addons/not-offered",
+   "start-setup-addons/approval-dialog",
+   "start-setup-addons/source-dialog"
+  ]
+ },
+ "links": {
+  "totals": {
+   "saved": 326,
+   "pages": 88,
+   "removed_after_the_check": 33,
+   "cannot_be_saved": 19
+  },
+  "saved": [
+   {
+    "page": "settings-addons/panel",
+    "selector": ".addons-panel-actions .primary",
+    "instance": "638565085:6847",
+    "destination": "settings-addons/approval"
+   },
+   {
+    "page": "settings-addons/source-dialog",
+    "selector": ".dialog-foot .btn:first-child",
+    "instance": "638565085:8014",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "start-setup-addons/approval-dialog",
+    "selector": ".dialog-foot .btn:first-child",
+    "instance": "638565085:8553",
+    "destination": "start-setup-addons/default"
+   },
+   {
+    "page": "start-setup-addons/source-dialog",
+    "selector": ".dialog-foot .btn:first-child",
+    "instance": "638565085:8695",
+    "destination": "start-setup-addons/default"
+   },
+   {
+    "page": "settings-connections/connect-dialog",
+    "selector": ".dialog-foot .btn:first-child",
+    "instance": "638565085:10503",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "start-setup-models/default",
+    "selector": ".model-save-actions .primary",
+    "instance": "9671259:1738",
+    "destination": "start-setup-repositories/default"
+   },
+   {
+    "page": "start-setup-models/default",
+    "selector": ".model-save-actions .btn:first-child",
+    "instance": "9671259:1734",
+    "destination": "start-setup-agents/default"
+   },
+   {
+    "page": "settings-addons/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/load-error",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/no-match",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/not-offered",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/panel",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/approval",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-backup/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-backup/review",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-backup/changed",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-backup/invalid-file",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-chrome/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-chrome/connected",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-chrome/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-chrome/remote",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default"
+   },
+   {
+    "page": "settings-addons/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/load-error",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/no-match",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/not-offered",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/panel",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/approval",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-connections/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-connections/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-connections/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-connections/refused",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-chrome/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-chrome/connected",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-chrome/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-chrome/remote",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default"
+   },
+   {
+    "page": "settings-addons/default",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/loading",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/load-error",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/no-match",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/panel",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/approval",
+    "selector": ".addons-head-actions > button:nth-child(2)",
+    "destination": "settings-addons/source-dialog"
+   },
+   {
+    "page": "settings-addons/default",
+    "selector": ".addons-row-button[title^=\"GPT Live\"]",
+    "destination": "settings-addons/panel"
+   },
+   {
+    "page": "start-setup-addons/default",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/loading",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/no-match",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/not-offered",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/default",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default"
+   },
+   {
+    "page": "start-setup-addons/loading",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default"
+   },
+   {
+    "page": "start-setup-addons/no-match",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default"
+   },
+   {
+    "page": "start-setup-addons/not-offered",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default"
+   },
+   {
+    "page": "start-setup-addons/default",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/loading",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/no-match",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/not-offered",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default"
+   },
+   {
+    "page": "start-setup-addons/default",
+    "selector": ".gs-agents-foot .btn",
+    "destination": "start-setup-addons/source-dialog"
+   },
+   {
+    "page": "start-setup-addons/no-match",
+    "selector": ".gs-agents-foot .btn",
+    "destination": "start-setup-addons/source-dialog"
+   },
+   {
+    "page": "settings-connections/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-connections/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-connections/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-connections/refused",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-backup/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-backup/review",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-backup/changed",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-backup/invalid-file",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-chrome/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-chrome/connected",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-chrome/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-chrome/remote",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default"
+   },
+   {
+    "page": "settings-connections/default",
+    "selector": ".cn-head .btn",
+    "destination": "settings-connections/connect-dialog"
+   },
+   {
+    "page": "settings-connections/empty",
+    "selector": ".cn-head .btn",
+    "destination": "settings-connections/connect-dialog"
+   },
+   {
+    "page": "settings-connections/refused",
+    "selector": ".cn-head .btn",
+    "destination": "settings-connections/connect-dialog"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default"
+   },
+   {
+    "page": "settings-debug/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-debug/records",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-debug/waiting",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-debug/denied",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-debug/failed",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default"
+   },
+   {
+    "page": "start-connect/default",
+    "selector": ".auth-form button[type=submit]",
+    "destination": "start-sign-in/default"
+   },
+   {
+    "page": "global-not-found/default",
+    "selector": ".empty a[href=\"#/home\"]",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "global-not-found/project",
+    "selector": ".empty a[href=\"#/home\"]",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "global-machines/default",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/offline",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/waiting",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/start-late",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/computer-request",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/failed-request",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-machines/details",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default"
+   },
+   {
+    "page": "global-harnesses/default",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default"
+   },
+   {
+    "page": "global-harnesses/registry-error",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default"
+   },
+   {
+    "page": "global-usage/default",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-usage/no-accounts",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-usage/loading",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-usage/error",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-usage/limit-reached",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "global-usage/finding",
+    "selector": ".side-foot a[href=\"#/settings\"]",
+    "destination": "settings-appearance/default"
+   },
+   {
+    "page": "start-setup-agents/default",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-agents/default",
+    "selector": ".gs-row:nth-child(2)[data-installed] .btn",
+    "destination": "start-setup-agents/sign-in-dialog"
+   },
+   {
+    "page": "start-setup-agents/default",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-welcome/default"
+   },
+   {
+    "page": "start-setup-agents/default",
+    "selector": ".gs-rail-foot .btn",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "start-setup-agents/sign-in-dialog",
+    "selector": "[role=dialog] button[aria-label=Close]",
+    "destination": "start-setup-agents/default"
+   },
+   {
+    "page": "start-setup-repositories/default",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/github-signed-out",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/github-code",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/github-list",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/github-failed",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/link",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/name-error",
+    "selector": ".gs-foot .ghost:first-child",
+    "destination": "start-setup-models/default"
+   },
+   {
+    "page": "start-setup-repositories/default",
+    "selector": "#gs-tab-link",
+    "destination": "start-setup-repositories/link"
+   },
+   {
+    "page": "start-setup-repositories/default",
+    "selector": "#gs-tab-github",
+    "destination": "start-setup-repositories/github-signed-out"
+   },
+   {
+    "page": "start-setup-done/default",
+    "selector": ".gs-foot .ghost:last-child",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "start-setup-done/adding",
+    "selector": ".gs-foot .ghost:last-child",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "start-setup-done/failed",
+    "selector": ".gs-foot button:nth-of-type(2)",
+    "destination": "global-home/default"
+   },
+   {
+    "page": "settings-models/default",
+    "selector": ".model-reset-all",
+    "destination": "settings-models/reset-dialog"
+   },
+   {
+    "page": "settings-models/compare-dialog",
+    "selector": "[role=dialog] button[aria-label=Close]",
+    "destination": "settings-models/default"
+   },
+   {
+    "page": "settings-models/reset-dialog",
+    "selector": "[role=dialog] button[aria-label=Close]",
+    "destination": "settings-models/default"
+   },
+   {
+    "page": "global-workflows/default",
+    "selector": ".wfb-table a[href=\"#/workflows/flow/global/build-loop\"]",
+    "destination": "global-workflow-editor/default"
+   },
+   {
+    "page": "global-workflows/default",
+    "selector": ".wfb-table a[href=\"#/workflows/agent/global/builder\"]",
+    "destination": "global-agent-profile/default"
+   }
+  ],
+  "removed": [
+   {
+    "page": "settings-addons/panel",
+    "selector": ".addons-row-button[title^=\"GPT Live\"]",
+    "destination": "settings-addons/panel",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-appearance/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-appearance/dusk",
+    "selector": ".svc-nav a[href=\"#/settings?section=appearance\"]",
+    "destination": "settings-appearance/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-defaults/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-defaults/loading",
+    "selector": ".svc-nav a[href=\"#/settings?section=defaults\"]",
+    "destination": "settings-defaults/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-remote/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-remote/edited",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-remote/invalid",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-remote/apply-failed",
+    "selector": ".svc-nav a[href=\"#/settings?section=remote\"]",
+    "destination": "settings-remote/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-stall-watch/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-stall-watch/off",
+    "selector": ".svc-nav a[href=\"#/settings?section=stall-watch\"]",
+    "destination": "settings-stall-watch/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-workflow/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-workflow/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=workflow\"]",
+    "destination": "settings-workflow/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-git/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=git\"]",
+    "destination": "settings-git/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-about/default",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-about/update",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-about/checking",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "settings-about/error",
+    "selector": ".svc-nav a[href=\"#/settings?section=about\"]",
+    "destination": "settings-about/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-notifications/default",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-notifications/empty",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-notifications/failed-delivery",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-notifications/loading",
+    "selector": ".svc-nav a[href=\"#/notifications\"]",
+    "destination": "global-notifications/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/default",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/no-accounts",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/loading",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/error",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/limit-reached",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "global-usage/finding",
+    "selector": ".side-foot a[href=\"#/usage\"]",
+    "destination": "global-usage/default",
+    "reason": "The link opens the section or panel that is already open. A click changes nothing."
+   },
+   {
+    "page": "start-sign-in/default",
+    "selector": ".auth-form button[type=submit]",
+    "destination": "global-home/default",
+    "reason": "The Sign in button is disabled until a password is typed. A click cannot follow the link."
+   },
+   {
+    "page": "start-welcome/default",
+    "selector": ".gs-card:last-child .btn",
+    "destination": "start-connect/default",
+    "reason": "The control opens the right page in the live preview, but the link check does not accept the state of the page that opens. The owner decided on 2026-12-29 to remove this link from the drawing. Statement 7 of the sprint, accepted by the owner on 2026-12-29, keeps this link in the saved pages only."
+   },
+   {
+    "page": "start-welcome/default",
+    "selector": ".gs-card .btn.primary",
+    "destination": "start-sign-in/default",
+    "reason": "The control opens the right page in the live preview, but the link check does not accept the state of the page that opens. The owner decided on 2026-12-29 to remove this link from the drawing. Statement 7 of the sprint, accepted by the owner on 2026-12-29, keeps this link in the saved pages only."
+   },
+   {
+    "page": "start-sign-in/default",
+    "selector": ".auth-foot button.link",
+    "destination": "start-connect/default",
+    "reason": "The control opens the right page in the live preview, but the link check does not accept the state of the page that opens. The owner decided on 2026-12-29 to remove this link from the drawing. Statement 7 of the sprint, accepted by the owner on 2026-12-29, keeps this link in the saved pages only."
+   }
+  ],
+  "cannot_be_saved": [
+   {
+    "page": "settings-addons/source-dialog",
+    "selector": ".svc-nav a[href=\"#/settings?section=connections\"]",
+    "destination": "settings-connections/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "settings-addons/source-dialog",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "settings-connections/connect-dialog",
+    "selector": ".svc-nav a[href=\"#/settings?section=backup\"]",
+    "destination": "settings-backup/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/approval-dialog",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/source-dialog",
+    "selector": ".gs-foot .primary",
+    "destination": "start-setup-done/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/approval-dialog",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/source-dialog",
+    "selector": ".gs-foot .btn:first-child",
+    "destination": "start-setup-repositories/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/approval-dialog",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "start-setup-addons/source-dialog",
+    "selector": ".gs-foot .btn:nth-of-type(2)",
+    "destination": "start-setup-done/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "settings-connections/connect-dialog",
+    "selector": ".svc-nav a[href=\"#/settings?section=addons\"]",
+    "destination": "settings-addons/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-machines/add-dialog",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-machines/rename-dialog",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-machines/remove-dialog",
+    "selector": ".svc-nav a[href=\"#/harnesses\"]",
+    "destination": "global-harnesses/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-harnesses/sign-in-add",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-harnesses/machine-sign-in",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-harnesses/sign-in-remove",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-harnesses/install-dialog",
+    "selector": ".svc-nav a[href=\"#/machines\"]",
+    "destination": "global-machines/default",
+    "reason": "The open dialog covers the element. A click cannot reach it."
+   },
+   {
+    "page": "global-usage/default",
+    "selector": ".usg-cause .btn",
+    "destination": "global-usage/default",
+    "reason": "The element lies below the visible frame, so the drawing has no layer for it."
+   },
+   {
+    "page": "settings-models/default",
+    "selector": ".model-secondary-actions .model-text-action:first-of-type",
+    "destination": "settings-models/compare-dialog",
+    "reason": "The element lies below the visible frame, so the drawing has no layer for it."
+   }
+  ],
+  "note": "The link of global-machines/add-dialog was saved once and then removed. It is counted under removed_after_the_check and listed under cannot_be_saved."
+ }
+}

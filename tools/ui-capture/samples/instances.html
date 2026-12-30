@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Inter; src: url("/fonts/inter.woff2"); font-weight: 100 900; }
+* { box-sizing:border-box }
+body { margin:0; font:14px/20px Inter; color:#234; }
+main { padding:16px; display:grid; justify-items:start; gap:12px; width:480px; }
+nav,button { display:flex; align-items:center; gap:6px; }
+nav { background:#eef2f7; padding:3px; border-radius:9px; }
+button { font:inherit; color:inherit; border:0; padding:4px 9px; border-radius:6px; background:white; }
+b { font:12px/18px Inter; background:#dde6ff; padding:0 5px; border-radius:9px; }
+i { background:#087755; width:10px; height:10px; border-radius:5px; }
+article { display:flex; width:248px; justify-content:space-between; padding:8px; background:#eff6fa; }
+strong { font:inherit; width:130px; text-align:center; }
+input { font:inherit; color:inherit; text-align:right; background:#f4f7fa; border:0; padding:8px; width:240px; }
+</style>
+<main id="placed">
+<nav><button><span>Review changes</span><b>105</b></button><button><span>All</span><b>3</b><i></i></button></nav>
+<nav><button><span></span><b>4</b></button><button><span>Archive</span><b>24</b><i></i></button></nav>
+<article><strong>New notes for the planning meeting</strong><time>9:05</time></article>
+<input value="Ready for review">
+</main>
+<main>
+<nav id="tabs"><button><span>Files</span><b>1</b></button><button><span>Open requests</span><b>123</b><i></i></button></nav>
+<article id="row"><strong>Title</strong><time>12:34 PM</time></article>
+<input id="field" value="Sample">
+</main>
+<style>
+section { width:220px; background:white; padding:8px; }
+section code { font:inherit; background:#eef2f7; }
+.spoken { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+</style>
+<div id="story" style="width:220px"><section>Read <a href="#">the guide</a> for a detailed example of how to run the command in <code>preview</code> mode.<span class="spoken">End of message</span></section></div>
+<section id="message">Read <a href="#">the guide</a> for a detailed example of how to run the command in <code>preview</code> mode.</section>
+<div id="spoken-story" style="width:180px"><section style="width:auto">Four words that wrap <button>Send<span class="spoken">Send the message</span></button></section></div>
+<section id="spoken-message">Four words that wrap <button>Send<span class="spoken">Send the message</span></button></section>
+<style>
+.pair { display:flex; width:35px; }
+.pair span { width:22px; height:22px; background:#246; border-radius:50%; }
+.pair span + span { margin-left:-9px; background:#582; }
+.strip { width:120px; overflow:hidden; border-bottom:1px solid #ddd; }
+.strip a { display:block; position:relative; width:80px; height:30px; }
+.strip a::after { content:""; position:absolute; bottom:-1px; left:3px; right:3px; height:2px; background:#246; }
+.key { display:block; font:400 12px/20px Inter; width:80px; }
+#shortcuts .key, #medium { font-weight:500; }
+#columns { width:240px; font:500 11px/16px Inter; letter-spacing:.22px; text-align:right; }
+#columns div { margin-right:8.25px; }
+#columns div + div { margin-right:26.5px; }
+#symbols { display:grid; grid-template-columns:repeat(3,24px); align-items:center; height:24px; width:72px; }
+</style>
+<div class="pair" id="pair"><span></span><span></span></div>
+<div class="strip" id="strip"><a></a></div>
+<div class="strip" id="other-strip"><a></a></div>
+<div id="shortcuts" style="width:100px"><span class="key">Alt + P</span></div>
+<span class="key" id="regular">Alt + P</span>
+<span class="key" id="medium">Alt + P</span>
+<div id="columns"><div>Quantity available</div><div>Delivery window</div></div>
+<div id="symbols">
+  <svg style="margin-left:2px" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linecap="round"><path d="M7 3.34a10 10 0 1 1 0 17.32"/></svg>
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="4" width="7" height="7" rx="1"/></svg>
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="10" r="3"/></svg>
+</div>
+<style>
+.menu-label, #menu-lines { font:500 13px/19px Inter; font-feature-settings:"cv11","ss03","tnum"; }
+.menu-label { width:140px; background:#eff6fa; }
+#menu-lines { width:720px; }
+#menu-lines p { margin:0; text-align:right; }
+</style>
+<div class="menu-label" id="menu-label">Cedar</div>
+<div id="menu-lines">
+  <div class="menu-label">Cedar</div>
+  <p>Fruit salad Fruit salad Fruit salad Fruit salad Fruit salad</p>
+</div>
+<button id="action">Go</button>
+<div id="long-action" style="width:220px"><button>Reserve a table for two</button></div>
+<div id="small-caption" style="width:150px;height:40px">
+  <div style="font:600 22.333px/25.68px Inter;font-feature-settings:'cv11','ss03','tnum';white-space:pre;transform-origin:top left;transform:scale(.515)">Swimming plan
+second</div>
+</div>
+<div id="letter-icon" style="width:90px;background:#eaf3fa">
+  <svg width="16" height="16"><title>Small square</title><rect width="16" height="16" fill="#329876"/></svg>
+  <svg width="36" height="24" viewBox="0 0 36 24"><rect width="36" height="24" fill="#294562"/><text x="4" y="17" fill="white">42</text></svg>
+</div>
+<style>
+.small-action { display:flex; align-items:center; gap:8px; width:144px; height:32px; padding-left:8px; border:2px solid #237; background:white; border-radius:6px; font:500 16px/20px Inter; }
+.small-action span { width:12px; height:12px; border:2px solid #237; background:#f84; }
+#half-action { width:180px; height:56px; background:#efefff; }
+#half-action > div { transform:scale(.500013); transform-origin:top left; }
+#file-box { width:310px; padding:8px; background:#eee; }
+#file-box input { appearance:none; padding:0; text-align:left; }
+#spot { width:72px; height:32px; padding:8px; background:#edf7fa; }
+#spot i { display:block; width:14px; height:14px; background:#234679; border:1px solid #234679; border-radius:4px; box-shadow:inset 0 0 0 3px #edf7fa; }
+.caption { width:840px; height:32px; }
+.caption div { white-space:nowrap; transform-origin:top left; font:13px/18px Inter; font-feature-settings:"cv11","ss03","tnum"; transform:scale(.406); }
+#short-line div { font-weight:600; font-size:22.333px; line-height:25.68px; transform:scale(.515); }
+#center-labels { position:absolute; left:640px; top:20px; width:260px; padding:8.171875px 10px 10px; background:#eff5fe; }
+#center-labels aside { content-visibility:auto; padding-top:.109375px; }
+#center-labels div { display:flex; gap:10px; align-items:center; }
+#center-labels, .option { font:400 12px/17.4px Inter; }
+.option { height:24px; font-weight:500; }
+</style>
+<button class="small-action" id="full-action"><span></span>Continue</button>
+<div id="half-action"><div><button class="small-action"><span></span>Continue</button></div></div>
+<div id="file-box"><input type="file"></div>
+<div id="spot"><i></i></div>
+<div class="caption" id="short-line">
+  <div>Swimming plan</div>
+</div>
+<div class="caption" id="long-line">
+  <div>Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line.</div>
+</div>
+<button class="option" id="option">Enable</button>
+<div id="center-labels"><aside><div><span>Disabled</span><button class="option">Enable</button></div></aside></div>
+<style>
+#tickets { width:200px; padding:0; margin:0; counter-reset:ticket 3; list-style:none; }
+#tickets li { position:relative; padding-left:50px; counter-increment:ticket 2; }
+#tickets li::before { position:absolute; left:5px; content:"#" counter(ticket, upper-roman); }
+#bullets { margin:0; padding-left:28px; width:200px; }
+#bullets li:nth-child(even) { list-style-position:inside; }
+#bullets li:nth-child(3), #bullets li:nth-child(4) { list-style-type:square; }
+#bullets li:nth-child(5), #bullets li:nth-child(6) { list-style-type:circle; }
+</style>
+<ol id="tickets"><li>Spring</li><li hidden>Summer</li><li>Autumn</li></ol>
+<ul id="bullets"><li>River</li><li>Lake</li><li>Hill</li><li>Wood</li><li>Rain</li><li>Snow</li></ul>
+<div id="branch" style="width:80px;height:96px">
+  <svg width="64" height="90" stroke="#235485" fill="none">
+    <path d="M50 12H8V72H48"/>
+    <g transform="translate(12 42)">
+      <svg x="3" width="12" height="12" viewBox="2 4 24 24"><path stroke-width="2" d="M5 8L23 24H5Z"/></svg>
+      <svg x="20" width="12" height="12" style="display:none"><path d="M0 0H12V12Z"/></svg>
+    </g>
+  </svg>
+</div>

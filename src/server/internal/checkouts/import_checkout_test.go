@@ -3,7 +3,6 @@ package checkouts
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,23 +11,18 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportReplacementBranch(t *testing.T) {
 	t.Parallel()
 	for _, tip := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "replacement.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t)
 		f := &fixture{t: t, db: db, files: &fileService{Service: New(db, nil, nil, nil)}}
-		f.exec(`CREATE TABLE projects (id text, repository_id text,kind text,archived boolean,deleted boolean DEFAULT false,import_status integer DEFAULT 1,branch text,folder_id text,import_start_commit text,import_extras_inventory text);
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '')`)
+		f.exec(`CREATE TABLE projects (id text, repository_id text,kind text,archived boolean,deleted boolean DEFAULT false,import_status integer DEFAULT 1,branch text,folder_id text,import_start_commit text,import_extras_inventory text,lead_agent_id text,import_request_id text);
+CREATE TABLE machines (id text); CREATE TABLE repositories (id text); CREATE TABLE agents (id text,machine_id text);
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', setup_object text NOT NULL DEFAULT '')`)
 		head := strings.Repeat("a", 40)
 		inv := &web.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, ImportTip: tip, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 		f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, _ []string, replacement bool) (string, error) {
@@ -73,7 +67,7 @@ func TestImportOnSecondCheckout(t *testing.T) {
 			}
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text, ADD COLUMN import_status integer DEFAULT 1, ADD COLUMN import_start_commit text, ADD COLUMN import_extras_inventory text;
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '');
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', ` + appliedColumns + `);` + strings.Join(recordTables, ";") + `;
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
 CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text);
 INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ('r1','f1','importing','old')`)
@@ -103,7 +97,7 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 					t.Fatal("restored assets from the wrong checkout")
 				}
 				return nil
-			})
+			}, nil)
 			m := &web.RepositorySetupRequest{Checkout: folderRef("f2"), Head: head, ExpectedBranch: proto.String("main"), Action: action}
 			if action == "start_import" {
 				m.ImportParts = []string{"interface"}
@@ -190,27 +184,20 @@ func (r *restartCalls) ResumeImportLead(_ context.Context, _ *store.Tx, repo, fo
 
 func TestSQLiteRestartImportFromRepository(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "restart.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(ctx, actions.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, actions.Migrations())
 	calls := &restartCalls{fakeMachines: &fakeMachines{}}
 	f := &fixture{t: t, db: db, files: &fileService{Service: New(db, calls, calls, calls)}}
 	f.exec(`CREATE TABLE repositories(id text,name text,main_branch text,remote text,scratch boolean DEFAULT false);
     CREATE TABLE repository_folders(id text,repository_id text,machine_id text,resolved_path text);
     CREATE TABLE projects(id text,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
         import_status int,import_request_id text,archived boolean,deleted boolean);
-    CREATE TABLE repository_imports(repository_id text,state text,folder_id text,commit_id text);
+    CREATE TABLE repository_imports(repository_id text,state text,folder_id text,commit_id text,` + appliedColumns + `);
     CREATE TABLE agents(id text,state text);
     CREATE TABLE chat_read_ups(repository_id text,body text);
     INSERT INTO repositories VALUES('r','Shop','main','',false);
     INSERT INTO repository_folders VALUES('f','r','m','/shop');
     INSERT INTO projects VALUES('p','import','r','f','m','main','lead',3,'request',false,false);
-    INSERT INTO repository_imports VALUES('r','ready','f','')`)
+    INSERT INTO repository_imports(repository_id,state,folder_id,commit_id) VALUES('r','ready','f','')`)
 	const file = ".github/workflows/ci.yml"
 	pair := &web.StudioActionTrigger{Event: "studio:task_completed", Workflow: file}
 	f.exec("INSERT INTO action_approvals VALUES('r',$1,$2)", file, strings.Repeat("a", 64))

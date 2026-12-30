@@ -42,7 +42,7 @@ func TestArchitectureSecondRunner(t *testing.T) {
 	}
 	began := time.Now()
 	program := buildRunner(t)
-	s := startStackIn(t, false)
+	s := startStackIn(t, false, 0)
 	t.Logf("The server and the first runner are ready after %s.", time.Since(began).Round(time.Millisecond))
 
 	second := s.startSecondRunner(t, program)
