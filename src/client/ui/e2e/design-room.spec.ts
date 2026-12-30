@@ -197,10 +197,21 @@ test('two editors keep local undo and selection when one rejoins a shared drawin
     expect(fileReads).toBe(0);
     // Without an engine the editor takes the ordinary file route. Open the
     // recovered copy there and check the edit that never reached the runner.
+    paused = true;
+    for (const member of clients.values()) member.drop();
+    await expect(b.status).toHaveText('Reconnecting…');
+    await b.change({ height: 191 }, replacement);
+    await expect.poll(() => b.state(replacement)).toMatchObject({ dirty: true });
     fileCopy = await (await downloads).path();
     const offline = await open(await context.newPage());
     await expect(offline.status).toHaveCount(0);
-    expect(fileReads).toBe(1);
+    // A later page can also exceed the room limit. Only a clean member
+    // reopens the file. The editor keeps local work available for download.
+    await expect(a.status).toHaveCount(0);
+    await expect(b.status).toHaveText('Drawing closed');
+    await expect(b.frame.getByText('Download copy')).toBeVisible();
+    await expect.poll(() => b.state(replacement)).toMatchObject({ height: 191 });
+    await expect.poll(() => fileReads).toBe(2);
     expect(await offline.frame.locator('body').evaluate(() => {
       const graph = (window as any).openPencil.getStore().graph;
       return graph.getChildren(graph.getPages()[0].id).find((n: any) => n.name === 'Subtotal')?.height;

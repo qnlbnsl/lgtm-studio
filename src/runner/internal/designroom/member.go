@@ -31,6 +31,9 @@ func (m *Manager) Join(ctx context.Context, opened *checkout.Checkout, req *link
 		return nil, err
 	}
 	defer d.mu.Unlock()
+	if d.fileOnly != nil {
+		return nil, &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: "Live drawing is unavailable."}
+	}
 	if len(d.members) >= 8 || d.members[req.MemberId] != nil {
 		return nil, busy
 	}
@@ -47,8 +50,8 @@ func (m *Manager) Join(ctx context.Context, opened *checkout.Checkout, req *link
 	if len(r.Presence) > 1 {
 		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: r.Presence}})
 	}
-	if len(d.focus) > 0 {
-		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: d.focus}})
+	for _, a := range d.agents {
+		p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: a.data}})
 	}
 	return p, nil
 }
@@ -147,6 +150,9 @@ func (p *Member) Send(ctx context.Context, f *v1.DesignRoomFrame) error {
 		if err != nil {
 			return err
 		}
+		if err := d.publishPage(ctx, r); err != nil {
+			return err
+		}
 		for _, other := range d.members {
 			if other != p && len(r.Presence) > 0 {
 				other.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Presence{Presence: r.Presence}})
@@ -191,5 +197,35 @@ func (p *Member) edit(ctx context.Context, e *v1.DesignRoomEdit, compressed bool
 	}
 	p.offer(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Accepted{Accepted: p.next}})
 	p.next++
+	return nil
+}
+
+// A file load adds Yjs clocks that later edits depend on. Checkpoint those
+// before sharing them. Loading alone never makes the checkout dirty.
+func (d *drawing) publishPage(ctx context.Context, page response) error {
+	var snapshot []byte
+	if page.Refused == 0 {
+		if len(page.Sync) == 0 {
+			return nil
+		}
+		r, err := d.call(ctx, command{"op": "snapshot"})
+		if err == nil {
+			snapshot = r.Snapshot
+		}
+	}
+	if len(snapshot) == 0 {
+		// A later page can push the combined checkpoint over the limit.
+		// Do not rejoin and request that same page indefinitely.
+		d.stop()
+		if d.log.saved == d.log.revision {
+			d.fileOnly = d.log.disk
+		}
+		return errHelper
+	}
+	if err := d.log.checkpoint(snapshot); err != nil {
+		d.stop()
+		return err
+	}
+	d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Sync{Sync: &v1.DesignRoomEdit{Data: page.Sync}}})
 	return nil
 }

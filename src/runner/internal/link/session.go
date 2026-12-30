@@ -47,6 +47,7 @@ type RunOptions struct {
 	Filter *OutgoingFilter
 
 	OnFolderInspectionStart func(context.Context, string, string)
+	OnAgentEnded            func(string)
 	AfterFolderReport       func(context.Context, uint64) error
 	// AfterHistoryAdoption observes durable Welcome reconciliation in tests.
 	AfterHistoryAdoption func(context.Context)

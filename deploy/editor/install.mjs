@@ -370,6 +370,12 @@ insertAfter(session, '  holdsDocument = false,', '  studio = false,')
 replace(session, '    openSavedCopy,', '    openSavedCopy: studio ? undefined : openSavedCopy,')
 replace(session, 'name: identity.name.value, color: identity.color', 'name: studio ? undefined : identity.name.value, color: identity.color')
 
+// Presence also announces a page switch without requiring a pointer move.
+insertAfter(session, '  const stopNameWatch = watch(identity.name, broadcastIdentity)', `  const stopPageWatch = studio && watch(() => store.state.currentPageId, pageId => {
+    awareness.setLocalStateField('studioPage', pageId)
+  }, { immediate: true })`)
+insertAfter(session, '      stopNameWatch()', '      if (stopPageWatch) stopPageWatch()')
+
 const panel = 'src/components/collab-panel/CollabPanel.vue'
 add('LgtmRoomStatus.vue', 'src/components/collab-panel/LgtmRoomStatus.vue')
 const statusImport = "import LgtmRoomStatus from '@/components/collab-panel/LgtmRoomStatus.vue'"
@@ -394,3 +400,9 @@ replace(list, '               ? `${person.name || common.you} (${common.youSuffi
   '? common.you')
 insertAfter(list, '              : person.name\n          }}\n        </span>',
   '        <span v-if="person.layer" :class="ui.status()">{{ person.layer }}</span>')
+// Give the name and layer room in the narrow pane, too.
+for (const style of ['collaboration/presence-avatars', 'mobile/presence-popover']) {
+  replace('src/theme/' + style + '.ts', 'w-60', 'w-80 max-w-[calc(100vw-2rem)]')
+}
+replace('src/theme/collaboration/presence-list.ts', "name: [NAME, 'flex-1']", "name: [NAME, 'flex-[2]']")
+replace(list, '<span :class="ui.name()">', '<span :class="ui.name()" :title="person.name">')

@@ -1,7 +1,8 @@
 import { Code, ConnectError, type Client } from '@connectrpc/connect';
 import { DesignRoomService } from '@lgtm/api/design_room';
 import { expect, it, vi } from 'vitest';
-import { bridgeDesignRoom } from '../src/server/mockups';
+import { h, render } from 'preact';
+import { bridgeDesignRoom, useDesignFile } from '../src/server/mockups';
 import * as sync from '../src/server/sync';
 import { relayDrawing, roomBytes, roomDecoder } from '../src/server/design-room';
 
@@ -80,7 +81,7 @@ it('batches edits and keeps only the newest pointer while a request is in flight
   expect(frames.map(f => f.case === 'edit' ? f.value.number : f.value)).toEqual([1n, 2n, 3n, 4n, 5n, Uint8Array.of(200)]);
 });
 
-it('opens a file only when the first join is unsupported', async () => {
+it('opens a file when the first join is unsupported', async () => {
   const port = { postMessage: vi.fn() };
   const client = {
     async *openDesignRoom() { throw new ConnectError('Unavailable', Code.Unimplemented); },
@@ -122,6 +123,43 @@ it('hands one port to the exact editor window and origin, without the session or
   } finally {
     stop?.();
     frame.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it('shows an initial connection error and keeps the drawing details during a failed refresh', async () => {
+  const life = new AbortController();
+  const file = { file: 'Shop.fig' };
+  let attempt = 0;
+  async function* watchDesignFile() {
+    if (++attempt === 2) yield { change: { case: 'all', value: { files: [file] } } };
+    throw new ConnectError('network error', Code.Unavailable);
+  }
+  vi.spyOn(sync, 'captureSession').mockReturnValue({
+    signal: life.signal, clients: { mockups: { watchDesignFile } },
+  } as unknown as sync.SessionScope);
+  vi.spyOn(sync, 'expireSession').mockReturnValue(false);
+  const host = document.createElement('div');
+  let current: ReturnType<typeof useDesignFile>;
+  function Details() {
+    current = useDesignFile('shop', true, true);
+    return null;
+  }
+  try {
+    render(h(Details, {}), host);
+    await vi.waitFor(() => expect(current.error).toBe('network error'));
+    current!.refresh();
+    await vi.waitFor(() => expect(current.value).toBe(file));
+    current!.refresh();
+    await vi.waitFor(() => {
+      expect(attempt).toBe(3);
+      expect(current.pending).toBe(false);
+    });
+    expect(current!.value).toBe(file);
+    expect(current!.error).toBeUndefined();
+  } finally {
+    life.abort();
+    render(null, host);
     vi.restoreAllMocks();
   }
 });

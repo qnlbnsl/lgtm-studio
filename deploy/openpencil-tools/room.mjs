@@ -1,14 +1,14 @@
 // One private pipe per drawing. Only the runner has a checkout or a durable log.
 import { createInterface } from 'node:readline'
 import { serialize, deserialize } from 'node:v8'
-import { inflateRawSync } from 'node:zlib'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import * as decoding from 'lib0/decoding'
 import * as awareness from 'y-protocols/awareness'
 import * as Y from 'yjs'
-import { COLLAB_ACTIONS, createActionRegistry, encodeSyncReply, openCollabRoom, readRoot, TREE_FORMAT } from '@open-pencil/collab'
+import { COLLAB_ACTIONS, createActionRegistry, MAX_COLLAB_MESSAGE_BYTES, openCollabRoom, readRoot, TREE_FORMAT } from '@open-pencil/collab'
 import { createEditor } from '@open-pencil/core'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
-import { readFigFile } from '@open-pencil/core/io/formats/fig'
+import { readFigFile, populateFigPage, populateAllFigPages } from '@open-pencil/core/io/formats/fig'
 
 const limit = 64 << 20
 const maxUpdate = limit - 32 // Leave space for the enclosing protobuf messages.
@@ -28,7 +28,7 @@ function connect(graph, name, send) {
   let preparing = false
   const transport = createActionRegistry(send)
   const room = openCollabRoom({
-    roomId: 'server', presence: false,
+    roomId: 'server', presence: false, holdsDocument: !!graph,
     joinRoom: () => ({
       ...transport, onPeerJoin() {}, onPeerLeave() {}, signalingConnected: () => true,
       discoveryMs: 0, media: null, leave: async () => transport.clear(),
@@ -46,17 +46,28 @@ function connect(graph, name, send) {
   return { editor, room, suppress(value) { preparing = value }, close() { room.dispose(); editor.dispose() } }
 }
 
-// The save process reconstructs this exact revision, including the room's inline images.
+// Preserve the reader's original archive privately. OpenPencil patches changed
+// records into it, including when some pages have never entered the room.
+const compress = bytes => deflateRawSync(bytes, { level: 1 })
+async function restore(snapshot, send) {
+  const { archive, pages, data } = deserialize(snapshot)
+  const graph = archive && await readFigFile(new Blob([archive]), { populate: 'none' })
+  for (const id of pages) populateFigPage(graph, id)
+  const live = connect(graph, '', send)
+  const update = inflateRawSync(data, { maxOutputLength: MAX_COLLAB_MESSAGE_BYTES })
+  Y.applyUpdateV2(live.room.ydoc, update, 'remote')
+  if (!live.room.roomHasDocument() || !live.room.hasDocument()) throw Error('Missing drawing.')
+  return { live, archive, update }
+}
+
 export async function exportDrawing(snapshot) {
-  const copy = connect(undefined, '', () => {})
+  const { live } = await restore(snapshot, () => {})
   try {
-    Y.applyUpdateV2(copy.room.ydoc, snapshot, 'remote')
-    if (!copy.room.hasDocument()) throw Error('Missing drawing.')
     const io = new IORegistry(BUILTIN_IO_FORMATS)
-    const { data } = await io.writeDocument('fig', copy.editor.graph, { renderThumbnail: false })
+    const { data } = await io.writeDocument('fig', live.editor.graph, { renderThumbnail: false })
     if (!data.length || data.length > limit) throw Error('Drawing too large.')
     return data
-  } finally { copy.close() }
+  } finally { live.close() }
 }
 
 // Never try untrusted bytes first on the editor. Keep a validation copy in step,
@@ -154,8 +165,23 @@ function checkedUpdate(doc, bytes, root) {
 }
 
 function targets(args) {
-  return [args.id, args.parent_id, args.page_id, args.destination, args.node_id,
-    ...(Array.isArray(args.ids) ? args.ids : [])].filter(id => typeof id === 'string' && id)
+  const ids = [args.id, args.root_id, args.parent_id, args.page_id, args.destination, args.node_id,
+    args.from, args.to, args.component_id, args.replace_id]
+  for (const list of [args.ids, args.page_ids, args.instance_ids, args.candidate_ids]) {
+    if (Array.isArray(list)) for (const id of list) ids.push(id)
+  }
+  // Batch edits and patches carry their layer references in text. OpenPencil
+  // still parses and validates the actual operations before changing anything.
+  if (typeof args.operations === 'string') {
+    try {
+      const ops = JSON.parse(args.operations)
+      if (Array.isArray(ops)) for (const op of ops) ids.push(op?.id)
+    } catch { /* The tool reports malformed input. */ }
+  }
+  if (typeof args.patch === 'string') {
+    for (const [, id] of args.patch.matchAll(/^@@ .* #(\S+)/gm)) ids.push(id)
+  }
+  return ids.filter(id => typeof id === 'string' && id)
 }
 
 function missing(graph, ids) {
@@ -165,26 +191,65 @@ function missing(graph, ids) {
 }
 
 export async function openDrawing({ document, snapshot, name }, runTool) {
-  const graph = document ? await readFigFile(new Blob([document]), { populate: 'all' }) : undefined
   const pending = []
-  const live = connect(graph, name, (kind, data) => {
+  const send = (kind, data) => {
     if (kind === COLLAB_ACTIONS.yjsUpdate) pending.push(data)
-  })
+  }
+  let live, archive, update
+  if (snapshot) {
+    ;({ live, archive, update } = await restore(snapshot, send))
+  } else {
+    const graph = await readFigFile(new Blob([document]), { populate: 'first-page' })
+    live = connect(graph, name, send)
+    if (graph.getPages(true).some(p => live.editor.isPagePending(p.id))) archive = document
+    live.room.shareDocument()
+  }
   const { editor, room } = live
   const { ydoc, awareness: people } = room
-  if (snapshot) Y.applyUpdateV2(ydoc, snapshot, 'remote')
-  else room.shareDocument()
   await Promise.resolve()
   pending.length = 0
-  if (!room.hasDocument()) throw Error('Cannot open drawing.')
+  if (!room.roomHasDocument()) throw Error('Cannot open drawing.')
   const root = editor.graph.rootId
   const encode = () => Y.encodeStateAsUpdateV2(ydoc)
-  const initial = encode()
-  if (initial.length > limit) throw Error('Drawing too large.')
-  let shadow = replica(initial)
+  const initial = update ?? encode()
   let size = initial.length
+  // The initial checkpoint and a joining editor need the same full update.
+  let packed
+  ydoc.on('updateV2', () => { packed = undefined })
+  function full(bytes = undefined) {
+    if (packed) return packed
+    bytes ??= encode()
+    if (bytes.length > MAX_COLLAB_MESSAGE_BYTES) throw Error('Drawing too large.')
+    return packed = compress(bytes)
+  }
+  full(initial)
+  const checkpoint = () => {
+    const pages = archive ? [...ydoc.getMap('pages').keys()] : []
+    const saved = serialize({ archive, pages, data: full() })
+    if (saved.length > limit) throw Error('Drawing too large.')
+    return saved
+  }
+  let shadow = replica(initial)
   const clients = new Map()
+  const agents = new Map()
   const states = ids => awareness.encodeAwarenessUpdate(people, ids)
+
+  // Page loads are OpenPencil file loads, not edits. Its room settles the
+  // load, updates instances and emits one Yjs transaction per pending page.
+  async function loadPages(ids) {
+    for (const id of ids) {
+      const page = editor.graph.getNode(id)?.type === 'CANVAS' ? id :
+        editor.graph.pageOf(id) ?? await editor.pageHoldingNode(id)
+      if (page && editor.isPagePending(page)) await editor.loadPageNodes(page)
+    }
+    if (!pending.length) return {}
+    const bytes = pending.length === 1 ? pending.pop() : Y.mergeUpdatesV2(pending.splice(0))
+    Y.applyUpdateV2(shadow, bytes, 'remote')
+    size += bytes.length
+    const sync = compress(bytes)
+    if (sync.length > maxUpdate) return tooLarge
+    return { sync }
+  }
 
   function receive(data, compressed, readOnly) {
     if (readOnly) return { refused: 1 }
@@ -201,8 +266,8 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       ;({ update, corrected } = checkedUpdate(shadow, bytes, root))
       if (!update) return {}
       size += update.length
-      if (size > limit) size = Y.encodeStateAsUpdateV2(shadow).length
-      if (update.length > maxUpdate || size > limit) {
+      if (size > MAX_COLLAB_MESSAGE_BYTES) size = Y.encodeStateAsUpdateV2(shadow).length
+      if (update.length > maxUpdate || size > MAX_COLLAB_MESSAGE_BYTES) {
         shadow.destroy()
         const current = encode()
         shadow = replica(current)
@@ -252,28 +317,73 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     const selection = [...change.created, ...change.updated, ...change.deleted].map(x => x.id).slice(0, 256)
     // OpenPencil drops agents with names longer than 40 UTF-16 units.
     const name = (actorName?.trim() || actor).slice(0, 40).replace(/[\uD800-\uDBFF]$/, '')
-    const agent = { name, id: actor.slice(0, 64), kind: 'harness', status: 'editing',
-      pageId: change.pageIds[0] ?? change.pageId, selection }
-    people.setLocalState({ user: { name: agent.name }, selection, agents: [agent], treeFormat: TREE_FORMAT })
-    const presence = states([people.clientID])
     for (const [key, data] of added) editor.graph.images.set(key, data)
     editor.recordEdit({ label: actor, ownStep: true }, () => editor.restoreDocumentChange(change, 'after'))
     await Promise.resolve()
     editor.undo.clear()
-    people.setLocalState(null)
-    const gone = states([people.clientID])
     if (!pending.length) return {}
     const update = Y.mergeUpdatesV2(pending.splice(0))
     Y.applyUpdateV2(shadow, update, 'remote')
     size += update.length
-    if (update.length > maxUpdate || (size > limit && (size = encode().length) > limit)) {
+    if (update.length > maxUpdate || (size > MAX_COLLAB_MESSAGE_BYTES && (size = encode().length) > MAX_COLLAB_MESSAGE_BYTES)) {
       throw Error('Drawing too large.')
     }
-    return { update, presence, gone }
+    let client = agents.get(actor)
+    if (!client) {
+      client = new awareness.Awareness(new Y.Doc())
+      agents.set(actor, client)
+    }
+    const id = selection.find(id => editor.graph.getNode(id))
+    const pageId = id && editor.graph.pageOf(id)
+    const cursor = pageId ? { ...editor.graph.getAbsolutePosition(id), pageId } : undefined
+    client.setLocalState({ user: { name }, selection, cursor, treeFormat: TREE_FORMAT })
+    return { update, presence: awareness.encodeAwarenessUpdate(client, [client.clientID]) }
   }
 
   return {
-    prepare, commit, receive, snapshot: encode,
+    async prepare(req) {
+      // A document-wide read must not send every page to every member.
+      const whole = req.tool === 'get_document_info' || req.tool === 'list_components' ||
+        (req.tool === 'get_font_status' && req.arguments.scope === 'document') ||
+        (req.tool === 'export_pdf' && req.arguments.mode === 'pages' && !req.arguments.page_ids)
+      if (whole && archive && editor.graph.getPages().some(p => editor.isPagePending(p.id))) {
+        const { live: copy } = await restore(checkpoint(), () => {})
+        try {
+          copy.suppress(true)
+          populateAllFigPages(copy.editor.graph)
+          return await runTool(copy.editor.graph, { ...req, canSave: false })
+        } finally { copy.close() }
+      }
+      const ids = targets(req.arguments)
+      if (!req.arguments.page_id && typeof req.arguments.page === 'string') {
+        const page = editor.graph.getPages().find(p => p.id === req.arguments.page || p.name === req.arguments.page)
+        if (page) ids.push(page.id)
+      }
+      const loaded = await loadPages(ids)
+      if (loaded.refused) return loaded
+      return { ...loaded, ...await prepare(req) }
+    },
+    async visit(member, data) {
+      const reply = this.presence(member, data)
+      if (!reply.presence) return reply
+      const page = people.getStates().get(clients.get(member))?.studioPage
+      if (typeof page === 'string' && editor.graph.getNode(page)?.type === 'CANVAS') {
+        Object.assign(reply, await loadPages([page]))
+      }
+      return reply
+    },
+    agent(actor, leave) {
+      const client = agents.get(actor)
+      if (!client) return {}
+      client.setLocalState(leave ? null : client.getLocalState())
+      const presence = awareness.encodeAwarenessUpdate(client, [client.clientID])
+      if (leave) {
+        client.doc.destroy()
+        agents.delete(actor)
+      }
+      return { presence }
+    },
+    commit, receive, snapshot: checkpoint,
     replay(data) {
       Y.applyUpdateV2(ydoc, data, 'remote')
       Y.applyUpdateV2(shadow, data, 'remote')
@@ -283,7 +393,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
     sync(vector) {
       if (vector.length > 1 << 20) throw Error('Invalid vector.')
       let reply
-      try { reply = encodeSyncReply(ydoc, vector) }
+      try { reply = vector.length === 1 && !vector[0] ? full() : compress(Y.encodeStateAsUpdateV2(ydoc, vector)) }
       catch { return null }
       if (reply.length > maxUpdate) return null
       return reply
@@ -296,7 +406,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
         const id = decoding.readVarUint(reader)
         const clock = decoding.readVarUint(reader)
         const state = JSON.parse(decoding.readVarString(reader))
-        if (decoding.hasContent(reader) || id === people.clientID || id > 0xffffffff ||
+        if (decoding.hasContent(reader) || id === people.clientID || [...agents.values()].some(c => c.clientID === id) || id > 0xffffffff ||
             !Number.isSafeInteger(clock) || (state !== null && (typeof state !== 'object' || Array.isArray(state)))) return {}
         if (clients.has(member) ? clients.get(member) !== id : [...clients.values()].includes(id)) return {}
         if (state === null && !clients.has(member)) return {}
@@ -315,7 +425,7 @@ export async function openDrawing({ document, snapshot, name }, runTool) {
       people.meta.delete(id)
       return { gone }
     },
-    close() { shadow.destroy(); live.close() },
+    close() { for (const c of agents.values()) c.doc.destroy(); shadow.destroy(); live.close() },
   }
 }
 
@@ -338,7 +448,8 @@ export async function serveRoom(runTool) {
       case 'join': return room.join()
       case 'sync': return { sync: room.sync(data) }
       case 'edit': return room.receive(data, req.compressed, req.readOnly)
-      case 'presence': return room.presence(req.member, data)
+      case 'presence': return room.visit(req.member, data)
+      case 'agent': return room.agent(req.actor, req.leave)
       case 'leave': return room.leave(req.member)
       case 'prepare': return room.prepare(req)
       case 'commit': return room.commit(data)

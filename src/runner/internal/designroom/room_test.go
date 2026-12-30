@@ -540,3 +540,127 @@ func TestSaveDoesNotConfirmAnExternalReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFileOnlyAfterRoomOpenFails(t *testing.T) {
+	f := start(t)
+	// Only the room fails. The ordinary tool worker remains installed.
+	f.engine = designsession.New([]string{"sh", "-c", `if [ "$1" = --room ]; then exit 1; fi; exec "$0"`, os.Getenv("LGTM_TEST_OPENPENCIL_WORKER")})
+	defer f.engine.Close()
+	_, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
+	if checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal(err)
+	}
+	base, _ := f.tool("list_pages", nil)
+	version, _ := f.tool("create_page", base)
+	data, err := os.ReadFile(f.file)
+	if err != nil || sha256.Sum256(data) != [32]byte(version) {
+		t.Fatal("file-only commit did not reach disk", err)
+	}
+	digest, _, _, err := f.Prepare(t.Context(), f.opened, &linkv1.PrepareDesign{Path: "shop.fig", Actor: "Agent", Save: true})
+	if err != nil || !bytes.Equal(digest, version) {
+		t.Fatal(err)
+	}
+}
+
+func TestFailedRestoreProtectsUnsavedWork(t *testing.T) {
+	for _, dirty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dirty=%t", dirty), func(t *testing.T) {
+			f := start(t)
+			member, _, _ := f.join(1)
+			if dirty {
+				if err := member.Send(t.Context(), edit()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.Close()
+			unavailable := designsession.New(nil)
+			defer unavailable.Close()
+			f.Manager = New(unavailable, f.locator)
+			_, err := f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "next"})
+			fallback := checkout.AsCallError(err).Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED
+			if err == nil || fallback == dirty {
+				t.Fatal("unexpected file fallback", err)
+			}
+		})
+	}
+}
+
+func TestCloseInterruptsOpeningWorker(t *testing.T) {
+	f := start(t)
+	marker := filepath.Join(t.TempDir(), "opening")
+	f.engine = designsession.New([]string{"sh", "-c", `echo opening > "$0"; exec sleep 120`, marker})
+	defer f.engine.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.Join(context.Background(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "one"})
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker never opened")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	go f.Close()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker outlived shutdown")
+	}
+}
+
+func TestAgentPresenceLifetime(t *testing.T) {
+	f := start(t)
+	p, _, _ := f.join(1)
+	base, _ := f.tool("list_pages", nil)
+	f.tool("create_page", base)
+	d := p.drawing
+	d.mu.Lock()
+	actor := d.agents["Agent"]
+	d.refreshAgents(actor.expires.Add(-time.Second), "")
+	stayed := len(d.agents) == 1 && !bytes.Equal(actor.data, d.agents["Agent"].data)
+	d.refreshAgents(actor.expires, "")
+	expired := len(d.agents) == 0
+	d.mu.Unlock()
+	if !stayed || !expired {
+		t.Fatal("presence did not last exactly one minute")
+	}
+	f.tool("create_page", base)
+	f.EndAgent("Agent")
+	deadline := time.Now().Add(time.Second)
+	for {
+		d.mu.Lock()
+		left := len(d.agents) == 0
+		d.mu.Unlock()
+		if left {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("session end left the agent visible")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestOversizePageFallsBackOnRejoin(t *testing.T) {
+	f := start(t)
+	p, _, _ := f.join(1)
+	d := p.drawing
+	d.mu.Lock()
+	err := d.publishPage(t.Context(), response{Refused: v1.DesignRoomRefusalReason_DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE})
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("the oversized page entered the room")
+	}
+	_, err = f.Join(t.Context(), f.opened, &linkv1.JoinDesignRoom{Path: "shop.fig", MemberId: "next"})
+	if err == nil || checkout.AsCallError(err).Kind != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal("reopened an oversized room", err)
+	}
+}

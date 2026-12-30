@@ -9,13 +9,13 @@ import { createInterface } from 'node:readline';
 import { chromium, expect } from '@playwright/test';
 import { fingerprint, openLoopback } from '../../../../client/electron/loopback.mjs';
 
-const [, , target, pin, repository, file, worker, pids] = process.argv;
+const [, , target, pin, repository, file, worker, pids, source, checker] = process.argv;
 const bridge = openLoopback(new URL(target), {
   root: process.env.LGTM_TEST_WEBSITE_ROOT, editorRoot: process.env.LGTM_TEST_EDITOR_ROOT,
   trust: certificate => fingerprint(certificate) === pin,
 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
+const page = await browser.newPage({ colorScheme: 'dark', viewport: { width: 1800, height: 1000 } });
 page.setDefaultTimeout(30_000);
 page.on('pageerror', error => console.error(error.message));
 const frames = new Map();
@@ -60,8 +60,12 @@ async function checkout(height) {
   // A fresh worker reads the actual file with no access to the live document or journal.
   await expect.poll(async () => !(await readFile(file)).equals(previous), { timeout: 45_000 }).toBe(true);
   previous = await readFile(file);
+  if (checker) {
+    const { checkImport } = await import(checker);
+    return checkImport(source, previous, ids, height);
+  }
   const requests = [{ op: 'open', document: previous.toString('base64') },
-    ...ids.map(id => ({ op: 'call', actor: 'reader', canSave: false, tool: 'get_node', arguments: { id } }))];
+    ...ids.map(id => ({ op: 'call', actor: 'reader', canSave: false, tool: 'get_node', arguments: { id, depth: 0 } }))];
   const child = spawnSync(process.execPath, ['--permission', '--allow-fs-read=' + dirname(worker),
     '--disallow-code-generation-from-strings', worker], {
     input: requests.map(r => JSON.stringify(r)).join('\n') + '\n', encoding: 'utf8', timeout: 45_000,
@@ -71,7 +75,24 @@ async function checkout(height) {
   assert.deepEqual([a.name, b.name, a.width, a.height], ['Basket', 'Shipping', 421, height]);
 }
 
-async function act(action, index, name, agent) {
+const list = () => editor.locator('[data-test-id="collab-presence-list"]').filter({ hasText: 'You' });
+const trigger = mobile => editor.locator(mobile ? '[data-test-id="mobile-presence"]' : '[data-test-id="collab-everyone"]');
+async function showList(mobile = false) {
+  if (!await list().isVisible()) await trigger(mobile).click();
+  await expect(list()).toBeVisible();
+}
+async function switchTo(index) {
+  await editor.evaluate(i => {
+    const store = window.openPencil.getStore();
+    return store.switchPage(store.graph.getPages()[i].id);
+  }, index);
+  await editor.waitForFunction(i => {
+    const store = window.openPencil.getStore();
+    const page = store.graph.getPages()[i];
+    return store.state.currentPageId === page.id && page.childIds.length > 0;
+  }, index);
+}
+async function act(action, index, name) {
   switch (action) {
     case 'open': {
       await page.exposeFunction('mountFrame', async (path, kind) => {
@@ -98,28 +119,58 @@ async function act(action, index, name, agent) {
       assert.equal(url.searchParams.get('lgtm_room'), new URL(page.url()).origin);
       ids = await editor.evaluate(() => window.openPencil.getStore().graph.getPages()[0].childIds);
       console.error('Open through Live (ms)', Math.round(performance.now() - start), 'screens', ids.length);
-      assert.equal(ids.length, 400);
-      ids = ids.slice(-2);
+      if (!checker) assert.equal(ids.length, 400);
+      ids = ids.slice(checker ? -1 : -2);
+      return ids;
+    }
+    case 'next': {
+      const next = performance.now();
+      await switchTo(3);
+      ids.push(await editor.evaluate(() => window.openPencil.getStore().graph.getPages()[3].childIds.at(-1)));
+      console.error('Further page (ms)', Math.round(performance.now() - next));
       return ids;
     }
     case 'visible': {
-      const list = editor.locator('[data-test-id="collab-presence-list"]');
-      if (!await list.isVisible()) await editor.locator('[data-test-id="collab-everyone"]').click();
-      const row = list.locator('[data-slot="agent"]');
-      await expect(row).toContainText(agent.slice(0, 40));
-      await expect(row).toContainText(name);
-      await expect(editor.locator('[data-test-id="layers-item"]').filter({ hasText: name })).toBeVisible();
+      await expect(editor.locator('[data-test-id="layers-item"]').filter({ hasText: name }).first()).toBeVisible();
       await editor.waitForFunction(([id, name]) => window.openPencil.getStore().graph.getNode(id).name === name, [ids[index], name]);
       await editor.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       break;
     }
+    case 'layouts': {
+      const frame = page.locator('iframe[title="OpenPencil"]');
+      for (const layout of ['desktop', 'mobile']) {
+        if (layout === 'mobile') {
+          await frame.evaluate(el => el.style.width = '680px');
+          await editor.locator('[data-test-id="mobile-ribbon-layers"]').click();
+          const layers = editor.locator('[data-test-id="mobile-drawer-layers"]');
+          await expect(layers.locator('[data-test-id="layers-item"]').filter({ hasText: 'Delivery' }).first()).toBeVisible();
+        }
+        await showList(layout === 'mobile');
+        await expect(list().locator('[data-slot="person"]')).toHaveCount(3);
+        await expect(list().locator('[data-slot="agent"]')).toHaveCount(0);
+        for (const [i, agent] of index.entries()) {
+          const row = list().locator('[data-slot="person"]').filter({ hasText: agent.slice(0, 40) });
+          await expect(row).toContainText(i ? 'Delivery' : 'Cart');
+        }
+        await page.mouse.move(10, 10);
+        await expect(editor.locator('[data-test-id="collab-peer-card"]')).toHaveCount(0);
+        if (process.env.LGTM_PRESENCE_DIR) await frame.screenshot({
+          path: process.env.LGTM_PRESENCE_DIR + '/' + (checker ? 'import-' : '') + layout + '.png',
+        });
+        await trigger(layout === 'mobile').click();
+        await expect(list()).not.toBeVisible();
+      }
+      await frame.evaluate(el => el.style.width = '100%');
+      if (checker) await switchTo(0);
+      break;
+    }
     case 'person':
-      await page.keyboard.press('Escape');
       await change({ width: 421 });
       await clean();
       break;
     case 'offline':
       await expect(status()).toHaveText('Reconnecting…', { timeout: 15_000 });
+      await expect(page.getByText(/network error/i)).toHaveCount(0);
       await change({ height: 831 });
       await editor.waitForFunction(() => window.openPencil.getStore().hasUnsavedChanges());
       break;
@@ -157,7 +208,7 @@ try {
 } catch (error) {
   console.error('Website', (await page.locator('body').innerText()).slice(0, 450));
   if (editor) console.error('Editor', (await editor.locator('body').innerText()).slice(0, 230));
-  console.error(error.message.slice(0, 800));
+  console.error(error.stack.slice(0, 1100));
   process.stdin.destroy();
   process.exitCode = 1;
 } finally {

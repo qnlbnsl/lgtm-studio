@@ -4978,6 +4978,15 @@ The runner build reads drawing elements and literal values without compiling the
 The server editor should enforce the same restriction on agent calls, including when the runner has no drawing engine.
 See `deploy/openpencil-tools/adapter.mjs` and the pinned `packages/design-jsx/src/render/index.ts`.
 
+## 2917. The attachment test observed a later message finishing first
+
+Priority: P2. Area: runner tests.
+Found on 2026-12-30. State: open.
+In a parallel run, `TestFetchBeforeHandOver` received the completion of the second message before the completion of the first message.
+The first message was waiting for an attachment.
+The test failed before it checked the order in which the agent received the messages.
+See `src/runner/internal/link/attachments_test.go`.
+
 ## 2922. The runner list can miss its first snapshot after a local restart
 
 Priority: P3. Area: server tests.

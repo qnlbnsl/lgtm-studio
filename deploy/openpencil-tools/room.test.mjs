@@ -8,7 +8,7 @@ let skip = false
 try { import.meta.resolve('@open-pencil/collab') }
 catch { skip = 'Requires the OpenPencil build workspace.' }
 
-async function drawing(t, screens = 1) {
+async function drawing(t, screens = 1, extraPages = 0) {
   const { openDrawing, exportDrawing } = await import('./room.mjs')
   const { createEditor } = await import('@open-pencil/core')
   const { openCollabRoom, COLLAB_ACTIONS: A, createActionRegistry } = await import('@open-pencil/collab')
@@ -24,6 +24,11 @@ async function drawing(t, screens = 1) {
     for (let j = 0; j < 10; j++) {
       ids.push(graph.createNode('RECTANGLE', screen.id, { name: 'Card ' + j, width: 120, height: 44, y: j * 60 }).id)
     }
+  }
+  const others = []
+  for (let i = 0; i < extraPages; i++) {
+    const page = graph.addPage('Sheet ' + i)
+    others.push(graph.createNode('FRAME', page.id, { name: 'Layer ' + i }).id)
   }
   const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false })
   if (screens > 1 && process.env.ROOM_FIXTURE) await writeFile(process.env.ROOM_FIXTURE, data, { mode: 0o600 })
@@ -96,7 +101,7 @@ async function drawing(t, screens = 1) {
     broadcast(reply)
     return reply
   }
-  return { server, join, settle, prepare, commit, peers, id: ids[0], exportDrawing, open, syncSize: () => size }
+  return { server, join, settle, prepare, commit, peers, others, id: ids[0], exportDrawing, open, syncSize: () => size }
 }
 
 test('Two agents and a person share edits, undo, deletions and offline changes', { skip }, async t => {
@@ -118,17 +123,24 @@ test('Two agents and a person share edits, undo, deletions and offline changes',
   c.edit({ name: 'Pay' })
   await settle()
   const change = await commit(first)
-  assert.ok(change.presence && change.gone)
+  assert.ok(change.presence)
   const decoder = await import('lib0/decoding')
   const state = decoder.createDecoder(change.presence)
   assert.equal(decoder.readVarUint(state), 1)
-  decoder.readVarUint(state) // client
+  const client = decoder.readVarUint(state)
   decoder.readVarUint(state) // clock
-  const { user, agents } = JSON.parse(decoder.readVarString(state))
+  const { user, agents, selection, cursor } = JSON.parse(decoder.readVarString(state))
   assert.equal(user.name, 'Designer A')
-  assert.equal(agents[0].name, 'Designer A')
-  assert.equal(agents[0].id, 'A')
+  assert.equal(agents, undefined)
+  assert.deepEqual(selection, [id])
+  assert.equal(cursor.pageId, c.editor.state.currentPageId)
   await commit(second)
+  const remote = () => [...c.room.awareness.getStates().values()].map(s => s.user?.name).filter(Boolean)
+  assert.ok(remote().includes('Designer A') && remote().includes('Designer B'))
+  c.deliver('awareness', server.agent('A', false).presence)
+  assert.equal(c.room.awareness.getStates().get(client).user.name, 'Designer A')
+  c.deliver('awareness', server.agent('A', true).presence)
+  assert.ok(!remote().includes('Designer A') && remote().includes('Designer B'))
   await settle()
   check(133, 66, 'Pay')
   c.editor.undo.undo()
@@ -159,6 +171,35 @@ test('Two agents and a person share edits, undo, deletions and offline changes',
   assert.ok((await commit(late)).error.includes(id))
   assert.ok((await prepare('B', { height: 12 })).error.includes(id))
   for (const p of peers) assert.equal(p.layer(), undefined)
+})
+
+test('An agent loads a pending layer, and whole-document reads keep other pages private', { skip }, async t => {
+  const { server, join, settle, others, exportDrawing } = await drawing(t, 1, 2)
+  const { readFigFile } = await import('@open-pencil/core/io/formats/fig')
+  const peer = join('Person')
+  await settle()
+  const [id, untouched] = others
+  const graph = peer.editor.graph
+  assert.ok(!graph.getNode(id))
+  const before = server.snapshot()
+  const info = await server.prepare({ actor: 'A', tool: 'get_document_info', arguments: {} })
+  assert.equal(info.result.pages[2].nodes, 1)
+  assert.deepEqual(server.snapshot(), before)
+  const operations = JSON.stringify([{ id, props: { name: 'Pay' } }])
+  const edit = await server.prepare({ actor: 'A', tool: 'batch_update', canSave: true, arguments: { operations } })
+  peer.deliver('syncReply', edit.sync)
+  const { update } = await server.commit(edit.proposal)
+  peer.deliver('yjsUpdate', update)
+  await settle()
+  assert.equal(graph.getNode(id).name, 'Pay')
+  assert.ok(!graph.getNode(untouched))
+  const data = await exportDrawing(server.snapshot())
+  const saved = await readFigFile(new Blob([data]), { populate: 'all' })
+  assert.equal(saved.getNode(id).name, 'Pay')
+  assert.equal(saved.getNode(untouched).name, 'Layer 1')
+  const query = await server.prepare({ actor: 'A', tool: 'query_nodes', arguments: { page: 'Sheet 1', selector: '//FRAME' } })
+  assert.equal(query.result.nodes[0].id, untouched)
+  assert.ok(query.sync)
 })
 
 test('A viewer and bad input leave the document intact', { skip }, async t => {

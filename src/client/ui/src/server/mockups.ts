@@ -61,10 +61,15 @@ function useRecord<T>(id: string, enabled: boolean, watch: RecordWatch<T>) {
           if (!answered && !signal.aborted) throw new Error(t('server.sync.reason.the_server_did_not_answer'));
         } catch (e) {
           if (signal.aborted || expireSession(scope, e)) return;
-          setState((old) => ({
-            ...(old?.id === id && old.scope === scope && old.watch === watch ? old : {}),
-            ...identity, error: reason(e),
-          }));
+          const { code, cause, rawMessage } = ConnectError.from(e);
+          const offline = code === Code.Unavailable || code === Code.DeadlineExceeded ||
+            (code === Code.Unknown && (cause instanceof TypeError || /^network error$/i.test(rawMessage)));
+          setState((old) => {
+            const previous = old?.id === id && old.scope === scope && old.watch === watch ? old : undefined;
+            // The editor and the header already report a lost connection.
+            const quiet = offline && previous?.value != null && watch === watchDesignWithFonts;
+            return { ...previous, ...identity, error: quiet ? undefined : reason(e) };
+          });
         }
         await retryAfter(signal, delay);
       }

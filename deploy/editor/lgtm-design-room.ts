@@ -127,7 +127,17 @@ function connect(port: MessagePort, openFile: () => Promise<void>) {
   }
 
   port.onmessage = ({ data: frame }: MessageEvent<Frame>) => {
-    if (frame.kind === 'file' && !session) {
+    if (frame.kind === 'file') {
+      // A later page can exceed the room limit. Keep any unsent work open.
+      if (session) {
+        tab.store.setReadOnly(true)
+        removeSession(session)
+        if (pending.value) {
+          status.value = 'Drawing closed'
+          copies.value.push(tab.id)
+          return
+        }
+      }
       void closeTab(tab.id, 'discard')
       void openFile()
       return

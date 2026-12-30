@@ -48,7 +48,8 @@ type Manager struct {
 	root    string
 	mu      sync.Mutex
 	active  map[key]*drawing
-	done    chan struct{}
+	life    context.Context
+	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 }
 
@@ -60,12 +61,17 @@ type drawing struct {
 	log                      journal
 	members                  map[string]*Member
 	used, first, last, check time.Time
-	focus, gone              []byte
-	focused                  time.Time
+	agents                   map[string]agentPresence
+	fileOnly                 []byte
 	closed                   bool
 	fileInfo                 *linkv1.FileInfo
 	wake                     chan struct{}
 	waiters                  map[chan saveResult]uint64
+}
+
+type agentPresence struct {
+	data             []byte
+	renewed, expires time.Time
 }
 
 type response struct {
@@ -81,7 +87,8 @@ type command map[string]any
 
 func New(engine *designsession.Manager, locator checkout.Locator) *Manager {
 	m := &Manager{engine: engine, locator: locator, root: filepath.Join(locator.StateDir, "design-rooms"),
-		active: make(map[key]*drawing), done: make(chan struct{})}
+		active: make(map[key]*drawing)}
+	m.life, m.cancel = context.WithCancel(context.Background())
 	m.wg.Add(1)
 	go m.sweep()
 	return m
@@ -89,11 +96,7 @@ func New(engine *designsession.Manager, locator checkout.Locator) *Manager {
 
 func (m *Manager) Close() {
 	m.mu.Lock()
-	select {
-	case <-m.done:
-	default:
-		close(m.done)
-	}
+	m.cancel()
 	m.mu.Unlock()
 	m.wg.Wait()
 }
@@ -118,8 +121,17 @@ func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name s
 		d.stop()
 		err = d.log.setAside()
 	}
-	if err == nil && d.worker == nil {
-		err = d.start(ctx, file)
+	if err == nil && d.worker == nil && !bytes.Equal(d.fileOnly, file.Info.Sha256) {
+		d.fileOnly = nil
+		opening, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(m.life, cancel)
+		err = d.start(opening, file)
+		stop()
+		if opening.Err() != nil {
+			d.fileOnly = nil
+			err = opening.Err()
+		}
+		cancel()
 	}
 	if err != nil {
 		d.stop()
@@ -135,7 +147,7 @@ func (m *Manager) lockDrawing(ctx context.Context, k key) (*drawing, error) {
 	for {
 		m.mu.Lock()
 		select {
-		case <-m.done:
+		case <-m.life.Done():
 			m.mu.Unlock()
 			return nil, errHelper
 		default:
@@ -150,7 +162,7 @@ func (m *Manager) lockDrawing(ctx context.Context, k key) (*drawing, error) {
 				select {
 				case <-ctx.Done():
 					return nil, ctx.Err()
-				case <-m.done:
+				case <-m.life.Done():
 					return nil, errHelper
 				case <-time.After(25 * time.Millisecond):
 					continue
@@ -186,7 +198,7 @@ func (m *Manager) evictIdle() bool {
 		if len(d.members) == 0 && !d.first.IsZero() && !d.last.After(time.Now()) && (dirty == nil || k.Path < dirty.Path) {
 			dirty = d
 		}
-		if len(d.members) == 0 && d.first.IsZero() && d.worker != nil {
+		if len(d.members) == 0 && d.first.IsZero() && (d.worker != nil || d.fileOnly != nil) {
 			d.closed = true
 			d.stop()
 			delete(m.active, k)
@@ -222,26 +234,35 @@ func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
 	if err != nil {
 		return err
 	}
+	// Falling back to the checkout is safe only if it holds every accepted edit.
+	fileOnly := func(err error) error {
+		if ctx.Err() != nil || d.log.saved < d.log.revision {
+			return err
+		}
+		d.stop()
+		d.fileOnly = file.Info.Sha256
+		return nil
+	}
 	d.worker, err = d.owner.engine.StartRoom()
 	if err != nil {
-		return err
+		return fileOnly(err)
 	}
 	if len(updates) == 0 {
 		r, err := d.call(ctx, command{"op": "open", "data": file.Data, "name": path.Base(d.Path)})
 		if err != nil || len(r.Snapshot) == 0 {
-			return errHelper
+			return fileOnly(errHelper)
 		}
 		d.log.generation = generationID()
 		d.log.disk = file.Info.Sha256
 		return d.log.checkpoint(r.Snapshot)
 	}
 	if _, err = d.call(ctx, command{"op": "restore", "data": updates[0]}); err != nil {
-		return err
+		return fileOnly(err)
 	}
 	for _, data := range updates[1:] {
 		r, err := d.call(ctx, command{"op": "replay", "data": data})
 		if err != nil || r.Refused != 0 {
-			return errHelper
+			return fileOnly(errHelper)
 		}
 	}
 	if d.log.saved < d.log.revision {
@@ -261,7 +282,7 @@ func (d *drawing) stop() {
 		d.worker.Close()
 		d.worker = nil
 	}
-	d.focus, d.gone = nil, nil
+	d.agents = nil
 	d.first = time.Time{}
 }
 
@@ -271,8 +292,13 @@ func (d *drawing) call(ctx context.Context, req command) (response, error) {
 		return r, errHelper
 	}
 	// Once a request is on the pipe, a page going away cannot interrupt a
-	// different member's editor. Only a helper timeout tears down the process.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	// different member's editor. Runner shutdown still cancels the worker.
+	switch req["op"] {
+	case "open", "restore", "replay":
+	default:
+		ctx = d.owner.life
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if err := d.worker.Exchange(ctx, req, &r); err != nil {
 		d.stop()
@@ -285,6 +311,7 @@ func (d *drawing) call(ctx context.Context, req command) (response, error) {
 // checkout later returns to a file with the same contents.
 type Proposal struct {
 	Generation string
+	FileBase   []byte
 	Data       []byte
 }
 
@@ -294,6 +321,34 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 		return nil, nil, nil, err
 	}
 	defer d.mu.Unlock()
+	if d.fileOnly != nil {
+		if req.Save {
+			return d.fileOnly, nil, nil, nil
+		}
+		file, err := opened.ReadDesign(req.Path)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		base := file.Info.Sha256
+		if !bytes.Equal(base, d.fileOnly) {
+			return nil, nil, nil, changed
+		}
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(m.life, cancel)
+		defer stop()
+		result, doc, err := m.engine.Call(callCtx, d.key.folder(), file.Data, req.Actor, req.Tool, json.RawMessage(req.ArgumentsJson), req.BaseSha256)
+		if errors.Is(err, designsession.ErrChanged) {
+			return nil, nil, nil, changed
+		}
+		if len(req.BaseSha256) > 0 {
+			base = req.BaseSha256
+		}
+		if err != nil || doc == nil {
+			return base, result, nil, err
+		}
+		return base, result, &Proposal{FileBase: file.Info.Sha256, Data: doc}, nil
+	}
 	if req.Save {
 		digest, err := d.flush(ctx)
 		return digest, nil, nil, err
@@ -307,6 +362,9 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 	}
 	r, err := d.call(ctx, command{"op": "prepare", "actor": req.Actor, "actorName": req.ActorName, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := d.publishPage(ctx, r); err != nil {
 		return nil, nil, nil, err
 	}
 	if r.Error == "unsupported" {
@@ -331,7 +389,14 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 		return err
 	}
 	defer d.mu.Unlock()
-	if d.log.generation != proposal.Generation {
+	if proposal.FileBase != nil && bytes.Equal(proposal.FileBase, d.fileOnly) {
+		reply, err := opened.WriteFile(&linkv1.WriteFile{Path: d.Path, BaseSha256: proposal.FileBase, Size: uint64(len(proposal.Data)), DesignFile: true}, proposal.Data)
+		if err == nil {
+			d.fileOnly = reply.Sha256
+		}
+		return err
+	}
+	if d.fileOnly != nil || d.log.generation != proposal.Generation {
 		return changed
 	}
 	r, err := d.call(ctx, command{"op": "commit", "data": proposal.Data})
@@ -341,7 +406,18 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 	if r.Error != "" {
 		return designsession.ToolError(r.Error)
 	}
-	return d.accept(r, req.UpdatedSha256, nil)
+	if err = d.accept(r, req.UpdatedSha256, nil); err != nil {
+		return err
+	}
+	if len(r.Presence) > 0 {
+		if d.agents == nil {
+			d.agents = make(map[string]agentPresence)
+		}
+		now := time.Now()
+		d.agents[req.Actor] = agentPresence{r.Presence, now, now.Add(time.Minute)}
+		d.presence(r.Presence)
+	}
+	return nil
 }
 
 func (d *drawing) accept(r response, version []byte, sender *Member) error {
@@ -368,14 +444,6 @@ func (d *drawing) accept(r response, version []byte, sender *Member) error {
 		if p != sender || r.Corrected {
 			p.offer(frame)
 		}
-	}
-	// The editor resolves layer names when the selection arrives.
-	// Give the editor time to draw a fast agent edit. The next agent
-	// replaces this selection. Neither presence frame enters the journal.
-	if len(r.Presence) > 0 {
-		d.focus, d.gone = r.Presence, r.Gone
-		d.focused = time.Now()
-		d.presence(d.focus)
 	}
 	return nil
 }
@@ -421,7 +489,7 @@ func (m *Manager) sweep() {
 			opened.Close()
 		}
 		select {
-		case <-m.done:
+		case <-m.life.Done():
 			return
 		case <-ticker.C:
 		}
@@ -437,6 +505,48 @@ func (m *Manager) removed(folder string) bool {
 		!state.RepositorySaved(m.locator.StateDir, folder)
 }
 
+// The editor drops an awareness client after 30 seconds without a heartbeat.
+func (d *drawing) refreshAgents(now time.Time, ended string) {
+	for actor, p := range d.agents {
+		leave := actor == ended || !now.Before(p.expires)
+		if !leave && now.Sub(p.renewed) < 10*time.Second {
+			continue
+		}
+		r, err := d.call(context.Background(), command{"op": "agent", "actor": actor, "leave": leave})
+		if err != nil {
+			return
+		}
+		if leave {
+			delete(d.agents, actor)
+		} else {
+			p.data = r.Presence
+			p.renewed = now
+			d.agents[actor] = p
+		}
+		d.presence(r.Presence)
+	}
+}
+
+func (m *Manager) EndAgent(actor string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.life.Err() != nil {
+		return
+	}
+	for _, d := range m.active {
+		// Never hold up an agent release behind an open or an export.
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if _, ok := d.agents[actor]; ok {
+				d.refreshAgents(time.Now(), actor)
+			}
+		}()
+	}
+}
+
 func (d *drawing) maintain() {
 	defer d.owner.wg.Done()
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -444,20 +554,18 @@ func (d *drawing) maintain() {
 	for {
 		shutdown, urgent := false, false
 		select {
-		case <-d.owner.done:
+		case <-d.owner.life.Done():
 			shutdown = true
 		case <-d.wake:
 			urgent = true
 		case <-ticker.C:
 		}
 		d.mu.Lock()
-		if d.worker != nil {
-			if d.gone != nil && time.Since(d.focused) >= 1500*time.Millisecond {
-				d.presence(d.gone)
-				d.focus, d.gone = nil, nil
-			}
+		// An interrupted save resumes from the durable log on startup.
+		if !shutdown && d.worker != nil {
+			d.refreshAgents(time.Now(), "")
 			requested := urgent && (len(d.waiters) > 0 || len(d.members) == 0)
-			if !d.first.IsZero() && (shutdown || requested || time.Since(d.last) >= settle || time.Since(d.first) >= maxDelay) {
+			if !d.first.IsZero() && (requested || time.Since(d.last) >= settle || time.Since(d.first) >= maxDelay) {
 				d.save()
 			}
 			if d.worker != nil && time.Since(d.check) >= 3*time.Second {
@@ -465,13 +573,13 @@ func (d *drawing) maintain() {
 				d.inspect()
 			}
 		}
-		if d.worker != nil && d.log.needsCheckpoint() {
+		if !shutdown && d.worker != nil && d.log.needsCheckpoint() {
 			r, err := d.call(context.Background(), command{"op": "snapshot"})
 			if err != nil || len(r.Snapshot) == 0 || d.log.checkpoint(r.Snapshot) != nil {
 				d.stop()
 			}
 		}
-		if shutdown || d.worker == nil || (len(d.members) == 0 && d.first.IsZero() && time.Since(d.used) > idle) {
+		if shutdown || (d.worker == nil && d.fileOnly == nil) || (len(d.members) == 0 && d.first.IsZero() && time.Since(d.used) > idle) {
 			d.closed = true
 			d.stop()
 			d.owner.mu.Lock()
@@ -562,7 +670,7 @@ func (d *drawing) completeSaves(err error) {
 // Only encoding the Yjs checkpoint needs the live helper. A separate process
 // does layout and export while the next edits enter the log.
 func (d *drawing) save() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(d.owner.life, 2*time.Minute)
 	defer cancel()
 	r, err := d.call(ctx, command{"op": "snapshot"})
 	if err != nil || len(r.Snapshot) == 0 {
@@ -578,7 +686,7 @@ func (d *drawing) save() {
 		saver.Close()
 	}
 	d.mu.Lock()
-	if d.worker != worker {
+	if d.worker != worker || d.owner.life.Err() != nil {
 		return
 	}
 	if err == nil && len(result.Document) == 0 {

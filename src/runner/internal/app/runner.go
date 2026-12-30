@@ -315,6 +315,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		rooms := designroom.New(editor, remoteLocator)
 		defer rooms.Close()
 		serviceOptions.Designs = rooms
+		linkOptions.OnAgentEnded = rooms.EndAgent
 	}
 	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }

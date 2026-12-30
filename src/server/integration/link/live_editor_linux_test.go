@@ -30,13 +30,25 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 	if os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_FIG") == "" {
 		t.Skip("requires both distributions and the generated drawing")
 	}
+	liveDrawing(t, os.Getenv("LGTM_TEST_EDITOR_FIG"), "")
+}
+
+func TestImportedLiveEditorOverOneAddress(t *testing.T) {
+	check := os.Getenv("LGTM_TEST_IMPORT_CHECK")
+	if check == "" || os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" {
+		t.Skip("requires both distributions and the import checker in the OpenPencil workspace")
+	}
+	liveDrawing(t, "../../../../design/import-interface.fig", check)
+}
+
+func liveDrawing(t *testing.T, source, check string) {
 	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")
 	f := drawingFixture(t, "")
 	workers, err := filepath.Glob(filepath.Join(f.opts.StateDir, "openpencil", "*", "openpencil-worker.mjs"))
 	if err != nil || len(workers) != 1 {
 		t.Fatal("missing embedded helper", err)
 	}
-	data, err := os.ReadFile(os.Getenv("LGTM_TEST_EDITOR_FIG"))
+	data, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +108,7 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	launcher := filepath.Join(f.opts.Getenv("PATH"), "node")
-	cmd := exec.CommandContext(ctx, "node", "testdata/live-editor.mjs", front.URL+"/studio/", "sha256/"+base64.StdEncoding.EncodeToString(pin[:]), f.repositoryID, file, workers[0], launcher+".pids")
+	cmd := exec.CommandContext(ctx, "node", "testdata/live-editor.mjs", front.URL+"/studio/", "sha256/"+base64.StdEncoding.EncodeToString(pin[:]), f.repositoryID, file, workers[0], launcher+".pids", source, check)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +145,7 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 		return reply
 	}
 	ids := step("open")
-	if len(ids) != 2 {
+	if len(ids) != 2 && !(check != "" && len(ids) == 1) {
 		t.Fatal(ids)
 	}
 	starts := []string{a, b}
@@ -148,23 +160,36 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 		return f.work.succeeded(t, starts[i], step+"-result")
 	}
 	bases := make([]any, 2)
-	for i, id := range ids {
-		bases[i] = call(i, "inspect", "get_node", map[string]any{"id": id}, nil)["sha256"]
+	inspect := func(i int) {
+		bases[i] = call(i, "inspect", "get_node", map[string]any{"id": ids[i], "depth": 0}, nil)["sha256"]
 	}
-	for i, id := range ids {
+	for i := range ids {
+		inspect(i)
+	}
+	for i := range starts {
+		if i == len(ids) {
+			ids = step("next")
+			if len(ids) != 2 {
+				t.Fatal(ids)
+			}
+			inspect(i)
+		}
+		id := ids[i]
 		name := []string{"Cart", "Delivery"}[i]
 		begin := time.Now()
 		got := call(i, "rename", "update_node", map[string]any{"id": id, "name": name}, bases[i])
 		if got["saved"] != false {
 			t.Fatal(got)
 		}
-		step("visible", i, name, names[i])
+		t.Logf("Agent %d tool returned in %s", i+1, time.Since(begin))
+		step("visible", i, name)
 		t.Logf("Agent %d to editor including paint %s", i+1, time.Since(begin))
 	}
+	step("layouts", names)
 	begin := time.Now()
 	step("person")
 	for i := range ids {
-		got := call(i, "read", "get_node", map[string]any{"id": ids[0]}, nil)
+		got := call(i, "read", "get_node", map[string]any{"id": ids[0], "depth": 0}, nil)
 		if got["result"].(map[string]any)["width"] != float64(421) {
 			t.Fatal(got)
 		}
@@ -187,7 +212,7 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 	if got := f.work.succeeded(t, a, "save-result"); got["saved"] != true {
 		t.Fatal(got)
 	}
-	// Prevent the shutdown drain from masking a lost log. Only the next
+	// Ensure a background save cannot mask a lost log. Only the next
 	// exporter is unavailable. The room itself remains alive until stop.
 	before, err := os.ReadFile(file)
 	if err != nil {
@@ -197,6 +222,15 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	step("pending")
+	logs, err := filepath.Glob(filepath.Join(f.opts.StateDir, "design-rooms", "*", "current"))
+	if err != nil || len(logs) != 1 {
+		t.Fatal("missing journal", err)
+	}
+	info, err := os.Stat(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log("Journal bytes before restart", info.Size())
 	offline.Store(true)
 	front.CloseClientConnections()
 	f.run.stop(t)
@@ -209,8 +243,8 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 	f.run = startRunner(t, f.opts)
 	f.leg = f.nextWelcomed(t, "the restarted drawing runner")
 	f.waitService(t)
-	step("disk")
 	offline.Store(false)
+	step("disk")
 	step("recovered")
 	step("undo")
 }

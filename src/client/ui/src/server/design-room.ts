@@ -47,7 +47,6 @@ type RoomClient = Client<typeof DesignRoomService>;
 // already on the port when an old connection ends, including on file replacement.
 export async function relayDrawing(client: RoomClient, place: MockupPlace, port: MessagePort, life: AbortSignal,
   expired: (error: unknown) => boolean) {
-  let opened = false;
   const closed = new AbortController();
   const signal = AbortSignal.any([life, closed.signal]);
   let delay = 300;
@@ -111,15 +110,15 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
           if (!frame.case || (!welcome && frame.case !== 'welcome') || (welcome && frame.case === 'welcome')) {
             throw new RangeError();
           }
-          if (frame.case === 'welcome') { opened = welcome = true; delay = 300; }
+          if (frame.case === 'welcome') { welcome = true; delay = 300; }
           port.postMessage({ epoch, kind: frame.case, value: frame.value });
         }
       }
     } catch (e) {
       if (signal.aborted || expired(e)) return;
       const code = ConnectError.from(e).code;
-      if (!opened && code === Code.Unimplemented) { port.postMessage({ kind: 'file' }); return; }
-      if (code === Code.PermissionDenied || code === Code.NotFound || code === Code.Unimplemented) {
+      if (code === Code.Unimplemented) { port.postMessage({ kind: 'file' }); return; }
+      if (code === Code.PermissionDenied || code === Code.NotFound) {
         port.postMessage({ kind: 'ended' });
         return;
       }
