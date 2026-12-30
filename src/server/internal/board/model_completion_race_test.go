@@ -11,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
@@ -119,9 +120,15 @@ func boardBuilderPolicy(f *fixture) *modelpolicy.Service {
 	return policy
 }
 
-func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, string) {
+func verifiedBuilderFixture(t *testing.T, sqlite bool) (*fixture, *modelpolicy.Service, string) {
 	t.Helper()
-	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
+	parts := []store.Migrations{workflow.Migrations(), roles.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()}
+	var f *fixture
+	if sqlite {
+		f = fixtureOn(t, migrated.OpenSQLite(t), parts...)
+	} else {
+		f = newFixtureAt(t, parts...)
+	}
 	sprint := f.plan(lead, "Automatic claim")
 	id := f.add(sprint.SprintId, &linkv1.TaskSpec{
 		Title: "Build the parser", Brief: "Implement the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
@@ -150,7 +157,7 @@ func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, strin
 
 func TestAutomaticClaimBindsTheSelectedTaskOnce(t *testing.T) {
 	t.Parallel()
-	f, policy, id := verifiedBuilderFixture(t)
+	f, policy, id := verifiedBuilderFixture(t, false)
 	claim, err := f.claim(builder2, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -167,6 +174,15 @@ func TestAutomaticClaimBindsTheSelectedTaskOnce(t *testing.T) {
 
 func TestReviewChangesRequireTheOriginalVerifiedAssignment(t *testing.T) {
 	t.Parallel()
+	for _, db := range []string{"PostgreSQL", "SQLite"} {
+		t.Run(db, func(t *testing.T) {
+			t.Parallel()
+			testReviewChanges(t, db == "SQLite")
+		})
+	}
+}
+
+func testReviewChanges(t *testing.T, sqlite bool) {
 	for _, changed := range []bool{false, true} {
 		name := "same assignment"
 		if changed {
@@ -174,7 +190,7 @@ func TestReviewChangesRequireTheOriginalVerifiedAssignment(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, policy, id := verifiedBuilderFixture(t)
+			f, policy, id := verifiedBuilderFixture(t, sqlite)
 			claim, err := f.claim(builder2, &id)
 			if err != nil {
 				t.Fatal(err)

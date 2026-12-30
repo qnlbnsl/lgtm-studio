@@ -18,7 +18,9 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckRunner(ctx, tx, machine, false); err != nil {
+	if err := CheckRunner(ctx, tx, machine, false); errors.Is(err, ErrAssignment) {
+		return ErrPlacementPending
+	} else if err != nil {
 		return err
 	}
 	p := start.GetLaunchPolicy()
@@ -73,6 +75,16 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err = json.Unmarshal(request, &original); err != nil {
 		return err
 	}
+	if moved && state == "active" && r.TaskId != "" {
+		// The subject, authors or holder can change while the start is queued.
+		_, current, err := s.newestAssignment(ctx, tx, agent, startID)
+		if err != nil {
+			return err
+		}
+		if current.ResumeBlocked {
+			return ErrAssignment
+		}
+	}
 	if state == "active" {
 		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 			return err
@@ -97,6 +109,9 @@ func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original Reso
 		return err
 	}
 	if !SamePlacement(r.Placement, placementPB(selected.Placement)) {
+		if continuing {
+			return ErrPlacementPending
+		}
 		return ErrAssignment
 	}
 	return nil
@@ -130,6 +145,14 @@ func (s *Service) exactSelection(ctx context.Context, tx *store.Tx, original Res
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
 	if err != nil || result.Selection == nil {
+		// Exact choices have one rung. A hard policy rejection happens
+		// before any placement is tried and must not be retried as usage.
+		if continuing && err == nil && len(result.Rejections) == 1 {
+			refusal := result.Rejections[0]
+			if refusal.MachineID != "" || refusal.Code == "no_eligible_machine" {
+				return nil, nil, ErrPlacementPending
+			}
+		}
 		return nil, nil, ErrAssignment
 	}
 	return result.Selection, src, nil

@@ -45,6 +45,23 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		}
 		err := s.modelPolicy.ValidateLaunch(ctx, tx, machine, command.Id, start)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
+			if !errors.Is(err, modelpolicy.ErrPlacementPending) {
+				// A refusal at first dispatch is definitive only before the
+				// command leaves the server. A replay must still reconcile.
+				var previous string
+				e := tx.QueryRow(ctx, `SELECT a.idle_previous_start FROM agents a
+ JOIN link_commands c ON c.id=a.start_id WHERE a.id=$1 AND c.id=$2 AND c.attempt=1
+ AND NOT c.dispatched AND a.idle_release='waking'`, start.AgentId, command.Id).Scan(&previous)
+				if e == nil {
+					if restored, e := s.undoIdleWake(ctx, tx, start.AgentId, command.Id); e != nil {
+						return false, e
+					} else if restored {
+						return false, s.failWake(ctx, tx, start.AgentId, previous, err)
+					}
+				} else if !errors.Is(e, pgx.ErrNoRows) {
+					return false, e
+				}
+			}
 			return false, s.modelPolicy.CancelUndispatchedStart(ctx, tx, start.AgentId, command.Id)
 		}
 		return err == nil, err

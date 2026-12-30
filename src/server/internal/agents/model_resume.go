@@ -18,7 +18,9 @@ import (
 // exact start. A cancelled quota attempt still identifies that conversation.
 func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, start string, exactStart bool) (*v1.AgentModelSelection, error) {
 	if !exactStart {
-		return s.modelPolicy.Selection(ctx, tx, agent, "")
+		// A refused dispatch leaves a newer attempt in history. Its
+		// selection never became the assignment of the saved session.
+		return s.modelPolicy.Selection(ctx, tx, agent, start)
 	}
 	// An empty start asks for the latest selection, which may belong to an
 	// earlier process. It cannot establish this session's identity.
@@ -76,8 +78,8 @@ func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine
 		if !first && selection.Requested.Selection != nil {
 			var task, state string
 			err = q.QueryRow(ctx, `SELECT last.task_id, last.state FROM agents a
-JOIN model_policy_assignments last ON last.agent_id=a.id AND last.start_id=a.start_id
-JOIN model_policy_assignments original ON original.agent_id=a.id AND original.start_id=a.start_id
+JOIN model_policy_assignments last ON last.agent_id=a.id AND last.start_id=coalesce(a.idle_previous_start,a.start_id)
+JOIN model_policy_assignments original ON original.agent_id=a.id AND original.start_id=last.start_id
 WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3
 ORDER BY last.created_at DESC, last.id DESC LIMIT 1`,
 				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task, &state)

@@ -156,15 +156,7 @@ func TestIdleUnobservedWakeKeepsAuthor(t *testing.T) {
 					}
 					wake := f.wakeBuilder(t, b)
 					f.dispatchWake(t, wake, true)
-					w := reportLead{agent: b.agent, start: wake.Id, machine: b.machine, run: recordsID(t)}
-					if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
-						f.stop(t, w, reason)
-					} else {
-						f.write(t, func(ctx context.Context, tx *store.Tx) error {
-							return f.service.ApplyAgentStartFailed(ctx, tx, f.machine, &linkv1.AgentStartFailed{
-								AgentId: w.agent, StartId: w.start, RunId: w.run, Reason: reason})
-						})
-					}
+					f.endWake(t, b, wake, reason)
 					if !read[bool](t, f, `SELECT EXISTS (SELECT 1 FROM model_policy_assignments a JOIN model_policy_resolutions r ON r.id=a.resolution_id
  WHERE a.id=$1 AND a.state=$2 AND a.start_id=$3 AND a.resolution_id=$4 AND a.request=r.request AND a.resolution=r.resolution)`,
 						worker.Resolution.AssignmentId, state, b.start, worker.Resolution.Id) {
@@ -190,6 +182,19 @@ func TestIdleUnobservedWakeKeepsAuthor(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func (f *stoppedStartFixture) endWake(t *testing.T, b reportLead, wake *linkv1.Command, reason linkv1.AgentReportReason) {
+	t.Helper()
+	w := reportLead{agent: b.agent, start: wake.Id, machine: b.machine, run: recordsID(t)}
+	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+		f.stop(t, w, reason)
+	} else {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStartFailed(ctx, tx, f.machine, &linkv1.AgentStartFailed{
+				AgentId: w.agent, StartId: w.start, RunId: w.run, Reason: reason})
+		})
 	}
 }
 
@@ -279,5 +284,189 @@ func TestIdleAuthorReceivesReviewDuringWake(t *testing.T) {
 			t.Fatal("The review lost the author.")
 		}
 		f.dispatchWake(t, wake, true)
+	})
+}
+
+const wakeMessage = "Keep this message for the next turn."
+
+func (f *stoppedStartFixture) messageReleased(t *testing.T, b reportLead) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := f.service.DeliverMessage(ctx, tx, f.machine, b.agent, ownerMessage, wakeMessage)
+		return err
+	})
+}
+
+func TestIdleOwnerResumesUnobservedWake(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []linkv1.AgentReportReason{
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED,
+	} {
+		t.Run(reason.String(), func(t *testing.T) {
+			t.Parallel()
+			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+				worker, b := f.releaseBuilder(t)
+				f.messageReleased(t, b)
+				wake := f.builderWake(t, b)
+				f.dispatchWake(t, wake, true)
+				f.endWake(t, b, wake, reason)
+				f.resumeHeldTask(t, worker, b, wake)
+			})
+		})
+	}
+}
+
+func (f *stoppedStartFixture) resumeHeldTask(t *testing.T, worker StartedWorker, b reportLead, wake *linkv1.Command) {
+	t.Helper()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := f.service.resumeAgent(ctx, tx, b.agent, "")
+		return err
+	})
+	resumed := f.builderWake(t, b)
+	if resumed.Id == wake.Id || resumed.GetStartAgent().Goal != carryOnMessage+"\n\n"+wakeMessage || !read[bool](t, f, `SELECT EXISTS(SELECT 1 FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2 AND task_id='build' AND state='active')`, b.agent, resumed.Id) {
+		t.Fatalf("Resume lost the task or message. Opening was %q.", resumed.GetStartAgent().Goal)
+	}
+	f.dispatchWake(t, resumed, true)
+	worker.StartID = resumed.Id
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		selected, err := f.service.modelPolicy.Selection(ctx, tx, b.agent, resumed.Id)
+		worker.Resolution = selected.GetRequested()
+		return err
+	})
+	f.started(t, worker)
+	if !read[bool](t, f, `SELECT count(*)=1 FROM thread_items WHERE agent_id=$1 AND text=$2 AND delivery='steered'`, b.agent, wakeMessage) ||
+		read[bool](t, f, "SELECT EXISTS(SELECT 1 FROM agent_waiting_messages WHERE agent_id=$1)", b.agent) {
+		t.Fatal("The confirmed Resume did not deliver the waiting message exactly once.")
+	}
+}
+
+func (f *stoppedStartFixture) failedWake(t *testing.T, b reportLead, reason string) {
+	t.Helper()
+	if !read[bool](t, f, `SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_waiting_messages m ON m.agent_id=a.id AND m.start_id=a.start_id
+ WHERE a.id=$1 AND a.state='failed' AND a.failure_reason=$2 AND a.idle_release IS NULL AND NOT a.holds_folder AND m.unsent
+ AND EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.note_kind=$3))`, b.agent, reason, int32(v1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)) {
+		t.Fatalf("The owner did not get the %s failure with the message still queued: %v", reason, f.shown(t, b.agent))
+	}
+}
+
+func TestIdlePermanentRefusal(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []string{"reclassified", "transferred", "blocked", "at dispatch", "replaced sign-in", "disabled sign-in", "unexpected"} {
+		t.Run(cause, func(t *testing.T) {
+			t.Parallel()
+			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+				worker, b := f.releaseBuilder(t)
+				reason := "model_unavailable"
+				switch cause {
+				case "transferred":
+					f.exec(t, "UPDATE tasks SET holder_agent_id=$1 WHERE id='build'", f.lead)
+				case "blocked":
+					f.exec(t, "UPDATE tasks SET state='blocked' WHERE id='build'")
+				case "reclassified":
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return f.service.modelPolicy.InvalidateTask(ctx, tx, "build")
+					})
+				case "at dispatch":
+					f.messageReleased(t, b)
+					wake := f.builderWake(t, b)
+					f.exec(t, "UPDATE tasks SET state='blocked' WHERE id='build'")
+					f.dispatchWake(t, wake, false)
+					f.exec(t, "UPDATE link_commands SET policy_refused=true WHERE id=$1", wake.Id)
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return f.service.SettleCommand(ctx, tx, link.Settlement{MachineID: f.machine, Command: wake, Outcome: link.OutcomeFailed})
+					})
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return f.service.wakeWaitingAgents(ctx, tx, f.machine, "", true)
+					})
+					same(t, "One refused start", f.resumed(t), b.agent)
+					f.failedWake(t, b, reason)
+					f.exec(t, "UPDATE tasks SET state='claimed' WHERE id='build'")
+					f.resumeHeldTask(t, worker, b, wake)
+					return
+				case "replaced sign-in", "disabled sign-in":
+					reason = "signed_out"
+					f.exec(t, "UPDATE agents SET sign_in_id=$2,sign_in_revision=1 WHERE id=$1", b.agent, recordsID(t))
+					f.service.signIns.Standing = func(context.Context, machines.Querier, string, string) (string, int64, error) {
+						if cause == "replaced sign-in" {
+							return "refused", 2, nil
+						}
+						return "works", 1, nil
+					}
+					if cause == "disabled sign-in" {
+						reason = "account_changed"
+						f.service.signIns.StartStanding = func(context.Context, machines.Querier, string, string, string) (StartStanding, error) {
+							return StartStanding{Gone: true, Refused: "The sign-in is turned off."}, nil
+						}
+					}
+				case "unexpected":
+					reason = "other"
+					f.exec(t, "UPDATE model_policy_assignments SET request=$1 WHERE agent_id=$2", []byte("{"), b.agent)
+				}
+				f.messageReleased(t, b)
+				same(t, "A permanent refusal", f.resumed(t))
+				f.failedWake(t, b, reason)
+			})
+		})
+	}
+}
+
+func (f *stoppedStartFixture) releaseReview(t *testing.T) (reportLead, reportLead) {
+	t.Helper()
+	_, b := f.releaseBuilder(t)
+	f.exec(t, "UPDATE tasks SET state='done',holder_agent_id=NULL WHERE id='build'")
+	f.exec(t, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id=$1", b.agent)
+	w, err := f.start(t, v1.AgentRole_AGENT_ROLE_REVIEWER, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.started(t, w)
+	f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE id='review'", r.agent)
+	f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL,idle_release='releasing' WHERE id=$1", r.agent)
+	f.end(t, r, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+	return b, r
+}
+
+func TestIdleReviewChanged(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []string{"subject", "author"} {
+		t.Run(cause, func(t *testing.T) {
+			t.Parallel()
+			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+				b, r := f.releaseReview(t)
+				if cause == "subject" {
+					f.exec(t, "UPDATE tasks SET subject_task_id='different' WHERE id='review'")
+				} else {
+					// A second author now worked on the build with the reviewer's vendor.
+					f.exhausted = read[string](t, f, "SELECT harness FROM agents WHERE id=$1", b.agent)
+					f.started(t, f.builder(t))
+					f.exhausted = ""
+				}
+				f.messageReleased(t, r)
+				f.failedWake(t, r, "model_unavailable")
+			})
+		})
+	}
+}
+
+func TestIdleErrorDoesNotStopMachine(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		// Both builders use the local Codex account. The first completed
+		// its work before the next builder took the task.
+		_, first := f.releaseBuilder(t)
+		f.exec(t, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id=$1", first.agent)
+		_, next := f.releaseBuilder(t)
+		if next.agent < first.agent {
+			first, next = next, first
+		}
+		f.pause(t, "")
+		f.messageReleased(t, first)
+		f.messageReleased(t, next)
+		f.exec(t, "UPDATE model_policy_assignments SET request=$1 WHERE agent_id=$2", []byte("{"), first.agent)
+		f.resume(t, "")
+		f.failedWake(t, first, "other")
+		same(t, "The other agent on the machine", f.resumed(t), next.agent)
 	})
 }

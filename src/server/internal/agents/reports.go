@@ -911,7 +911,7 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
     handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
     handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
     handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
-    idle_previous_start = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_previous_start END,
+    idle_previous_start = CASE WHEN $2 IN ('failed', 'stopped') AND idle_release='waking' THEN NULL ELSE idle_previous_start END,
     idle_release = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_release END,
     idle_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_stop_id END,
     idle_next = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_next END,

@@ -11,9 +11,11 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // A lead or a worker that waits gives its process back after a quiet time. It stays idle and keeps its
@@ -222,6 +224,14 @@ ORDER BY a.role <> 'lead', a.id`, machineID, agentID, idleReleased)
 	return nil
 }
 
+// Wake outcomes before any new observation. The queue holds the owner's message.
+//
+// Outcome             Assignment   Agent start   Queue       Owner sees / Resume
+// Started             new          new           deliver     running
+// Placement pending   previous     previous      keep        idle, sweep retries
+// Permanent or error  previous     previous      keep        failed, recheck on Resume
+// Failed or stopped   previous     attempted     keep        failed or stopped, Resume held task
+//
 // wakeIdle starts the session of a released agent again, without a turn. An agent that cannot start yet
 // stays released, and the next event or sweep tries again. An agent that cannot start at all fails with the
 // reason, and the owner's messages stay for its next start. The caller holds the lock of the machine.
@@ -254,9 +264,20 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.st
 	if err != nil {
 		return err
 	}
-	if standing.Replaced && !standing.works() {
-		_, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck)
-		return err
+	if standing.ID != "" {
+		known, err := s.startStanding(ctx, tx, machineID, "", standing.ID)
+		if err != nil {
+			return err
+		}
+		if known.Refused != "" || standing.Replaced && !standing.works() {
+			if waits, err := s.awaitsSignInCheck(ctx, tx, machineID, agentID, mayCheck); err != nil || waits {
+				return err
+			}
+			if known.Refused != "" {
+				return s.failWake(ctx, tx, agentID, startID, refusedSignIn(known))
+			}
+			return s.failWake(ctx, tx, agentID, startID, errResumeSignedOut)
+		}
 	}
 	err = tx.Savepoint(ctx, func(tx *store.Tx) error {
 		if err := s.giveBackFolder(ctx, tx, agentID, startID); err != nil {
@@ -275,19 +296,18 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.st
 	if !failsAlone(ctx, err) {
 		return err
 	}
-	if waits, checkErr := s.waitsForSignInCheck(ctx, tx, machineID, agentID, err, mayCheck); checkErr != nil || waits {
-		return checkErr
+	if !errors.Is(err, modelpolicy.ErrAssignment) || errors.Is(err, modelpolicy.ErrPlacementPending) {
+		if waits, checkErr := s.waitsForSignInCheck(ctx, tx, machineID, agentID, err, mayCheck); checkErr != nil || waits {
+			return checkErr
+		}
 	}
-	// A placement can be temporarily unavailable. Preserve the queue and
-	// the checkout until the sweep can retry against a fresh inventory.
 	switch {
-	case errors.Is(err, errResumeArchived), errors.Is(err, errResumeTransferred), errors.Is(err, errResumeMachineRemoved),
-		errors.Is(err, errResumeSessionChanged), errors.Is(err, selection.ErrLevelNotOffered):
-		return s.failWake(ctx, tx, agentID, startID, err)
-	case automaticResumeRefused(err), errors.Is(err, ErrLeadSignInUnavailable), errors.Is(err, errResumeChecking):
+	case errors.Is(err, modelpolicy.ErrPlacementPending), errors.Is(err, errResumeChecking),
+		errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, projects.ErrLeadSignInUnavailable),
+		errors.Is(err, projects.ErrPaused), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeBranchHeld):
 		return nil
 	default:
-		return err
+		return s.failWake(ctx, tx, agentID, startID, err)
 	}
 }
 
@@ -314,9 +334,20 @@ func (s *Service) failWake(ctx context.Context, tx *store.Tx, agentID, startID s
 	if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", agentID).Scan(&turn); err != nil {
 		return err
 	}
-	why, reason := truncateSubject(whyNotStarted(ctx, cause)), "other"
-	if errors.Is(cause, selection.ErrLevelNotOffered) {
+	var refusal *workflow.Refusal
+	why, reason := "", "other"
+	if errors.As(cause, &refusal) {
+		why, reason = truncateSubject(refusal.Sentence), refusal.Failure
+	} else {
+		why = truncateSubject(whyNotStarted(ctx, cause))
+	}
+	switch {
+	case errors.Is(cause, selection.ErrLevelNotOffered):
 		reason = "level_not_offered"
+	case errors.Is(cause, modelpolicy.ErrAssignment):
+		reason = "model_unavailable"
+	case errors.Is(cause, errResumeSignedOut):
+		reason = "signed_out"
 	}
 	if err := s.noteAtStep(ctx, tx, agentID, why); err != nil {
 		return err
@@ -414,7 +445,10 @@ func (s *Service) undoIdleWake(ctx context.Context, tx *store.Tx, agentID, retry
 		}
 	}
 	if retry == "" {
-		return true, nil
+		// Keep the attempted start for receipts and messages. Resume needs
+		// the verified start of the restored assignment until its next launch.
+		_, err = tx.Exec(ctx, "UPDATE agents SET idle_release=NULL WHERE id=$1", agentID)
+		return true, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE agents SET state='idle', idle_release='released', start_id=$2,
  idle_previous_start=NULL,idle_woken_at=NULL,start_without_turn=false,

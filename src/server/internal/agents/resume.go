@@ -226,7 +226,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var machine machines.Machine
 	var savedMode webv1.RunMode
 	var writerRevision int64
-	var savedSignIn, savedStart, role, chatID, chatOpening, name string
+	var savedSignIn, savedStart, restoredStart, role, chatID, chatOpening, name string
 	var retired, importWorker bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
@@ -239,12 +239,12 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
-       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, ''), coalesce(idle_previous_start, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
 		&lead.archived, &importWorker, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
-		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
+		&chatID, &chatOpening, &retired, &name, &savedStart, &restoredStart); err != nil {
 		return 0, err
 	}
 	hadSession := lead.sessionID != nil
@@ -443,7 +443,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	} else if s.modelPolicy != nil && !ownerDefault {
 		var err error
 		exactStart := req.replacement || chatID != "" || req.crash && recovering || req.reviewLead != ""
-		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, exactStart)
+		previous, err := s.resumeSelection(ctx, tx, agentID, cmp.Or(restoredStart, savedStart), exactStart)
 		if err != nil {
 			return 0, err
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -14,6 +16,10 @@ import (
 // An idle agent gives its process back and goes on later in the same session (agents/idle_release.go).
 // That is no new assignment, so its newest assignment moves to the new start with the model, the machine
 // and the account that it has. Only the credential and the inventory may be newer.
+
+// ErrPlacementPending means only the machine, its inventory or the account
+// must become available again. Other assignment refusals need a new decision.
+var ErrPlacementPending = fmt.Errorf("placement pending: %w", ErrAssignment)
 
 // newestAssignment reads the assignment that the agent's process works or worked under last.
 func (s *Service) newestAssignment(ctx context.Context, q Querier, agent, start string) (*v1.ModelResolution, ResolveRequest, error) {
@@ -47,7 +53,9 @@ func (s *Service) newestAssignment(ctx context.Context, q Querier, agent, start 
 		if err != nil {
 			return nil, original, err
 		}
-		if held.ClassificationRevision != r.ClassificationRevision {
+		if held.ClassificationRevision != r.ClassificationRevision ||
+			held.ReviewedSubjectID != original.ReviewedSubjectID ||
+			!slices.Equal(held.Request.AuthorVendors, original.Request.AuthorVendors) {
 			return nil, original, ErrAssignment
 		}
 		original.ResumeBlocked = held.ResumeBlocked
@@ -82,7 +90,15 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
 		return nil, err
 	}
-	if err = CheckRunner(ctx, tx, r.Placement.MachineId, false); err != nil {
+	if original.ResumeBlocked {
+		return nil, ErrAssignment
+	}
+	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
+		return nil, err
+	}
+	if err = CheckRunner(ctx, tx, r.Placement.MachineId, false); errors.Is(err, ErrAssignment) {
+		return nil, ErrPlacementPending
+	} else if err != nil {
 		return nil, err
 	}
 	selected, src, err := s.exactSelection(ctx, tx, original, r, false, true)
