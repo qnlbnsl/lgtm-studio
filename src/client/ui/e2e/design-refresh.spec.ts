@@ -41,6 +41,7 @@ async function designSite(website: string) {
   const mockups = controlledAgentWatch(MockupService.method.watchMockups);
   const versions = controlledAgentWatch(MockupService.method.watchDesignFile);
   const editorRequests: { projectId: string; repositoryId: string }[] = [];
+  const released: string[] = [];
   let frame = 0;
   try {
     const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
@@ -62,16 +63,16 @@ async function designSite(website: string) {
         editorRequests.push({ projectId, repositoryId });
         return { frame: { id: String(++frame), url: display + '/editor' } };
       });
-      router.rpc(MockupService.method.releaseMockFrame, () => ({}));
+      router.rpc(MockupService.method.releaseMockFrame, ({ id }) => { released.push(id); return {}; });
     } });
-    return { web, server, mockups, versions, editorRequests };
+    return { web, server, mockups, versions, editorRequests, released };
   } catch (error) {
     await web.stop();
     throw error;
   }
 }
 
-designTest('project refresh replaces the selected preview and preserves the open editor', async ({ page, site }) => {
+designTest('project refresh replaces the selected preview without opening OpenPencil', async ({ page, site }) => {
   await page.goto(site.web.origin + '/#' + projectRoot + '/design/screen/reports');
   await expect.poll(() => site.mockups.attempts.length).toBe(1);
   site.mockups.attempts[0]!.send({ change: { case: 'all', value: { states: [screen(2)] } } });
@@ -92,27 +93,18 @@ designTest('project refresh replaces the selected preview and preserves the open
   await expect.poll(() => site.mockups.attempts[0]?.aborted).toBe(true);
   expect(site.mockups.calls[1]?.body.projectId).toBe(project.id);
 
-  await page.getByRole('button', { name: 'Edit design', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  const editor = dialog.locator('iframe');
-  await expect(editor).toHaveAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads');
-  const canvasLabel = editor.contentFrame().getByRole('textbox', { name: 'Canvas label' });
-  await canvasLabel.fill('Unsaved label');
   site.mockups.attempts[1]!.send({ change: { case: 'all', value: { states: [recorded] } } });
   await expect(page.getByText('Revision 3', { exact: true })).toBeVisible();
   await expect(preview).not.toHaveAttribute('src', previousAddress);
   await expect(preview).toHaveAttribute('src', currentState);
-  await expect(canvasLabel).toHaveValue('Unsaved label');
-  expect(site.editorRequests).toEqual([{ projectId: project.id, repositoryId: '' }]);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByText('Revision 3', { exact: true })).toBeVisible();
+  expect(site.editorRequests).toEqual([]);
   await expect(refresh).toBeEnabled();
 });
 
 designTest('repository refresh reopens a selected flow at the new recorded commit', async ({ page, site }) => {
   const first = file('a'.repeat(40), 'flows/old.html');
   const second = file('b'.repeat(40), 'flows/new.html');
-  await page.goto(site.web.origin + '/#' + repositoryRoot + '/design');
+  await page.goto(site.web.origin + '/#' + repositoryRoot + '/design/screens');
   await expect.poll(() => site.mockups.attempts.length).toBe(1);
   await expect.poll(() => site.versions.attempts.length).toBe(1);
   site.mockups.attempts[0]!.send({ change: { case: 'all', value: { states: [] } } });
@@ -128,14 +120,40 @@ designTest('repository refresh reopens a selected flow at the new recorded commi
   site.versions.attempts[1]!.send({ change: { case: 'all', value: { files: [second] } } });
   await expect(preview).toHaveAttribute('src', display + '/flow/bbbbbbb/flows/new.html');
   await expect(page.getByRole('button', { name: 'Reports / Empty', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(site.editorRequests).toEqual([]);
+});
 
-  await page.getByRole('link', { name: 'Design file', exact: true }).click();
-  await expect.poll(() => site.versions.attempts.length).toBe(3);
-  site.versions.attempts[2]!.send({ change: { case: 'all', value: { files: [second] } } });
-  await expect(page.getByText('bbbbbbb', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Open in OpenPencil', exact: true }).click();
-  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
+designTest('OpenPencil keeps the unsaved canvas when the repository reports a new commit at the same path', async ({ page, site }) => {
+  await page.goto(site.web.origin + '/#' + repositoryRoot + '/design');
+  await expect.poll(() => site.versions.attempts.length).toBe(1);
+  const watch = site.versions.attempts[0]!;
+  const recorded = file('a'.repeat(40), 'flows/old.html');
+  watch.send({ change: { case: 'all', value: { files: [recorded] } } });
+  const editor = page.locator('iframe[title="OpenPencil"]');
+  await expect(editor).toHaveAttribute('src', display + '/editor');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const canvasLabel = editor.contentFrame().getByRole('textbox', { name: 'Canvas label' });
+  await canvasLabel.fill('Unsaved label');
+  await expect(page.getByTitle('a'.repeat(40))).toBeHidden();
+  await page.locator('summary').filter({ hasText: 'Design details' }).click();
+  await expect(page.getByTitle('a'.repeat(40))).toBeVisible();
+
+  watch.send({ change: { case: 'saved', value: file('b'.repeat(40), 'flows/new.html') } });
+  await expect(page.getByTitle('b'.repeat(40))).toBeVisible();
+  await expect(canvasLabel).toHaveValue('Unsaved label');
   expect(site.editorRequests).toEqual([{ projectId: '', repositoryId: repository.id }]);
+  expect(site.released).toEqual([]);
+
+  // A new path must wait for the editor to report that the drawing is clean.
+  await canvasLabel.evaluate(() => window.parent.postMessage({ type: 'lgtm-design-dirty', dirty: true }, '*'));
+  watch.send({ change: { case: 'saved', value: { ...recorded, path: 'design/dashboard.fig' } } });
+  await expect(page.getByText('The design file moved or was removed.', { exact: false })).toBeVisible();
+  await expect(canvasLabel).toHaveValue('Unsaved label');
+  expect(site.released).toEqual([]);
+  await canvasLabel.evaluate(() => window.parent.postMessage({ type: 'lgtm-design-dirty', dirty: false }, '*'));
+  await expect.poll(() => site.released).toEqual(['1']);
+  await expect(canvasLabel).toHaveValue('');
+  expect(site.editorRequests).toHaveLength(2);
 });
 
 designTest('Design Data scrolls to the last saved field while the tabs stay visible', async ({ page, site }) => {

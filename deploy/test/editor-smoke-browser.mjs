@@ -118,12 +118,23 @@ try {
     const address = new URL(socket.url())
     if (address.host !== new URL(frame.origin).host) outside.push(address.origin + address.pathname)
   })
+  await page.addInitScript((origin) => {
+    if (window !== window.top) return
+    window.dirtyMessages = []
+    window.addEventListener('message', (event) => {
+      if (event.origin === origin && event.source === document.querySelector('iframe')?.contentWindow &&
+          event.data?.type === 'lgtm-design-dirty') window.dirtyMessages.push(event.data)
+    })
+  }, frame.origin)
+  const expectDirty = (dirty) => expect.poll(() => page.evaluate(() => window.dirtyMessages.at(-1)))
+    .toEqual({ type: 'lgtm-design-dirty', dirty })
   await page.goto(website.origin)
   const editor = page.frameLocator('iframe[title="Design editor"]')
   await expect(editor.getByText('smoke-design', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   const canvas = editor.locator('canvas[data-test-id="canvas-element"]')
   await expect(canvas).toBeVisible()
   assert.deepEqual(reads, [{ cookie: undefined }])
+  await expectDirty(false)
 
   await canvas.click({ position: { x: 220, y: 150 } })
   await page.keyboard.press('r')
@@ -133,6 +144,7 @@ try {
   await page.mouse.down()
   await page.mouse.move(box.x + 290, box.y + 216, { steps: 6 })
   await page.mouse.up()
+  await expectDirty(true)
 
   const save = async (status) => {
     const done = page.waitForResponse((reply) => new URL(reply.url()).pathname === designPath &&
@@ -141,6 +153,7 @@ try {
     assert.equal((await done).status(), status)
   }
   await save(204)
+  await expectDirty(false)
   const saved = await readFile(checkout)
   assert.notEqual(tag(saved), tag(original))
   assert.match(execFileSync('unzip', ['-Z1', checkout], { encoding: 'utf8' }), /^canvas\.fig$/m)
@@ -151,9 +164,15 @@ try {
   assert.ok(writes.every(({ cookie }) => cookie === undefined))
 
   await writeFile(checkout, original)
+  await page.keyboard.press('Control+z')
+  await expectDirty(true)
   await save(412)
   await expect(editor.getByText('The file changed since you opened it.', { exact: true })).toBeVisible()
+  await expectDirty(true)
   assert.deepEqual(await readFile(checkout), original)
+  await editor.locator('[data-test-id="tabbar-tab"]').filter({ hasText: 'smoke-design' }).click({ button: 'middle' })
+  await editor.getByRole('button', { name: 'Don’t Save' }).click()
+  await expectDirty(false)
   // A kept revision should explain how to keep edits before the first Save.
   committed = true
   const preview = await context.newPage()

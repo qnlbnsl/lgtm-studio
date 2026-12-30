@@ -1306,6 +1306,14 @@ export declare type OpenDesignEditorRequest = Message<"lgtm.v1.OpenDesignEditorR
    * @generated from field: string repository_id = 2;
    */
   repositoryId: string;
+
+  /**
+   * When present, extend this editor frame in the same session and checkout.
+   * A missing or expired frame cannot be renewed and no new frame is opened.
+   *
+   * @generated from field: optional string renew_frame_id = 3;
+   */
+  renewFrameId?: string | undefined;
 };
 
 /**

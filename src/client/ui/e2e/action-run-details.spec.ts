@@ -184,6 +184,7 @@ test('An uncommitted design save labels the file modification time beside the re
   const watch = rig.design.attempts[0]!;
   const recorded = { exists: true, path: 'design/example.fig', commit: 'a'.repeat(40) };
   watch.send({ change: { case: 'all', value: { files: [recorded] } } });
+  await page.locator('summary').filter({ hasText: 'Design details' }).click();
   await expect(page.getByTitle(recorded.commit)).toBeVisible();
 
   const modified = Date.now();

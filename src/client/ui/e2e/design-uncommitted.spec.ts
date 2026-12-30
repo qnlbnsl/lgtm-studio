@@ -30,6 +30,7 @@ test('the Design file shows an uncommitted change and an outdated drawing beside
       const watch = design.attempts[0]!;
       const recorded = { exists: true, path: 'design/reports.fig', commit: 'a'.repeat(40) };
       watch.send({ change: { case: 'all', value: { files: [recorded] } } });
+      await page.locator('summary').filter({ hasText: 'Design details' }).click();
       const label = page.getByText('Uncommitted changes', { exact: true });
       await expect(page.getByText(recorded.path, { exact: true })).toBeVisible();
       await expect(label).toHaveCount(0);

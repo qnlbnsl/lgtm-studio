@@ -1,17 +1,15 @@
-// The repository's Design page: the whole design file on a near full-screen canvas under
-// one thin bar.
+// The inline OpenPencil workspace and the separate recorded previews.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { DesignGroup, type DesignFile, type DesignFlow } from '@lgtm/api/mockups';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Icon, cx, swap, ago, useNow, clamp, FRAMED } from '../lib';
+import { Icon, cx, swap, ago, useNow, clamp, beforeRouteChange, parseRoute } from '../lib';
 import * as act from '../actions';
-import { Menu, Dialog, registerDialog } from '../ui';
+import { Menu } from '../ui';
 import { createDesignFile, openDesignEditor, openDesignFlowFrame, openMockFrame, useDesignFile, useMockAction, type MockupPlace, type MockPage } from '../server/mockups';
 import { reason } from '../server/sync';
 import type { ComponentChildren } from 'preact';
 import type { Id } from '../types';
 import { t as tx } from '../texts';
-
 
 // ---- the canvas ------------------------------------------------------------------------
 // A world drawn at its real size and scaled by the zoom. Fit scales the whole world into
@@ -32,10 +30,7 @@ export function useCanvas({ initial = 'fit' as 'fit' | number | null, min = 0.05
   const zoom = z ?? 1;
   const step = (d: number) => { const i = ZOOMS.findIndex((x) => x >= zoom - 1e-6); setZ(ZOOMS[clamp((i < 0 ? ZOOMS.length - 1 : i) + d, 0, ZOOMS.length - 1)]!); };
   const fit = () => { setZ(fitZ()); requestAnimationFrame(() => view.current?.scrollTo({ left: 0, top: 0 })); };
-  // Zoom to one rectangle of the world, given in world pixels.
-  const focus = (x: number, y: number, w: number, h: number) => { const { cw, ch } = size.current; const nz = clamp(Math.min((cw - 64) / w, (ch - 96) / h), min, 2); setZ(nz);
-    requestAnimationFrame(() => view.current?.scrollTo({ left: Math.max(0, x * nz + 32 - (cw - w * nz) / 2), top: Math.max(0, y * nz + 32 - (ch - h * nz) / 2), behavior: 'smooth' })); };
-  return { view, world, zoom, ready: z != null, step, fit, focus, setZ };
+  return { view, world, zoom, ready: z != null, step, fit, setZ };
 }
 export type CanvasState = ReturnType<typeof useCanvas>;
 interface CanvasProps { c: CanvasState; children?: ComponentChildren; label?: ComponentChildren; empty?: boolean }
@@ -58,50 +53,12 @@ export function ZoomControls({ c }: { c: CanvasState }) {
   </div>;
 }
 
-// ---- the file's content ------------------------------------------------------------------
-// Screens are drawn from the mock's own addresses, as the standard allows for frames that
-// come from code. A frame with no address opens from the screen above it, so it is drawn as
-// a dashed frame with its name.
-interface FlowFrame { screen: string; state: string | null; addr: string | null }
-const F = (screen: string, state: string | null, addr: string | null): FlowFrame => ({ screen, state, addr });
 const PALETTE = [tx('design.palette.colour'), tx('design.palette.type'), tx('design.palette.space_and_density'), tx('design.palette.shape'), tx('design.palette.motion'), tx('design.palette.icons')];
 const slug = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-
-// ---- component demos, drawn with the page's own styles -------------------------------------
-
-// ---- the sheets that the canvas shows ---------------------------------------------------------
-const FW = 1440, FH = 900, GX = 120, GY = 180;
-function flowLayout(frames: FlowFrame[]) {
-  const screens: { name: string; frames: FlowFrame[] }[] = []; for (const f of frames) { let row = screens.find((x) => x.name === f.screen); if (!row) screens.push(row = { name: f.screen, frames: [] }); row.frames.push(f); }
-  const cols = Math.max(1, ...screens.map((x) => x.frames.length));
-  return { screens, w: cols * FW + (cols - 1) * GX, h: screens.length * FH + (screens.length - 1) * GY };
-}
-// A frame loads a live copy of the website only when the owner opens it, and one frame at a time (issue 616).
-// The other frames show their name, so a flow of eight frames starts one copy, not eight.
-function FlowSheet({ frames, c, page, recorded }: { frames: FlowFrame[]; c: CanvasState; page: string; recorded?: { repositoryId: string; commit: string; frameVersion: number } }) {
-  const { screens, w, h } = flowLayout(frames.length ? frames : [F(page, null, null)]);
-  const [opened, setOpened] = useState<{ cell: string; attempt: number } | null>(null);
-  return <div class="dz-flow" style={{ width: w + 'px', height: h + 'px' }}>
-    {screens.map((row, ri) => row.frames.map((f, ci) => { const x = ci * (FW + GX), y = ri * (FH + GY); const name = f.state ? tx('design.flow.screen_and_state', { screen: f.screen, state: f.state }) : f.screen;
-      const cell = recorded ? JSON.stringify([f.screen, f.state]) : `${ri}:${ci}`;
-      return <button type="button" key={cell} class={cx('dz-frame', !f.addr && 'dashed')} style={{ left: x + 'px', top: y + 'px', width: FW + 'px', height: FH + 'px' }} aria-label={name} onClick={() => { setOpened({ cell, attempt: (opened?.attempt ?? 0) + 1 }); c.focus(x, y - 60, FW, FH + 60); }}>
-        <span class="dz-fname"><b>{frames.length ? name : page}</b>{f.addr && <span class="mono">{f.addr}</span>}</span>
-        {f.addr && !recorded && !FRAMED && opened?.cell === cell ? <iframe src={'./#' + f.addr} title={name} tabindex={-1} aria-hidden="true" inert />
-          : recorded && opened?.cell === cell && f.addr ? <ServerDesignFrame key={JSON.stringify([opened.attempt, recorded.commit, recorded.frameVersion, f.addr])} title={name}
-            flow={{ repositoryId: recorded.repositoryId, commit: recorded.commit, screen: f.screen, state: f.state ?? '', path: f.addr }} />
-          : <span class="dz-ph">
-            {frames.length ? (f.addr ? name : tx('design.flow_sheet.opens_from_screen', { screen: row.frames[0] === f && ri > 0 ? screens[ri - 1]!.name : f.screen })) : tx('design.flow_sheet.create_the_page', { page })}
-          </span>}
-      </button>; }))}
-  </div>;
-}
-
-// ---- the page ----------------------------------------------------------------------------
 interface PickItem { name: string; n: number | null }
-const CATS = [tx('design.sections.screens'), tx('design.sections.components'), tx('design.sections.palette')];
+const CATS = [tx('design.sections.components'), tx('design.sections.palette')];
 const UNIT = {
-  Screens: 'design.pick_menu.frame',
   Components: 'design.pick_menu.component',
   Palette: 'design.pick_menu.token',
 } as const;
@@ -110,15 +67,14 @@ function PickMenu({ label, value, items, onPick, unit }: PickMenuProps) {
   return <Menu class="btn sm filter-btn dz-pick" label={label} width={260} trigger={<><b>{value}</b><Icon name="chevron-down" size={12} /></>} items={items.map((x) => ({ label: x.name, sub: x.n == null ? '' : unit ? tx(unit, { count: x.n }) : String(x.n), checked: x.name === value, onSelect: () => onPick(x.name) }))} />;
 }
 
-
-
 // A display address is leased to this frame. Closing it also releases an address whose reply was still in flight.
 type DesignFrameTarget = { place: MockupPlace; page?: MockPage; flow?: never }
   | { place?: never; page?: never; flow: { repositoryId: string; commit: string; screen: string; state: string; path: string } };
-export function ServerDesignFrame({ place, page, flow, title, width = '100%', height = '100%', interactive = false }: DesignFrameTarget & {
-  title: string; width?: number | string; height?: number | string; interactive?: boolean;
+export function ServerDesignFrame({ place, page, flow, title, fallback, onDirty, width = '100%', height = '100%', interactive = false }: DesignFrameTarget & {
+  title: string; fallback?: ComponentChildren; onDirty?: (dirty: boolean) => void; width?: number | string; height?: number | string; interactive?: boolean;
 }) {
   const [url, setUrl] = useState('');
+  const [disconnected, setDisconnected] = useState(false);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -128,7 +84,7 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
     void (async () => {
       try {
         const frame = await (flow ? openDesignFlowFrame(flow.repositoryId, flow.commit, { screen: flow.screen, state: flow.state, path: flow.path })
-          : page ? openMockFrame(place, page) : openDesignEditor(place));
+          : page ? openMockFrame(place, page) : openDesignEditor(place, () => { if (!closed) setDisconnected(true); }));
         if (closed) { void frame.release(); return; }
         release = frame.release;
         setUrl(frame.url);
@@ -140,6 +96,40 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
   // draws nothing shows itself after a while.
   const frame = useRef<HTMLIFrameElement>(null);
   const [arrived, setArrived] = useState(false);
+  // A Studio route change can remove the iframe without firing beforeunload
+  // in the child. Trust only this editor's own window and display origin.
+  const editor = !flow && !page;
+  const projectFile = !!place?.projectId;
+  useLayoutEffect(() => {
+    if (!editor || !url) return;
+    const origin = new URL(url).origin;
+    const [area, id] = parseRoute().parts;
+    let dirty = false;
+    let here = location.hash;
+    let state = history.state;
+    function receive(event: MessageEvent) {
+      if (event.source !== frame.current?.contentWindow || event.origin !== origin) return;
+      if (event.data?.type === 'lgtm-design-dirty' && typeof event.data.dirty === 'boolean') {
+        dirty = event.data.dirty;
+        onDirty?.(dirty);
+      }
+    }
+    const stop = beforeRouteChange(() => {
+      const [nextArea, nextId, tab, view] = parseRoute().parts;
+      // Project links to /file open the repository drawing instead.
+      const changesFile = area === 'p' && (projectFile ? view === 'file' : !view);
+      const stays = area === nextArea && id === nextId && tab === 'design' && !changesFile;
+      if (dirty && !stays && !confirm(tx('design.discard'))) {
+        history.replaceState(state, '', here);
+        return false;
+      }
+      here = location.hash;
+      state = history.state;
+      return true;
+    });
+    addEventListener('message', receive);
+    return () => { stop(); removeEventListener('message', receive); };
+  }, [editor, projectFile, url, onDirty]);
   useEffect(() => {
     // Listen before the frame exists, because a fast page reports its drawing before a later listener hears it.
     if (loaded) return;
@@ -156,26 +146,23 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
   if (error) return <div class="row" style={{ flexWrap: 'wrap' }} role="alert">
     <span>{error}</span>
     <button type="button" class="btn sm" onClick={() => { setError(''); setUrl(''); setLoaded(false); setArrived(false); retry((n) => n + 1); }}>{tx('mocks.server.retry')}</button>
+    {fallback}
   </div>;
   // The text covers the frame until then, because an unfinished page is a white area.
   const box = {
     width: typeof width === 'number' ? `${width}px` : width,
     height: typeof height === 'number' ? `${height}px` : height,
   };
-  return <div class="dz-live" style={box}>{url && <iframe
-    title={title} src={url} referrerPolicy="no-referrer" ref={frame} onLoad={() => setArrived(true)}
-    sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
-    tabindex={interactive ? 0 : -1}
-    style={{ width: '100%', height: '100%', display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none' }}
-  />}{covered && <span class="dz-ph" role="status">{tx('app.app.loading')}</span>}</div>;
+  return <>
+    {disconnected && <p class="page warn-text" role="alert">{tx('design.server.disconnected')}</p>}
+    <div class="dz-live" style={box}>{url && <iframe
+      title={title} src={url} referrerPolicy="no-referrer" ref={frame} onLoad={() => setArrived(true)}
+      sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
+      tabindex={interactive ? 0 : -1}
+      style={{ width: '100%', height: '100%', display: 'block', border: 0, pointerEvents: interactive ? undefined : 'none' }}
+    />}{covered && <span class="dz-ph" role="status">{tx('app.app.loading')}</span>}</div>
+  </>;
 }
-
-export const showDesignEditor = (place: MockupPlace, title: string) => act.openDialog({ type: 'server-design-editor', place, title });
-
-registerDialog('server-design-editor', ({ d }) =>
-  <Dialog title={d.title} onClose={act.closeDialog} size="wide" closeOnNavigation>
-    <ServerDesignFrame place={d.place} title={d.title} height="min(72vh, 760px)" interactive />
-  </Dialog>);
 
 const VALUE_GROUPS = [DesignGroup.PALETTE, DesignGroup.TYPE, DesignGroup.SPACE, DesignGroup.SHAPE, DesignGroup.MOTION, DesignGroup.ICONS];
 
@@ -187,11 +174,6 @@ export function RefreshDesignButton({ pending, refresh }: { pending: boolean; re
 }
 
 function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
-  if (cat === 'Screens') {
-    const counts = new Map<string, number>();
-    for (const flow of file?.flows ?? []) counts.set(flow.screen, (counts.get(flow.screen) ?? 0) + 1);
-    return counts.size ? [...counts].map(([name, n]) => ({ name, n })) : [{ name: tx('design.recorded_design.no_flows'), n: 0 }];
-  }
   if (cat === 'Components') {
     const counts = new Map<string, number>();
     for (const component of file?.components ?? []) {
@@ -205,7 +187,14 @@ function serverItems(cat: string, file?: DesignFile | null): PickItem[] {
 export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   repositoryId: Id; base: string; catSlug?: string; itemSlug?: string;
 }) {
-  const { value: file, error, pending, frameVersion, refresh } = useDesignFile(repositoryId, true, true);
+  const { value: current, error, pending, refresh } = useDesignFile(repositoryId, true, true);
+  // A watch can announce a new path while the editor still has unsaved work.
+  // Keep the original frame until the user saves, undoes or leaves Design.
+  const [dirty, setDirty] = useState(false);
+  const previous = useRef(current);
+  const replaced = dirty && previous.current?.exists && (!current?.exists || current.path !== previous.current.path);
+  const file = replaced ? previous.current : current;
+  useLayoutEffect(() => { previous.current = file; }, [file]);
   const creation = useMockAction();
   const requestFile = async (importExisting: boolean) => {
     if (await creation.run(() => createDesignFile(repositoryId, importExisting))) {
@@ -214,55 +203,64 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   };
   const waiting = file === undefined || creation.busy;
   const now = useNow();
-  const cat = CATS.find((name) => slug(name) === catSlug) ?? CATS[0]!;
+  const requested = CATS.find((name) => slug(name) === catSlug);
+  const cat = requested ?? CATS[0]!;
   const items = serverItems(cat, file);
   const item = (items.find((value) => slug(value.name) === itemSlug) ?? items[0]!).name;
   const to = (category: string, choice: string) => swap(`${base}/${slug(category)}/${slug(choice)}`);
   const changed = file?.modifiedAt ? timestampMs(file.modifiedAt) : null;
   const age = changed === null ? '' : ago(changed, now);
-  return <div class="view dz dz-recorded">
-    <div class="dz-bar dz-in" style={{ flexWrap: 'wrap', height: 'auto', minHeight: 44 }}>
-      <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
-      <Icon name="chevron-right" size={13} class="faint" />
-      <PickMenu label={cat} value={item} items={items} unit={UNIT[cat as keyof typeof UNIT]} onPick={(name) => to(cat, name)} />
-      <span class="grow" />
-      <RefreshDesignButton pending={pending} refresh={refresh} />
-      {file?.exists && <span class="dz-file muted" title={file.path}>
-        <span class="mono">{file.path}</span>
-        {file.commit && <>{' · '}<span class="mono" title={file.commit}>{file.commit.slice(0, 7)}</span></>}
-      </span>}
-      {file?.exists && file.outdated && <span class="dz-flag warn">{tx('design.server.outdated')}</span>}
-      {file?.uncommitted && <span class="dz-flag warn">{tx('design.server.uncommitted_changes')}</span>}
-      {file?.exists && changed !== null && <time class="muted dz-file" dateTime={new Date(changed).toISOString()}>
-        {age === 'now' ? tx('design.server.file_changed_now') : tx('design.server.file_changed_ago', { ago: age })}
-      </time>}
-      {file?.exists ? <button type="button" class="btn sm primary" onClick={() => showDesignEditor({ repositoryId }, tx('design.repo_design.repository_design_editor'))}>
-        <Icon name="pencil-ruler" size={13} />
-        {tx('design.repo_design.open_in_openpencil')}
-      </button> : <>
-        <button type="button" class="btn sm" disabled={waiting} onClick={() => requestFile(false)}>
-          <Icon name="plus" size={13} />
-          {tx('design.repo_design.create_design_file')}
-        </button>
-        <button type="button" class="btn sm primary" disabled={waiting} onClick={() => requestFile(true)}>
-          {tx('design.server.import_existing')}
-        </button>
-      </>}
-    </div>
-    {file?.exists && file.sourcePaths?.length > 0 && <details class="dz-in dz-sources">
-      <summary>{tx('design.server.source_paths')} ({file.sourcePaths.length})</summary>
-      <ul>{file.sourcePaths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
-    </details>}
-    {file?.exists && file.missingFontFamilies.length > 0 && <div class="dz-bar dz-in" style={{ height: 'auto', overflowWrap: 'anywhere' }}>
-      <span class="warn-text" role="status">
-        {tx('design.server.missing_font_families', { families: file.missingFontFamilies.join(', ') })}
-      </span>
-    </div>}
+  return <>
     {(error || creation.error) && <p role="alert" class="page warn-text">{creation.error || error}</p>}
     {pending && file !== undefined && <p class="page muted" role="status">{tx('mocks.server.refreshing')}</p>}
-    {file === undefined && !error ? <p class="page muted" role="status">{tx('app.app.loading')}</p>
-      : <ServerDesignCanvas key={JSON.stringify([repositoryId, cat, item])} repositoryId={repositoryId} cat={cat} item={item} file={file} frameVersion={frameVersion} />}
-  </div>;
+    {replaced && <p class="page warn-text" role="status">{tx('design.server.replaced')}</p>}
+    {!file?.exists && <div class="page">
+      {file === undefined && !error ? <p role="status">{tx('app.app.loading')}</p> : <>
+        <h2>{tx('design.server.no_file')}</h2>
+        <div class="row" style={{ flexWrap: 'wrap' }}>
+          <RefreshDesignButton pending={pending} refresh={refresh} />
+          <button type="button" class="btn sm" disabled={waiting} onClick={() => requestFile(false)}>
+            <Icon name="plus" size={13} />
+            {tx('design.repo_design.create_design_file')}
+          </button>
+          <button type="button" class="btn sm primary" disabled={waiting} onClick={() => requestFile(true)}>
+            {tx('design.server.import_existing')}
+          </button>
+        </div>
+      </>}
+    </div>}
+    {file?.exists && <details class="dz-info" open={!!requested}>
+      <summary>{tx('design.server.details')}</summary>
+      <div class="row">
+        <RefreshDesignButton pending={pending} refresh={refresh} />
+        <span class="dz-file muted" title={file.path}>
+          <span class="mono">{file.path}</span>
+          {file.commit && <>{' · '}<span class="mono" title={file.commit}>{file.commit.slice(0, 7)}</span></>}
+        </span>
+        {file.outdated && <span class="dz-flag warn">{tx('design.server.outdated')}</span>}
+        {file.uncommitted && <span class="dz-flag warn">{tx('design.server.uncommitted_changes')}</span>}
+        {changed !== null && <time class="muted dz-file" dateTime={new Date(changed).toISOString()}>
+          {age === 'now' ? tx('design.server.file_changed_now') : tx('design.server.file_changed_ago', { ago: age })}
+        </time>}
+      </div>
+      {file.sourcePaths.length > 0 && <details class="dz-sources">
+        <summary>{tx('design.server.source_paths')} ({file.sourcePaths.length})</summary>
+        <ul>{file.sourcePaths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+      </details>}
+      {file.missingFontFamilies.length > 0 && <div style={{ overflowWrap: 'anywhere' }}>
+        <span class="warn-text" role="status">
+          {tx('design.server.missing_font_families', { families: file.missingFontFamilies.join(', ') })}
+        </span>
+      </div>}
+      <div class="row" style={{ flexWrap: 'wrap' }}>
+        <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
+        <Icon name="chevron-right" size={13} class="faint" />
+        <PickMenu label={cat} value={item} items={items} unit={UNIT[cat as keyof typeof UNIT]} onPick={(name) => to(cat, name)} />
+      </div>
+      <DesignDetails cat={cat} item={item} file={file} />
+    </details>}
+    {file?.exists && <ServerDesignFrame key={file.path} place={{ repositoryId }} onDirty={setDirty} interactive title={tx('design.openpencil')} />}
+  </>;
 }
 
 export function RecordedRepositoryFlows({ repositoryId, file, frameVersion }: { repositoryId: string; file: DesignFile; frameVersion: number }) {
@@ -281,35 +279,26 @@ export function RecordedRepositoryFlows({ repositoryId, file, frameVersion }: { 
   </section>;
 }
 
-function ServerDesignCanvas({ repositoryId, cat, item, file, frameVersion }: { repositoryId: string; cat: string; item: string; file?: DesignFile | null; frameVersion: number }) {
-  const c = useCanvas({ initial: cat === 'Screens' && file?.flows.length ? 0.2 : 1 });
-  const flows = (file?.flows ?? []).filter((flow) => flow.screen === item).map((flow) => F(flow.screen, flow.state || null, flow.path));
-  const components = (file?.components ?? []).filter((component) => item === 'Overview' || component.group === item);
-  const values = (file?.values ?? []).filter((value) => value.group === VALUE_GROUPS[PALETTE.indexOf(item)]);
-  return <>
-    <div class="dz-bar" style={{ justifyContent: 'end' }}><ZoomControls c={c} /></div>
-    <Canvas c={c} empty={!file?.exists} label={<b>{cat} / {item}</b>}>
-      {cat === 'Screens' ? (file && flows.length ? <FlowSheet frames={flows} c={c} page={item} recorded={{ repositoryId, commit: file.commit, frameVersion }} />
-        : <p class="muted" data-empty>{tx('design.recorded_design.no_flows')}</p>)
-        : cat === 'Components' ? <div class="dz-sheet">
-          {components.length ? <div class="dz-comps">
-            {components.map((component, index) => <section class="dz-comp" key={index}>
-              <header><b>{component.name}</b>{component.group && <span class="dz-flag">{component.group}</span>}</header>
-              {(component.rows.length > 0 || component.columns.length > 0) && <table class="table">
-                <thead><tr><th>{component.property}</th>{component.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead>
-                <tbody>{component.rows.map((row, i) => <tr key={i}><th scope="row">{row}</th>{component.columns.map((_, j) => <td key={j} />)}</tr>)}</tbody>
-              </table>}
-              {component.demoPath && <p class="mono muted">{component.demoPath}</p>}
-            </section>)}
-          </div> : <p class="muted" data-empty>{tx('design.recorded_design.no_components')}</p>}
-        </div> : <div class="dz-sheet wide">
-          <table class="table dz-tokens">
-            <thead><tr><th>{tx('design.recorded_design.token')}</th><th>{tx('design.palette_sheet.design_file')}</th><th>{tx('design.server.website')}</th></tr></thead>
-            <tbody>{values.map((value, index) => <tr key={index}><td class="mono">{value.name}</td><td class="mono">{value.designValue}</td><td class="mono">{value.websiteValue}</td></tr>)}
-              {!values.length && <tr><td colspan={3} class="muted" data-empty>{tx('design.recorded_design.no_tokens')}</td></tr>}
-            </tbody>
-          </table>
-        </div>}
-    </Canvas>
-  </>;
+function DesignDetails({ cat, item, file }: { cat: string; item: string; file: DesignFile }) {
+  const components = file.components.filter((component) => item === 'Overview' || component.group === item);
+  const values = file.values.filter((value) => value.group === VALUE_GROUPS[PALETTE.indexOf(item)]);
+  return cat === 'Components' ? <div class="dz-sheet">
+    {components.length ? <div class="dz-comps">
+      {components.map((component, index) => <section class="dz-comp" key={index}>
+        <header><b>{component.name}</b>{component.group && <span class="dz-flag">{component.group}</span>}</header>
+        {(component.rows.length > 0 || component.columns.length > 0) && <table class="table">
+          <thead><tr><th>{component.property}</th>{component.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead>
+          <tbody>{component.rows.map((row, i) => <tr key={i}><th scope="row">{row}</th>{component.columns.map((_, j) => <td key={j} />)}</tr>)}</tbody>
+        </table>}
+        {component.demoPath && <p class="mono muted">{component.demoPath}</p>}
+      </section>)}
+    </div> : <p class="muted" data-empty>{tx('design.recorded_design.no_components')}</p>}
+  </div> : <div class="dz-sheet wide">
+    <table class="table dz-tokens">
+      <thead><tr><th>{tx('design.recorded_design.token')}</th><th>{tx('design.palette_sheet.design_file')}</th><th>{tx('design.server.website')}</th></tr></thead>
+      <tbody>{values.map((value, index) => <tr key={index}><td class="mono">{value.name}</td><td class="mono">{value.designValue}</td><td class="mono">{value.websiteValue}</td></tr>)}
+        {!values.length && <tr><td colspan={3} class="muted" data-empty>{tx('design.recorded_design.no_tokens')}</td></tr>}
+      </tbody>
+    </table>
+  </div>;
 }

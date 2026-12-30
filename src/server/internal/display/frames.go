@@ -44,6 +44,8 @@ const (
 	KindPage Kind = iota + 1
 	// KindPreview is a running product. Its viewer renews it.
 	KindPreview
+	// KindEditor has the page lifetime, extended only by the mounted design editor.
+	KindEditor
 )
 
 // The production limits of frames, from the design of part 9.
@@ -233,7 +235,7 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 }
 
 func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) (Frame, error) {
-	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview) {
+	if spec.Handler == nil || (spec.Kind != KindPage && spec.Kind != KindPreview && spec.Kind != KindEditor) {
 		return Frame{}, errors.New("A frame needs a handler and a kind.")
 	}
 	onPages := spec.KeyInPath && !spec.Internal
@@ -433,13 +435,16 @@ func (l *Listener) life(kind Kind) time.Duration {
 	return l.options.PageLife
 }
 
-// A viewer may renew or release only a preview of its own session.
-func (l *Listener) viewerPreview(ctx context.Context, id string) *frame {
-	verifier, _ := api.SessionVerifier(ctx)
+// A viewer may renew or release only a frame of its own session.
+func (l *Listener) viewerFrame(ctx context.Context, id string) *frame {
+	verifier, ok := api.SessionVerifier(ctx)
+	if !ok && l.options.Sessions != nil {
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	f := l.frames[id]
-	if f == nil || f.kind != KindPreview || f.session != verifier {
+	if f == nil || f.session != verifier {
 		return nil
 	}
 	return f
@@ -447,8 +452,17 @@ func (l *Listener) viewerPreview(ctx context.Context, id string) *frame {
 
 // RenewPreview extends a visible page without opening another port.
 func (l *Listener) RenewPreview(ctx context.Context, id, owner string) (Frame, bool) {
-	f := l.viewerPreview(ctx, id)
-	if f == nil || f.owner != owner {
+	return l.renew(ctx, id, owner, KindPreview)
+}
+
+// RenewEditor extends a mounted editor without reloading the drawing.
+func (l *Listener) RenewEditor(ctx context.Context, id, owner string) (Frame, bool) {
+	return l.renew(ctx, id, owner, KindEditor)
+}
+
+func (l *Listener) renew(ctx context.Context, id, owner string, kind Kind) (Frame, bool) {
+	f := l.viewerFrame(ctx, id)
+	if f == nil || f.kind != kind || f.owner != owner {
 		return Frame{}, false
 	}
 	f.mu.Lock()
@@ -457,14 +471,14 @@ func (l *Listener) RenewPreview(ctx context.Context, id, owner string) (Frame, b
 	if f.ended || f.expiredLocked(now) {
 		return Frame{}, false
 	}
-	f.deadline, f.released = now.Add(l.options.PreviewIdle), false
+	f.deadline, f.released = now.Add(l.life(kind)), false
 	return Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, true
 }
 
 // ReleasePreview ends a viewer's frame. A tab of its own only offers its port.
 func (l *Listener) ReleasePreview(ctx context.Context, id string) {
-	f := l.viewerPreview(ctx, id)
-	if f == nil {
+	f := l.viewerFrame(ctx, id)
+	if f == nil || f.kind != KindPreview {
 		return
 	}
 	if !f.ownTab {
@@ -506,6 +520,13 @@ func (l *Listener) reclaim() bool {
 }
 
 func (f *frame) abandonedLocked() bool { return f.released && f.sockets == 0 }
+
+// ReleasePage retires a recorded page or design editor of this viewer.
+func (l *Listener) ReleasePage(ctx context.Context, id string) {
+	if f := l.viewerFrame(ctx, id); f != nil && (f.kind == KindPage || f.kind == KindEditor) {
+		l.end(f)
+	}
+}
 
 // Release ends one frame. It reports whether the frame was open.
 func (l *Listener) Release(id string) bool {

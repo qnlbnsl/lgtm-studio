@@ -466,6 +466,9 @@ message OpenDesignEditorRequest {
   string project_id = 1;
   // The repository. Empty when the project is named.
   string repository_id = 2;
+  // When present, extend this editor frame in the same session and checkout.
+  // A missing or expired frame cannot be renewed and no new frame is opened.
+  optional string renew_frame_id = 3;
 }
 
 // OpenDesignEditorResponse holds the address of the editor.

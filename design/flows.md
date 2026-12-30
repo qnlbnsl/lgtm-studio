@@ -74,12 +74,13 @@ Inside a project, `/p/<project>/` and then:
 - `chats` and `chats/<chat>`: the chats of the project.
 - `agents`: the agents of the project.
 - `actions`: the Actions view. `?action=<file>&run=<run>` is its choice.
-- `design`: the Design view, on its list of drawn screens. It was named Mocks,
-  and the old address `mocks` opens it.
-- `design/changes`, `design/components` and `design/data`: three more pages of
-  what was drawn.
-- `design/screen/<screen>`: one drawn screen.
-- `design/file/<category>/<item>`: the design file on its canvas.
+- `design` opens OpenPencil inside Studio. The old address `mocks` opens it too.
+- `design/file` opens the repository drawing. A category and an item after
+  `design/file` open the corresponding section of “Design details”.
+- `design/screens` opens the recorded mockups under Previews.
+- `design/changes`, `design/components` and `design/data` open the other
+  recorded sources under Previews.
+- `design/screen/<screen>` opens one recorded mockup.
 - `design/browser`: the browser tab of the desktop.
 - `design/previews`: the running product. `?show=<preview>&size=<size>` is its
   choice. An old address `design/browser?show=<preview>` opens it.
@@ -124,8 +125,11 @@ Outside a project:
 - The sidebar: its pages, its repositories, its projects, its teams and its agents.
 - The path in the top bar.
 - The sub-tabs of Status: Overview, Reviews, End result, Finished, Message board.
-- The sub-tabs of Design: Screens, Changes, Components, Data, Design file,
-  Browser, Previews, Architecture. Browser shows in the desktop only.
+- On 2026-12-30 the owner put Design first in the project and repository rows.
+  In every deployment mode, Design shows the available tabs in this order —
+  OpenPencil, Previews, Architecture, Browser. Only the desktop has Browser.
+  Switching tabs within Design keeps the open drawing and its unsaved edits.
+  A project opens its recorded drawing. A repository opens its own design file.
 - The sub-tabs of the board and of Settings.
 - The tabs of a sprint. A tab also takes the place of the last one in the
   browser's history.
@@ -418,7 +422,7 @@ Back: built, at the start of the sub-tabs of Design.
 - Switch: "Design" in the row of views.
 - Switch: each of its sub-tabs.
 - Choice: a preview and a size on the Previews page.
-- Choice: a category and an item on the Design file page.
+- Choose a category and an item under “Design details” in OpenPencil.
 
 ### One drawn screen of the Design view
 
@@ -490,8 +494,8 @@ Each flow has a start, the moves, and the place Back returns to.
   channel. Follow the team's name. Back returns to the channel. Walked.
 - **F-15. From a team to its channel, and back.** Start on a team's page.
   Follow "Team channel". Back returns to the team. Walked.
-- **F-16. From Design into a drawn screen, and out.** Start on Design. Open a
-  screen. The arrow "Screens" returns to the list. Walked.
+- **F-16. From Design into a drawn screen, and out.** Open the recorded
+  mockups under Previews and choose a screen. The arrow "Screens" returns to the list. Walked.
 - **F-17. A switch shows no Back.** Move through the row of views and the
   sub-tabs of Status. No view shows Back. Walked.
 - **F-18. A choice keeps Back.** After F-01, choose another file in the tree.
@@ -508,8 +512,8 @@ Each flow has a start, the moves, and the place Back returns to.
 - **F-23. The running product, stopped and run again.** Start on Browser.
   Choose Phone. Press Stop, then Run. The product shows again, and the address
   that was open before Stop no longer answers. Walked, against the mock server.
-- **F-24. A choice in Design keeps the browser's history short.** On Design
-  file, pick another category. On Browser, pick another size. The browser's
+- **F-24. A choice in Design keeps the browser's history short.** In OpenPencil,
+  pick a category under “Design details”. In Previews, pick another size. The browser's
   history does not grow. Walked.
 - **F-26. A preview is added, changed and removed.** Start on the Previews page
   of Settings. Add a preview. Change the command of one that runs: it stops.
@@ -560,7 +564,7 @@ Each flow has a start, the moves, and the place Back returns to.
   project. Choose "Agent console" under "Project". Open a card, and press
   Back. The board returns with the filter kept. Walked.
 - **F-39. The drawn screens of a repository.** Open `lgtm-studio` and press
-  "Design". The six screens of the main checkout are listed. "Request" names
+  "Design", then choose the recorded mockups in Previews. The six screens of the main checkout are listed. "Request" names
   "Phone companion" under "Changing in". Open "Request", and follow "Phone
   companion" to that project's drawing of it. Walked.
 - **F-40. Architecture starts nothing by itself.** Open Home, then a

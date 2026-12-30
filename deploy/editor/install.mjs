@@ -26,6 +26,18 @@ function insertAfter(path, existing, extra) {
 
 add('lgtm-design-file.ts', 'src/app/document/io/lgtm-design-file.ts')
 
+// Use OpenPencil's own close check across all tabs. It accounts for edits made during a
+// save, undo, Save As and closing a tab. The frame has no referrer, so its parent origin
+// is unknown. Send just the flag, never a document name, address or frame key.
+const layout = 'src/views/EditorLayout.vue'
+insertAfter(layout, "import { useDocumentCloseProtection } from '@/app/document/close/use'",
+  "import { pageAsksBeforeLeaving } from '@/app/document/close/exit'")
+insertAfter(layout, 'useDocumentCloseProtection()', `if (window.parent !== window && new URLSearchParams(window.location.search).has('lgtm_frame')) {
+  watch(pageAsksBeforeLeaving, (dirty) => {
+    window.parent.postMessage({ type: 'lgtm-design-dirty', dirty }, '*')
+  }, { immediate: true })
+}`)
+
 // A fresh browser profile would open OpenPencil's artificial-intelligence welcome as a modal dialog
 // over the design, on every display port, since each port is its own origin with its own storage.
 replace('src/views/WorkspaceView.vue', `const welcomeShown =
