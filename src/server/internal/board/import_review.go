@@ -475,11 +475,15 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		// Count the same failure before and after Studio marked it stalled. A new
 		// submission or a different failure gets its own three handoffs.
 		stalled := cut(verificationHold+strings.TrimPrefix(text, IncompleteReview), 3000)
-		if err := tx.QueryRow(ctx, `SELECT count(*) >= 3 FROM sprint_outputs
- WHERE sprint_id=$1 AND number>$2 AND phase_id='verify' AND text IN ($3,$4)`,
-			id, submission, text, stalled).Scan(&handoffsExhausted); err != nil {
+		rows, err := tx.Query(ctx, "SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND number>$2 AND phase_id='verify'", id, submission)
+		if err != nil {
 			return false, err
 		}
+		earlier, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return false, err
+		}
+		handoffsExhausted = repeatedFailure(text, earlier) >= 3
 		held = handoffsExhausted || browserPause != "" || strings.HasPrefix(text, IncompleteReview+"Verification capability unavailable.") || verificationStalled(text, previous)
 		if held {
 			text = stalled

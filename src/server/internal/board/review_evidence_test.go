@@ -65,7 +65,10 @@ func TestEvidenceFollowsTheTestRecords(t *testing.T) {
 			submitted := reviewedWork{Project: "p1", Task: task, Commit: buildCommit}
 			elsewhere := submitted
 			elsewhere.Head = testsCommit
-			const otherRun = "01936f1e-0000-7000-8000-00000000000a"
+			const otherRun, knownRun = "01936f1e-0000-7000-8000-00000000000a", "01936f1e-0000-7000-8000-00000000000b"
+			if _, err := tx.Exec(ctx, "INSERT INTO test_runs SELECT $1,project_id,repository_id,tree_id,definition_sha256,class,state,finished_at,definition_differs,\"commit\",with_changes,comparison_suite FROM test_runs WHERE id='own'", knownRun); err != nil {
+				return err
+			}
 			for _, tc := range []struct {
 				work                  reviewedWork
 				check, evidence       string
@@ -93,7 +96,7 @@ func TestEvidenceFollowsTheTestRecords(t *testing.T) {
 				// Nobody said that the admitted run is meant, so only the reviewer's report supports the check.
 				{work: submitted, evidence: "[test] One test failed here.", method: "test", commit: buildCommit, text: "One test failed here."},
 				{work: submitted, evidence: "[test result=failed] One test failed here.", method: "test", commit: buildCommit, text: "[test result=failed] One test failed here."},
-				{work: submitted, evidence: "[test result=passed] " + otherRun + " passed.", method: "test", commit: buildCommit, text: "[test result=passed] " + otherRun + " passed."},
+				{work: submitted, evidence: "[test result=passed] " + otherRun + " passed here.", method: "test", commit: buildCommit, text: "[test result=passed] " + otherRun + " passed here."},
 				{work: submitted, evidence: "[test result=failed result=passed] All tests passed.", method: "reading", commit: buildCommit, text: "[test result=failed result=passed] All tests passed."},
 				{work: submitted, check: "[suite:go] ", evidence: "unknown One test failed.", method: "reading", commit: buildCommit, text: "unknown One test failed."},
 				{work: submitted, check: "[suite:go] ", evidence: "One test failed.", method: "reading", commit: buildCommit, text: "One test failed."},
@@ -101,6 +104,13 @@ func TestEvidenceFollowsTheTestRecords(t *testing.T) {
 				// A run is a reference on its own only when Studio has its result.
 				{work: submitted, evidence: "[test run=own]", method: "test", run: "own", result: "failed", commit: buildCommit, text: "[test run=own]"},
 				{work: submitted, evidence: "[test run=unknown]", refusal: "Studio has no result of run unknown for this work. Add what you observed."},
+				{work: submitted, evidence: "[test run=unknown] [test run=unknown]", refusal: "Studio has no result of run unknown for this work. Add what you observed."},
+				{work: submitted, check: "[suite:go] ", evidence: "[test run=unknown] [test run=unknown]", refusal: "Studio has no result of run unknown for this work. Add what you observed."},
+				{work: submitted, check: "[suite:go] ", evidence: otherRun, refusal: "Studio has no result of run " + otherRun},
+				{work: submitted, evidence: "[preview] " + otherRun, refusal: "The evidence has no observation."},
+				// An identifier is the same in capital letters.
+				{work: submitted, evidence: "[test result=passed] " + strings.ToUpper(otherRun) + " passed here.", method: "test", commit: buildCommit, text: "[test result=passed] " + strings.ToUpper(otherRun) + " passed here."},
+				{work: submitted, evidence: "[test run=" + strings.ToUpper(knownRun) + " result=passed] All tests passed.", refusal: "recorded the result failed for run " + knownRun},
 				// The checkout of the reviewer is not the submission. A run there cannot support the task.
 				{work: elsewhere, evidence: "[test run=old] All tests passed.", refusal: "for commit " + testsCommit + ", and the submission is commit " + buildCommit},
 				{work: elsewhere, evidence: "The value is saved.", method: "reading", commit: testsCommit, text: "The value is saved."},
@@ -167,8 +177,12 @@ func TestReviewKeepsItsEvidence(t *testing.T) {
 			})
 			return err
 		}
-		if err := finish("[preview]"); err == nil || !strings.Contains(err.Error(), "No specific result") {
-			t.Fatal("The name of a method passed as evidence.", err)
+		for tags, refusal := range map[string]string{
+			"[preview]": "No specific result", "[preview] [picture]": "No specific result", "[test run=unknown] [test run=unknown]": "Studio has no result of run unknown",
+		} {
+			if err := finish(tags); err == nil || !strings.Contains(err.Error(), refusal) || f.task(id).State != webv1.TaskState_TASK_STATE_REVIEW {
+				t.Fatalf("The evidence %q was refused with %v, want %q.", tags, err, refusal)
+			}
 		}
 		if err := finish("[test run=own result=passed] All tests passed."); err == nil || !strings.Contains(err.Error(), "recorded the result failed") || f.task(id).State != webv1.TaskState_TASK_STATE_REVIEW {
 			t.Fatal("The review passed on a result that Studio did not record.", err)
@@ -299,6 +313,15 @@ func TestProductReviewShowsItsEvidence(t *testing.T) {
 			return err
 		})
 		if c := shown(); c.State != "verified" || c.Observation != nil {
+			t.Fatal(c)
+		}
+		// The rules of a new verdict do not take back an older one.
+		older := shown().Id + ": [preview] Fits."
+		f.write("shorten the older summary", func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE tasks SET summary=$2 WHERE id=$1", review, older)
+			return err
+		})
+		if c := shown(); c.State != "verified" || c.Evidence != "[preview] Fits." {
 			t.Fatal(c)
 		}
 	})

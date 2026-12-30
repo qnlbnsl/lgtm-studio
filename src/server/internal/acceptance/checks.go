@@ -82,10 +82,13 @@ const (
 )
 
 // Vague reports whether a text is no specific result of a check. The name of a method is no result.
-// A named test run is a reference, so it can stand alone.
+// A named test run can stand alone here. Only the records tell whether Studio knows it.
 func Vague(result string) bool {
-	claim := ReadClaim(result)
-	return len(claim.Text) < minResultBytes && claim.Run == "" || len(result) > 2048 || strings.ContainsRune(result, 0) ||
+	return unspecific(result) || !Observed(result) && ReadClaim(result).Run == "" && !RunForm.MatchString(result)
+}
+
+func unspecific(result string) bool {
+	return len(result) < minResultBytes || len(result) > 2048 || strings.ContainsRune(result, 0) ||
 		strings.Contains(result, Placeholder) || strings.Contains(result, oldPlaceholder)
 }
 
@@ -109,6 +112,16 @@ var evidenceLine = regexp.MustCompile("^[^\\pL\\pN#]*(?:[0-9]+[.)][^\\pL\\pN#]*)
 // rest of the identifier's own line, and any other line is explanation. The error names every check
 // that still lacks a result, and every line that belongs to no check or repeats one.
 func Evidence(checks []*Check, summary string) error {
+	return readEvidence(checks, summary, Vague)
+}
+
+// SavedEvidence reads the summary of a verdict that already counts. The rules for the method in front
+// of an observation are younger than some of them, so they do not apply again.
+func SavedEvidence(checks []*Check, summary string) error {
+	return readEvidence(checks, summary, unspecific)
+}
+
+func readEvidence(checks []*Check, summary string, refused func(string) bool) error {
 	if len(checks) == 0 {
 		return errors.New("No check is assigned")
 	}
@@ -130,7 +143,7 @@ func Evidence(checks []*Check, summary string) error {
 			unknown = append(unknown, id[:min(len(id), 32)])
 		case seen[id]:
 			repeated = append(repeated, id)
-		case Vague(evidence):
+		case refused(evidence):
 			vague = append(vague, id)
 		default:
 			check.Evidence = evidence

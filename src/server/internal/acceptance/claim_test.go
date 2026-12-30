@@ -37,10 +37,20 @@ func TestReadClaim(t *testing.T) {
 	for text, vague := range map[string]bool{
 		"[preview]": true, "[picture width=1280]": true, "[reading] Yes.": true, "[test result=passed]": true, "[test run=]": true,
 		"[test result=failed result=passed]": true, "[preview] <evidence>": true,
+		"[preview] [picture]": true, "[Preview], [Picture]": true, "[test] [suite:go] [preview] Yes.": true, "[picture] [test run=r1]": true,
+		"[test run=r1] [test run=r1]": false, "[preview] 01936f1e-0000-7000-8000-00000000000a": false,
 		"[test run=r1]": false, "[preview] The dialog fits.": false, "[test](test.go)": false,
 	} {
 		if Vague(text) != vague {
 			t.Errorf("%q counts as evidence: %t", text, vague)
+		}
+	}
+	for text, observed := range map[string]bool{
+		"[test run=r1] [test run=r1]": false, "[preview] 01936F1E-0000-7000-8000-00000000000A": false, "[test run=r1] [picture]": false,
+		"[test run=r1] The dialog fits.": true, "[components:standalone] Checked both.": true, "[test](test.go)": true,
+	} {
+		if Observed(text) != observed {
+			t.Errorf("%q has an observation: %t", text, !observed)
 		}
 	}
 	if !strings.Contains(Instructions(Checks("s", "- Open settings.", "")), MethodGuide) {
