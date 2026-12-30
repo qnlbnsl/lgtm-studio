@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -163,6 +164,40 @@ func testLargeSubmission(t *testing.T, f *fixture) {
 		}
 		if !strings.Contains(review.Brief, "1006 states") || !strings.Contains(review.Brief, "read_design_record kind interface") {
 			t.Error("the brief does not tell the reviewer how to read all 1,006 states")
+		}
+
+		// A reviewer that contradicts the test records leaves the submission as it is. Each next review
+		// of it must start, because nobody can shorten the submission from this phase.
+		exec(evidenceReviewer + ";" + evidenceRuns)
+		check := acceptance.Checks("sprint/"+sprint, goal, "")[0].Id
+		for attempt := range 5 {
+			if err := review.Bind(ctx, tx, "reviewer-1"); err != nil {
+				return err
+			}
+			contradiction := fmt.Sprintf(`{"pass":true,"checks":[{"id":%q,"evidence":"[test run=own result=passed] All pages work."}],"findings":[]}`, check)
+			if applied, err := b.ApplyImportReview(ctx, tx, "reviewer-1", contradiction); err != nil || !applied {
+				t.Fatalf("attempt %d: %t %v", attempt+1, applied, err)
+			}
+			submitted := review.Submission
+			if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+				t.Fatalf("the review after contradiction %d could not start: %v", attempt+1, err)
+			}
+			if len(review.Brief) > reviewBriefBytes || review.Submission != submitted {
+				t.Fatalf("the review after contradiction %d has %d bytes for submission %d", attempt+1, len(review.Brief), review.Submission)
+			}
+			if !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, submission) {
+				t.Errorf("the brief after contradiction %d lost part of the inventory or submission", attempt+1)
+			}
+			if !strings.Contains(review.Brief, "recorded the result failed for run own, not passed. Correct the result, or leave it out.") {
+				t.Errorf("the brief after contradiction %d does not name it", attempt+1)
+			}
+		}
+
+		// The longest result of a verification must fit as well.
+		exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,99,'verify',$2,false)", sprint, pad(IncompleteReview, 3000))
+		if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil || len(review.Brief) > reviewBriefBytes ||
+			!strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, submission) {
+			t.Fatalf("the review after a long result has %d bytes: %v", len(review.Brief), err)
 		}
 		return nil
 	})

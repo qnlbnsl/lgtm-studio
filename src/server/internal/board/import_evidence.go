@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -237,7 +238,7 @@ func validateImportRecords(ctx context.Context, q querier, project, sprint strin
 	for _, c := range checks {
 		if key := acceptance.Tag(c, "suite"); key != "" {
 			run, _, ok := strings.Cut(c.Evidence, " ")
-			if named := c.GetObservation().GetRunId(); named != "" {
+			if named := cmp.Or(c.GetObservation().GetRunId(), acceptance.ReadClaim(c.Evidence).Run); named != "" {
 				run, ok = named, true
 			}
 			if !ok {

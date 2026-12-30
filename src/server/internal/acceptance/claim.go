@@ -14,7 +14,7 @@ type Claim struct {
 	Method string
 	// Run and Result are the named test run and its stated result, passed or failed. Both can be empty.
 	Run, Result string
-	// Text is the observation without the statement in front of it.
+	// Text is the observation without the statement in front of it. It is empty when nothing follows.
 	Text string
 }
 
@@ -22,22 +22,29 @@ type Claim struct {
 var methodPrefix = regexp.MustCompile(`^\[(reading|test|preview|picture)((?:[\s,][^\[\]]*)?)\](?:[^(]|$)`)
 
 // ReadClaim never fails. A part that it does not know is left out, because a slip in the form must
-// not cost a review.
+// not cost a review. Vague refuses a statement that has neither an observation nor a run.
 func ReadClaim(evidence string) Claim {
 	match := methodPrefix.FindStringSubmatch(evidence)
 	if match == nil {
 		return Claim{Method: "reading", Text: evidence}
 	}
 	claim := Claim{Method: match[1], Text: strings.TrimSpace(evidence[len("[]")+len(match[1])+len(match[2]):])}
-	// The statement alone is the evidence when nothing follows it.
-	if len(claim.Text) < minResultBytes {
-		claim.Text = evidence
-	}
 	if claim.Method != "test" {
 		return claim
 	}
+	given := map[string]bool{}
 	for _, field := range strings.FieldsFunc(match[2], func(r rune) bool { return r == ' ' || r == '\t' || r == ',' }) {
-		switch key, value, _ := strings.Cut(field, "="); {
+		key, value, _ := strings.Cut(field, "=")
+		if given[key] && (key == "run" || key == "result") {
+			// Two values of one field state nothing, so the evidence is plain text.
+			claim.Run, claim.Result = "", ""
+			if len(claim.Text) >= minResultBytes {
+				claim.Method, claim.Text = "reading", evidence
+			}
+			return claim
+		}
+		given[key] = true
+		switch {
 		case key == "run":
 			claim.Run = value
 		case key == "result" && (value == "passed" || value == "failed"):

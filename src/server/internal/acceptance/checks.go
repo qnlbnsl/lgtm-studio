@@ -81,9 +81,11 @@ const (
 	oldPlaceholder = "<observed evidence>"
 )
 
-// Vague reports whether a text is no specific result of a check.
+// Vague reports whether a text is no specific result of a check. The name of a method is no result.
+// A named test run is a reference, so it can stand alone.
 func Vague(result string) bool {
-	return len(result) < minResultBytes || len(result) > 2048 || strings.ContainsRune(result, 0) ||
+	claim := ReadClaim(result)
+	return len(claim.Text) < minResultBytes && claim.Run == "" || len(result) > 2048 || strings.ContainsRune(result, 0) ||
 		strings.Contains(result, Placeholder) || strings.Contains(result, oldPlaceholder)
 }
 
@@ -91,7 +93,7 @@ func Vague(result string) bool {
 // Every other line of the summary is a free-form explanation.
 func Instructions(checks []*Check) string {
 	var b strings.Builder
-	b.WriteString("\nAcceptance checklist. Independently verify each check against the actual candidate. On a pass, the summary needs one line per check in this exact format, replacing the placeholder with a specific observed result or reference on the same line. Other lines are kept as your explanation. For a [suite:key] check start the evidence with the Studio run identifier and a space. " + MethodGuide + "\n")
+	b.WriteString("\nAcceptance checklist. Independently verify each check against the actual candidate. On a pass, the summary needs one line per check in this exact format, replacing the placeholder with a specific observed result or reference on the same line. Other lines are kept as your explanation. For a [suite:key] check name a run of that suite. " + MethodGuide + "\n")
 	for _, c := range checks {
 		fmt.Fprintf(&b, "%s: "+Placeholder+"  (%s)\n", c.Id, c.ExpectedResult)
 	}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -61,19 +63,25 @@ func recordEvidence(ctx context.Context, q querier, worker string, work reviewed
 		if err != nil {
 			return nil, err
 		}
+		if problem == "" && run == nil && acceptance.Vague(claim.Text) && claim.Run != "" {
+			problem = "Studio has no result of run " + claim.Run + " for this work. Add what you observed."
+		}
 		if problem != "" {
 			problems = append(problems, "Check "+c.Id+": "+problem)
 		}
 		if run != nil {
 			o.Method, o.RunId, o.RunResult, o.Commit = "test", run.ID, run.Result, run.Commit
 		}
-		// The text keeps a run that Studio does not know, because no other field names it.
-		if run != nil || claim.Run == "" {
+		// The text keeps a run and a result that Studio did not confirm, because no other field names them.
+		if claim.Text != "" && (run != nil || claim.Run == "" && claim.Result == "") {
 			c.Evidence = claim.Text
 		}
 	}
 	return problems, nil
 }
+
+// runForm is the form of an identifier that Studio gives to a run.
+var runForm = regexp.MustCompile(`[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
 
 type evidenceRun struct{ ID, Result, Commit string }
 
@@ -93,8 +101,9 @@ func reviewedRun(ctx context.Context, q querier, work reviewedWork, claim accept
 	if err != nil {
 		return nil, "", err
 	}
-	if run == nil && claim.Run == "" && work.Task != "" {
-		// The reviewer named no run, so it means the one that admitted the task.
+	if run == nil && claim.Run == "" && claim.Result != "" && work.Task != "" {
+		// A stated result without a run can mean the run that admitted the task. This is only a guess, so
+		// a different result or another identifier in the text leaves the reviewer's report alone.
 		err := q.QueryRow(ctx, "SELECT run_id FROM test_task_runs WHERE task_id=$1", work.Task).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, "", nil
@@ -105,7 +114,8 @@ func reviewedRun(ctx context.Context, q querier, work reviewedWork, claim accept
 		if run, err = readEvidenceRun(ctx, q, work, id, suite); err != nil {
 			return nil, "", err
 		}
-		if run != nil && run.result == "" {
+		other := func(named string) bool { return named != id }
+		if run != nil && (run.result != claim.Result || slices.ContainsFunc(runForm.FindAllString(claim.Text, -1), other)) {
 			return nil, "", nil
 		}
 	}
@@ -124,7 +134,8 @@ func reviewedRun(ctx context.Context, q querier, work reviewedWork, claim accept
 		if run.changes {
 			run.commit = ""
 		}
-	case clean && (run.commit == work.Head || run.commit == work.Commit):
+	case clean && (run.commit == work.Commit || work.Task == "" && run.commit == work.Head):
+		// The checkout of a task's reviewer is an observation. It does not say what was submitted.
 	case clean && work.Task != "" && work.Commit != "":
 		return nil, "Studio recorded run " + id + " for commit " + run.commit + ", and the submission is commit " + work.Commit + ". Name a run of the submission, or leave the run out.", nil
 	default:

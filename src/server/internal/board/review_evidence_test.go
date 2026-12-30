@@ -63,6 +63,9 @@ func TestEvidenceFollowsTheTestRecords(t *testing.T) {
 				return err
 			}
 			submitted := reviewedWork{Project: "p1", Task: task, Commit: buildCommit}
+			elsewhere := submitted
+			elsewhere.Head = testsCommit
+			const otherRun = "01936f1e-0000-7000-8000-00000000000a"
 			for _, tc := range []struct {
 				work                  reviewedWork
 				check, evidence       string
@@ -84,16 +87,30 @@ func TestEvidenceFollowsTheTestRecords(t *testing.T) {
 				{work: submitted, evidence: "[test run=base] All tests passed.", method: "test", commit: buildCommit, text: "[test run=base] All tests passed."},
 				{work: submitted, evidence: "[test run=changed] All tests passed.", method: "test", commit: buildCommit, text: "[test run=changed] All tests passed."},
 				// The run that admitted the task counts, also from another project.
-				{work: submitted, evidence: "[test] All tests passed.", method: "test", run: "admitted", result: "passed", commit: buildCommit, text: "All tests passed."},
+				{work: submitted, evidence: "[test result=passed] All tests passed.", method: "test", run: "admitted", result: "passed", commit: buildCommit, text: "All tests passed."},
 				{work: submitted, evidence: "[test run=admitted] All tests passed.", method: "test", run: "admitted", result: "passed", commit: buildCommit, text: "All tests passed."},
 				{work: reviewedWork{Project: "p1", Task: "no-run", Commit: buildCommit}, evidence: "[test] All tests passed.", method: "test", commit: buildCommit, text: "All tests passed."},
-				// A run of the reviewer's own checkout tested what it had in front of it.
-				{work: reviewedWork{Project: "p1", Task: task, Commit: buildCommit, Head: testsCommit}, evidence: "[test run=old] All tests passed.", method: "test", run: "old", result: "passed", commit: testsCommit, text: "All tests passed."},
+				// Nobody said that the admitted run is meant, so only the reviewer's report supports the check.
+				{work: submitted, evidence: "[test] One test failed here.", method: "test", commit: buildCommit, text: "One test failed here."},
+				{work: submitted, evidence: "[test result=failed] One test failed here.", method: "test", commit: buildCommit, text: "[test result=failed] One test failed here."},
+				{work: submitted, evidence: "[test result=passed] " + otherRun + " passed.", method: "test", commit: buildCommit, text: "[test result=passed] " + otherRun + " passed."},
+				{work: submitted, evidence: "[test result=failed result=passed] All tests passed.", method: "reading", commit: buildCommit, text: "[test result=failed result=passed] All tests passed."},
+				{work: submitted, check: "[suite:go] ", evidence: "unknown One test failed.", method: "reading", commit: buildCommit, text: "unknown One test failed."},
+				{work: submitted, check: "[suite:go] ", evidence: "One test failed.", method: "reading", commit: buildCommit, text: "One test failed."},
+				{work: submitted, check: "[suite:go] ", evidence: "[test result=failed] One test failed.", method: "test", commit: buildCommit, text: "[test result=failed] One test failed."},
+				// A run is a reference on its own only when Studio has its result.
+				{work: submitted, evidence: "[test run=own]", method: "test", run: "own", result: "failed", commit: buildCommit, text: "[test run=own]"},
+				{work: submitted, evidence: "[test run=unknown]", refusal: "Studio has no result of run unknown for this work. Add what you observed."},
+				// The checkout of the reviewer is not the submission. A run there cannot support the task.
+				{work: elsewhere, evidence: "[test run=old] All tests passed.", refusal: "for commit " + testsCommit + ", and the submission is commit " + buildCommit},
+				{work: elsewhere, evidence: "The value is saved.", method: "reading", commit: testsCommit, text: "The value is saved."},
+				{work: elsewhere, evidence: "[test run=own] One known failure.", method: "test", run: "own", result: "failed", commit: buildCommit, text: "One known failure."},
 				// A named suite has its own result, and it accepts the bare identifier.
 				{work: submitted, check: "[suite:go] ", evidence: "own 3 tests passed.", method: "test", run: "own", result: "passed", commit: buildCommit, text: "own 3 tests passed."},
 				{work: submitted, check: "[suite:web] ", evidence: "[test run=own] One platform fails.", method: "test", run: "own", result: "failed", commit: buildCommit, text: "One platform fails."},
 				{work: submitted, check: "[suite:docs] ", evidence: "[test run=own] All tests passed.", refusal: "did not include the suite docs"},
-				{work: submitted, check: "[suite:go] ", evidence: "All tests passed.", method: "test", run: "admitted", result: "passed", commit: buildCommit, text: "All tests passed."},
+				{work: submitted, check: "[suite:go] ", evidence: "[test result=passed] All tests passed.", method: "test", run: "admitted", result: "passed", commit: buildCommit, text: "All tests passed."},
+				{work: submitted, check: "[suite:web] ", evidence: "[test result=passed] All tests passed.", method: "test", commit: buildCommit, text: "[test result=passed] All tests passed."},
 				{work: submitted, check: "[suite:web] ", evidence: "All tests passed.", method: "reading", commit: buildCommit, text: "All tests passed."},
 				// A product review has no single commit, so a run outside its tasks only stays unconfirmed.
 				{work: reviewedWork{Project: "p1", Sprint: "other", Head: buildCommit}, evidence: "[test run=old] All tests passed.", method: "test", commit: buildCommit, text: "[test run=old] All tests passed."},
@@ -149,6 +166,9 @@ func TestReviewKeepsItsEvidence(t *testing.T) {
 					Summary: subject.Acceptance[0].Id + ": " + first + "\n" + subject.Acceptance[1].Id + ": [preview] The dialog fits.\n" + subject.Acceptance[2].Id + ": Read the saved value."})
 			})
 			return err
+		}
+		if err := finish("[preview]"); err == nil || !strings.Contains(err.Error(), "No specific result") {
+			t.Fatal("The name of a method passed as evidence.", err)
 		}
 		if err := finish("[test run=own result=passed] All tests passed."); err == nil || !strings.Contains(err.Error(), "recorded the result failed") || f.task(id).State != webv1.TaskState_TASK_STATE_REVIEW {
 			t.Fatal("The review passed on a result that Studio did not record.", err)

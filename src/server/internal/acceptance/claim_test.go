@@ -16,8 +16,13 @@ func TestReadClaim(t *testing.T) {
 		"[reading] The value is saved.":                  {"reading", "", "", "The value is saved."},
 		"The value is saved.":                            {"reading", "", "", "The value is saved."},
 		// A slip in the form costs nothing, and the reviewer's words stay.
-		"[test run=r1 result=green machine=m2] It ran.": {"test", "r1", "", "[test run=r1 result=green machine=m2] It ran."},
-		"[test run=r1]": {"test", "r1", "", "[test run=r1]"},
+		"[test run=r1 result=green machine=m2] It ran.": {"test", "r1", "", "It ran."},
+		"[test run=r1]": {"test", "r1", "", ""},
+		"[preview]":     {"preview", "", "", ""},
+		// Two values of one field state nothing.
+		"[test result=failed result=passed] All 12 tests ran.": {"reading", "", "", "[test result=failed result=passed] All 12 tests ran."},
+		"[test run=r1 run=r2] All 12 tests ran.":               {"reading", "", "", "[test run=r1 run=r2] All 12 tests ran."},
+		"[test run=r1 result=failed, result=passed]":           {"test", "", "", ""},
 		// A link, another tag and an unknown method belong to the text.
 		"[test](test.go) covers both pages.":      {"reading", "", "", "[test](test.go) covers both pages."},
 		"[components:standalone] Checked both.":   {"reading", "", "", "[components:standalone] Checked both."},
@@ -27,6 +32,15 @@ func TestReadClaim(t *testing.T) {
 	} {
 		if got := ReadClaim(text); got != want {
 			t.Errorf("%q gives %+v, want %+v", text, got, want)
+		}
+	}
+	for text, vague := range map[string]bool{
+		"[preview]": true, "[picture width=1280]": true, "[reading] Yes.": true, "[test result=passed]": true, "[test run=]": true,
+		"[test result=failed result=passed]": true, "[preview] <evidence>": true,
+		"[test run=r1]": false, "[preview] The dialog fits.": false, "[test](test.go)": false,
+	} {
+		if Vague(text) != vague {
+			t.Errorf("%q counts as evidence: %t", text, vague)
 		}
 	}
 	if !strings.Contains(Instructions(Checks("s", "- Open settings.", "")), MethodGuide) {

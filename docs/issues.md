@@ -4703,12 +4703,43 @@ The check is also skipped without a word when the saved start of an agent cannot
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
 
-## 2856. The brief of an import reviewer does not say how to name a test run
+## 2880. The brief of an import reviewer does not say how to name a preview or a picture
 
 Priority: P3. Area: import.
 Found on 2026-12-30 while the evidence of review checks was built. State: open.
 A reviewer of a task or a product review reads how to name a test run, a preview or a picture.
-The brief of an import review has no room for this text next to a large inventory and a long submission.
+The brief of an import review names this form only for the check of a test suite.
+It has no room for the whole text next to a large inventory and a long submission.
 Studio still reads such a statement in an import, and it marks the previews that it saw by itself.
 What must hold: a check of an import that a test run or a picture backs does not appear as a reading.
 Where: `PrepareImportReview` in `src/server/internal/board/import_review.go` and `MethodGuide` in `src/server/internal/acceptance/claim.go`.
+
+## 2881. A test run that executed no test can back a check as passed
+
+Priority: P2. Area: testing.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+A run counts a suite that the change does not affect as passed.
+A run in which no suite executed a test therefore has the result passed.
+The Acceptance view then shows that result as the evidence of a check.
+What must hold: a check shows a passed test run only when that run executed at least one test for it.
+Where: `readEvidenceRun` in `src/server/internal/board/review_evidence.go` and `src/server/internal/testruns/runs.go`.
+
+## 2882. An unknown test run in an import review costs a repair round
+
+Priority: P2. Area: import.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+The check of a test suite in an import needs a known run.
+When the reviewer leaves out the run or mistypes it, Studio records a blocker against the work of the team.
+The work is not at fault, but the team gets a repair round.
+What must hold: a slip of the reviewer gives a corrected verdict on the same submission and no repair round.
+Where: `validateImportRecords` in `src/server/internal/board/import_evidence.go` and `ApplyImportReview` in `src/server/internal/board/import_review.go`.
+
+## 2883. The model in the evidence of a check can be the chosen name instead of the reported one
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+A harness can report a model under another accepted name than the chosen one.
+Studio then keeps the chosen name on the agent, and the reported name stands only in the record of the model selection.
+The evidence of a check copies the name from the agent.
+What must hold: the evidence of a check names the model that the harness reported.
+Where: `recordEvidence` in `src/server/internal/board/review_evidence.go`, `src/server/internal/agents/reports.go` and `src/server/internal/agents/model_lead.go`.
