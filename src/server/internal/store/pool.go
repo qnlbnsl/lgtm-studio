@@ -303,6 +303,9 @@ func configureConnection(config *pgx.ConnConfig, policy ConnectionPolicy) {
 	for name, value := range map[string]string{
 		"idle_in_transaction_session_timeout": "30s",
 		"statement_timeout":                   "15s",
+		// PostgreSQL compiles a query whose estimated cost is high. For the agent sweep that took
+		// more than 11 seconds for a query that runs in 5 milliseconds, so the sweep met the limit above.
+		"jit": "off",
 	} {
 		if _, set := config.RuntimeParams[name]; !set {
 			config.RuntimeParams[name] = value
