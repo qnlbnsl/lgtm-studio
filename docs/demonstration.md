@@ -8,7 +8,8 @@ The course is the same in every deployment mode.
 
 ## What is proven, and what is not
 
-As of 2026-12-30, scripted agents have completed the whole course, and no real agent has.
+As of 2026-12-30, scripted agents have completed the workflow from the end result to the release, without a candidate and without the merge into the base branch.
+No real agent has done so.
 The tests in `src/server/integration/link/studio_change_test.go` play it with the real server, the real runner and a real Git repository.
 They read the workflow and the profile of the verifier from the files of this repository, and the owner of the test approves them.
 They prove these points:
@@ -19,7 +20,8 @@ They prove these points:
 - The verifier starts from the merged commit, and its refusal keeps the sprint out of Release.
 - One repair passes its own test run, its own review and a second verification.
 - When no independent vendor is left, the verifier starts only with a permission of the owner, and each verification needs its own.
-- When the lead has no assigned model, the place `sprint-lead` leads the sprint from Verify to Release.
+- When the lead has no assigned model, the place `sprint-lead` leads the sprint from Verify to Release. It hands the verified commit over in a post, and the project lead reads that post before the commit is merged into its branch. The owner must wake the project lead for that.
+- The place `sprint-lead` can start the verifier at Automatic review when the owner gives ordinary workers a lower level.
 - The lead cannot release the change, and the approval of the owner releases it.
 
 They do not prove these points:
@@ -46,7 +48,7 @@ Studio offers it after the owner approved the commit that contains it.
 | Agree | The lead writes the end result. | The owner agreed to it. |
 | Build | The builder changes the code and its tests, and the reviewer reads the commit. | Studio has a passing test run for the exact files of the commit, and the reviewer passed it. |
 | Verify | The verifier builds a candidate from the commit and checks each statement on its screen. | The newest review round passed, and no task or statement of the sprint changed after it. |
-| Release | The lead reports to the owner. | The owner approved the release. |
+| Release | The project lead reports to the owner. When the place `sprint-lead` led the sprint, the project lead first merges the commit that it hands over. | The owner approved the release. |
 
 After a refused verification, the lead moves the sprint back to Build.
 The repair then needs its own test run, its own review and its own verification.
@@ -56,10 +58,11 @@ The repair then needs its own test run, its own review and its own verification.
 - An installed Studio must coordinate the work, because a candidate runs only scripted agents.
 - One machine must run agents, with five free places.
 - One machine must run tests, with Node.js and pnpm in a folder that a test can see. It can be the same machine.
-- Two vendors must be signed in. With one vendor, the owner must allow each review.
-- The owner must also allow each verification when the lead of the sprint and the builder run on different vendors. Studio counts both as authors of the sprint, so of two vendors none is left. The lead asks the owner for that permission.
+- Two signed-in vendors are recommended, so that another vendor can review the build. With one vendor the workflow also runs, but the owner must allow each review and each verification.
+- With two vendors, the owner must still allow each verification when the lead of the sprint and the builder run on different vendors. Studio counts both as authors of the sprint, so of two vendors none is left. The lead asks the owner for that permission.
 - The lead must run at the level Automatic review or higher, because a lead cannot give the verifier a higher level than its own.
 - The review by agents must be switched on in the settings of the project before the lead plans the sprint. Without it, Studio asks for no verification. This is issue 2862.
+- The lead should have an assigned model. A lead on the default of its harness, or on a model that the Models settings do not know, needs the place `sprint-lead` and one message of the owner in Release, because Studio does not wake it for a post. This is issue 2864.
 - The verifier needs a network, because it installs packages and downloads a browser.
 
 ## Run it
@@ -68,9 +71,10 @@ The repair then needs its own test run, its own review and its own verification.
 2. Start a project with the workflow **Studio change** and this goal: "Repair issue 2537 of docs/issues.md: a long phase name is cut off in the workflow diagram."
 3. Read the end result and agree to it. Each statement must say what a person sees.
 4. Approve the repository's test definition when Studio shows it. Studio shows it only after the first test run of an agent. It refuses that run when it has no preset for the repository.
-5. Wait, and answer a question only when Studio shows one to you. One such question asks for a verifier of the author's vendor.
-6. Read the message of the lead in the phase Release. Compare the commit in it with the commit of the last verification and with the head of the project's branch, and approve the release.
-7. Ask the repository's agent to merge the project, and approve the merge.
+5. Wait, and answer a question only when Studio shows one to you. One such question can ask for a verifier of the author's vendor.
+6. When the place `sprint-lead` led the sprint, read its message in Release and write to the project lead that the handoff waits.
+7. Read the message of the project lead in the phase Release. Compare the commit in it with the commit of the last verification and with the head of the project's branch, and approve the release.
+8. Ask the repository's agent to merge the project, and approve the merge.
 
 Start the clock when you start the project.
 Write down every other thing that you had to do, and every failed attempt.

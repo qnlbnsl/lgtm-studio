@@ -54,8 +54,9 @@ Anyone who can write as the same user can reproduce it.
 ## Play the agents of a candidate
 
 Run `scripts/candidate start --follow` when the scripted agents must do more than one fixed step.
-Every agent then waits for its actions in each of its first 200 turns, and the caller decides each action after the result of the one before it.
-After these turns, the agent answers by itself.
+Every agent then waits for its actions, and the caller decides each action after the result of the one before it.
+This holds for the first 200 turns of each process that plays an agent.
+After these turns, the process answers by itself, and a new process counts from the start again.
 The printed line has one more value, `markers`, which names a folder.
 A file `START-agent.json` in that folder names the agent of each start.
 Write the actions of a start as the files `START-do-1`, `START-do-2` and so on, and rename each into place when it is complete.

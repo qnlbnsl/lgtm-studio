@@ -26,8 +26,9 @@ func TestStudioChangeRunsFromIssueToRelease(t *testing.T) {
 
 // The owner starts the lead on the default of its harness, so it has no assigned model and may not
 // open the verification. It hands the sprint to the place sprint-lead, which leads it through the
-// repair to Release. Its vendor and the builder's are the same, so the other vendor verifies without a
-// permission of the owner.
+// repair to Release and hands the verified commit back. Its vendor and the builder's are the same, so
+// the other vendor verifies without a permission of the owner. Ordinary workers run at a lower level
+// here than the verifier needs.
 func TestStudioChangeWithALeadOnItsHarnessDefault(t *testing.T) {
 	t.Parallel()
 	playStudioChange(t, true)
@@ -61,16 +62,20 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 			call("move_sprint", attempt+"-verified"))
 	}
 	fromVerify := slices.Concat(verifying("first"), []sprintNineAction{call("move_sprint", "repair")}, building("second"), verifying("second"))
-	sprintLeadTurn := append([]sprintNineAction{nineWhere("where")}, fromVerify...)
+	sprintLeadTurn := slices.Concat([]sprintNineAction{nineWhere("where")}, fromVerify, []sprintNineAction{call("post", "handoff")})
 	leadTurn := slices.Concat(testingPropose(), []sprintNineAction{call("write_end_result", "end-result"), call("plan_sprint", "plan")}, building("first"))
 	if harnessDefault {
 		leadTurn = append(leadTurn, call("start_review_round", "no-model"), call("start_worker", "sprint-lead"))
 	} else {
 		leadTurn = append(leadTurn, fromVerify...)
 	}
-	leadTurn = append(leadTurn, call("move_sprint", "lead-releases"), call("move_project", "closed-early"),
-		nineWait("released"), call("move_project", "closed"))
-	f.plans[goal] = [][]sprintNineAction{leadTurn}
+	releasing := []sprintNineAction{call("move_sprint", "lead-releases"), call("move_project", "closed-early"),
+		nineWait("released"), call("move_project", "closed")}
+	f.plans[goal] = [][]sprintNineAction{append(leadTurn, releasing...)}
+	if harnessDefault {
+		// The project's lead ends its turn after the handover of the sprint, so a message must wake it.
+		f.plans[goal] = [][]sprintNineAction{leadTurn, append([]sprintNineAction{call("read_posts", "handoff-read")}, releasing...)}
+	}
 	f.plan9 = func(id string, start *linkv1.StartAgent, again bool) sprintNineConfig {
 		config := f.scenario(id, start, again)
 		if start.GetTeamLead() && !again {
@@ -101,6 +106,16 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: 8})); err != nil {
 		t.Fatal(err)
 	}
+	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	builderLevel := linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	if harnessDefault {
+		builderLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+		if _, err := requests.SetPermissionSettings(t.Context(), partThreeBKeyed(&webv1.SetPermissionSettingsRequest{Settings: &webv1.PermissionSettings{
+			LeadLevel:   webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+			WorkerLevel: webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING}})); err != nil {
+			t.Fatal(err)
+		}
+	}
 	read := flows.readDefinitions(t)
 	if len(read.GetProposed()) != 2 || len(read.GetProblems()) != 0 {
 		t.Fatalf("The commit proposes %v with the problems %q, want the workflow and its profile.", read.GetProposed(), read.GetProblems())
@@ -118,6 +133,7 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 		// Only an account whose login downloads its agent offers this choice of a lead. The fixture has
 		// none, so it records the state of such a lead: the owner's choice, and no model assignment.
 		for _, change := range []string{"DELETE FROM model_policy_assignments WHERE agent_id = $1",
+			"DELETE FROM model_policy_agent_selections WHERE agent_id = $1",
 			"UPDATE agents SET owner_harness_default = true WHERE id = $1"} {
 			if _, err := f.db.Exec(t.Context(), change, lead); err != nil {
 				t.Fatal(err)
@@ -218,6 +234,9 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 			t.Fatalf("The build task is not %s.", label)
 		}
 		builder, builderStart := place(name+"-builder", map[string]any{"agent": "builder", "task_id": taskID})
+		if level := f.command(builderStart).GetPermissionLevel(); level != builderLevel {
+			t.Fatalf("The builder started at %s, want %s.", level, builderLevel)
+		}
 		where := f.where(t, builderStart, "where")
 		if err := os.WriteFile(filepath.Join(where.Folder, "diagram.txt"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -254,7 +273,6 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 		move(name+"-built", "review")
 		return commit
 	}
-	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	var grants []string
 	// verify opens a round, lets the verifier start from the merged commit and finish with the result,
 	// and closes the round, which must leave the review in the state.
@@ -325,7 +343,11 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 		if record := board.called(t, start, "no-model"); !record.refused() || !strings.Contains(record.text(), "Start a team lead") {
 			t.Fatalf("The round of a lead without an assigned model was answered with %q.", record.text())
 		}
-		lead, start = place("sprint-lead", map[string]any{"agent": "sprint-lead", "sprint_id": sprintID, "task": "Lead the sprint from Verify to Release."})
+		lead, start = place("sprint-lead", map[string]any{"agent": "sprint-lead", "sprint_id": sprintID,
+			"permission_level": "automatic_review", "task": "Lead the sprint from Verify to Release."})
+		if level := f.command(start).GetPermissionLevel(); level != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
+			t.Fatalf("The sprint lead started at %s, want automatic review.", level)
+		}
 		leadFolder = f.where(t, start, "where").Folder
 	}
 	verify("first", 1, first, map[string]any{"verdict": "changes", "grade": 4,
@@ -345,7 +367,31 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 	move("second-verified", "handover")
 
 	if harnessDefault {
-		sprintSevenGit(t, projectFolder, "merge", "--quiet", "--ff-only", sprintSevenGit(t, leadFolder, "rev-parse", "HEAD"))
+		// Studio gives the steps of Release to the sprint lead alone. Its post holds the verified commit
+		// for the project's lead. A post does not wake a lead without an assignment (issue 2864), so the
+		// owner writes to it, and it reads the post before it merges the commit.
+		receives := func(agent, what, text string) {
+			t.Helper()
+			f.waitThread(t, agent, what, func(items []*webv1.ThreadItem) bool {
+				return slices.ContainsFunc(items, func(item *webv1.ThreadItem) bool { return strings.Contains(item.GetText(), text) })
+			})
+		}
+		receives(lead, "the steps of Release at the sprint lead", "hand the change to the project lead with one post")
+		if head := sprintSevenGit(t, projectFolder, "rev-parse", "HEAD"); head != first {
+			t.Fatalf("The project's branch is at %s before the handoff, want the first build %s.", head, first)
+		}
+		request := "Verified commit " + second + ". Merge it into your branch with a fast-forward, and then tell the owner."
+		const wake = "The handoff of the sprint lead waits for you."
+		do("handoff", map[string]any{"to_lead": true, "kind": "handoff", "action_required": true, "text": request})
+		if _, err := f.sprintSixFixture.agents.SendMessage(t.Context(), partThreeBKeyed(&webv1.SendMessageRequest{AgentId: projectLead, Text: wake})); err != nil {
+			t.Fatal(err)
+		}
+		receives(projectLead, "the owner's message at the project's lead", wake)
+		tell(projectStart, "handoff-read", map[string]any{})
+		if !partThreeAPostsHold(t, board.succeeded(t, projectStart, "handoff-read"), request) {
+			t.Fatal("The project's lead cannot read the handoff with the verified commit.")
+		}
+		sprintSevenGit(t, projectFolder, "merge", "--quiet", "--ff-only", second)
 		lead, start = projectLead, projectStart
 	}
 	if head := sprintSevenGit(t, projectFolder, "rev-parse", "HEAD"); head != second {
