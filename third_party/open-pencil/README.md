@@ -91,7 +91,13 @@ A reconnect exchanges the missing updates.
 The runner keeps opening a drawing when one waiting editor leaves.
 
 The runner retries a failed opening or restore on the next join.
-Only a confirmed size limit allows the editor to keep the file open for ordinary editing.
+In both deployment modes, the editor allows ordinary file editing if the connected runner reports no room support for 20 consecutive seconds.
+Going offline restarts the wait.
+An editor that already joined the room keeps reconnecting.
+File saves still require the current save token.
+The next opening tries the room again.
+
+A confirmed size limit also allows ordinary file editing.
 A page with more than 131,072 layers in its dependency closure exceeds the room budget.
 The worker checks that count before building the layers.
 It also checks the encoded size of the shared state and the checkpoint.

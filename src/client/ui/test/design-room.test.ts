@@ -1,6 +1,6 @@
 import { Code, ConnectError, type Client } from '@connectrpc/connect';
 import { DesignRoomService } from '@lgtm/api/design_room';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, render } from 'preact';
 import { bridgeDesignRoom, useDesignFile } from '../src/server/mockups';
 import * as sync from '../src/server/sync';
@@ -91,22 +91,72 @@ it.each([[Code.OutOfRange, 'file'], [Code.PermissionDenied, 'ended'], [Code.NotF
     expect(port.postMessage).toHaveBeenCalledWith({ kind });
   });
 
-it('retries an unavailable engine both before and after joining', async () => {
-  const life = new AbortController();
-  const port = { postMessage: vi.fn() };
-  let joins = 0;
+describe('a runner without a drawing engine', () => {
+  let life: AbortController;
+  let answer: Code | 'welcome';
+  const messages: string[] = [];
+  const port = { postMessage: ({ kind }: { kind: string }) => messages.push(kind) } as MessagePort;
   const client = {
     async *openDesignRoom() {
-      if (++joins > 1 && joins !== 3) {
-        yield { change: { case: 'joinId', value: String(joins) } };
-        yield { change: { case: 'data', value: welcome } };
-      }
-      if (joins === 4) life.abort();
-      throw new ConnectError('Restarting', Code.Unimplemented);
+      if (answer !== 'welcome') throw new ConnectError('Refused', answer);
+      yield { change: { case: 'joinId', value: 'join' } };
+      yield { change: { case: 'data', value: welcome } };
     },
   } as unknown as Client<typeof DesignRoomService>;
-  await relayDrawing(client, place, port as unknown as MessagePort, life.signal, () => false);
-  expect(port.postMessage.mock.calls.map(([m]) => m.kind)).toEqual(['lost', 'welcome', 'lost', 'lost', 'welcome']);
+  const open = () => relayDrawing(client, place, port, life.signal, () => false);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    life = new AbortController();
+    messages.length = 0;
+    answer = Code.Unimplemented;
+  });
+  afterEach(() => {
+    life.abort();
+    vi.useRealTimers();
+  });
+
+  it('releases the file after 20 seconds of refusals and tries the room on the next opening', async () => {
+    const first = open();
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(messages).toContain('lost');
+    expect(messages).not.toContain('file');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(messages.at(-1)).toBe('file');
+    await first;
+    answer = 'welcome';
+    void open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(messages).toContain('welcome');
+  });
+
+  it('starts a fresh wait after an offline answer at the deadline', async () => {
+    void open();
+    await vi.advanceTimersByTimeAsync(19_999);
+    answer = Code.Unavailable;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(messages).not.toContain('file');
+    answer = Code.Unimplemented;
+    await vi.advanceTimersToNextTimerAsync();
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(messages).not.toContain('file');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(messages.at(-1)).toBe('file');
+  });
+
+  it('accepts a welcome at the deadline and keeps rejoining through a long restart', async () => {
+    void open();
+    await vi.advanceTimersByTimeAsync(19_999);
+    answer = 'welcome';
+    await vi.advanceTimersByTimeAsync(1);
+    expect(messages).toContain('welcome');
+    answer = Code.Unimplemented;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(messages).not.toContain('file');
+    answer = 'welcome';
+    await vi.advanceTimersToNextTimerAsync();
+    expect(messages.filter(kind => kind === 'welcome')).toHaveLength(2);
+  });
 });
 
 it('hands one port to the exact editor window and origin, without the session or join ID', async () => {

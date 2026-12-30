@@ -33,6 +33,13 @@ func TestLiveEditorOverOneAddress(t *testing.T) {
 	liveDrawing(t, os.Getenv("LGTM_TEST_EDITOR_FIG"), "")
 }
 
+func TestLiveEditorWithoutEngine(t *testing.T) {
+	if os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_FIG") == "" {
+		t.Skip("requires both distributions and the generated drawing")
+	}
+	liveDrawing(t, os.Getenv("LGTM_TEST_EDITOR_FIG"), "no-engine")
+}
+
 func TestImportedLiveEditorOverOneAddress(t *testing.T) {
 	check := os.Getenv("LGTM_TEST_IMPORT_CHECK")
 	if check == "" || os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" {
@@ -134,7 +141,7 @@ func liveDrawing(t *testing.T, source, check string) {
 	defer front.Close()
 	pin := sha256.Sum256(front.Certificate().Raw)
 	var longCut time.Duration
-	if check != "" && check != "oversize" {
+	if check != "" && check != "oversize" && check != "no-engine" {
 		longCut = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute+longCut)
@@ -175,6 +182,37 @@ func liveDrawing(t *testing.T, source, check string) {
 			t.Fatal(action, err)
 		}
 		return reply
+	}
+	if check == "no-engine" {
+		// A failed installation leaves the file service connected without DesignRoom.
+		f.run.stop(t)
+		opts := f.opts
+		opts.Getenv = func(name string) string {
+			if name == "LGTM_OPENPENCIL_WORKER" {
+				return filepath.Join(opts.StateDir, "missing.mjs")
+			}
+			return f.opts.Getenv(name)
+		}
+		f.run = startRunner(t, opts)
+		f.leg = f.nextWelcomed(t, "the runner without a drawing engine")
+		f.waitService(t)
+		if !opts.Stderr.(*diagnostics).has("design_session_unavailable", "") {
+			t.Fatal("the runner still has a drawing engine")
+		}
+		step("open")
+		if saved, err := os.ReadFile(file); err != nil || bytes.Equal(saved, data) {
+			t.Fatal("file editing did not change the checkout", err)
+		}
+		f.run.stop(t)
+		restAWrite(t, f.checkout, restHDesignFile, data)
+		f.run = startRunner(t, f.opts)
+		f.leg = f.nextWelcomed(t, "the runner with its drawing engine restored")
+		f.waitService(t)
+		step("stale")
+		if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, data) {
+			t.Fatal("the stale editor changed the checkout", err)
+		}
+		return
 	}
 	start := time.Now()
 	ids := step("open")

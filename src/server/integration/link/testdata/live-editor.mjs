@@ -24,7 +24,7 @@ page.on('response', response => {
   if (new URL(response.url()).pathname.endsWith('/files/app.fig') && response.status() === 200) fileReads++;
 });
 const frames = new Map();
-let editor, ids, previous;
+let editor, ids, previous, saveToken;
 let navigations = 0;
 let peak = 0;
 // The Go test hosts both Studio and the runner. Sample just the runner's
@@ -51,6 +51,12 @@ async function change(fields) {
     store.select([id]);
     store.recordEdit({ label: 'Resize', ownStep: true }, () => store.graph.updateNode(id, props));
   }, [ids[0], fields]);
+}
+async function saveFile(width) {
+  await change({ width });
+  const response = page.waitForResponse(r => r.request().method() === 'PUT');
+  await editor.evaluate(() => window.openPencil.getStore().saveFigFile());
+  return response;
 }
 async function checked(height) {
   await live();
@@ -117,7 +123,7 @@ async function act(action, index, name) {
       const frame = page.locator('iframe[title="OpenPencil"]');
       await frame.waitFor();
       editor = await (await frame.elementHandle()).contentFrame();
-      await expect(status()).toHaveText('Joining…', { timeout: 15_000 });
+      await expect(status()).toHaveText(checker === 'no-engine' ? /Joining…|Reconnecting…/ : 'Joining…', { timeout: 15_000 });
       assert.ok(await editor.evaluate(() => window.openPencil.getStore().state.hostRestrictions.readOnly));
       await editor.waitForFunction(() => {
         const store = window.openPencil.getStore();
@@ -125,6 +131,18 @@ async function act(action, index, name) {
       }, null, { timeout: oversized ? 120_000 : 30_000 });
       console.error('First page shown (ms)', Math.round(performance.now() - start), 'file reads', fileReads);
       assert.equal(fileReads, 1);
+      if (checker === 'no-engine') {
+        await expect(status()).toHaveCount(0, { timeout: 30_000 });
+        assert.ok(performance.now() - start >= 20_000);
+        assert.equal(await editor.evaluate(() => window.openPencil.getStore().state.hostRestrictions.readOnly), false);
+        ids = await editor.evaluate(() => window.openPencil.getStore().graph.getPages()[0].childIds);
+        const saved = await saveFile(421);
+        assert.equal(saved.status(), 204);
+        saveToken = saved.headers().etag;
+        assert.ok(saveToken);
+        await clean();
+        return [];
+      }
       if (oversized) {
         await expect(status()).toHaveCount(0);
         assert.ok(await editor.evaluate(() => {
@@ -147,6 +165,17 @@ async function act(action, index, name) {
       if (!checker) assert.equal(ids.length, 400);
       ids = ids.slice(checker ? -1 : -2);
       return ids;
+    }
+    case 'stale': {
+      const refused = await saveFile(422);
+      assert.equal(refused.request().headers()['if-match'], saveToken);
+      assert.equal(refused.status(), 412);
+      assert.ok(await editor.evaluate(() => window.openPencil.getStore().hasUnsavedChanges()));
+      await page.reload();
+      const frame = page.locator('iframe[title="OpenPencil"]');
+      editor = await (await frame.elementHandle()).contentFrame();
+      await live();
+      break;
     }
     case 'next': {
       const next = performance.now();

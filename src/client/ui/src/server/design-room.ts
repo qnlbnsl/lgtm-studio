@@ -3,6 +3,7 @@ import { Code, ConnectError, type Client } from '@connectrpc/connect';
 import { DesignRoomFrameSchema, DesignRoomService } from '@lgtm/api/design_room';
 import type { MockupPlace } from './mockups';
 
+const fileWaitMs = 20_000;
 const maxFrame = 64 << 20;
 const maxPiece = 256 << 10;
 
@@ -50,6 +51,8 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
   const closed = new AbortController();
   const signal = AbortSignal.any([life, closed.signal]);
   let delay = 300;
+  let joined = false;
+  let unsupportedSince: number | undefined;
   for (let epoch = 1; !signal.aborted; epoch++) {
     const attempt = new AbortController();
     const active = AbortSignal.any([signal, attempt.signal]);
@@ -101,6 +104,7 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
         if (!active.aborted) { expired(e); attempt.abort(); }
       }
     };
+    let code: Code | undefined;
     try {
       for await (const { change } of client.openDesignRoom(place, { signal: active })) {
         if (active.aborted) break;
@@ -110,29 +114,39 @@ export async function relayDrawing(client: RoomClient, place: MockupPlace, port:
           if (!frame.case || (!welcome && frame.case !== 'welcome') || (welcome && frame.case === 'welcome')) {
             throw new RangeError();
           }
-          if (frame.case === 'welcome') { welcome = true; delay = 300; }
+          if (frame.case === 'welcome') { welcome = true; joined = true; delay = 300; }
           port.postMessage({ epoch, kind: frame.case, value: frame.value });
         }
       }
     } catch (e) {
       if (signal.aborted || expired(e)) return;
-      const { code } = ConnectError.from(e);
-      if (code === Code.OutOfRange) {
-        port.postMessage({ kind: 'file' });
-        return;
-      }
-      if (code === Code.PermissionDenied || code === Code.NotFound) {
-        port.postMessage({ kind: 'ended' });
-        return;
-      }
+      code = ConnectError.from(e).code;
     } finally {
       attempt.abort();
     }
     if (signal.aborted) return;
+    if (code === Code.PermissionDenied || code === Code.NotFound) {
+      port.postMessage({ kind: 'ended' });
+      return;
+    }
+    // Retry at the deadline. Only a fresh refusal can release the file,
+    // and a previously joined editor may have unsent edits.
+    let unsupportedFor = 0;
+    if (code === Code.Unimplemented && !joined && !joinId) {
+      const now = performance.now();
+      unsupportedSince ??= now;
+      unsupportedFor = now - unsupportedSince;
+    } else {
+      unsupportedSince = undefined;
+    }
+    if (code === Code.OutOfRange || unsupportedFor >= fileWaitMs) {
+      port.postMessage({ kind: 'file' });
+      return;
+    }
     port.postMessage({ kind: 'lost' });
     await new Promise<void>((resolve) => {
       function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }
-      const timer = setTimeout(done, delay);
+      const timer = setTimeout(done, Math.min(delay, Math.ceil(fileWaitMs - unsupportedFor)));
       signal.addEventListener('abort', done, { once: true });
     });
     delay = Math.min(delay * 2, 8000);
