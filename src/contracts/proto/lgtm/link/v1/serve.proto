@@ -45,6 +45,8 @@ message ServeOpen {
   bool git_remote = 1;
   // The runner can prepare an edit in OpenPencil and commit it after permission is rechecked.
   bool design_session = 2;
+  // The runner can hold a live drawing that a person joins with JoinDesignRoom.
+  bool design_room = 3;
 }
 
 // ServeResponse is one frame from the server on the service stream.
@@ -163,6 +165,8 @@ message MachineCall {
     CommitDesign discard_design = 53;
     // Read the web products of the checkout without executing any scripts.
     FindPreviews find_previews = 54;
+    // Join a person to the live drawing of a design file.
+    JoinDesignRoom join_design_room = 55;
     // Measure or scan the checkout for Architecture. It never changes the checkout.
     ArchitectureCall architecture = 60;
   }
@@ -259,6 +263,8 @@ message CallReply {
     EntryDone discard_design = 53;
     // The products in order of preference.
     lgtm.v1.FindPreviewsResponse find_previews = 54;
+    // The member joined. The bytes of the drawing follow.
+    DesignRoomJoined join_design_room = 55;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -1431,6 +1437,23 @@ message CommitDesign {
   bytes base_sha256 = 4;
   bytes updated_sha256 = 5;
 }
+
+// JoinDesignRoom joins one member to the live drawing of a design file. The call stays open after
+// its reply. CallBytes then carry the frames of lgtm/v1/design_room.proto in both directions, each
+// after its length as four bytes, highest byte first. The call ends when either side ends it.
+// The server checks the session and the permission before the call, and ends the call when
+// either of them ends. The runner enforces read_only.
+message JoinDesignRoom {
+  // The design file relative to the checkout.
+  string path = 1;
+  // The member, a lowercase UUID that the server chose for this join.
+  string member_id = 2;
+  // True when the member may only read.
+  bool read_only = 3;
+}
+
+// DesignRoomJoined is the empty reply of JoinDesignRoom.
+message DesignRoomJoined {}
 
 // FindPreviews reads the checkout named by the machine call.
 message FindPreviews {

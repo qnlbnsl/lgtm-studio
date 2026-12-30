@@ -74,6 +74,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
 | `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |
 | `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
+| `design_room.proto` | `DesignRoomService` | The live drawing that agents and people edit together: a join with its stream of bytes, and the frames inside that stream |
 | `agent_files.proto` | `AgentFilesService` | The levels of the files that each agent starts with, their history, and the approvals of a repository file |
 | `harness_settings.proto` | `HarnessSettingsService` | The defaults of each harness, the models of each kind of work, installation, and the import of the owner's own settings |
 | `tests.proto` | `TestService` | The test runs that runners carry out, and the test settings of a repository |

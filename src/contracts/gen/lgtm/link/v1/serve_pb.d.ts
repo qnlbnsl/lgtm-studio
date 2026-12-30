@@ -111,6 +111,13 @@ export declare type ServeOpen = Message<"lgtm.link.v1.ServeOpen"> & {
    * @generated from field: bool design_session = 2;
    */
   designSession: boolean;
+
+  /**
+   * The runner can hold a live drawing that a person joins with JoinDesignRoom.
+   *
+   * @generated from field: bool design_room = 3;
+   */
+  designRoom: boolean;
 };
 
 /**
@@ -568,6 +575,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "findPreviews";
   } | {
     /**
+     * Join a person to the live drawing of a design file.
+     *
+     * @generated from field: lgtm.link.v1.JoinDesignRoom join_design_room = 55;
+     */
+    value: JoinDesignRoom;
+    case: "joinDesignRoom";
+  } | {
+    /**
      * Measure or scan the checkout for Architecture. It never changes the checkout.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
@@ -941,6 +956,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: FindPreviewsResponse;
     case: "findPreviews";
+  } | {
+    /**
+     * The member joined. The bytes of the drawing follow.
+     *
+     * @generated from field: lgtm.link.v1.DesignRoomJoined join_design_room = 55;
+     */
+    value: DesignRoomJoined;
+    case: "joinDesignRoom";
   } | {
     /**
      * The result of the Architecture call.
@@ -4307,6 +4330,58 @@ export declare type CommitDesign = Message<"lgtm.link.v1.CommitDesign"> & {
  * Use `create(CommitDesignSchema)` to create a new message.
  */
 export declare const CommitDesignSchema: GenMessage<CommitDesign>;
+
+/**
+ * JoinDesignRoom joins one member to the live drawing of a design file. The call stays open after
+ * its reply. CallBytes then carry the frames of lgtm/v1/design_room.proto in both directions, each
+ * after its length as four bytes, highest byte first. The call ends when either side ends it.
+ * The server checks the session and the permission before the call, and ends the call when
+ * either of them ends. The runner enforces read_only.
+ *
+ * @generated from message lgtm.link.v1.JoinDesignRoom
+ */
+export declare type JoinDesignRoom = Message<"lgtm.link.v1.JoinDesignRoom"> & {
+  /**
+   * The design file relative to the checkout.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The member, a lowercase UUID that the server chose for this join.
+   *
+   * @generated from field: string member_id = 2;
+   */
+  memberId: string;
+
+  /**
+   * True when the member may only read.
+   *
+   * @generated from field: bool read_only = 3;
+   */
+  readOnly: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.JoinDesignRoom.
+ * Use `create(JoinDesignRoomSchema)` to create a new message.
+ */
+export declare const JoinDesignRoomSchema: GenMessage<JoinDesignRoom>;
+
+/**
+ * DesignRoomJoined is the empty reply of JoinDesignRoom.
+ *
+ * @generated from message lgtm.link.v1.DesignRoomJoined
+ */
+export declare type DesignRoomJoined = Message<"lgtm.link.v1.DesignRoomJoined"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.DesignRoomJoined.
+ * Use `create(DesignRoomJoinedSchema)` to create a new message.
+ */
+export declare const DesignRoomJoinedSchema: GenMessage<DesignRoomJoined>;
 
 /**
  * FindPreviews reads the checkout named by the machine call.

@@ -1,0 +1,141 @@
+// The live drawing: one design file that several agents and people edit together.
+//
+// The runner that holds the checkout keeps the drawing and is the only one that saves its file.
+// Agents edit it through their design tools. A person edits it in the visual editor, which joins
+// through the server. The server checks who may join, and then passes the bytes on unread, as it
+// does for a terminal. A page sends and receives two streams of bytes. Each stream is a row of
+// DesignRoomFrame messages, and each message follows its length as four bytes, highest byte first.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// DesignRoomService joins a page to a live drawing. Every call requires a website session.
+service DesignRoomService {
+  // OpenDesignRoom joins the drawing and carries the runner's stream until the page leaves, the
+  // session or the permission ends, or the runner disconnects. A page that lost its connection
+  // joins again and keeps the edits that no Accepted frame covered. The call returns
+  // `unavailable` when the runner is not connected, `unimplemented` when it has no design engine,
+  // `not_found` without a design file, and `resource_exhausted` when the drawing is full.
+  rpc OpenDesignRoom(OpenDesignRoomRequest) returns (stream OpenDesignRoomResponse);
+  // SendDesignRoom carries the next piece of the page's stream. A piece whose sequence is already
+  // taken is a repeat and changes nothing. A gap returns `failed_precondition`, and an ended join
+  // returns `not_found`. The page then joins again.
+  rpc SendDesignRoom(SendDesignRoomRequest) returns (SendDesignRoomResponse);
+}
+
+// OpenDesignRoomRequest names a drawing the way OpenDesignEditorRequest does.
+message OpenDesignRoomRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+}
+
+// OpenDesignRoomResponse carries one change of a join.
+message OpenDesignRoomResponse {
+  // Exactly one is present.
+  oneof change {
+    // The first message names the join for SendDesignRoom. It is a lowercase UUID.
+    string join_id = 1;
+    // The next bytes of the runner's stream, 1 to 32,768 of them.
+    bytes data = 2;
+  }
+}
+
+// SendDesignRoomRequest carries the next bytes of the page's stream.
+message SendDesignRoomRequest {
+  // The join, which belongs to the same session.
+  string join_id = 1;
+  // The order of this piece in the join, from 1, without gaps.
+  uint64 sequence = 2;
+  // The bytes, 1 to 262,144 of them.
+  bytes data = 3;
+}
+
+// SendDesignRoomResponse is the empty receipt of a piece. The runner took the bytes. Only an
+// Accepted frame says that an edit is kept.
+message SendDesignRoomResponse {}
+
+// DesignRoomFrame is one message between the editor and the drawing on the runner. A frame holds
+// at most 67,108,864 bytes.
+message DesignRoomFrame {
+  // Exactly one is present.
+  oneof kind {
+    // From the runner. The first frame of a join.
+    DesignRoomWelcome welcome = 1;
+    // In both directions. What one side has of the drawing, as a Yjs state vector. The other side
+    // answers with a sync frame. The runner sends its own after the welcome, so that the edits a
+    // page made while it was away reach the drawing.
+    bytes state_vector = 2;
+    // In both directions. What the other side lacks, in OpenPencil's compressed reply format.
+    DesignRoomEdit sync = 3;
+    // In both directions. One edit, as a Yjs update in the second encoding.
+    DesignRoomEdit edit = 4;
+    // In both directions. Who is in the drawing and where they work, as a Yjs awareness update.
+    // The runner keeps none of it and removes a member that left.
+    bytes presence = 5;
+    // From the runner. It has kept every numbered sync and edit of this join up to this number, so
+    // they survive a restart of the runner.
+    uint64 accepted = 6;
+    // From the runner. It refused the edit and every later one of this join.
+    DesignRoomRefusal refused = 7;
+    // From the runner. The design file on disk now holds everything that was accepted before.
+    DesignRoomSaved saved = 8;
+    // From the runner. The drawing cannot save its file for now. The edits are kept.
+    DesignRoomSaveFailed save_failed = 9;
+  }
+}
+
+// DesignRoomWelcome describes the drawing that a member joined.
+message DesignRoomWelcome {
+  // The life of the shared drawing, a lowercase UUID. It stays the same across a restart of the
+  // runner. It changes when another program replaced the design file, such as a branch change. A
+  // page that holds another generation opens the drawing afresh and does not send its old edits.
+  string generation = 1;
+  // This member, a lowercase UUID.
+  string member_id = 2;
+  // True when the runner drops this member's edits.
+  bool read_only = 3;
+  // The name of the design file without its folder.
+  string file_name = 4;
+}
+
+// DesignRoomEdit is one change of the drawing.
+message DesignRoomEdit {
+  // The sender's count of its sync and edit frames in this join, from 1, without gaps. The runner
+  // sends 0.
+  uint64 number = 1;
+  // The change.
+  bytes data = 2;
+}
+
+// DesignRoomRefusal says why the runner stopped taking a member's edits.
+message DesignRoomRefusal {
+  // The number of the first refused edit.
+  uint64 number = 1;
+  // The reason.
+  DesignRoomRefusalReason reason = 2;
+}
+
+// DesignRoomRefusalReason is why an edit was refused.
+enum DesignRoomRefusalReason {
+  // Not used.
+  DESIGN_ROOM_REFUSAL_REASON_UNSPECIFIED = 0;
+  // The member may only read.
+  DESIGN_ROOM_REFUSAL_REASON_READ_ONLY = 1;
+  // The bytes are not a valid change of this drawing.
+  DESIGN_ROOM_REFUSAL_REASON_INVALID = 2;
+  // The drawing would exceed its limit.
+  DESIGN_ROOM_REFUSAL_REASON_TOO_LARGE = 3;
+}
+
+// DesignRoomSaved names the file that was written.
+message DesignRoomSaved {
+  // The SHA-256 digest of the file, 32 bytes.
+  bytes sha256 = 1;
+}
+
+// DesignRoomSaveFailed carries nothing. The runner's log holds the reason.
+message DesignRoomSaveFailed {}
