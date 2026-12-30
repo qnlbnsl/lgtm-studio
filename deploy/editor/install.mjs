@@ -68,7 +68,10 @@ insertAfter(files, "import { notificationMessages } from '@/app/i18n/notificatio
   `import { designFiles, frameDesignFile } from '${binding}'`)
 replace(files, '  return openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })', `  const design = frameDesignFile(url, response, window.location.origin)
   const tab = await openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })
-  if (design && !designFiles.has(tab.state)) designFiles.set(tab.state, design)
+  if (design && !designFiles.has(tab.state)) {
+    designFiles.set(tab.state, design)
+    if (design.notice) toast.info(design.notice)
+  }
   return tab`)
 
 insertAfter(source, "import { createDocumentChanges } from '@/app/document/io/changes'",

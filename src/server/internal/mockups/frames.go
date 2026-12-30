@@ -343,6 +343,16 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Committed revisions have no writable checkout. Tell the editor
+		// before the owner edits and reject saves without reading the body.
+		if file.writer.checkout == "" {
+			w.Header().Set("Lgtm-Design-Read-Only", "1")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
 			data, err := s.readEditorFile(r.Context(), file)

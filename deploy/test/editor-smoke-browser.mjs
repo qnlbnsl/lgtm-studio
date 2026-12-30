@@ -22,6 +22,7 @@ await writeFile(checkout, original)
 
 const reads = []
 const writes = []
+let committed = false
 async function design(request, response, address) {
   if (address.searchParams.get('lgtm_frame') !== secret) {
     response.writeHead(404).end()
@@ -32,6 +33,7 @@ async function design(request, response, address) {
     response.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Lgtm-Design-File': '1',
+      ...(committed ? { 'Lgtm-Design-Read-Only': '1' } : {}),
       ETag: tag(original)
     }).end(original)
     return
@@ -151,8 +153,17 @@ try {
   await save(412)
   await expect(editor.getByText('The file changed since you opened it.', { exact: true })).toBeVisible()
   assert.deepEqual(await readFile(checkout), original)
+  // A kept revision should explain how to keep edits before the first Save.
+  committed = true
+  const preview = await page.context().newPage()
+  await preview.goto(website.origin)
+  const notice = preview.frameLocator('iframe[title="Design editor"]').getByText(
+    'This revision is read-only. Use Save As to keep your edits in a copy.', { exact: true })
+  await expect(notice.first()).toBeVisible({ timeout: 60_000 })
+  assert.equal(writes.length, 3)
+  await preview.close()
   assert.deepEqual(outside, [], 'The editor made requests outside the stack.')
-  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, showed the stale save refusal, and made no request outside the stack.\n')
+  process.stdout.write('OpenPencil opened the design over HTTPS, saved twice, showed the stale save refusal and the read-only notice, and made no request outside the stack.\n')
 } finally {
   if (outside.length > 0) console.error('Requests outside the stack:', [...new Set(outside)].join(' '))
   await browser?.close()

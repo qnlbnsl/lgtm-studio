@@ -65,3 +65,17 @@ test('a Pencil import reports the missing output format without sending a write'
   await assert.rejects(binding.save(1, () => Uint8Array.of(1)), /cannot save .pen files/)
   assert.equal(fetch.mock.callCount(), 0)
 })
+
+test('a committed revision explains Save As before exporting or sending a write', async (t) => {
+  const response = new Response(null, {
+    headers: { ETag: tag('a'), 'Lgtm-Design-File': '1', 'Lgtm-Design-Read-Only': '1' }
+  })
+  const binding = frameDesignFile(file, response, origin)
+  assert.match(binding.notice, /read-only.*Save As/)
+  const build = t.mock.fn()
+  const send = t.mock.method(globalThis, 'fetch', async () => new Response(null))
+  await assert.rejects(binding.save(1, build), { message: binding.notice })
+  assert.equal(build.mock.callCount(), 0)
+  assert.equal(send.mock.callCount(), 0)
+  assert.equal(frameDesignFile(file, read, origin).notice, undefined)
+})

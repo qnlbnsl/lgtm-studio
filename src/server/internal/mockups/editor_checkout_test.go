@@ -47,7 +47,7 @@ func TestEditorReadsTheCheckoutAndUsesItsEntityTag(t *testing.T) {
 		if method == http.MethodHead {
 			want = nil
 		}
-		if reply.Code != http.StatusOK || !bytes.Equal(reply.Body.Bytes(), want) || reply.Header().Get("ETag") != designETag(digest[:]) {
+		if reply.Code != http.StatusOK || !bytes.Equal(reply.Body.Bytes(), want) || reply.Header().Get("Lgtm-Design-Read-Only") != "" || reply.Header().Get("ETag") != designETag(digest[:]) {
 			t.Fatalf("The %s returned status %d, headers %v and body %q.", method, reply.Code, reply.Header(), reply.Body.Bytes())
 		}
 	}
