@@ -3667,6 +3667,8 @@ The last result and the division of work are shortened first.
 A detail that is missing or that Studio does not know causes no refusal when an observation follows.
 Only the reviewer's own report then supports the check.
 
+The Acceptance view shows the method, the reviewer environment and the test result with a link to the run.
+A check without a test run or a confirmed preview has the mark "Agent report only".
 A request for changes has a reviewer environment without a method, because one summary covers all its checks.
 A preview outside an import is always the reviewer's own report, because Studio keeps no record of what a reviewer opened there.
 
