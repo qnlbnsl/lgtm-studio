@@ -4703,13 +4703,70 @@ The check is also skipped without a word when the saved start of an agent cannot
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
 
-## 2855. A lead without a model assignment cannot open a review in a workflow without a team lead
+## 2857. A lead without a model assignment cannot open a review in a workflow without a team lead
 
 Priority: P3. Area: workflows.
 Found on 2026-12-30 by reading the review gate for the workflow `studio-change`. State: open.
 The owner can start a project on the default of a harness, or on a model that the Models settings do not know. The lead then has no model assignment.
 Studio refuses a review round of such a lead and tells it to start a team lead.
-A workflow without a place for a team lead has no such way out, so its sprint cannot leave the phase that needs the review.
-What must hold: Studio refuses such a start for a workflow that needs the review, or lets that lead open the round.
+A workflow of the owner without a place for a team lead has no such way out, so its sprint cannot leave the phase that needs the review.
+The workflow `studio-change` has such a place since 2026-12-30.
+What must hold: Studio refuses such a start for a workflow that needs the review, or names the missing place when the workflow is checked.
 Where: `roundAuthorID` in `src/server/internal/reviews/reviews.go`.
-Until then, start the project on the model that the Models settings assign.
+
+## 2858. A sprint without a build task passes the gate for finished tasks
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+The gate `tasks_done` counts only open tasks, so a sprint without any task meets it.
+Such a sprint can then pass a verification and be released without a build, a test run or a review of code.
+The shipped build loop uses the same gate, and a sprint whose outcome already exists may pass there on purpose.
+What must hold: a workflow can demand at least one finished build task before a move.
+Where: `Evaluate` in `src/server/internal/workflow/gates.go`.
+
+## 2859. The ordinary reviewer can take the place of the verifier
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+Studio accepts the verdict of a product review from every independent agent with the role reviewer.
+It does not compare the place of that agent with a place that the workflow names for the phase.
+A lead that starts the place `reviewer` in Verify therefore gets a passed verification without a candidate.
+What must hold: a workflow can name the place that gives the verdict in a phase, and Studio accepts no other.
+Where: `src/server/internal/reviews/reviews.go` and `.lgtm/workflows/studio-change.json`.
+
+## 2860. A release accepts a later commit than the verified one
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+A product review is bound to the tasks and the statements of the sprint, and not to the head of the lead's branch.
+A commit on that branch after the verification leaves the checks verified, and the owner can release the sprint.
+What must hold: a new head of the branch makes the verification stale, or the release names both commits.
+Where: `ProductCandidate` in `src/server/internal/board/product_review.go`.
+
+## 2861. A played candidate accepts every test action of the stand-in
+
+Priority: P3. Area: testing.
+Found on 2026-12-30 by a review of `scripts/candidate`. State: open.
+With `--follow`, the caller can write every action of the stand-in, also those that test the sandbox.
+The stand-in of a candidate runs outside the agent sandbox, so such an action reaches the machine of the caller.
+Only a process of the same user can write these files.
+What must hold: a played candidate accepts only the actions that a check of Studio needs.
+Where: `follow` in `src/server/integration/link/testdata/stand-in/main.go`.
+
+## 2862. A project setting removes the verification from a workflow that depends on it
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+The owner can switch off the review by agents in the settings of a project before the lead plans a sprint.
+The sprint then keeps that value, and finished work leaves Verify without a product review.
+What must hold: the project shows that its workflow loses its verification with this setting.
+Where: `withProjectValues` and `needsReview` in `src/server/internal/board/sprints.go`.
+
+## 2863. A verification passes with evidence that names no build and no measurement
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+Studio checks that a passed product review has one line of evidence for each check.
+It does not check that a line names the build of the candidate, the window size or a measured value, as the prompt of the verifier asks.
+What must hold: the evidence of a verification that needs a candidate names the build that was checked.
+Where: `CheckProductPass` in `src/server/internal/board/product_review.go`.

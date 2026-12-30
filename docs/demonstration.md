@@ -9,59 +9,67 @@ The course is the same in every deployment mode.
 ## What is proven, and what is not
 
 As of 2026-12-30, scripted agents have completed the whole course, and no real agent has.
-The test `TestStudioChangeRunsFromIssueToRelease` in `src/server/integration/link/studio_change_test.go` plays it with the real server, the real runner and a real Git repository.
-It reads the workflow and the profile of the verifier from the files of this repository, and the owner of the test approves them.
-The test proves these points:
+The tests in `src/server/integration/link/studio_change_test.go` play it with the real server, the real runner and a real Git repository.
+They read the workflow and the profile of the verifier from the files of this repository, and the owner of the test approves them.
+They prove these points:
 
-- Studio accepts the workflow, starts each place, and gives the verifier its own prompt.
+- Studio accepts the workflow, starts each place, and gives the verifier its own prompt and the level Automatic review.
 - Studio refuses to finish the first build, and later the repair, without a passing test run of the same files.
 - Studio refuses the move to Verify before the review of the build has passed.
 - The verifier starts from the merged commit, and its refusal keeps the sprint out of Release.
 - One repair passes its own test run, its own review and a second verification.
+- When no independent vendor is left, the verifier starts only with a permission of the owner, and each verification needs its own.
+- When the lead has no assigned model, the place `sprint-lead` leads the sprint from Verify to Release.
 - The lead cannot release the change, and the approval of the owner releases it.
 
-The test does not prove these points:
+They do not prove these points:
 
 - No scripted agent decides anything, so nothing is known about how real agents follow the instructions.
 - No candidate was built by a verifier, and no verifier looked at a screen.
 - It is not known whether the sandbox of a real verifier lets it install packages, build a candidate and start a browser.
-- The merge of the project into the base branch is not part of the test.
+- The tests do not merge the project into the base branch. They only close it afterwards, and Studio allows that without a merge.
+- The tests record the state of a lead without an assigned model in the database. They do not start such a lead through the website.
 - Issue 2537 is still open on purpose. It is meant to be the first real change that goes through this workflow.
+
+Studio does not enforce every step of the workflow.
+Issues 2858 to 2860 name the ways around it: a sprint without a build, a verification by the ordinary reviewer, and a commit after the verification.
+Until they are repaired, the owner compares the commits and reads who verified before a release.
 
 ## The workflow and its agents
 
 The workflow is `.lgtm/workflows/studio-change.json`.
-It uses the shipped profiles `lead`, `builder` and `reviewer`, and the profile `.lgtm/agents/verifier` of this repository.
+It uses the shipped profiles `lead`, `team-lead`, `builder` and `reviewer`, and the profile `.lgtm/agents/verifier` of this repository.
 Studio offers it after the owner approved the commit that contains it.
 
 | Phase | Who acts | What must hold before the next phase |
 | --- | --- | --- |
 | Agree | The lead writes the end result. | The owner agreed to it. |
 | Build | The builder changes the code and its tests, and the reviewer reads the commit. | Studio has a passing test run for the exact files of the commit, and the reviewer passed it. |
-| Verify | The verifier builds a candidate from the commit and checks each statement on its screen. | The newest review round passed, and the work did not change after it. |
+| Verify | The verifier builds a candidate from the commit and checks each statement on its screen. | The newest review round passed, and no task or statement of the sprint changed after it. |
 | Release | The lead reports to the owner. | The owner approved the release. |
 
-A refused verification moves the sprint back to Build.
+After a refused verification, the lead moves the sprint back to Build.
 The repair then needs its own test run, its own review and its own verification.
 
 ## What a real run needs
 
 - An installed Studio must coordinate the work, because a candidate runs only scripted agents.
-- One machine must run agents, with four free places.
+- One machine must run agents, with five free places.
 - One machine must run tests, with Node.js and pnpm in a folder that a test can see. It can be the same machine.
 - Two vendors must be signed in. With one vendor, the owner must allow each review.
-- The lead and the builder must run on the same vendor. Studio counts both as authors of the sprint, so with two vendors no verifier is left when they differ. The workflow asks for the work area `mobile_ui` for this reason, and the Models settings decide which vendor that is.
-- The lead must run on a model that the Models settings know. A lead on the default of a harness, or on another model of the account, cannot open the verification. This is issue 2855.
+- The owner must also allow each verification when the lead of the sprint and the builder run on different vendors. Studio counts both as authors of the sprint, so of two vendors none is left. The lead asks the owner for that permission.
+- The lead must run at the level Automatic review or higher, because a lead cannot give the verifier a higher level than its own.
+- The review by agents must be switched on in the settings of the project before the lead plans the sprint. Without it, Studio asks for no verification. This is issue 2862.
 - The verifier needs a network, because it installs packages and downloads a browser.
 
 ## Run it
 
 1. Open the repository's workflows, read the definitions of the base branch, and approve **Studio change**. The approval also covers the profile of the verifier.
-2. Approve the repository's test definition. Studio shows it at the first test run of an agent. Without a preset for the repository, Studio refuses test runs until you approved it.
-3. Start a project with the workflow **Studio change** and this goal: "Repair issue 2537 of docs/issues.md: a long phase name is cut off in the workflow diagram."
-4. Read the end result and agree to it. Each statement must say what a person sees.
-5. Wait, and answer a question only when Studio shows one to you.
-6. Read the message of the lead in the phase Release. Compare the commit in it with the commit of the last verification, and approve the release.
+2. Start a project with the workflow **Studio change** and this goal: "Repair issue 2537 of docs/issues.md: a long phase name is cut off in the workflow diagram."
+3. Read the end result and agree to it. Each statement must say what a person sees.
+4. Approve the repository's test definition when Studio shows it. Studio shows it only after the first test run of an agent. It refuses that run when it has no preset for the repository.
+5. Wait, and answer a question only when Studio shows one to you. One such question asks for a verifier of the author's vendor.
+6. Read the message of the lead in the phase Release. Compare the commit in it with the commit of the last verification and with the head of the project's branch, and approve the release.
 7. Ask the repository's agent to merge the project, and approve the merge.
 
 Start the clock when you start the project.

@@ -42,7 +42,7 @@ They also describe how to check that an agent can finish the work it receives.
   Until then, run the desktop project and check sorting, keyboard focus and channel selection in narrow windows.
   Set `LGTM_TEST_PHONE=1` to include the phone project in `pnpm test:browser`.
 
-- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Test a changed checkout in a separate installation while keeping the task. The workflow for [changing Studio through Studio](demonstration.md) is in the repository. As of 2026-12-30, a test with scripted agents proves its complete course. No real agent has run it, and no verifier has checked a real candidate.
+- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Test a changed checkout in a separate installation while keeping the task. The workflow for [changing Studio through Studio](demonstration.md) is in the repository. As of 2026-12-30, tests with scripted agents prove its course up to the release, without the merge. No real agent has run it, and no verifier has checked a real candidate.
 
 On 2026-12-18, the owner chose to use Studio to review its own backlog after import.
 Check the [open issues](issues.md) against the development branch.
