@@ -1413,8 +1413,15 @@ message PrepareDesign {
   string actor = 2;
   string tool = 3;
   string arguments_json = 4;
-  // Empty for reads. Changes require the 32-byte digest of the file the agent inspected.
+  // Empty for reads. Changes require a 32-byte digest that an earlier reply gave: the version of
+  // the drawing that the agent inspected. Any version of the drawing's present generation is good.
   bytes base_sha256 = 5;
+  // The agent's name as people see it, at most 128 bytes. It marks the agent's place in the drawing.
+  string actor_name = 6;
+  // True to write the design file now. The runner answers once the file on disk holds every edit
+  // that was accepted before the call. The reply carries the digest of that file and no result.
+  // The tool, the arguments and the base digest are empty.
+  bool save = 7;
 }
 
 // PreparedDesign keeps the file on the runner. A read has no token or updated digest.

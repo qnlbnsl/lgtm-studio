@@ -1238,6 +1238,8 @@ message lgtm.link.v1.PrepareDesign
   3 tool string
   4 arguments_json string
   5 base_sha256 bytes
+  6 actor_name string
+  7 save bool
 message lgtm.link.v1.PreparedDesign
   1 result_json string
   2 base_sha256 bytes

@@ -8843,8 +8843,15 @@ type PrepareDesign struct {
 	Actor         string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
 	Tool          string                 `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"`
 	ArgumentsJson string                 `protobuf:"bytes,4,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
-	// Empty for reads. Changes require the 32-byte digest of the file the agent inspected.
-	BaseSha256    []byte `protobuf:"bytes,5,opt,name=base_sha256,json=baseSha256,proto3" json:"base_sha256,omitempty"`
+	// Empty for reads. Changes require a 32-byte digest that an earlier reply gave: the version of
+	// the drawing that the agent inspected. Any version of the drawing's present generation is good.
+	BaseSha256 []byte `protobuf:"bytes,5,opt,name=base_sha256,json=baseSha256,proto3" json:"base_sha256,omitempty"`
+	// The agent's name as people see it, at most 128 bytes. It marks the agent's place in the drawing.
+	ActorName string `protobuf:"bytes,6,opt,name=actor_name,json=actorName,proto3" json:"actor_name,omitempty"`
+	// True to write the design file now. The runner answers once the file on disk holds every edit
+	// that was accepted before the call. The reply carries the digest of that file and no result.
+	// The tool, the arguments and the base digest are empty.
+	Save          bool `protobuf:"varint,7,opt,name=save,proto3" json:"save,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8912,6 +8919,20 @@ func (x *PrepareDesign) GetBaseSha256() []byte {
 		return x.BaseSha256
 	}
 	return nil
+}
+
+func (x *PrepareDesign) GetActorName() string {
+	if x != nil {
+		return x.ActorName
+	}
+	return ""
+}
+
+func (x *PrepareDesign) GetSave() bool {
+	if x != nil {
+		return x.Save
+	}
+	return false
 }
 
 // PreparedDesign keeps the file on the runner. A read has no token or updated digest.
@@ -9813,14 +9834,17 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\toverrides\x18\x03 \x03(\v2\x14.lgtm.link.v1.UiTextR\toverrides\":\n" +
 	"\x06UiText\x12\x1a\n" +
 	"\bproperty\x18\x01 \x01(\tR\bproperty\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\x95\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xc8\x01\n" +
 	"\rPrepareDesign\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x12\n" +
 	"\x04tool\x18\x03 \x01(\tR\x04tool\x12%\n" +
 	"\x0earguments_json\x18\x04 \x01(\tR\rargumentsJson\x12\x1f\n" +
 	"\vbase_sha256\x18\x05 \x01(\fR\n" +
-	"baseSha256\"\xae\x01\n" +
+	"baseSha256\x12\x1d\n" +
+	"\n" +
+	"actor_name\x18\x06 \x01(\tR\tactorName\x12\x12\n" +
+	"\x04save\x18\a \x01(\bR\x04save\"\xae\x01\n" +
 	"\x0ePreparedDesign\x12\x1f\n" +
 	"\vresult_json\x18\x01 \x01(\tR\n" +
 	"resultJson\x12\x1f\n" +
