@@ -353,7 +353,7 @@ func (f *stoppedStartFixture) failedWake(t *testing.T, b reportLead, reason stri
 
 func TestIdlePermanentRefusal(t *testing.T) {
 	t.Parallel()
-	for _, cause := range []string{"reclassified", "transferred", "blocked", "at dispatch", "replaced sign-in", "disabled sign-in", "unexpected"} {
+	for _, cause := range []string{"reclassified", "transferred", "at dispatch", "replaced sign-in", "disabled sign-in", "unexpected"} {
 		t.Run(cause, func(t *testing.T) {
 			t.Parallel()
 			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
@@ -362,8 +362,6 @@ func TestIdlePermanentRefusal(t *testing.T) {
 				switch cause {
 				case "transferred":
 					f.exec(t, "UPDATE tasks SET holder_agent_id=$1 WHERE id='build'", f.lead)
-				case "blocked":
-					f.exec(t, "UPDATE tasks SET state='blocked' WHERE id='build'")
 				case "reclassified":
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
 						return f.service.modelPolicy.InvalidateTask(ctx, tx, "build")
@@ -371,7 +369,7 @@ func TestIdlePermanentRefusal(t *testing.T) {
 				case "at dispatch":
 					f.messageReleased(t, b)
 					wake := f.builderWake(t, b)
-					f.exec(t, "UPDATE tasks SET state='blocked' WHERE id='build'")
+					f.exec(t, "UPDATE tasks SET holder_agent_id=$1 WHERE id='build'", f.lead)
 					f.dispatchWake(t, wake, false)
 					f.exec(t, "UPDATE link_commands SET policy_refused=true WHERE id=$1", wake.Id)
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -382,7 +380,7 @@ func TestIdlePermanentRefusal(t *testing.T) {
 					})
 					same(t, "One refused start", f.resumed(t), b.agent)
 					f.failedWake(t, b, reason)
-					f.exec(t, "UPDATE tasks SET state='claimed' WHERE id='build'")
+					f.exec(t, "UPDATE tasks SET holder_agent_id=$1 WHERE id='build'", b.agent)
 					f.resumeHeldTask(t, worker, b, wake)
 					return
 				case "replaced sign-in", "disabled sign-in":
@@ -410,6 +408,49 @@ func TestIdlePermanentRefusal(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A worker that reported its task as blocked still gets its answer, whenever the task became blocked.
+func TestIdleBlockedWorkerGetsItsAnswer(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before the release", "before dispatch"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+				_, b := f.releaseBuilder(t)
+				block := func() { f.exec(t, "UPDATE tasks SET state='blocked' WHERE id='build'") }
+				if when == "before the release" {
+					block()
+				}
+				f.messageReleased(t, b)
+				wake := f.builderWake(t, b)
+				if when == "before dispatch" {
+					block()
+				}
+				f.dispatchWake(t, wake, true)
+			})
+		})
+	}
+}
+
+// A reviewer that wakes together with its author waits until the author has reported its model.
+func TestIdleReviewerWaitsForItsWakingAuthor(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		b, r := f.releaseReview(t)
+		f.messageReleased(t, b)
+		f.builderWake(t, b)
+		f.messageReleased(t, r)
+		same(t, "The author wakes alone", f.resumed(t), b.agent)
+		if !read[bool](t, f, "SELECT idle_release='released' AND state='idle' FROM agents WHERE id=$1", r.agent) {
+			t.Fatalf("The reviewer did not wait: %v", f.shown(t, r.agent))
+		}
+		f.exec(t, "UPDATE agents SET state='failed',failure_reason='other',idle_release=NULL WHERE id=$1", b.agent)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.wakeWaitingAgents(ctx, tx, f.machine, r.agent, true)
+		})
+		f.failedWake(t, r, "model_unavailable")
+	})
 }
 
 func (f *stoppedStartFixture) releaseReview(t *testing.T) (reportLead, reportLead) {

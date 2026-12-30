@@ -156,10 +156,17 @@ WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 `+filter+` AND (
 type UnverifiedAuthor struct {
 	AgentID string
 	Blocked bool
+	// Pending means that the agent runs and has not reported its model yet.
+	Pending bool
 }
 
 func (e *UnverifiedAuthor) Error() string { return e.Sentence(e.AgentID) }
-func (e *UnverifiedAuthor) Unwrap() error { return ErrAssignment }
+func (e *UnverifiedAuthor) Unwrap() error {
+	if e.Pending {
+		return ErrPlacementPending
+	}
+	return ErrAssignment
+}
 
 // Sentinel lets the store pass the refusal on as ErrAssignment.
 func (e *UnverifiedAuthor) Sentinel() error { return ErrAssignment }
@@ -226,10 +233,21 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 			}
 			continue
 		}
-		if err = s.VerifiedProcess(ctx, q, e.agent, e.start); err != nil {
+		if err = s.verifiedProcess(ctx, q, e.agent, e.start); err != nil {
+			pending := err == errVerificationPending
+			if pending {
+				err = ErrAssignment
+			}
 			if !e.author && errors.Is(err, ErrAssignment) {
 				continue
 			} // An unverified reservation supplies no independent-review evidence.
+			if pending {
+				// An author that wakes at the same time reports its model in a moment. One that ended does not.
+				if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state NOT IN ('failed','stopped'))`, e.agent).Scan(&pending); err != nil {
+					return err
+				}
+				return &UnverifiedAuthor{AgentID: e.agent, Pending: pending}
+			}
 			return unverifiedAuthor(e.agent, err)
 		}
 		vendor, err := s.observedVendor(ctx, q, e.agent, e.start)

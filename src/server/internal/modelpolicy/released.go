@@ -90,9 +90,6 @@ func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, s
 	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
 		return nil, err
 	}
-	if original.ResumeBlocked {
-		return nil, ErrAssignment
-	}
 	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 		return nil, err
 	}

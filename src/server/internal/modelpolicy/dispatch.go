@@ -81,9 +81,8 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 		if err != nil {
 			return err
 		}
-		if current.ResumeBlocked {
-			return ErrAssignment
-		}
+		// A blocked task stays with its worker, so the wake that brings the answer goes on (issue 2568).
+		original.ResumeBlocked = current.ResumeBlocked
 	}
 	if state == "active" {
 		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
