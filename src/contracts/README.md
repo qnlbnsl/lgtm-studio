@@ -651,3 +651,9 @@ On 2026-12-30, link revision 9 also gained the optional `RecordMocksRequest.prev
 Its `MockPreviewSite` message holds the command to run from the repository root and the listening port.
 In every deployment mode, the import saves this entry in the portable mockup record.
 Discovery offers the site first and checks both values before launch.
+
+### Resuming an idle session
+
+On 2026-12-30, an amendment to link revision 9 added field 220 of `AgentStarted`, `can_resume_session`.
+The runner sets it when the harness can reopen the session.
+In every deployment mode, the server keeps the process running when this field is absent or false.

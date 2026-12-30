@@ -64,6 +64,9 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 				t.Fatalf("A review passed with %s: %v", why, err)
 			}
 		}
+		if _, err = tx.Exec(ctx, `CREATE TABLE agents(id text PRIMARY KEY, project_id text, state text)`); err != nil {
+			return err
+		}
 		refused("an author whose start is open")
 		if err = s.CancelUnworkedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
 			return err
@@ -120,8 +123,7 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 		// A review of an open round uses the saved assignment of its
 		// opening lead and also checks every contributor to this sprint.
 		if _, err = tx.Exec(ctx, `
-CREATE TABLE agents(id text PRIMARY KEY, project_id text);
-INSERT INTO agents VALUES ('adhoc-author','project');
+INSERT INTO agents (id,project_id) VALUES ('adhoc-author','project');
 ALTER TABLE tasks ADD COLUMN sprint_id text DEFAULT 'sprint', ADD COLUMN series_id text, ADD COLUMN round integer;
 CREATE TABLE review_series(id text PRIMARY KEY, sprint_id text, project_id text);
 CREATE TABLE review_rounds(series_id text, number integer, author_assignment_id text, closed_at timestamptz);

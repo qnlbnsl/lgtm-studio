@@ -99,6 +99,8 @@ INSERT INTO agents VALUES
 ALTER TABLE agents ADD COLUMN active_turn bigint;
 ALTER TABLE agents ADD COLUMN observed_model_id text;
 ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN idle_release text;
+ALTER TABLE agents ADD COLUMN idle_previous_start text;
 ALTER TABLE agents ADD COLUMN start_id text;
 ALTER TABLE agents ADD COLUMN finished_start text;
 CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text);

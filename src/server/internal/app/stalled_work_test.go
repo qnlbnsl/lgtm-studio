@@ -16,6 +16,16 @@ import (
 // with another vendor.
 func TestPersonStartsTheAgentOfStalledWork(t *testing.T) {
 	t.Parallel()
+	personStartsForLead(t, false)
+}
+
+func TestIdleReleasedLeadHearsOwnerStartForStalledWork(t *testing.T) {
+	t.Parallel()
+	personStartsForLead(t, true)
+}
+
+func personStartsForLead(t *testing.T, released bool) {
+	t.Helper()
 	// The sweep would take a notice away that no recovery put there.
 	wholeServersWith(t, Limits{AgentSweep: time.Hour}, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
@@ -47,12 +57,29 @@ func TestPersonStartsTheAgentOfStalledWork(t *testing.T) {
 			return id
 		}
 
-		builder, _ := i.begin(team, buildTask(tasks[0]))
-		i.event(&linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{AgentId: builder.GetStartAgent().AgentId, StartId: builder.Id, RunId: i.machine.RunID,
-			WorktreeRemoved: true, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED}}})
-		i.write("UPDATE agents SET state='stopped',failure_reason=NULL WHERE id=$1", builder.GetStartAgent().AgentId)
-		i.begin(team, buildTask(tasks[1]))
-		i.quiet(team)
+		var previous string
+		if !released {
+			builder, _ := i.begin(team, buildTask(tasks[0]))
+			i.event(&linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{AgentId: builder.GetStartAgent().AgentId, StartId: builder.Id, RunId: i.machine.RunID,
+				WorktreeRemoved: true, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED}}})
+			i.write("UPDATE agents SET state='stopped',failure_reason=NULL WHERE id=$1", builder.GetStartAgent().AgentId)
+			i.begin(team, buildTask(tasks[1]))
+			previous = builder.GetStartAgent().AgentId
+			i.quiet(team)
+		} else {
+			i.finishSetupTurns(team)
+		}
+		lead := team.GetStartAgent().AgentId
+		if released {
+			i.write("UPDATE agents SET idle_release='releasing',can_resume_session=true WHERE id=$1", lead)
+			i.event(&linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{AgentId: lead, StartId: team.Id, RunId: i.machine.RunID,
+				Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED}}})
+			var asleep bool
+			i.read("SELECT coalesce(idle_release='released',false) FROM agents WHERE id=$1", []any{lead}, &asleep)
+			if !asleep {
+				t.Fatal("The team lead was not released before the owner started the worker.")
+			}
+		}
 		request, key := stall(tasks[0].TaskId), i.key()
 		reply, err := act(request, key)
 		sqliteCheck(t, err)
@@ -60,8 +87,21 @@ func TestPersonStartsTheAgentOfStalledWork(t *testing.T) {
 			t.Fatalf("The start waits: %s", reply.GetWaitsBecause())
 		}
 		next := i.arrives()
-		if id := next.GetStartAgent().AgentId; id == builder.GetStartAgent().AgentId || holder(tasks[0].TaskId) != id {
+		if id := next.GetStartAgent().AgentId; id == previous || holder(tasks[0].TaskId) != id {
 			t.Fatalf("The task is held by %s, not by the new builder %s.", holder(tasks[0].TaskId), id)
+		}
+		if released {
+			wake := i.next(func(c *linkv1.Command) bool { return c.GetStartAgent().GetAgentId() == lead })
+			if wake.GetStartAgent().GetResumeSessionId() != "session-"+lead {
+				t.Fatalf("The team lead lost its session: %v", wake)
+			}
+			i.started(wake, nil)
+			notice := i.next(func(c *linkv1.Command) bool { return c.GetPrompt().GetAgentId() == lead })
+			if notice.GetPrompt().StartId != wake.Id || !strings.Contains(notice.GetPrompt().Text, next.GetStartAgent().AgentId) {
+				t.Fatalf("The lead did not hear about the new builder: %v", notice)
+			}
+			i.done(notice)
+			return
 		}
 		_, err = act(request, key)
 		sqliteCheck(t, err)

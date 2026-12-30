@@ -813,6 +813,9 @@ message AgentStarted {
   // it offers to the agent and gave it to the session after the server's instructions. Empty for a
   // start without tools, and when the report has no room for it.
   string tool_guide = 140;
+  // True when the harness said that it can continue a session of an earlier process. The server gives
+  // the process of an idle agent back only then.
+  bool can_resume_session = 220;
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.

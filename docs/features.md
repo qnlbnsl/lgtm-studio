@@ -4071,3 +4071,27 @@ What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 
 - OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
 - OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
 - A draft proposal (number 3061) would compare and merge two versions of a design file by layer.
+
+## An idle agent gives its process back
+
+Studio releases idle processes in every deployment mode as of 2026-12-30.
+
+After 15 quiet minutes, a lead or a worker gives its process back to the machine.
+An open turn, a waiting message or notice, a running tool, a test, an action or an open question keeps the process alive.
+An interactive agent or an agent whose harness cannot resume a session keeps its process.
+A reviewer whose permission covers only one start also keeps its process.
+A chat still closes after an hour.
+
+The agent stays idle on screen.
+It keeps its session, task, folder, team membership, model assignment and place in the machine’s capacity limit.
+The release ends the harness process and any background programs that a Codex agent left in its process group.
+It also ends the browser connection that forwards a development site through that start.
+A message, a post, an answer, a compaction or a request for a closing report starts the same session again.
+For example, an import lead can wait for hours and wake when a worker posts its result.
+Studio saves waiting work across a server restart and sends it once the runner confirms the start.
+A paused project waits for the owner to resume it.
+An existing session can use the last 10 percent of the account’s allowance.
+If the machine or account is temporarily unavailable, Studio keeps the work queued and tries again.
+A post can wait for an offline machine to reconnect.
+The owner can send a message only when the machine is online.
+If the saved session cannot start, Studio shows the failure and retains the owner’s messages for the next start.

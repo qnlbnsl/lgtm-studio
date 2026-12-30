@@ -43,6 +43,8 @@ type choicesAgent struct {
 	commandID  *string
 	activeTurn *int64
 	lastTurn   int64
+	// released says that the idle agent gave its process back, or does so now.
+	released bool
 }
 
 // Retain a successful manual change for resume, separately from the
@@ -54,18 +56,18 @@ const updateAgentChoice = `UPDATE agents SET model_id = $2, effort_id = $3,
     owner_effort_id = CASE WHEN owner_harness_default THEN $3 END`
 
 const choicesAgentColumns = `id, machine_id, harness, state, start_id, model_id, effort_id, requested_model_id,
-    requested_effort_id, choices_command_id, active_turn, last_turn`
+    requested_effort_id, choices_command_id, active_turn, last_turn, coalesce(idle_release IN ('releasing', 'released'), false)`
 
 func scanChoicesAgent(row pgx.Row) (choicesAgent, error) {
 	var agent choicesAgent
 	err := row.Scan(&agent.id, &agent.machineID, &agent.harness, &agent.state, &agent.startID, &agent.modelID, &agent.effortID,
-		&agent.requestedModel, &agent.requestedEffort, &agent.commandID, &agent.activeTurn, &agent.lastTurn)
+		&agent.requestedModel, &agent.requestedEffort, &agent.commandID, &agent.activeTurn, &agent.lastTurn, &agent.released)
 	return agent, err
 }
 
 // living reports whether the agent has a start whose session the command SetChoices can reach.
 func (a choicesAgent) living() bool {
-	return a.startID != nil && (a.state == "starting" || a.state == "working" || a.state == "idle")
+	return a.startID != nil && !a.released && (a.state == "starting" || a.state == "working" || a.state == "idle")
 }
 
 // noteTurn is the turn in which a note of the agent's choices is placed.

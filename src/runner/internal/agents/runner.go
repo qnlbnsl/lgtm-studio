@@ -778,6 +778,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
 		ObservedSelection:      observed,
 		SkippedReadOnlyFolders: session.process.skippedReadOnlyFolders,
+		CanResumeSession:       session.capabilities.Resume || session.capabilities.Load,
 	}
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)

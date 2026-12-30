@@ -197,13 +197,14 @@ UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
     context_observed_at = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_observed_at END,
     context_event_number = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_event_number END,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
+    idle_since = CASE WHEN chat_id IS NULL AND start_without_turn THEN clock_timestamp() END,
     chat_idle_since = CASE WHEN chat_id IS NOT NULL AND start_without_turn THEN clock_timestamp() END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
-    start_without_turn = false, state_thread_revision = thread_revision,
+    start_without_turn = false, state_thread_revision = thread_revision, can_resume_session = $8,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
     worktree_path = CASE WHEN branch IS NULL THEN NULL ELSE coalesce($7, worktree_path) END
 WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
-		report.WorktreePath).Scan(&opened)
+		report.WorktreePath, report.CanResumeSession).Scan(&opened)
 	if err != nil {
 		return err
 	}
@@ -260,6 +261,13 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	}
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
+	}
+	if step, err := idleReleaseOf(ctx, tx, report.AgentId); err != nil {
+		return err
+	} else if step == idleWaking {
+		if err := s.awake(ctx, tx, machineID, report.AgentId, report.StartId); err != nil {
+			return err
+		}
 	}
 	// A lead that was starting or resumed receives the notices about its workers that waited.
 	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
@@ -336,6 +344,20 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		}
 	}
 	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())
+	if retryResolution != "" {
+		// Another model cannot go on with the conversation of an agent that was idle.
+		if step, err := idleReleaseOf(ctx, tx, report.AgentId); err != nil {
+			return err
+		} else if step == idleWaking {
+			if retried, err := s.undoIdleWake(ctx, tx, report.AgentId, report.StartId); err != nil || retried {
+				return err
+			}
+			if _, err := s.modelPolicy.EndAttempt(ctx, tx, retryResolution); err != nil {
+				return err
+			}
+			retryResolution = ""
+		}
+	}
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
 		return err
 	}
@@ -587,6 +609,11 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	if handled, err := s.changeReleased(ctx, tx, machineID, agentID, startID, lead, intent, firstCommit, startFailed, message); err != nil || handled {
 		return err
 	}
+	if !startFailed {
+		if handled, err := s.idleProcessEnded(ctx, tx, machineID, agentID, startID, lead, intent); err != nil || handled {
+			return err
+		}
+	}
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
 		return err
 	}
@@ -759,6 +786,11 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
+	if (state == "failed" || state == "stopped") && s.modelPolicy != nil {
+		if _, err := s.undoIdleWake(ctx, tx, agentID, ""); err != nil {
+			return err
+		}
+	}
 	keepWaiting := false
 	if state == "failed" && endsPaused(reason) {
 		// The stop of a pause was on its way when the start ended otherwise.
@@ -870,6 +902,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 	// The mark reads the active turn as it was before this write.
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
+    idle_since = CASE WHEN chat_id IS NULL AND $2 = 'idle' THEN clock_timestamp() END,
     chat_idle_since = CASE WHEN chat_id IS NOT NULL AND $2 = 'idle' THEN clock_timestamp() END,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
     start_without_turn = false,
@@ -878,6 +911,10 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
     handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
     handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
     handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
+    idle_previous_start = CASE WHEN $2 IN ('failed', 'stopped') AND idle_release='waking' THEN NULL ELSE idle_previous_start END,
+    idle_release = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_release END,
+    idle_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_stop_id END,
+    idle_next = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_next END,
     lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('runner_restarted', 'start_interrupted', 'machine_restarted', 'runner_updated')
         THEN transaction_timestamp() ELSE lost_at END,
     resume_mark = CASE

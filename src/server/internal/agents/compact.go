@@ -58,6 +58,12 @@ func (s *Service) compactAgent(ctx context.Context, tx *store.Tx, machineID stri
 	} else if held {
 		return 0, errUsageHeld
 	}
+	if step, err := idleReleaseOf(ctx, tx, lead.agentID); err != nil {
+		return 0, err
+	} else if step != "" {
+		// The compaction opens its turn when the agent has its process again.
+		return 0, s.wakeFor(ctx, tx, machineID, lead.agentID, idleNextCompact)
+	}
 	if lead.state == "starting" {
 		return 0, errActionStarting
 	}

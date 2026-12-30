@@ -80,6 +80,12 @@ func (s *Service) RetryAttempt(ctx context.Context, tx *store.Tx, resolution str
 	if err != nil {
 		return nil, err
 	}
+	// A refused wake cannot replace the author with another model.
+	if moved, err := continued(ctx, tx, original.AssignmentID); err != nil {
+		return nil, err
+	} else if moved {
+		return nil, ErrAssignment
+	}
 	// An exact owner grant authorizes its original start only.
 	if original.Request.ExactChoice != nil || original.Request.GrantID != "" || original.Request.ReviewException != nil {
 		return nil, ErrAssignment
@@ -182,7 +188,8 @@ func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, age
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
-    WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND state='active'`, resolution, agent, start)
+    WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND state='active'
+      AND NOT EXISTS (SELECT 1 FROM model_policy_released_starts WHERE assignment_id=model_policy_assignments.id)`, resolution, agent, start)
 	return err
 }
 
@@ -201,6 +208,7 @@ func (s *Service) CancelUnworkedStart(ctx context.Context, tx *store.Tx, agent, 
 	}
 	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
     WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND task_id<>'' AND state='active'
+      AND NOT EXISTS (SELECT 1 FROM model_policy_released_starts WHERE assignment_id=model_policy_assignments.id)
       AND EXISTS (SELECT FROM model_policy_attempts WHERE resolution_id=$1 AND state='ended')`,
 		selection.Requested.GetId(), agent, start)
 	return err

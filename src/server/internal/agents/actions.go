@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -90,7 +91,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 				return err
 			}
 			response.Turn, response.Item = delivered.Turn, delivered.Item
-			if err := attachments.MarkSent(ctx, tx, agentID, *lead.startID, delivered.Item, files.IDs); err != nil {
+			if err := attachments.MarkSent(ctx, tx, agentID, cmp.Or(delivered.startID, *lead.startID), delivered.Item, files.IDs); err != nil {
 				return err
 			}
 			stored := append(refs, attachmentReferences(files.Thread)...)

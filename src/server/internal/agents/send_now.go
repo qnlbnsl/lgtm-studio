@@ -33,6 +33,15 @@ SELECT EXISTS (SELECT FROM agent_stop_intents WHERE agent_id = $1 AND start_id =
     AND NOT unknown_start AND owner_requested_by IS NOT NULL)`, agentID, startID).Scan(&stopping); err != nil || stopping {
 		return false, err
 	}
+	if step, err := idleReleaseOf(ctx, tx, agentID); err != nil {
+		return false, err
+	} else if step != "" {
+		var machineID string
+		if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID); err != nil {
+			return false, err
+		}
+		return false, s.wakeIdle(ctx, tx, machineID, agentID, true)
+	}
 	// The next turn of an account that is out of usage waits for its reset, and the messages that
 	// wait are held for it, also through a restart. Issue 134.
 	if !usageDecided {
@@ -89,8 +98,14 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 				if err != nil {
 					return false, err
 				}
-				if out.Refusal == 0 && out.Validation == nil && binding != nil && binding.AssignmentId == out.Binding.GetAssignmentId() && binding.ActiveLaunchId == startID {
-					return false, nil
+				if out.Refusal == 0 && out.Validation == nil && modelpolicy.SameAssignment(binding, out.Binding) {
+					current, err := s.modelPolicy.Binding(ctx, tx, agentID)
+					if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
+						return false, err
+					}
+					if current.GetActiveLaunchId() == startID && modelpolicy.SameAssignment(current, binding) {
+						return false, nil
+					}
 				}
 			}
 			if _, _, err = giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {

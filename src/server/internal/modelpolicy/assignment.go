@@ -235,7 +235,8 @@ func (s *Service) ReturnForChanges(ctx context.Context, tx *store.Tx, agent, tas
 UPDATE model_policy_assignments SET state='active'
 WHERE agent_id=$1 AND task_id=$2 AND state='completed'
   AND id=(SELECT id FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1)
-  AND EXISTS (SELECT FROM agents WHERE id=$1 AND state IN ('working','idle'))`, agent, task)
+  AND EXISTS (SELECT FROM agents WHERE id=$1 AND (state IN ('working','idle')
+    OR state='starting' AND idle_release='waking' AND start_id=model_policy_assignments.start_id))`, agent, task)
 		if err != nil {
 			return err
 		}
@@ -246,8 +247,29 @@ WHERE agent_id=$1 AND task_id=$2 AND state='completed'
 		if err != nil {
 			return err
 		}
-		_, err = s.ValidateContinuation(ctx, child, binding)
-		return err
+		// A wake can retain the claim while its process is still unverified.
+		// The review post waits for the new observation before delivery.
+		var previous string
+		err = child.QueryRow(ctx, `SELECT idle_previous_start FROM agents
+ WHERE id=$1 AND start_id=$2 AND state='starting' AND idle_release='waking'`, agent, binding.ActiveLaunchId).Scan(&previous)
+		if errors.Is(err, pgx.ErrNoRows) {
+			_, err = s.ValidateContinuation(ctx, child, binding)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		r, _, err := s.newestAssignment(ctx, child, agent, binding.ActiveLaunchId)
+		if err != nil {
+			return err
+		}
+		if err = s.VerifiedProcess(ctx, child, agent, previous); err != nil {
+			return err
+		}
+		if err = s.checkAssignmentPair(ctx, child, r); err != nil {
+			return err
+		}
+		return s.checkProcessBinding(ctx, child, agent, binding.ActiveLaunchId, r)
 	})
 }
 

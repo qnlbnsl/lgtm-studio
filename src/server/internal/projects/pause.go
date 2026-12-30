@@ -34,7 +34,7 @@ func PauseCovers(agent string) string {
 // pauseCounts counts the agents that a pause stops, and those that have stopped. The agents of a team with a
 // pause of its own belong to that one.
 const pauseCounts = `
-SELECT a.machine_id, count(*), count(CASE WHEN a.state IN ('failed', 'stopped') THEN 1 END) FROM agents a
+SELECT a.machine_id, count(*), count(CASE WHEN a.state IN ('failed', 'stopped') OR a.idle_release = 'released' THEN 1 END) FROM agents a
 WHERE a.project_id = $1 AND a.start_id IS NOT NULL AND NOT a.writer_closed AND (a.state NOT IN ('failed', 'stopped') OR a.resume_mark IS NOT NULL OR a.sign_in_renewal = 'stopping')
     AND CASE WHEN $2 = '' THEN NOT EXISTS (SELECT 1 FROM project_pauses own WHERE own.project_id = a.project_id AND own.team_id IN (a.id, CASE WHEN a.role <> 'team_lead' THEN a.started_by_agent_id END))
         ELSE a.id = $2 OR a.started_by_agent_id = $2 AND a.role <> 'team_lead' END

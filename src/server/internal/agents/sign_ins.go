@@ -631,7 +631,8 @@ func (s *Service) MachineSignInSecretChanged(ctx context.Context, tx *store.Tx, 
 	}
 	for _, agent := range living {
 		if _, err := tx.Exec(ctx, `
-UPDATE agents SET sign_in_renewal = 'waiting' WHERE id = $1 AND sign_in_renewal IS NULL`, agent.ID); err != nil {
+UPDATE agents SET sign_in_renewal = 'waiting' WHERE id = $1 AND sign_in_renewal IS NULL
+    AND (idle_release IS NULL OR idle_release = 'waking')`, agent.ID); err != nil {
 			return err
 		}
 		if _, ok := locked[agent.MachineID]; !ok {
@@ -645,12 +646,14 @@ UPDATE agents SET sign_in_renewal = 'waiting' WHERE id = $1 AND sign_in_renewal 
 }
 
 // renewWhenIdle ends the start of an idle agent that waits for the new secret of its sign-in. A
-// working or starting agent keeps waiting until its turn ends. The caller holds the machine's lock.
+// working or starting agent keeps waiting until its turn ends. An agent that gave its process back takes the
+// new secret with its next start. The caller holds the machine's lock.
 func (s *Service) renewWhenIdle(ctx context.Context, tx *store.Tx, machineID, agentID string) error {
 	var agent signInAgent
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET sign_in_renewal = 'stopping'
 WHERE id = $1 AND machine_id = $2 AND sign_in_renewal = 'waiting' AND state = 'idle' AND start_id IS NOT NULL AND handoff_mode IS NULL
+    AND (idle_release IS NULL OR idle_release = 'waking')
 RETURNING id, machine_id, start_id, state`, agentID, machineID).Scan(&agent.ID, &agent.MachineID, &agent.StartID, &agent.State)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -1119,7 +1122,7 @@ WHERE s.id=$1 AND s.enabled AND s.registry_id<>'' AND m.machine_id=$2
     AND a.machine_id=m.machine_id AND a.sign_in_id=s.id AND a.harness=s.harness
     AND a.sign_in_revision>0 AND a.sign_in_revision<s.document_revision
     AND a.state IN ('starting','working','idle') AND a.start_id IS NOT NULL
-    AND a.sign_in_renewal IS NULL AND a.handoff_mode IS NULL
+    AND a.sign_in_renewal IS NULL AND a.handoff_mode IS NULL AND (a.idle_release IS NULL OR a.idle_release='waking')
     AND (a.sign_in_revision<s.revision OR EXISTS (
         SELECT FROM thread_items t WHERE t.agent_id=a.id AND t.turn=a.last_turn
         AND t.kind='note' AND t.note_kind=$3))

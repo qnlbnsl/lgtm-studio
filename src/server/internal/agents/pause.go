@@ -82,9 +82,12 @@ func (s *Service) PauseAgents(ctx context.Context, tx *store.Tx, projectID, team
 	for id, machine := range added {
 		locked[id] = machine
 	}
+	// A release already stops the process and keeps the checkout. Do not
+	// turn that stop into a restart that would replace the assignment.
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.start_id, a.state, a.machine_id FROM agents a
 WHERE a.project_id = $1 AND a.state NOT IN ('failed', 'stopped') AND a.start_id IS NOT NULL AND NOT a.writer_closed
+    AND (a.idle_release IS NULL OR a.idle_release = 'waking')
     AND `+projects.PausedAgent("a")+`
 ORDER BY a.role NOT IN ('lead', 'team_lead'), a.id`, projectID)
 	if err != nil {
@@ -267,7 +270,7 @@ func (s *Service) recordPauseChange(ctx context.Context, tx *store.Tx, projectID
 		}
 	}
 	return recordFinalLeads(ctx, tx, `
-SELECT a.id FROM agents a WHERE a.project_id = $1 AND a.state IN ('stopped', 'failed') ORDER BY a.id`, projectID)
+SELECT a.id FROM agents a WHERE a.project_id = $1 AND (a.state IN ('stopped', 'failed') OR a.idle_release IN ('releasing', 'released')) ORDER BY a.id`, projectID)
 }
 
 // recordPauseCount publishes the pauses that cover an agent that ended, because each one counts its stopped agents.
