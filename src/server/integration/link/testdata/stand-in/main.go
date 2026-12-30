@@ -106,6 +106,12 @@ type action struct {
 	// Environment writes the marker file Marks+Environment with the stand-in's environment, as a
 	// JSON list of NAME=value entries in order. An agent's commands inherit this environment.
 	Environment string `json:"environment,omitempty"`
+	// Follow takes the turn's actions from the marker files Marks+Follow+"-1", "-2" and so on, each
+	// when it appears, until one holds End. The numbers continue in the next turn. A person or a
+	// program can then decide each action after the result of the one before it.
+	Follow string `json:"follow,omitempty"`
+	// End ends the turn that follows marker files.
+	End bool `json:"end,omitempty"`
 	// Isolation tries what an agent's commands would try inside its sandbox, and writes down each
 	// outcome (stage 2, part 12; see isolation.go).
 	Isolation *isolationStep `json:"isolation,omitempty"`
@@ -219,7 +225,9 @@ type standIn struct {
 	// requests counts the stand-in's own requests to the client, and waiting holds their answers.
 	requests int
 	calls    int
-	waiting  map[string]chan frame
+	// follows counts the actions taken from marker files. Only the running turn uses it.
+	follows int
+	waiting map[string]chan frame
 }
 
 func main() {
@@ -669,6 +677,8 @@ func (s *standIn) step(current *turn, step action) bool {
 		return s.listTools(current, *step.Call)
 	case step.Call != nil:
 		return s.callTool(current, *step.Call)
+	case step.Follow != "":
+		return s.follow(current, step.Follow)
 	case step.Isolation != nil:
 		return s.runIsolation(current, *step.Isolation)
 	case step.Environment != "":
@@ -712,6 +722,27 @@ func (s *standIn) step(current *turn, step action) bool {
 		}
 	}
 	return true
+}
+
+// follow runs the actions of the marker files until one ends the turn.
+func (s *standIn) follow(current *turn, name string) bool {
+	for {
+		path := fmt.Sprintf("%s%s-%d", s.cfg.Marks, name, s.follows+1)
+		var next action
+		if !s.await(current, func() bool {
+			data, err := os.ReadFile(path)
+			return err == nil && json.Unmarshal(data, &next) == nil
+		}) {
+			return false
+		}
+		s.follows++
+		if next.End {
+			return true
+		}
+		if !s.step(current, next) {
+			return false
+		}
+	}
 }
 
 // locked runs write while the turn is known to run, so no write follows the turn's end.

@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "id": "studio-change",
+  "name": "Studio change",
+  "agent_limit": 5,
+  "agents": [
+    {
+      "id": "lead",
+      "profile": "lead",
+      "starts": ["builder", "reviewer", "verifier", "sprint-lead"],
+      "delegates_to": ["builder", "reviewer", "verifier"],
+      "results_from": ["builder", "reviewer", "verifier", "sprint-lead"],
+      "approves": ["agree", "work", "build", "review", "handover"],
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
+    },
+    {
+      "id": "sprint-lead",
+      "profile": "team-lead",
+      "starts": ["builder", "reviewer", "verifier"],
+      "delegates_to": ["builder", "reviewer", "verifier"],
+      "results_from": ["builder", "reviewer", "verifier"],
+      "approves": ["build", "review"],
+      "limit": 1,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
+    },
+    {
+      "id": "builder",
+      "profile": "builder",
+      "limit": 1,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_BUILD",
+      "work_area": "MODEL_WORK_AREA_BACKEND"
+    },
+    {
+      "id": "reviewer",
+      "profile": "reviewer",
+      "limit": 1,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_REVIEW",
+      "work_area": "MODEL_WORK_AREA_ANY"
+    },
+    {
+      "id": "verifier",
+      "profile": "verifier",
+      "limit": 1,
+      "folder": "AGENT_FOLDER_OWN",
+      "work": "AGENT_WORK_REVIEW",
+      "work_area": "MODEL_WORK_AREA_ANY"
+    }
+  ],
+  "phases": [
+    {
+      "id": "agree",
+      "name": "Agree",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_PLANNED",
+      "first": true,
+      "agent": "lead",
+      "steps": "Read the entry of docs/issues.md that the goal names, and the code that it names. Write the end result with one statement for each window size or mode in which the outcome differs. Each statement says what a person sees. End your turn and wait for the owner's agreement."
+    },
+    {
+      "id": "work",
+      "name": "Work",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_IN_PROGRESS",
+      "agent": "lead",
+      "steps": "Plan one sprint that names every statement. Add one build task, and name in it the files with their tests. Give it the work area of these files, such as mobile_ui for the website and backend for the server. Start the builder on the task. Do not build anything yourself. When the sprint is done and the project is merged, move the project to Closed."
+    },
+    {
+      "id": "closed",
+      "name": "Closed",
+      "scope": "PHASE_SCOPE_PROJECT",
+      "lane": "SPRINT_LANE_DONE",
+      "agent": "lead",
+      "steps": "Nothing is left to do."
+    },
+    {
+      "id": "build",
+      "name": "Build",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_IN_PROGRESS",
+      "first": true,
+      "agent": "lead",
+      "steps": "The builder changes the code and its tests, runs the tests through Studio, commits and finishes the task with that commit. Start the place reviewer on the review task that Studio adds. After its pass, merge the builder's branch into your branch with a fast-forward, and move the sprint to Verify.\nAfter a refused verification, add one new build task for the repair. It names the refused statement and quotes the observation. Start a new builder on it, because Studio stops a builder whose task is done. Do not add a second task for the same observation.",
+      "requires": [{ "action": "start_worker" }, { "action": "run_tests" }]
+    },
+    {
+      "id": "review",
+      "name": "Verify",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_REVIEW",
+      "agent": "lead",
+      "steps": "Open a product review round. Add one review task for the round, whose brief names the commit at the head of your branch and every statement. Start the place verifier on it, never the place reviewer. Give this start the permission_level automatic_review, because the verifier installs packages and builds a candidate. Close the round when the verifier has finished.\nWhen Studio finds no verifier of another vendor, ask the owner with ask_owner, the task and same_vendor_review. Start the verifier with the user_model_grant_id of the answer. It covers one start, so ask again for the next verification.\nWhen Studio refuses to open the round because you have no assigned model, start the place sprint-lead for the sprint, and copy these steps into its task. From then on it leads the sprint, also through a repair, until the sprint is in Release.\nWhen the verifier refuses, move the sprint back to Build. When it passes, move the sprint to Release. A verification counts only for the work that it saw, so open a new round after each repair.",
+      "requires": [{ "action": "start_review_round" }]
+    },
+    {
+      "id": "handover",
+      "name": "Release",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_REVIEW",
+      "agent": "lead",
+      "steps": "When the place sprint-lead led the sprint, merge its branch into your branch with a fast-forward first.\nTell the owner in one message which commit was verified, what the verifier saw, and what was repaired. End your turn and wait for the owner's decision."
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "scope": "PHASE_SCOPE_SPRINT",
+      "lane": "SPRINT_LANE_DONE",
+      "agent": "lead",
+      "steps": "The owner released the change. The project's branch can be merged."
+    }
+  ],
+  "moves": [
+    { "from_phase_id": "agree", "to_phase_id": "work", "by": "MOVE_ACTOR_OWNER", "gate": "end_result_agreed", "label": "End result agreed" },
+    { "from_phase_id": "work", "to_phase_id": "agree", "by": "MOVE_ACTOR_OWNER", "label": "Change the end result" },
+    { "from_phase_id": "work", "to_phase_id": "closed", "by": "MOVE_ACTOR_LEAD", "label": "Merged" },
+    { "from_phase_id": "build", "to_phase_id": "review", "by": "MOVE_ACTOR_LEAD", "gate": "tasks_done", "label": "Built and reviewed" },
+    { "from_phase_id": "review", "to_phase_id": "build", "by": "MOVE_ACTOR_LEAD", "label": "Repair" },
+    { "from_phase_id": "review", "to_phase_id": "handover", "by": "MOVE_ACTOR_LEAD", "gate": "review_closed", "label": "Verified" },
+    { "from_phase_id": "handover", "to_phase_id": "done", "by": "MOVE_ACTOR_OWNER", "label": "Release approved" },
+    { "from_phase_id": "handover", "to_phase_id": "build", "by": "MOVE_ACTOR_OWNER", "label": "Change it" }
+  ],
+  "settings": {
+    "tests": true,
+    "agent_review": true,
+    "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED",
+    "stuck_points": 12,
+    "stuck_share_percent": 30,
+    "stuck_rounds": 3,
+    "full_rounds": 3,
+    "approval_from_round": 4
+  }
+}
