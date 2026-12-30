@@ -18,6 +18,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
 // The paired checks of sprint H of the rest of the website (docs/specs/2026-12-02-rest-of-the-website-design.md,
@@ -51,9 +53,9 @@ type restHFixture struct {
 	frames  *http.Client
 }
 
-func newRestHFixture(t *testing.T) *restHFixture {
+func newRestHFixture(t *testing.T, configure ...func(*runnertest.Options)) *restHFixture {
 	t.Helper()
-	a := newRestAFixture(t, true)
+	a := newRestAWithOptions(t, true, servertest.Options{}, configure...)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal("The fixture could not create the cookie jar of its frames.")

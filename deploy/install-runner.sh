@@ -770,8 +770,8 @@ main() {
     else
         template=$repo/deploy/$template
         version=$(build_version)
-        CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" \
-            -o "$tmp_bin" ./src/runner/cmd/lgtm-runner >/dev/null 2>&1 &&
+        bash deploy/build-runner.sh -trimpath -ldflags "-X main.version=$version" \
+            -o "$tmp_bin" >/dev/null 2>&1 &&
             version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-runner failed.'
     fi
     if [[ -n $server ]]; then install_served_act; else install_act; fi

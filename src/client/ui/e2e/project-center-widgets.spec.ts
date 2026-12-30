@@ -289,6 +289,7 @@ centerTest('closing the chip shows the whole repository with the repository agen
   // Leaving the repository's projects and coming back restores the filter.
   await closeFilter(page);
   await page.goto(`${rig.websiteOrigin}/#/r/${repository.id}`);
+  await expect(chipOf(page)).toHaveCount(0);
   await page.goto(`${rig.websiteOrigin}/#${root}/center`);
   await expect(chipOf(page)).toContainText('Filtering for');
 });

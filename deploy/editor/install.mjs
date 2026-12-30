@@ -26,6 +26,20 @@ function insertAfter(path, existing, extra) {
 
 add('lgtm-design-file.ts', 'src/app/document/io/lgtm-design-file.ts')
 
+// The desktop serves a drawing over HTTP on the packaged editor's own origin.
+// Keep the upstream HTTPS requirement for every other web link.
+replace('src/app/document/io/web-link.ts', "  if (url.protocol !== 'https:' ||", `  const key = params.get('lgtm_frame')
+  const localDrawing = url.protocol === 'http:' && url.origin === window.location.origin &&
+    url.hostname.endsWith('.localhost') && key && url.searchParams.get('lgtm_frame') === key &&
+    /^\\/files\\/[^/]+\\.(fig|pen)$/i.test(url.pathname)
+  if ((!localDrawing && url.protocol !== 'https:') ||`)
+
+// In a cross-origin frame Chromium blocks both the file picker and prompt.
+// Use the editor's download path with the document's suggested name.
+insertAfter('src/app/document/io/save/actions.ts', '  async function saveFigFileAs() {', `    if (window.parent !== window && new URLSearchParams(window.location.search).has('lgtm_frame')) {
+      return downloadBuilt(getDownloadName() ?? documentFileName(state.documentName, state.documentKind))
+    }`)
+
 // Use OpenPencil's own close check across all tabs. It accounts for edits made during a
 // save, undo, Save As and closing a tab. The frame has no referrer, so its parent origin
 // is unknown. Send just the flag, never a document name, address or frame key.
@@ -79,12 +93,20 @@ replace('src/app/editor/fonts/browser-fetch.ts', `const ALLOWED_WEB_FONT_HOSTS =
 insertAfter(files, "import { notificationMessages } from '@/app/i18n/notifications'",
   `import { designFiles, frameDesignFile } from '${binding}'`)
 replace(files, '  return openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })', `  const design = frameDesignFile(url, response, window.location.origin)
-  const tab = await openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })
-  if (design && !designFiles.has(tab.state)) {
-    designFiles.set(tab.state, design)
-    if (design.notice) toast.info(design.notice)
-  }
-  return tab`)
+  if (design) designFiles.set(file, design)
+  return openFileInNewTab(file, { path: url.href, signal: init?.signal ?? undefined })`)
+
+// A Save queued while a large drawing is being prepared runs at load.complete(),
+// before openFileInNewTab resolves. Bind the exact File when its tab adopts it.
+const opening = 'src/app/tabs/open/file.ts'
+insertAfter(opening, "import { documentAssetReader } from '@/app/document/io/assets'",
+  `import { designFiles } from '${binding}'
+import { toast } from '@/app/shell/ui'`)
+insertAfter(opening, '      store.setDocumentSource(file.name, sourceFormat, handle, path, modified)', `      const design = designFiles.get(file)
+      if (design) {
+        designFiles.set(store.state, design)
+        if (design.notice) toast.info(design.notice)
+      }`)
 
 insertAfter(source, "import { createDocumentChanges } from '@/app/document/io/changes'",
   `import { designFiles } from '${binding}'`)

@@ -16,24 +16,8 @@ import (
 // Starting a machine and waiting for the stand-in agent to record a design can take
 // more than 20 seconds on a loaded host.
 func TestOpenPencilSaveUpdatesTheCheckoutAndRefusesAnExternalEdit(t *testing.T) {
-	// Serial. This case changes the process environment.
-	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")
-	f := newRestHFixture(t)
-	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{
-		linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY: {{restHCall("record_design", "design", "designed")}},
-	})
-	// The repository agent works in the main checkout, so the commit comes before its start: a head
-	// that moves while the agent starts ends the start with "folder changed".
-	file := filepath.Join(f.checkout, filepath.FromSlash(restHDesignFile))
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	original := restHDesignBytes(1)
-	restAWrite(t, f.checkout, restHDesignFile, original)
-	commit := sprintNineCommit(t, f.checkout, "Record the design")
-	agent, start, _ := f.repositoryAgent(t, "Record a design")
-	f.writeArguments(t, start, "design", map[string]any{"commit": commit, "file": restHDesignFile})
-	f.work.succeeded(t, start, "designed")
+	f, agent, file := recordedEditorFile(t, original)
 
 	frame := restARPC(t, "open the design editor", f.mockups.OpenDesignEditor,
 		&webv1.OpenDesignEditorRequest{RepositoryId: f.repositoryID}).GetFrame().GetUrl()
@@ -102,4 +86,26 @@ func TestOpenPencilSaveUpdatesTheCheckoutAndRefusesAnExternalEdit(t *testing.T) 
 	if data, err := os.ReadFile(file); status != http.StatusPreconditionFailed || err != nil || !bytes.Equal(data, external) {
 		t.Fatalf("The stale save returned status %d and the checkout read returned %v.", status, err)
 	}
+}
+
+func recordedEditorFile(t *testing.T, original []byte) (*restHFixture, string, string) {
+	t.Helper()
+	// Serial. This case changes the process environment.
+	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")
+	f := newRestHFixture(t)
+	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{
+		linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY: {{restHCall("record_design", "design", "designed")}},
+	})
+	// The repository agent works in the main checkout, so the commit comes before its start: a head
+	// that moves while the agent starts ends the start with "folder changed".
+	file := filepath.Join(f.checkout, filepath.FromSlash(restHDesignFile))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	restAWrite(t, f.checkout, restHDesignFile, original)
+	commit := sprintNineCommit(t, f.checkout, "Record the design")
+	agent, start, _ := f.repositoryAgent(t, "Record a design")
+	f.writeArguments(t, start, "design", map[string]any{"commit": commit, "file": restHDesignFile})
+	f.work.succeeded(t, start, "designed")
+	return f, agent, file
 }

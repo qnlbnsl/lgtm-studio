@@ -28,15 +28,20 @@ import (
 
 func sharedEcho(t *testing.T) (*restGFixture, string, *pgxpool.Config) {
 	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle("/ws", websocket.Handler(func(ws *websocket.Conn) { io.Copy(ws, ws) }))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "page") })
+	return sharedSite(t, mux)
+}
+
+func sharedSite(t *testing.T, mux http.Handler) (*restGFixture, string, *pgxpool.Config) {
+	t.Helper()
 	var config *pgxpool.Config
 	a := newRestAWithOptions(t, false, servertest.Options{EphemeralDisplayPorts: true, ConfigurePostgres: func(c *pgxpool.Config) { config = c.Copy() }})
 	restAChange(t, "enable sharing", a.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: a.id, RunsAgents: true, RunsPreviews: true})
 	streams := copyProjectHTTPClient(a.server.HTTPClient)
 	streams.Timeout = 0
 	f := &restGFixture{restAFixture: a, previews: api.NewPreviewServiceClient(a.server.HTTPClient, a.server.URL), streams: streams}
-	mux := http.NewServeMux()
-	mux.Handle("/ws", websocket.Handler(func(ws *websocket.Conn) { io.Copy(ws, ws) }))
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "page") })
 	site := httptest.NewServer(mux)
 	t.Cleanup(site.Close)
 	port := site.Listener.Addr().(*net.TCPAddr).Port

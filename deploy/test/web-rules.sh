@@ -177,7 +177,9 @@ rules_pass_and_isolate_frames() {
     request GET /frames/key/style.css && [[ $status == 200 ]] &&
         [[ $(cat "$work/body") == "HTTP/2.0 GET /frames/key/style.css "* ]] &&
         grep -iq '^content-security-policy: sandbox allow-scripts allow-popups allow-forms' "$work/headers" &&
-        ! grep -iq 'allow-same-origin' "$work/headers"
+        ! grep -iq 'allow-same-origin' "$work/headers" &&
+        request GET /frames/key/ws -H 'Connection: Upgrade' -H 'Upgrade: websocket' &&
+        [[ $(cat "$work/body") == "HTTP/1.1 GET /frames/key/ws "* ]]
 }
 
 rules_keep_status_and_body() {

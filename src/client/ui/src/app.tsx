@@ -858,17 +858,16 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const tabs: TabItem[] = importing ? [
-    ...(drawn ? [{ id: 'design', label: tx('app.project_navigation.design') }] : []),
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
     { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
+    ...(drawn ? [{ id: 'design', label: tx('app.project_navigation.design') }] : []),
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     { id: 'files', label: tx('app.project_navigation.files') },
     { id: 'git', label: tx('app.project_navigation.git') },
     { id: 'settings', label: tx('app.project_navigation.settings') },
   ] : [
-    { id: 'design', label: tx('app.project_navigation.design') },
     { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     { id: 'board', label: tx('app.project_navigation.board') },
@@ -881,6 +880,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'message-board', label: tx('app.project_navigation.messages') },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
     { id: 'actions', label: (realFullRunFailed) ? <>{tx('app.project_navigation.actions')}<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : tx('app.project_navigation.actions') },
+    { id: 'design', label: tx('app.project_navigation.design') },
     // The mock has no Chat tab: the conversation keeps to the left of every view.
     // In the mock the message board is a tab of Status, and the terminal is a panel under the view.
     (workOffered()) && { id: 'agents', label: tx('app.project_navigation.agents') },

@@ -133,6 +133,8 @@ type Frame struct {
 	// URL is the whole address of a frame on a display port, or the path of a frame that Pages
 	// serves, which holds at every address of the server.
 	URL string
+	// RelayPath is the alternative path that a desktop can give its own origin.
+	RelayPath *string
 	// Port is the display port, or 0 without one.
 	Port      int
 	ExpiresAt time.Time
@@ -171,6 +173,8 @@ type frame struct {
 	keyInPath bool
 	// onPages is true when Pages serves the frame, so that it has no server and no slot.
 	onPages bool
+	// relay also admits an embedded preview or editor on the main listener. It still occupies one slot.
+	relay bool
 	// slot is the configured port that the frame holds.
 	slot int
 
@@ -269,6 +273,7 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
+		relay:   (spec.Kind == KindPreview || spec.Kind == KindEditor) && !spec.Internal && !spec.OwnTab && !spec.KeyInPath,
 		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath, onPages: onPages,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
@@ -318,7 +323,17 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		address.Path, address.RawQuery = keyPathPrefix+f.key+"/", ""
 	}
 	f.address = address.String()
-	return Frame{ID: id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, nil
+	return f.description(), nil
+}
+
+// description is read while opening the frame or under its lock during renewal.
+func (f *frame) description() Frame {
+	result := Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}
+	if f.relay {
+		path := pagesPrefix + f.key + "/"
+		result.RelayPath = &path
+	}
+	return result
 }
 
 // admit refuses a frame above the limit of open frames. The caller holds the lock.
@@ -472,7 +487,7 @@ func (l *Listener) renew(ctx context.Context, id, owner string, kind Kind) (Fram
 		return Frame{}, false
 	}
 	f.deadline, f.released = now.Add(l.life(kind)), false
-	return Frame{ID: f.id, URL: f.address, Port: f.port, ExpiresAt: f.deadline}, true
+	return f.description(), true
 }
 
 // ReleasePreview ends a viewer's frame. A tab of its own only offers its port.

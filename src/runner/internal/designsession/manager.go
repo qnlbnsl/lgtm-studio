@@ -17,6 +17,9 @@ import (
 // ErrUnsupported means the worker declined the tool before making any edit.
 var ErrUnsupported = errors.New("unsupported design tool")
 
+// ErrChanged means the requested edit could conflict with a newer drawing.
+var ErrChanged = errors.New("drawing changed")
+
 var errClosed = errors.New("design sessions closed")
 
 // Manager serializes calls for each checkout file. A slot stays reserved through
@@ -40,8 +43,25 @@ type slot struct {
 	timer    *time.Timer
 
 	// Only the holder of a busy slot may use its editor.
-	editor *worker
-	digest [sha256.Size]byte
+	editor       *worker
+	digest       [sha256.Size]byte
+	previous     [sha256.Size]byte
+	actor, layer string
+}
+
+// Only the last warm snapshot has evidence of what actually changed.
+// A restart, an external save or a structural change requires a fresh read.
+func (s *slot) independent(base []byte, actor, tool string, args json.RawMessage) bool {
+	if s.editor == nil || s.layer == "" || actor == s.actor || !bytes.Equal(s.previous[:], base) {
+		return false
+	}
+	switch tool {
+	case "update_node", "set_text", "set_text_properties", "set_text_range", "set_font", "set_layout", "set_layout_child", "set_radius", "set_fill", "set_stroke", "set_effects", "set_constraints", "set_size_limits", "set_blend_mode":
+		var fields map[string]json.RawMessage
+		var id string
+		return json.Unmarshal(args, &fields) == nil && json.Unmarshal(fields["id"], &id) == nil && id != "" && id != s.layer
+	}
+	return false
 }
 
 // New takes the command of a direct, long-running JSON lines worker.
@@ -75,7 +95,7 @@ func (m *Manager) Close() error {
 // Call returns a snapshot only for an edit. The caller owns the checkout read and
 // guarded write. A failed write or an external edit invalidates the cached graph
 // when the next call supplies different bytes.
-func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, canSave bool) (json.RawMessage, []byte, error) {
+func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, base []byte) (json.RawMessage, []byte, error) {
 	if len(m.command) == 0 || m.command[0] == "" {
 		return nil, nil, errors.New("missing design worker command")
 	}
@@ -98,6 +118,10 @@ func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, 
 	if s.editor != nil && (s.editor.key != key || s.digest != digest) {
 		s.discard()
 	}
+	canSave := len(base) > 0
+	if canSave && !bytes.Equal(base, digest[:]) && !s.independent(base, actor, tool, arguments) {
+		return nil, nil, ErrChanged
+	}
 	open := s.editor == nil
 	if open {
 		s.editor, err = startWorker(m.command, key)
@@ -119,6 +143,7 @@ func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, 
 	stopCall()
 	stopManager()
 	if reply.Document != nil {
+		s.previous, s.actor, s.layer = digest, actor, reply.Layer
 		digest = sha256.Sum256(reply.Document)
 	}
 	switch {
@@ -146,6 +171,7 @@ func (s *slot) discard() {
 	if s.editor != nil {
 		s.editor.close()
 		s.editor = nil
+		s.layer = ""
 	}
 }
 

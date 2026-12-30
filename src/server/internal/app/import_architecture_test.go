@@ -277,12 +277,13 @@ func (r *importRunner) describe(change func(*webv1.HarnessDescription)) {
 }
 
 // startImportRunner joins a runner with a Claude account to a whole server and adds a repository.
-func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repository) {
+func startImportRunner(t *testing.T, w wholeServer, prepare ...func(*importRunner)) (*importRunner, *webv1.Repository) {
 	t.Helper()
-	return startImportRunnerOf(t, w, "https://git.example.test/team/fixture")
+	return startImportRunnerOf(t, w, "https://git.example.test/team/fixture", prepare...)
 }
 
-func startImportRunnerOf(t *testing.T, w wholeServer, remote string) (*importRunner, *webv1.Repository) {
+// prepare sets what the runner answers with, before the runner starts to answer.
+func startImportRunnerOf(t *testing.T, w wholeServer, remote string, prepare ...func(*importRunner)) (*importRunner, *webv1.Repository) {
 	t.Helper()
 	f, db := w.projectApp, w.db
 	r := &importRunner{t: t, f: f, db: db, machine: w.enroll(t), head: strings.Repeat("a", 40), acks: make(chan uint64, 1), commands: make(chan *linkv1.Command, 64)}
@@ -326,6 +327,9 @@ func startImportRunnerOf(t *testing.T, w wholeServer, remote string) (*importRun
 		Result: &webv1.HarnessChoice_Description{Description: claudeDescription()}})
 	sqliteCheck(t, err)
 	r.write("UPDATE harness_choices SET result=$2 WHERE machine_id=$1 AND harness='claude'", r.machine.ID, described)
+	for _, set := range prepare {
+		set(r)
+	}
 	r.serve(ctx)
 
 	const folder = "/work/fixture"

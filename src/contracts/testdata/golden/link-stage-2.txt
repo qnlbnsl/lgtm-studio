@@ -326,6 +326,7 @@ message lgtm.link.v1.ServeRequest
 message lgtm.link.v1.ServeOpen
   1 git_remote bool
   2 design_session bool
+  3 design_room bool
 message lgtm.link.v1.ServeResponse
   1 ready lgtm.link.v1.ServeReady oneof=down
   2 call lgtm.link.v1.MachineCall oneof=down
@@ -381,6 +382,7 @@ message lgtm.link.v1.MachineCall
   52 commit_design lgtm.link.v1.CommitDesign oneof=kind
   53 discard_design lgtm.link.v1.CommitDesign oneof=kind
   54 find_previews lgtm.link.v1.FindPreviews oneof=kind
+  55 join_design_room lgtm.link.v1.JoinDesignRoom oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   reserved 34-34
   reserved stat_map
@@ -430,6 +432,7 @@ message lgtm.link.v1.CallReply
   52 commit_design lgtm.link.v1.WriteFileReply oneof=result
   53 discard_design lgtm.link.v1.EntryDone oneof=result
   54 find_previews lgtm.v1.FindPreviewsResponse oneof=result
+  55 join_design_room lgtm.link.v1.DesignRoomJoined oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   reserved 34-34
   reserved stat_map
@@ -1247,5 +1250,10 @@ message lgtm.link.v1.CommitDesign
   3 token string
   4 base_sha256 bytes
   5 updated_sha256 bytes
+message lgtm.link.v1.JoinDesignRoom
+  1 path string
+  2 member_id string
+  3 read_only bool
+message lgtm.link.v1.DesignRoomJoined
 message lgtm.link.v1.FindPreviews
   1 folder_target lgtm.link.v1.FolderTarget

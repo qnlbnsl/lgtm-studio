@@ -190,7 +190,7 @@ func (s *Service) openFrame(ctx context.Context, spec display.Spec, renewEditor 
 			return nil, publicError(err)
 		}
 	}
-	return &webv1.MockupFrame{Id: f.ID, Url: f.URL, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
+	return &webv1.MockupFrame{Id: f.ID, Url: f.URL, RelayPath: f.RelayPath, ExpiresAt: timestamppb.New(f.ExpiresAt)}, nil
 }
 
 func (s *Service) ReleaseMockFrame(ctx context.Context, req *connect.Request[webv1.ReleaseMockFrameRequest]) (*connect.Response[webv1.ReleaseMockFrameResponse], error) {
@@ -402,6 +402,10 @@ func (s *Service) editorFile(t target, file editorFile) http.Handler {
 			keys := r.Header.Values(store.RequestKeyHeader)
 			if len(keys) != 1 || keys[0] == "" {
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if display.Relayed(r) && (len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") == "") {
+				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 			if origin := r.Header.Get("Origin"); origin != "" {

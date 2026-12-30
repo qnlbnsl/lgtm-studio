@@ -129,14 +129,15 @@ func signInGitHub(t *testing.T, w wholeServer) {
 func toGitHub(t *testing.T, w wholeServer, automatic bool) (i *wholeImport, repository string) {
 	t.Helper()
 	repository = "octo/" + strings.ToLower(path.Base(t.Name()))
-	r, repo := startImportRunnerOf(t, w, "https://github.com/"+repository+".git")
-	r.checkouts, r.gitHub = newImportCheckouts(r.head), &linkv1.VerifiedImportPush{}
-	for _, inventory := range []*webv1.RepositoryInventory{r.checkouts.main, r.checkouts.work} {
-		inventory.LocalImportDelivery, inventory.ImportGithubRepository = false, repository
-	}
-	if automatic {
-		r.gitHub.Repository = repository
-	}
+	r, repo := startImportRunnerOf(t, w, "https://github.com/"+repository+".git", func(r *importRunner) {
+		r.checkouts, r.gitHub = newImportCheckouts(r.head), &linkv1.VerifiedImportPush{}
+		for _, inventory := range []*webv1.RepositoryInventory{r.checkouts.main, r.checkouts.work} {
+			inventory.LocalImportDelivery, inventory.ImportGithubRepository = false, repository
+		}
+		if automatic {
+			r.gitHub.Repository = repository
+		}
+	})
 	i = &wholeImport{importRunner: r, repo: repo,
 		requests: lgtmv1connect.NewRequestServiceClient(w.http, w.cfg.PublicURL),
 		work:     lgtmv1connect.NewWorkServiceClient(w.http, w.cfg.PublicURL),

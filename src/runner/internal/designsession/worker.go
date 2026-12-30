@@ -32,6 +32,7 @@ type worker struct {
 }
 
 type response struct {
+	Layer     string          `json:"layer"`
 	Result    json.RawMessage `json:"result"`
 	Document  []byte          `json:"document"`
 	Error     string          `json:"error"`
