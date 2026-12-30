@@ -114,7 +114,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotPermitted), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
+	case errors.Is(err, errOfferChanged), errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotPermitted), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)

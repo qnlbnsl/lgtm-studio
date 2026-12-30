@@ -4,13 +4,14 @@ package importlimits
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // ValidPreviewSite checks the portable command both at registration and in a checkout.
 func ValidPreviewSite(command string, port uint32) bool {
 	return port > 0 && port <= 65535 && len(command) <= 1024 && utf8.ValidString(command) &&
-		strings.TrimSpace(command) != "" && !strings.ContainsAny(command, "\x00\r\n")
+		strings.TrimSpace(command) != "" && strings.IndexFunc(command, unicode.IsControl) < 0 && !strings.ContainsAny(command, "\u2028\u2029")
 }
 
 const (

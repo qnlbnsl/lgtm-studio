@@ -644,4 +644,10 @@ The runner advertises `verifies_found_previews` in its greeting.
 A runner without this capability receives no launch that depends on checking a discovered script.
 The optional `RunPreview.found_script` distinguishes an adopted command from a manual command or an import.
 An empty value denotes a copied repository command.
-A nonempty value identifies the package script that the runner must verify.
+A nonempty value identifies the package script or the sample site that the runner must verify for the first launch.
+Later starts use the saved command without this field.
+
+On 2026-12-30, link revision 9 also gained the optional `RecordMocksRequest.preview_site` at field 289.
+Its `MockPreviewSite` message holds the command to run from the repository root and the listening port.
+In every deployment mode, the import saves this entry in the portable mockup record.
+Discovery offers the site first and checks both values before launch.

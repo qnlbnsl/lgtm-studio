@@ -4702,3 +4702,36 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2890. Two previews can need the same port
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A project can inherit the port of a running repository preview.
+Two projects on the same machine can also request that port.
+The second preview cannot start while the first holds it.
+Each preview needs a free port without disturbing the other product.
+
+## 2891. A Yarn preview can depend on its own configuration
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A project can configure Yarn in its checkout or use Plug’n’Play without a node_modules folder.
+The runner can refuse the configuration or mistake installed packages for a missing installation.
+The runner needs to recognize these installations and respect the project configuration.
+
+## 2892. A sample site can need packages in a fresh worktree
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+The recorded sample site starts directly from its command.
+If the site needs packages, it can fail in a fresh worktree.
+The import needs to record any preparation the sample site requires.
+
+## 2893. Repository Settings lacks a link to saved previews
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Add preview opens the Previews page in repository Settings while the list is empty.
+After a preview is saved, that button disappears.
+Repository Settings has no link back to the page for editing the saved preview.

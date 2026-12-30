@@ -122,15 +122,28 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   const empty = list?.length === 0;
   const [candidates, setCandidates] = useState<PreviewCandidate[] | null>(null);
   const [requested, setRequested] = useState('');
+  const online = s.machines.some((m) => m.id === project.machine && m.status === 'online');
+  const [refresh, setRefresh] = useState(0);
+  const looked = useRef(project.id);
+  useEffect(() => { if (empty) setRequested(''); }, [empty]);
   useEffect(() => {
     if (!empty) { setCandidates(null); return; }
-    setRequested('');
+    if (requested) return;
     let closed = false;
+    // A new look keeps the button in place, because the click that brings the window back can be on it.
+    if (looked.current !== project.id) { looked.current = project.id; setCandidates(null); }
     void findPreviews(scope, project.id).catch(() => []).then((found) => {
       if (!closed && current()) setCandidates(found);
     });
-    return () => { closed = true; };
-  }, [empty, project.id, scope]);
+    const returned = () => { if (document.visibilityState === 'visible') setRefresh(n => n + 1); };
+    document.addEventListener('visibilitychange', returned);
+    window.addEventListener('focus', returned);
+    return () => {
+      closed = true;
+      document.removeEventListener('visibilitychange', returned);
+      window.removeEventListener('focus', returned);
+    };
+  }, [empty, online, refresh, requested, project.id, scope]);
 
   const startFound = (button: HTMLButtonElement) => {
     if (button.disabled || !candidates?.[0]) return;
@@ -143,7 +156,7 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
 
   // The watch can deliver the other products before the one just started.
   const cur = list?.find((p) => p.id === route.query.get('show')) || list?.find((p) => p.name === requested)
-    || list?.find((p) => p.state === 'running') || list?.[0] || null;
+    || list?.find((p) => p.state === 'running') || list?.find((p) => p.state === 'starting') || list?.[0] || null;
   const size = SIZES.find((x) => x.id === route.query.get('size')) || SIZES[2]!;
   const show = (id: string | undefined, sz: string) => { const q = new URLSearchParams(); if (id) q.set('show', id); if (sz !== 'full') q.set('size', sz);
     swap(`${placePath(project)}/design/previews${q.size ? '?' + q : ''}`); };

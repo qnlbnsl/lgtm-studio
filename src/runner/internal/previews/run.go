@@ -357,7 +357,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	if !r.opts.Scripted {
 		var tools []string
 		if request.GetPreparePackages() || request.FoundScript != nil && len(manifests) > 0 {
-			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, manifests, locks)
+			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, manifests, locks, request.FoundScript != nil)
 			if err != nil {
 				reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
 				if errors.Is(err, errTools) {
