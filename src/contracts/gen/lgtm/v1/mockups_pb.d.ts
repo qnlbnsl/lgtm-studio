@@ -1100,6 +1100,13 @@ export declare type DesignFile = Message<"lgtm.v1.DesignFile"> & {
    * @generated from field: repeated string source_paths = 10;
    */
   sourcePaths: string[];
+
+  /**
+   * A supporting source changed or disappeared while the drawing itself stayed intact.
+   *
+   * @generated from field: bool outdated = 11;
+   */
+  outdated: boolean;
 };
 
 /**

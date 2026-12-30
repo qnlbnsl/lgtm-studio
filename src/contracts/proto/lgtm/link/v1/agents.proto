@@ -204,7 +204,8 @@ message StartAgent {
   AgentToolSet tool_set = 15;
   // The commit or the local branch from which the runner creates worktree_branch when that branch
   // does not exist, at most 255 bytes. Absent means the commit that the checkout holds at that
-  // moment. Ignored when the branch exists or the start has no worktree_branch.
+  // moment. A resume keeps this value even for an existing worktree. The runner also uses it
+  // to detect unreported changes when a worker finishes without naming a commit.
   optional string worktree_start_point = 16;
   // The opaque account identifier that the server selected for this start, 64 lowercase
   // hexadecimal characters. Absent when the account is unknown, and then nothing is checked.
@@ -286,6 +287,9 @@ message StartAgent {
   // agent and what its assignment allows. The runner offers these tools and no other one. tool_set
   // names only the kind of the conversation.
   repeated string tools = 100;
+  // The local branch that receives this work. The runner computes the merge
+  // base with this branch when testing and again when finishing the task.
+  string test_base_branch = 101;
 }
 
 // AgentRunMode is how the runner runs a harness for one start. The interactive run mode slice.
@@ -827,6 +831,21 @@ message RepositoryFile {
   optional string text = 5;
 }
 
+// AgentStartInstalling reports that a start waits for the installation of a development tool.
+// The runner sends it before each installation, and once with an empty tool when no installation runs
+// any more. The server measures the time limit of the start again from every report, and gives an
+// installation its own time limit.
+message AgentStartInstalling {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The runner run that prepares the start.
+  string run_id = 3;
+  // The name of the tool that installs, at most 64 bytes. Empty when the start no longer waits.
+  string tool = 4;
+}
+
 // AgentStartFailed confirms cleanup of a start that never succeeded.
 // Before launch, durably refuse later use of the start and exclude concurrent spawn before
 // reporting. During startup failure, also cancel or join the spawn and verify that the guard
@@ -1158,6 +1177,9 @@ enum AgentReportReason {
   // A structured provider account block with the same cleanup requirement.
   // Send this value only when Welcome.model_attempt_refusals is true.
   AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
+  // The harness did not start or died during the account check of a start. It says nothing about
+  // the account.
+  AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED = 23;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

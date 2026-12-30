@@ -19,7 +19,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/signing"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 )
 
 // worktreesFolder is the folder of the runner's workspace that holds the worktrees of workers.
@@ -288,7 +287,6 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 			basicTip = tip
 		}
 	}
-	var base string
 	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
 	switch {
 	case err == nil:
@@ -308,15 +306,11 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 				_, err = worktreeGitOutput(ctx, git, target, "reset", "--quiet", "--keep", *startPoint)
 			}
 		}
-		if err == nil {
-			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
-		}
 	case errors.Is(err, errWorktreeNoResult) && !recoverImport:
 		var commit string
 		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
 			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "--lock", "--reason", worktreeLockReason, "-b", branch, target, commit)
-			base = commit
 		}
 	}
 	if err != nil {
@@ -325,28 +319,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 	if !reusableWorktree(ctx, git, target, branch, commonDir) || !matchingTip() {
 		return "", worktreeFailure(ctx)
 	}
-	// The start commit is the base of the changed paths of a test run of this worktree, and of a
-	// worker in it (rule 54 of the testing runner). Without it every suite runs in full, so a
-	// failure to record it does not refuse the start.
-	if base != "" {
-		_ = testsource.RecordBase(ctx, target, base, testsource.Options{Git: git})
-	}
 	return target, nil
-}
-
-// worktreeBranchBase returns the base of a worktree of a branch that existed before: the commit
-// where the branch left its start point, or the commit that the lead's checkout holds. It is
-// empty when Git cannot tell.
-func worktreeBranchBase(ctx context.Context, git, dir, branch string, startPoint *string) string {
-	start, err := worktreeStartCommit(ctx, git, dir, startPoint)
-	if err != nil {
-		return ""
-	}
-	base, err := worktreeGitOutput(ctx, git, dir, "merge-base", "--end-of-options", start, "refs/heads/"+branch)
-	if err != nil || !fullCommitName(base) {
-		return ""
-	}
-	return base
 }
 
 // maxWorktreeStartPoint bounds StartAgent.worktree_start_point.

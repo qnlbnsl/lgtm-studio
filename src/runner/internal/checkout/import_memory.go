@@ -3,7 +3,10 @@ package checkout
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +14,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 const guideFile = ".lgtm/repository.md"
@@ -19,6 +23,10 @@ const setupLimit = importlimits.SetupBytes
 // Committed object names bind paths to the bytes checked at delivery. Git
 // never traverses a symbolic link when listing a literal tree path.
 func (c *Checkout) importObjects(ctx context.Context, head string, paths []string) (map[string]string, bool) {
+	return c.treeObjects(ctx, head, paths, nil)
+}
+
+func (c *Checkout) treeObjects(ctx context.Context, head string, paths []string, dirs map[string]bool) (map[string]string, bool) {
 	objects := map[string]string{}
 	if len(paths) > importlimits.Paths {
 		return nil, false
@@ -29,7 +37,7 @@ func (c *Checkout) importObjects(ctx context.Context, head string, paths []strin
 				return nil, false
 			}
 		}
-		args := append([]string{"--literal-pathspecs", "ls-tree", "-z", "--full-tree", head, "--"}, batch...)
+		args := append([]string{"--no-replace-objects", "--literal-pathspecs", "ls-tree", "-tz", "--full-tree", head, "--"}, batch...)
 		out, code, err := gitRun(ctx, c.git, c.Path, nil, 1<<20, args...)
 		if err != nil || code != 0 {
 			return nil, false
@@ -44,7 +52,16 @@ func (c *Checkout) importObjects(ctx context.Context, head string, paths []strin
 				return nil, false
 			}
 			switch fields[0] {
-			case "100644", "100755", "040000":
+			case "040000":
+				if !slices.Contains(batch, p) {
+					continue
+				}
+				if dirs != nil {
+					dirs[p] = true
+					continue
+				}
+				fallthrough
+			case "100644", "100755":
 				objects[p] = fields[2]
 			}
 		}
@@ -92,7 +109,30 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 			stale[p] = true
 		}
 	}
+	for parent, children := range d.Loads {
+		if d.Objects[parent] == "" {
+			return false
+		}
+		for _, child := range children {
+			if d.Objects[child] == "" {
+				return false
+			}
+		}
+	}
+	d.Loads.invalidate(stale)
 	if len(stale) > 0 {
+		var index portableAssets
+		if len(d.Index) > 0 && json.Unmarshal(d.Index, &index) != nil {
+			return false
+		}
+		for _, source := range index.Design.GetSourcePaths() {
+			if importpaths.DesignGuide(source) && len(d.Loads[source]) == 0 {
+				delete(stale, source)
+			}
+		}
+	}
+	if len(stale) > 0 {
+		inv.StaleAssets = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(slices.Sorted(maps.Keys(stale)), "\x00"))))
 		add("interface")
 		return retainFreshAssets(inv, d.Index, stale)
 	}
@@ -107,9 +147,10 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 }
 
 type portableAssets struct {
-	Version int                       `json:"version"`
-	Design  *link.RecordDesignRequest `json:"design,omitempty"`
-	Mockups *link.RecordMocksRequest  `json:"mockups,omitempty"`
+	Outdated bool                      `json:"outdated,omitempty"`
+	Version  int                       `json:"version"`
+	Design   *link.RecordDesignRequest `json:"design,omitempty"`
+	Mockups  *link.RecordMocksRequest  `json:"mockups,omitempty"`
 }
 
 // A preview and the design are independent records. A changed component
@@ -121,10 +162,23 @@ func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[stri
 		return false
 	}
 	d := index.Design
-	if stale[inv.Design] || slices.ContainsFunc(d.GetSourcePaths(), func(p string) bool { return stale[p] }) ||
-		slices.ContainsFunc(d.GetFlows(), func(f *link.DesignFlowRecord) bool { return stale[f.GetPath()] }) ||
-		slices.ContainsFunc(d.GetComponents(), func(c *link.DesignComponentRecord) bool { return stale[c.GetDemoPath()] }) {
+	if stale[inv.Design] {
 		inv.Design, index.Design = "", nil
+	} else if d != nil {
+		// The drawing is still the recorded blob. Drop references that can no
+		// longer be opened and retain the fact that it needs a new review.
+		d.SourcePaths = slices.DeleteFunc(d.SourcePaths, func(p string) bool {
+			if stale[p] {
+				index.Outdated = true
+			}
+			return stale[p]
+		})
+		d.Flows = slices.DeleteFunc(d.Flows, func(f *link.DesignFlowRecord) bool { return stale[f.GetPath()] })
+		for _, component := range d.Components {
+			if stale[component.GetDemoPath()] {
+				component.DemoPath = ""
+			}
+		}
 	}
 	if m := index.Mockups; m != nil {
 		// Never promote paths supplied only by the index to the inventory.

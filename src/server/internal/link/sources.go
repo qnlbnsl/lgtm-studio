@@ -163,6 +163,7 @@ func ValidTestSourceHeader(header *linkv1.TestSourceHeader) bool {
 func ValidTestSource(source *linkv1.TestSource) bool {
 	if source == nil || !TestTreeID.MatchString(source.GetTreeId()) ||
 		(source.Commit != nil && !testCommit.MatchString(source.GetCommit())) ||
+		(source.BaseCommit != "" && !testCommit.MatchString(source.BaseCommit)) ||
 		(source.Definition != nil && !validReportText(source.GetDefinition(), TestDefinitionLimit)) ||
 		len(source.GetChangedPaths()) > testChangedPathLimit || len(source.GetMarkers()) > 32 {
 		return false
@@ -272,11 +273,13 @@ func testCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool) 
 	case *linkv1.Command_PackTestSource:
 		pack := action.PackTestSource
 		if pack == nil || !runUUID.MatchString(pack.GetRunId()) || !validResolvedPath(pack.GetResolvedPath()) ||
+			(pack.Commit != "" && (!testCommit.MatchString(pack.Commit) || pack.MergeTarget != "")) ||
+			(pack.MergeTarget != "" && !validRequiredReportText(pack.MergeTarget, 255)) ||
 			!validOptionalReportText(pack.FirstCommit, 64) || !validRequiredReportText(pack.GetBranch(), 255) {
 			return "", nil, false
 		}
 		return string(CommandPackTestSource), &linkv1.Command{Action: &linkv1.Command_PackTestSource{PackTestSource: &linkv1.PackTestSource{
-			RunId: pack.RunId, ResolvedPath: pack.ResolvedPath, FirstCommit: copyOptionalString(pack.FirstCommit), Branch: pack.Branch,
+			RunId: pack.RunId, ResolvedPath: pack.ResolvedPath, FirstCommit: copyOptionalString(pack.FirstCommit), Branch: pack.Branch, Commit: pack.Commit, MergeTarget: pack.MergeTarget,
 			FolderTarget: foldertarget.Copy(pack.GetFolderTarget()),
 		}}}, true
 	}

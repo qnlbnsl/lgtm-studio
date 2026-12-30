@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
@@ -233,6 +234,9 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: refusal.Kind, Sentence: sentence,
 		}}}, nil
 	}
+	if errors.Is(err, board.ErrTaskPaused) {
+		return nil, connect.NewError(connect.CodeUnavailable, projects.ErrPaused)
+	}
 	var boardRefusal *board.Refusal
 	if errors.As(err, &boardRefusal) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
@@ -297,6 +301,23 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		if stopping {
+			// A worker request can cross the pause stop on the wire. Queue it
+			// under the same workflow authority as a request for a full place.
+			if p.workflows != nil && (req.GetStartWorker() != nil || req.GetClaimTask() != nil || req.GetAssignTask() != nil) {
+				if paused, err := agents.PauseStopping(ctx, tx, machineID, leadID, req.GetStartId()); err != nil {
+					return nil, err
+				} else if paused {
+					// Transient errors leave no refusal receipt for a retry.
+					if req.GetStartWorker() == nil {
+						return nil, board.ErrTaskPaused
+					}
+					caller, start, err := p.placeStart(ctx, tx, leadID, req.GetStartWorker())
+					if err != nil {
+						return nil, err
+					}
+					return nil, &agents.NoPlace{RunID: caller.RunID, Agent: start.GetAgent(), Alone: true, Reason: projects.ErrPaused.Error()}
+				}
+			}
 			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This agent is stopping. No further tool call is accepted."}
 		}
 	}
@@ -396,7 +417,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if testruns.IsTool(req) {
 		return p.runTests(ctx, tx, machineID, leadID, req)
 	}
-	if !fromQueue(ctx) {
+	if !notByLead(ctx) {
 		if err := p.workers.CheckCaller(ctx, tx, machineID, leadID); err != nil {
 			return nil, err
 		}
@@ -491,16 +512,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		switch {
 		case request.GetTaskId() != "":
 			// The current board claim owns the display title across reassignments.
-		case verification.Sprint != "" || request.GetSprintId() != "":
+		case verification.Sprint != "":
+			sprint = verification.Sprint
+		case request.GetSprintId() != "":
 			sprint = request.GetSprintId()
-			if verification.Sprint != "" {
-				sprint = verification.Sprint
-			}
 			if err := tx.QueryRow(ctx, "SELECT name FROM sprints WHERE id=$1", sprint).Scan(&assignment); err != nil {
 				return nil, err
-			}
-			if verification.Sprint != "" {
-				assignment = "Review " + assignment
 			}
 		default:
 			line, _, _ := strings.Cut(request.GetTask(), "\n")
@@ -525,7 +542,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			PreviousReviewer: previous,
 			DiscoveryPart:    request.GetDiscoveryPart(),
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
-			LeadID: leadID, Agent: request.GetAgent(), Queued: fromQueue(ctx),
+			LeadID: leadID, Agent: request.GetAgent(), Queued: notByLead(ctx),
 			Role: agentRole(request.GetRole()),
 			Task: task, AssignmentLabel: titles.FromText(assignment), AssignmentSprintID: sprint,
 			Harness: request.GetHarness(),
@@ -539,6 +556,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
 		}
+		if verification.Sprint != "" {
+			start.AssignmentLabel = verification.Label
+		}
 		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
 			var err error
 			if start.StartPoint, start.StartPointAgent, err = lastCommit(ctx, tx, start.TaskID); err != nil {
@@ -547,7 +567,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if start.UserModelGrantID != "" {
 			if verification.Sprint != "" {
-				start.ReviewWork, _, err = board.ImportReviewWork(ctx, tx, leadID, start.ReviewedSubjectID)
+				start.ReviewWork = verification.Work
 			} else {
 				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
 			}
@@ -664,6 +684,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		result := &linkv1.ReadWorkerResult{
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
 			LastAnswer: answer, LastAnswerCut: cut, DiscoveryReport: report,
+			Paused: worker.Paused, Finished: worker.Finished,
 		}
 		p.addWorkerProgress(ctx, worker, result)
 		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests, tool.ReadWorker.GetRequestsFrom())
@@ -685,6 +706,13 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StopWorker{StopWorker: &linkv1.StopWorkerResult{Closing: closing}}}, nil
+
+	case *linkv1.CallToolRequest_PauseTeam:
+		teams, err := p.workers.PauseTeams(ctx, tx, leadID, tool.PauseTeam.GetWorkerId(), tool.PauseTeam.GetResume())
+		if err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_PauseTeam{PauseTeam: &linkv1.PauseTeamResult{Teams: teams}}}, nil
 
 	case *linkv1.CallToolRequest_ListWorkers:
 		workers, err := p.workers.ListWorkers(ctx, tx, leadID)
@@ -758,7 +786,7 @@ func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 func workerSummary(worker agents.Worker) *linkv1.WorkerSummary {
 	return &linkv1.WorkerSummary{
 		WorkerId: worker.ID, Name: worker.Name, Role: workerRole(worker.Role), State: summaryState(worker),
-		RequestsLeftOut: uint32(len(worker.Requests)),
+		RequestsLeftOut: uint32(len(worker.Requests)), Paused: worker.Paused, Finished: worker.Finished,
 	}
 }
 
@@ -1041,7 +1069,7 @@ func boardTool(req *linkv1.CallToolRequest) bool {
 	case *linkv1.CallToolRequest_PlanSprint, *linkv1.CallToolRequest_UpdateSprint, *linkv1.CallToolRequest_MoveSprint,
 		*linkv1.CallToolRequest_AddTasks, *linkv1.CallToolRequest_UpdateTask, *linkv1.CallToolRequest_AssignTask,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
-		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound, *linkv1.CallToolRequest_WaitForWork,
 		*linkv1.CallToolRequest_ClaimTask, *linkv1.CallToolRequest_FinishTask,
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask,
 		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts:
@@ -1130,6 +1158,12 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, err
 		}
 		reply.Result = &linkv1.CallToolResponse_MoveSprint{MoveSprint: result}
+	case *linkv1.CallToolRequest_WaitForWork:
+		result, err := work.WaitForWork(ctx, tx, callerID, tool.WaitForWork)
+		if err != nil {
+			return nil, err
+		}
+		reply.Result = &linkv1.CallToolResponse_WaitForWork{WaitForWork: result}
 	case *linkv1.CallToolRequest_AddTasks:
 		result, err := work.AddTasks(ctx, tx, callerID, tool.AddTasks)
 		if err != nil {

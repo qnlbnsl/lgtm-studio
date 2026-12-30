@@ -93,8 +93,8 @@ var (
 		"update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task", "list_tasks", "read_task", "post", "read_posts",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff",
 		"ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run",
-		"openpencil", "browser_tab"}
-	leadTools       = append(slices.Clone(teamLeadTools), "plan_sprint", "write_end_result", "move_project", "read_promoted_chat")
+		"openpencil", "browser_tab", "wait_for_work"}
+	leadTools       = append(slices.Clone(teamLeadTools), "plan_sprint", "write_end_result", "move_project", "read_promoted_chat", "pause_team")
 	mapTools        = []string{"map_find", "map_show", "map_path"}
 	repositoryTools = append(without(leadTools, "repair_checkout", "read_promoted_chat"), "start_project", "list_projects", "read_project",
 		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",

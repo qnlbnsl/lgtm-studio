@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -149,6 +150,37 @@ func screenFingerprint(screen *linkv1.MockScreenRecord, objects map[string]strin
 	return hash.Sum(nil)
 }
 
+type previewProblem struct {
+	detail  string
+	outside bool
+}
+
+func (p *previewProblem) Error() string { return p.detail }
+
+func previewFailure(failure *linkv1.CallError) *previewProblem {
+	name := failure.GetPreviewPath()
+	if name == "" || len(name) > 240 || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\\n\r\t") {
+		return nil
+	}
+	if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE {
+		// This is a quoted reference for the agent, never a path to open.
+		if clean := path.Clean(name); clean == ".." || strings.HasPrefix(clean, "../") {
+			return &previewProblem{outside: true, detail: fmt.Sprintf("The preview reference %q leaves the repository. Point it to a file in the preview folder.", name)}
+		}
+		if validPath(name) {
+			return &previewProblem{outside: true, detail: fmt.Sprintf("The file %q is outside the folders served by the preview. Move it into the preview folder or correct the reference.", name)}
+		}
+		return nil
+	}
+	if !validPath(name) {
+		return nil
+	}
+	if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		return &previewProblem{detail: fmt.Sprintf("Commit the missing local preview file %q or correct its reference.", name)}
+	}
+	return &previewProblem{detail: fmt.Sprintf("Check the local references in %q. Studio could not read them.", name)}
+}
+
 func (s *Service) resolveObjects(ctx context.Context, checkout place, commit string, paths []string) (map[string]string, error) {
 	objects := make(map[string]string, len(paths))
 	unique := make([]string, 0, len(paths))
@@ -167,13 +199,18 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 		}
 		batch := unique[:count]
 		resolved, err := s.call(ctx, checkout, machinecalls.Request{Call: &linkv1.MachineCall{
-			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch}},
+			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch, PreviewDependencies: true}},
 		}})
 		if err != nil {
 			return nil, err
 		}
-		if resolved.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
-			return nil, errMissingPath
+		if failure := resolved.Reply.GetError(); failure != nil {
+			if problem := previewFailure(failure); problem != nil {
+				return nil, problem
+			}
+			if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+				return nil, errMissingPath
+			}
 		}
 		values := resolved.Reply.GetResolveObjects().GetObjects()
 		if resolved.Reply.GetResolveObjects() == nil || len(values) != len(batch) {
@@ -213,7 +250,11 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
 	case errPencilChanged, errDrawingCopy, errDesignUnread, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
-		if !errors.Is(err, errDrawingMissing) {
+		if problem, ok := err.(*previewProblem); ok {
+			if !problem.outside {
+				kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
+			}
+		} else if !errors.Is(err, errDrawingMissing) {
 			return nil, publicError(err)
 		}
 	}
@@ -287,7 +328,22 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
 	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage:
-		return s.prepareUI(ctx, tx, caller, role, req, singleUIJob)
+		team, err := uiTeam(ctx, tx, caller, role)
+		if err != nil {
+			return nil, err
+		}
+		return s.prepareUI(ctx, tx, caller, role, req, func(ctx context.Context, work uiWork) (*linkv1.CallToolResponse, error) {
+			return singleUIJob(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+				call := &drawingCall{project: caller.projectID, agent: caller.agent, team: team, tool: "check_ui_item", key: req.GetCheckUiItem().GetKey(), running: true}
+				if capture := req.GetCaptureUiPage(); capture != nil {
+					call.tool, call.key = "capture_ui_page", capture.GetKey()
+				}
+				s.beginDrawing(call)
+				reply, err := work(context.WithValue(ctx, drawingContext{}, call))
+				s.endDrawing(call, err == nil && reply != nil && reply.GetRefusal() == nil)
+				return reply, err
+			})
+		})
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return s.recordUIInventory(ctx, tx, work, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
@@ -428,13 +484,32 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 		if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
 			return publicError(err)
 		}
-		if _, err := saveDesign(ctx, tx, c, d, nil); err != nil {
+		// The import measures its verified interface against the content of the newest revision.
+		info, kind := s.statDesignFile(ctx, c.place, d.File, &d.Commit)
+		if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
+			return publicError(errDesignUnread)
+		}
+		var digest []byte
+		if info.GetSize() > 0 && len(info.GetSha256()) == sha256.Size {
+			digest = info.Sha256
+		}
+		if _, err := saveDesign(ctx, tx, c, d, digest, index.Outdated); err != nil {
 			return publicError(err)
 		}
 	}
 	req := index.Mockups
 	if len(paths) == 0 && len(req.GetComponents()) == 0 {
-		return nil
+		// An empty revision retires the last preview when all pages went stale.
+		last, err := selectMock(ctx, tx, c.target.key(), "", 0)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if last.agent != "" || len(last.record.Screens)+len(last.record.Components) == 0 {
+			return nil
+		}
 	}
 	if req == nil {
 		req = &linkv1.RecordMocksRequest{Commit: head}
@@ -447,7 +522,10 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 	if err != nil {
 		return publicError(err)
 	}
-	objects, err := s.resolveObjects(ctx, c.place, head, checked)
+	var objects map[string]string
+	if len(checked) > 0 {
+		objects, err = s.resolveObjects(ctx, c.place, head, checked)
+	}
 	if err != nil {
 		return publicError(err)
 	}

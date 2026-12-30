@@ -780,3 +780,57 @@ func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 		return nil
 	})
 }
+
+func TestImportReviewProgress(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		sprint := f.plan(lead, "Guide").SprintId
+		f.write("track an independent review through delivery", func(ctx context.Context, tx *store.Tx) error {
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := tx.Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`ALTER TABLE agents ADD COLUMN assignment_sprint_id text;
+ ALTER TABLE agents ADD COLUMN created_at timestamptz;
+ UPDATE agents SET role='reviewer',state='stopped' WHERE id IN ('builder-1','builder-2');`)
+			exec("UPDATE agents SET assignment_sprint_id=$1 WHERE role='reviewer'", sprint)
+			read := func(state, delivery, reviewer string) {
+				t.Helper()
+				out := new(webv1.GetImportProgressResponse)
+				if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
+					t.Fatal(err)
+				}
+				if len(out.Reviews) != 1 || out.Reviews[0].SprintId != sprint || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
+					t.Fatal(out)
+				}
+			}
+			exec("UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint)
+			read("queued", "queued", builder2)
+			exec("UPDATE agents SET state='working' WHERE id='builder-1'")
+			exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'collect','Ready',false)", sprint)
+			if err := (ImportReview{Sprint: sprint, Submission: 1}).Bind(ctx, tx, builder1); err != nil {
+				return err
+			}
+			read("running", "queued", builder1)
+			exec("UPDATE sprints SET phase_id='paused' WHERE id=$1", sprint)
+			read("blocked", "queued", builder1)
+			exec("DELETE FROM import_reviews")
+			exec("UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32))
+			exec("UPDATE project_stages SET phase_id='delivery'")
+			read("done", "queued", builder2)
+			exec("UPDATE project_stages SET delivery_problem='The base changed.'")
+			read("done", "blocked", builder2)
+			exec("UPDATE project_stages SET phase_id='publishing',delivery_problem=''")
+			read("done", "running", builder2)
+			exec("UPDATE project_stages SET phase_id='handover'")
+			read("done", "running", builder2)
+			exec("UPDATE projects SET import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL))
+			read("done", "blocked", builder2)
+			exec("UPDATE projects SET import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE))
+			read("done", "done", builder2)
+			return nil
+		})
+	})
+}

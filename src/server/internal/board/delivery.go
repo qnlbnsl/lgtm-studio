@@ -195,7 +195,11 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 		err := tx.QueryRow(ctx, `SELECT s.number,r.submission FROM import_reviews r
             JOIN sprints s ON s.id=r.sprint_id WHERE r.worker_id=$1 AND s.project_id=$2`, recipient, p.ID).Scan(&number, &submission)
 		if err == nil {
-			brief = fmt.Sprintf("Verify deliverable %d, submission %d. Review start %s.", number, submission, start)
+			title, err := importTitle(ctx, tx, p.ID, number)
+			if err != nil {
+				return err
+			}
+			brief = fmt.Sprintf("Verify deliverable %d. %s, submission %d. Review start %s.", number, title, submission, start)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -232,7 +236,7 @@ func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID s
 	var busy bool
 	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM import_discovery WHERE project_id=$1 AND part='architecture'),''),
  EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')) OR
- EXISTS(SELECT 1 FROM requests r WHERE r.project_id=$1 AND r.open AND NOT EXISTS(SELECT 1 FROM work_recoveries n WHERE n.request_id=r.id)) OR
+ EXISTS(SELECT 1 FROM requests r WHERE r.project_id=$1 AND r.open) OR
  EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)`, projectID, p.LeadID).Scan(&state, &busy); err != nil {
 		return err
 	}

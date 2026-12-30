@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -199,7 +200,7 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 	var leading string
 	err = tx.QueryRow(ctx, `
 SELECT tm.name FROM teams tm JOIN agents a ON a.id = tm.id
-WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND a.state NOT IN ('stopped', 'failed')
+WHERE NOT tm.deleted AND $1 = ANY(tm.sprint_ids) AND (a.state NOT IN ('stopped', 'failed') OR a.resume_mark IS NOT NULL)
     AND NOT `+closingAgent, sprint.ID).Scan(&leading)
 	switch {
 	case err == nil:
@@ -233,6 +234,10 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 	}
 	var head strings.Builder
 	if importing {
+		sprint.Name, err = importTitle(ctx, q, sprint.ProjectID, sprint.Number)
+		if err != nil {
+			return "", err
+		}
 		open, err := importOpenTasks(ctx, q, sprint.ID, "", 4096)
 		if err != nil {
 			return "", err
@@ -445,6 +450,33 @@ FROM sprints s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1)`
 	return rows.Err()
 }
 
+// reopenSprintTeam invalidates completion when work returns to the team's sprint.
+func reopenSprintTeam(ctx context.Context, tx *store.Tx, sprint string) error {
+	return reopenTeam(ctx, tx, "SELECT id FROM teams WHERE NOT deleted AND $1=ANY(sprint_ids)", sprint)
+}
+
+// ReopenMemberTeam also covers a new turn of a worker that remained idle when its lead stopped.
+func ReopenMemberTeam(ctx context.Context, tx *store.Tx, member string) error {
+	return reopenTeam(ctx, tx, "SELECT started_by_agent_id FROM agents WHERE id=$1", member)
+}
+
+// Publish both watches when a team gets another task or a member resumes.
+func reopenTeam(ctx context.Context, tx *store.Tx, selectLead, key string) error {
+	var project, lead string
+	err := tx.QueryRow(ctx, `UPDATE agents SET finished_start=NULL WHERE id=(`+selectLead+`)
+        AND role='team_lead' AND finished_start IS NOT NULL RETURNING project_id,id`, key).Scan(&project, &lead)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = recordTeam(tx, project, lead); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead, Change: store.Saved})
+}
+
 // recordTeam records a change of a team for WatchTeams.
 func recordTeam(tx *store.Tx, projectID, teamID string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: topicTeams, Scope: projectID, Key: teamID, Change: store.Saved})
@@ -459,12 +491,14 @@ SELECT l.id, p.id, p.name, NULL::text, ARRAY(
     SELECT s.id FROM sprints s WHERE s.project_id = p.id
         AND NOT EXISTS (SELECT 1 FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids))
     ORDER BY s.number), false, l.created_at, 0,
-    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean)
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = l.id), $3::boolean),
+    false
 FROM projects p JOIN agents l ON l.id = p.lead_agent_id
 WHERE NOT p.deleted AND ($1 = '' OR p.id = $1) AND ($2 = '' OR l.id = $2)
 UNION ALL
 SELECT tm.id, tm.project_id, tm.name, a.branch, tm.sprint_ids, tm.deleted, tm.created_at, tm.number,
-    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean)
+    coalesce((SELECT n.need_to_know FROM team_need_to_know n WHERE n.team_id = tm.id), $3::boolean),
+    coalesce(a.state = 'stopped' AND a.finished_start = a.start_id, false)
 FROM teams tm JOIN projects p ON p.id = tm.project_id AND NOT p.deleted
 LEFT JOIN agents a ON a.id = tm.id
 WHERE ($1 = '' OR tm.project_id = $1) AND ($2 = '' OR tm.id = $2)
@@ -479,15 +513,19 @@ func (b *Board) readTeams(ctx context.Context, q querier, projectID, teamID stri
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Team, error) {
+	teams, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Team, error) {
 		var team webv1.Team
 		var created time.Time
 		var number int32
 		err := row.Scan(&team.Id, &team.ProjectId, &team.Name, &team.Branch, &team.SprintIds, &team.Deleted, &created, &number,
-			&team.NeedToKnow)
+			&team.NeedToKnow, &team.Finished)
 		team.LeadAgentId, team.CreatedAt = team.Id, timestamppb.New(created)
 		return &team, err
 	})
+	for i := 0; i < len(teams) && err == nil; i++ {
+		teams[i].Pause, err = projects.ReadPause(ctx, q, teams[i].ProjectId, teams[i].Id)
+	}
+	return teams, err
 }
 
 // listTeams reads the teams of a project.
@@ -543,7 +581,7 @@ func (b *Board) ownerDeleteTeam(ctx context.Context, tx *store.Tx, teamID string
 	}
 	var living, open bool
 	if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM agents a WHERE (id = $1 OR started_by_agent_id = $1) AND state NOT IN ('stopped', 'failed')
+SELECT EXISTS (SELECT 1 FROM agents a WHERE (id = $1 OR started_by_agent_id = $1) AND (state NOT IN ('stopped', 'failed') OR resume_mark IS NOT NULL)
         AND NOT `+closingAgent+`),
     EXISTS (SELECT 1 FROM tasks WHERE sprint_id = ANY($2) AND state IN ('queued', 'claimed'))`,
 		teamID, nonNil(sprints)).Scan(&living, &open); err != nil {

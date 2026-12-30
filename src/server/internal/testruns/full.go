@@ -18,7 +18,7 @@ func (p *Part) MergeTestHead(ctx context.Context, tx *store.Tx, projectID string
 	var text, head string
 	err := tx.QueryRow(ctx, `
 SELECT d.definition, coalesce((
-    SELECT CASE WHEN t.full_certified AND t.state = 'passed' AND t.finished_at IS NOT NULL
+    SELECT CASE WHEN t.full_certified AND (t.state = 'passed' OR (t.state='failed' AND t.accepted_failures<>'[]')) AND t.finished_at IS NOT NULL
                   AND NOT t.with_changes AND t.tree_id <> '' AND t.selection_error = ''
                   AND m.target = p.merge_target AND (m.published_head = '' OR m.published_head = t.commit)
                   AND NOT EXISTS (SELECT FROM test_base_merges b WHERE b.repository_id = r.id

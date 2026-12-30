@@ -288,6 +288,11 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 				return ReportAgentTerminal
 			}
 		}
+	case *linkv1.Event_AgentStartInstalling:
+		if r := report.AgentStartInstalling; r != nil && validReportAgent(r.GetAgentId(), r.GetStartId(), r.GetRunId()) &&
+			validReportText(r.GetTool(), 64) {
+			return ReportAgentStartInstalling
+		}
 	case *linkv1.Event_AgentIdleClose:
 		if r := report.AgentIdleClose; r != nil && validAgentTarget(r.GetAgentId(), r.GetStartId()) &&
 			runUUID.MatchString(r.GetRunId()) && r.GetWriterFence() > 0 && r.GetWriterFence() <= math.MaxInt64 &&
@@ -660,6 +665,7 @@ func validAgentStartFailed(report *linkv1.AgentStartFailed) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,

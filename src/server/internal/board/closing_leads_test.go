@@ -30,7 +30,6 @@ func TestDoneLeads(t *testing.T) {
 			exec(`ALTER TABLE projects ADD COLUMN archived boolean NOT NULL DEFAULT false;
 ALTER TABLE agents ADD COLUMN last_turn bigint NOT NULL DEFAULT 1;
 ALTER TABLE agents ADD COLUMN last_answer_turn bigint DEFAULT 1;
-ALTER TABLE agents ADD COLUMN resume_mark text;
 ALTER TABLE agents ADD COLUMN created_at timestamptz;
 ALTER TABLE agents ADD COLUMN last_output_at timestamptz;
 ALTER TABLE thread_items ADD COLUMN began_at timestamptz;

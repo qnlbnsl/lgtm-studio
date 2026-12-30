@@ -41,10 +41,14 @@ async function openDiscovery(page: Page, studio: StudioSite, asked = true) {
 }
 
 /** Saves the Extras choice on the project and answers the progress counts of the server. */
-function measure(studio: StudioSite, extras: MessageInitShape<typeof ImportExtrasSchema>, parts: MessageInitShape<typeof ImportProgressPartSchema>[]) {
+function measure(studio: StudioSite, extras: MessageInitShape<typeof ImportExtrasSchema>, parts: MessageInitShape<typeof ImportProgressPartSchema>[], delivery = 'queued', ...deliverables: [sprintId: string, title: string][]) {
   studio.server.change(ProjectService.method.watchProjects, PROJECT, { settings: { importExtras: extras } });
-  studio.server.answer(WorkService.method.getImportProgress, () => ({ parts: parts.map((part) => create(ImportProgressPartSchema, part)) }));
+  studio.server.answer(WorkService.method.getImportProgress, () => ({ delivery, parts: parts.map((part) => create(ImportProgressPartSchema, part)), reviews: reviews(deliverables) }));
 }
+const reviews = (deliverables: [sprintId: string, title: string][]) => deliverables.map(([sprintId, title], i) => ({ sprintId, title, number: i + 1, state: 'queued' }));
+/** The cells of a deliverable: built, checked automatically, reviewed and delivered. */
+const cells = (page: Page, title: string) => page.locator('.pl-table tbody tr').filter({ hasText: title }).getByRole('cell');
+const share = (page: Page) => page.locator('.pl-pct');
 
 const sprint = (id: string, name: string, phaseId: string, lane: SprintLane) => ({ id, projectId: PROJECT, number: 1, name, goal: name, phaseId, lane,
   label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: {} });
@@ -64,11 +68,9 @@ test('the Import step lists questions and discovery without inventing measuremen
       await expect(row.getByRole('link', { name: 'Answer in the conversation' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/center/import[?]req=q-import-${id}$`));
     }
 
-    // The discovery parts that reported are done, and a group without items is not drawn.
-    const done = step.getByRole('list', { name: 'Done', exact: true });
-    await expect(done.getByRole('listitem')).toHaveCount(5);
-    await expect(done.getByRole('link', { name: 'Products' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/conversation/`));
-    await expect(step.getByRole('list', { name: 'Running', exact: true })).toHaveCount(0);
+    // The discovery parts that reported have no row, and a group without items is not drawn.
+    await expect(step.getByRole('listitem')).toHaveCount(2);
+    await expect(step.getByRole('region', { name: 'Running now', exact: true })).toHaveCount(0);
     await expect(step.getByRole('list', { name: 'Not in this import', exact: true })).toHaveCount(0);
 
     // A part has no count, so no percentage appears, and there are no token counts.
@@ -85,23 +87,20 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
       { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
       { component: 'client', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
     ] }, [{
-      capability: ImportPart.TESTS, component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
+      capability: ImportPart.TESTS, sprintId: 'suites', component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
       testingStage: TestingStage.BASELINE, runState: TestRunState.RUNNING,
       testsMapped: { count: 20 }, testsRun: { count: 12, total: 20, totalKnown: true },
-    }]);
+    }], 'queued', ['suites', 'Test suites']);
     const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
-    await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
-    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('60%');
-    await expect(step.locator('.ip-row')).toContainText('0 of 1 extra done');
-    const running = step.getByRole('list', { name: 'Running', exact: true });
+    // Twelve executions out of twenty tests, one review and one delivery.
+    await expect(share(page)).toHaveText('55%');
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('55%');
     await expect(page.locator('.mc-dock').getByText('A disposable database')).toBeVisible();
     await checkImportLayout(page, test.info(), 'import');
-    await expect(running).toContainText('Test suites · Frontend');
-    await expect(running.locator('[data-measure="tests_mapped"]')).toContainText('20');
-    await expect(running.locator('[data-measure="tests_run"]')).toContainText('12 of 20 (60%)');
-    await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
+    await expect(step.getByRole('region', { name: 'Running now', exact: true }).getByRole('listitem')).toHaveText(['Run the tests of Frontend']);
+    await expect(cells(page, 'Test suites')).toHaveText(['20 tests', '12/20 tests', '—', '—']);
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Included as work reaches it.');
 });
@@ -119,7 +118,7 @@ test('a pending inventory withholds the percentage in the Import step and projec
     const step = page.getByRole('region', { name: 'Import', exact: true });
     const overall = step.getByRole('group', { name: 'Import progress' });
     await expect(overall).toContainText('The total work is still unknown.');
-    await expect(overall.getByRole('progressbar')).toHaveCount(0);
+    await expect(share(page)).toHaveCount(0);
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Waiting for you');
     await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
     await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
@@ -131,16 +130,13 @@ test('the completed library counts 46 verified components with no screens', asyn
       Array.from({ length: 46 }, (_, i) => ({
         capability: ImportPart.INTERFACE, sprintId: 'kit', component: 'kit', componentId: 'control-' + i, directory: 'kit/src',
         componentsRecorded: { count: 1, total: 1, totalKnown: true }, componentsVerified: { count: 1, total: 1, totalKnown: true },
-      })));
+      })), 'queued', ['kit', 'Component library']);
     const open = await openDiscovery(page, studio);
     await open.click();
-    const step = page.getByRole('region', { name: 'Import', exact: true });
-    const done = step.getByRole('list', { name: 'Done', exact: true });
-    await expect(done.locator('[data-asset="components"]')).toHaveText('Components46/4646/46');
-    // Nothing is captured without a drawing, so the table has no such column.
-    await expect(done.getByRole('columnheader')).toHaveText(['Built', 'Checked']);
-    await expect(step.locator('[data-asset="screens"]')).toHaveCount(0);
-    await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+    await expect(cells(page, 'Component library')).toHaveText(['46/46 states', '46/46 states', 'Queued', '—']);
+    await expect(page.locator('[data-unit="screens"]')).toHaveCount(0);
+    // All 92 build and check steps are done. The review and the delivery are still pending.
+    await expect(share(page)).toHaveText('98%');
 });
 
 /** The import of issue 2718: 64 captured component states, 45 built screens without a capture, and no passed check. */
@@ -169,82 +165,78 @@ function unfinishedInterface(studio: StudioSite, recorded = 0, captured = 0) {
         screensBuilt: i < recorded ? known(1) : { count: 0 }, screensRecorded: known(i < captured ? 1 : 0), screensVerified: known(0) })),
     ].map((part) => create(ImportProgressPartSchema, part)),
     buildWork: [{ sprintId: 'components', component }, { sprintId: 'website', component, tasks: known(18, 21) }, { sprintId: 'desktop', component, tasks: known(9, 9) }],
+    reviews: reviews(board.map(({ id, name }) => [id, name])),
   }));
 }
 
-for (const [moment, recorded, captured, screens, row, whole] of [
-  ['before any page is recorded', 0, 0, ['27/30 tasks', '0/45', '0/45'], 52, 56],
-  ['with a part of the pages recorded', 42, 12, ['42/45', '12/45', '0/45'], 56, 60],
-] as const) test(`an interface row shows its built and captured work ${moment}`, async ({ page, studio }, info) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
+// 109 assets at three steps each, 12 guide and design tasks, five reviews and one delivery.
+// The first snapshot earns 128 + 40.5 + 12 steps. The second earns 128 + 54 + 12.
+for (const [moment, recorded, captured, whole] of [
+  ['before any page is recorded', 0, 0, 52],
+  ['with a part of the pages recorded', 42, 12, 56],
+] as const) test(`the deliverables of an interface show their built and checked work ${moment}`, async ({ page, studio }) => {
     unfinishedInterface(studio, recorded, captured);
     const open = await openDiscovery(page, studio, false);
     await open.click();
-    const step = page.getByRole('region', { name: 'Import', exact: true });
-    await expect(step).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const item = step.getByRole('listitem').filter({ hasText: 'Screens and design · Client' });
-    await expect(item.getByRole('table')).toBeVisible();
-    await page.screenshot({ path: info.outputPath('import-step.png'), animations: 'disabled' });
-    await expect(item.getByRole('columnheader')).toHaveText(['Built', 'Captured', 'Checked']);
-    const cells = (name: string) => item.getByRole('row', { name }).getByRole('cell');
-    await expect(cells('Components')).toHaveText(['64/64', '64/64', '0/64']);
-    await expect(cells('Screens')).toHaveText([...screens]);
-    // Only a complete step has a tick.
-    await expect(item.getByRole('table').locator('svg')).toHaveCount(2);
-    await expect(item).toHaveText(new RegExp(`^Screens and design · ClientRunning${row}%BuiltCapturedChecked`));
-    await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(row));
-    await expect(item).toContainText('Running');
+    await expect(cells(page, 'Components of the client')).toHaveText(['64/64 states', '0/64 states', '—', '—']);
+    // The server cannot tell which deliverable owns a screen, so each shows its own tasks and the shared checks.
+    await expect(cells(page, 'Website of the client')).toHaveText(['18/21 tasks', '0/45 screens · shared', '—', '—']);
+    await expect(cells(page, 'Desktop of the client')).toHaveText(['9/9 tasks', '0/45 screens · shared', '—', '—']);
+    await expect(cells(page, 'Repository guide')).toHaveText(['8/8 tasks', '—', 'Queued', '—']);
     // The finished guide and design records add their own tasks to the whole import. The interface adds only its row.
-    await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(whole));
+    await expect(share(page)).toHaveText(whole + '%');
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText(whole + '%');
 
     // The smallest laptop, first as it opens and then with the conversation at its widest.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.screenshot({ path: info.outputPath('light-1280.png'), animations: 'disabled' });
+    const card = page.locator('.pl-card');
     for (const widest of [false, true]) {
       if (widest) await page.locator('.mc-cols').evaluate((el) => { el.style.setProperty('--talk-w', '2000px'); });
-      await expect.poll(() => item.evaluate((el) => {
-        const table = el.querySelector('table')!, box = el.getBoundingClientRect();
-        const cut = [el, ...el.querySelectorAll('*')].filter((x) => x.scrollWidth - x.clientWidth > 1 && getComputedStyle(x).display !== 'inline').length;
-        return { cut, inside: table.getBoundingClientRect().right <= box.right, wrapped: [...table.querySelectorAll('th, td')].filter((x) => x.getBoundingClientRect().height > 40).length };
-      })).toEqual({ cut: 0, inside: true, wrapped: 0 });
+      // The table scrolls inside its card, and no cell cuts its text.
+      await expect.poll(() => card.evaluate((el) => el.scrollWidth - el.clientWidth <= 1
+        && [...el.querySelectorAll('th, td, .pl-head')].every((x) => x.scrollWidth - x.clientWidth <= 1))).toBe(true);
     }
-    await page.screenshot({ path: info.outputPath('light-narrow.png'), animations: 'disabled' });
 });
 
-test('a blocked and an unresolved interface row keep the table and their reason', async ({ page, studio }, info) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
+test('a blocked and an unresolved interface row show their reason', async ({ page, studio }) => {
     unfinishedInterface(studio);
     const open = await openDiscovery(page, studio, false);
     await open.click();
     const row = page.getByRole('region', { name: 'Import', exact: true }).getByRole('listitem').filter({ hasText: 'Screens and design · Client' });
-    const table = /52%BuiltCapturedCheckedComponents64\/6464\/640\/64Screens27\/30 tasks0\/450\/45/;
+    // Work that goes on stands in its deliverables.
+    await expect(share(page)).toBeVisible();
+    await expect(row).toHaveCount(0);
     studio.server.change(WorkService.method.watchSprints, 'website', { phaseId: 'blocked' });
-    await expect(row).toHaveText(new RegExp('^Screens and design · ClientBlocked' + table.source + '$'));
-    await page.screenshot({ path: info.outputPath('blocked.png'), animations: 'disabled' });
+    await expect(row).toContainText('Blocked');
     for (const id of ['components', 'website', 'desktop']) studio.server.change(WorkService.method.watchSprints, id, { phaseId: 'done' });
-    await expect(row).toHaveText(new RegExp(table.source + 'The current screens need a fresh review[.]$'));
-    await page.screenshot({ path: info.outputPath('unresolved.png'), animations: 'disabled' });
+    await expect(row).toContainText('The current screens need a fresh review.');
 });
 
-test('a shared baseline shows both packages as done and the execution count only once', async ({ page, studio }) => {
+test('a shared baseline shows its execution count only once', async ({ page, studio }) => {
     const paths = ['apps/web', 'apps/server'];
     measure(studio, { suites: ['unit'], cells: paths.map(component => ({ component, part: ImportPart.TESTS, timing: Timing.NOW })) }, [{
-      capability: ImportPart.TESTS, sharedComponents: paths, suite: 'unit',
+      capability: ImportPart.TESTS, sprintId: 'suites', sharedComponents: paths, suite: 'unit',
       testingStage: TestingStage.BASELINE, runState: TestRunState.PASSED, testsMapped: {}, testsRun: { count: 2 },
-    }]);
+    }], 'queued', ['suites', 'Test suites']);
     const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
-    const done = step.getByRole('list', { name: 'Done', exact: true });
-    for (const name of ['Web', 'Server']) {
-      const row = done.getByRole('listitem').filter({ hasText: 'Test suites · ' + name });
-      await expect(row).toContainText('Shared suite · unit');
-      await expect(row).not.toContainText('waiting for a confirmed count');
-    }
-    await expect(step.locator('[data-measure="tests_run"]')).toHaveCount(1);
-    await expect(step.locator('[data-measure="tests_run"]')).toContainText('Tests run on at least one platform 2');
-    await expect(step.getByRole('progressbar')).toHaveCount(0);
+    await expect(cells(page, 'Test suites')).toHaveText(['0 tests', '2 tests', '—', '—']);
+    await expect(step).not.toContainText('waiting for a confirmed count');
+    // The run has no count of its own. The review and the delivery are open.
+    await expect(share(page)).toHaveText('0%');
+});
+
+test('delivery settles configured tests when the owner waived a blocked explorer', async ({ page, studio }) => {
+  studio.server.change(ProjectService.method.watchProjects, PROJECT, {
+    importDiscovery: [{ part: 'interface', state: 'blocked', waived: true }],
+  });
+  measure(studio, { suites: ['unit'], cells: [{ component: 'apps/web', part: ImportPart.TESTS, timing: Timing.NOW }] }, [{
+    capability: ImportPart.TESTS, component: 'apps/web', suite: 'unit', testingStage: TestingStage.CONFIGURE, testsMapped: { count: 2 },
+  }], 'done');
+  const open = await openDiscovery(page, studio, false);
+  await open.click();
+  const step = page.getByRole('region', { name: 'Import', exact: true });
+  await expect(step.getByRole('list', { name: 'Needs you' })).toHaveCount(0);
+  await expect(share(page)).toHaveText('100%');
 });

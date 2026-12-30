@@ -126,7 +126,7 @@ func TestSQLitePropertyDeletion(t *testing.T) {
 CREATE TABLE test_statement_properties (project_id text, sprint_id text, statement_number int, source_path text, source_sha256 text, admitted_at text, run_id text);
 CREATE TABLE end_result_statements (project_id text, number int, removed int, exclusion int);
 CREATE TABLE test_task_runs (task_id text, run_id text, admitted_at text);
-CREATE TABLE test_runs (id text, class text, state text, test_files text, selection text, logic_hashes text);
+CREATE TABLE test_runs (id text, class text, state text, accepted_failures text, test_files text, selection text, logic_hashes text);
 CREATE TABLE test_property_ledger (parent_id text, source_path text, source_sha256 blob, proof_state text, edit_state text);
 CREATE TABLE sprints(id text,project_id text,statements text);
 CREATE TABLE tasks(id text,project_id text,state text);
@@ -135,7 +135,7 @@ INSERT INTO tasks VALUES ('task','p','done');
 INSERT INTO test_statement_properties VALUES ('p','s',1,'dir/a.go','old','01','original');
 INSERT INTO end_result_statements VALUES ('p',1,false,false);
 INSERT INTO test_task_runs VALUES ('task','later','02');
-INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":["dir/a.go"]}','{}');`); err != nil {
+INSERT INTO test_runs VALUES ('later','check','passed','[]','{"unit":{}}','{"Logic":["dir/a.go"]}','{}');`); err != nil {
 			return err
 		}
 		for _, tc := range []struct {
@@ -171,13 +171,17 @@ INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":[
 // The old review and an otherwise identical new review have different rules.
 func TestLegacyReviewAndOwnerOverride(t *testing.T) {
 	t.Parallel()
-	// The plans of the fixture use today's code, which writes the columns of migration 0028.
-	const agreement, last = "0028_extras_approval.sql", "0016_"
+	// The plans of the fixture use today's code, which writes the columns of migrations 0028 and 0031.
+	const agreement, delivery, last = "0028_extras_approval.sql", "0031_delivery_problem.sql", "0016_"
 	board := migrationsBefore(t, Migrations(), "0017")
 	files := board.Files.(fstest.MapFS)
-	columns, err := fs.ReadFile(Migrations().Files, agreement)
-	if err != nil {
-		t.Fatal(err)
+	var columns []byte
+	for _, name := range []string{agreement, delivery} {
+		data, err := fs.ReadFile(Migrations().Files, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns = append(append(columns, data...), '\n')
 	}
 	for name, file := range files {
 		if strings.HasPrefix(name, last) {
@@ -202,7 +206,7 @@ VALUES ($1,'p2',$1,1,'Review','Check',3,'{}','{}','',1,'done',false,repeat('c',4
 	}
 	done(old)
 	f.write("Remove the columns that the upgrade adds", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE end_result_statements DROP COLUMN scope")
+		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE project_stages DROP COLUMN delivery_problem; ALTER TABLE end_result_statements DROP COLUMN scope")
 		return err
 	})
 	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations(), testruns.Migrations()); err != nil {

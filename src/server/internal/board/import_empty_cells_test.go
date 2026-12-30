@@ -35,13 +35,10 @@ func beginInterfaceImport(t *testing.T, ctx context.Context, tx *store.Tx, f *fi
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN worktree_path text;
- ALTER TABLE agents ADD COLUMN start_id text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  ALTER TABLE import_discovery ADD COLUMN screen_paths text NOT NULL DEFAULT '[]';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
- CREATE TABLE work_recoveries(request_id text);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);

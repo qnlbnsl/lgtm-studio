@@ -125,7 +125,7 @@ type AgentProject struct {
 
 const agentProjectSelect = `
 SELECT p.id, p.name, p.machine_id, p.lead_agent_id, coalesce(p.branch, ''), coalesce(p.merge_target, ''),
-    p.started_by_agent_id, a.state, a.active_turn, a.failure_reason,
+    p.started_by_agent_id, CASE WHEN a.failure_reason = 'paused' THEN 'stopped' ELSE a.state END, a.active_turn, CASE WHEN a.failure_reason <> 'paused' THEN a.failure_reason END,
     CASE WHEN a.branch IS NOT NULL THEN coalesce(a.worktree_path, '') ELSE coalesce(f.resolved_path, '') END, p.archived
 FROM projects p
 JOIN agents a ON a.id = p.lead_agent_id

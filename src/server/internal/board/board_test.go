@@ -96,7 +96,13 @@ INSERT INTO agents VALUES
     ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude-code', 'sonnet', 'medium', 'idle'),
     ('builder-2', 'p1', 'm1', 'Builder 2', 'builder', 'lead-1', 'codex', 'gpt', 'high', 'idle'),
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle');
-ALTER TABLE agents ADD COLUMN active_turn bigint`)
+ALTER TABLE agents ADD COLUMN active_turn bigint;
+ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN start_id text;
+ALTER TABLE agents ADD COLUMN finished_start text;
+CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text);
+CREATE TABLE work_waits (project_id text, sprint_id text, task_id text, reason text, for_sprint_id text, for_task_id text,
+    by_agent_id text, since timestamptz, PRIMARY KEY (sprint_id, task_id))`)
 		return err
 	})
 	if err := f.migrate(migrations...); err != nil {
@@ -301,6 +307,33 @@ func TestWorkRecordsCarryProjectIdentifiers(t *testing.T) {
 // with its own workflow file starts in that file's first phase. A worker takes the oldest ready
 // task of its role. A task whose dependency is open, or that names a file of a claimed task, is
 // not ready. A lead's claim is refused as "not a worker".
+func TestPausePreventsClaim(t *testing.T) {
+	t.Parallel()
+	for name, makeFixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := makeFixture(t)
+			sprint := f.plan(lead, "Pause")
+			task := f.add(sprint.SprintId, build("The store", nil))[0].TaskId
+			f.write("Pause the project", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "INSERT INTO project_pauses (project_id,team_id) VALUES ('p1','')")
+				return err
+			})
+			var wait *Refusal
+			if _, err := f.claim(builder1, nil); !errors.As(err, &wait) || !wait.Passes || f.task(task).GetHolderAgentId() != "" {
+				t.Fatalf("The paused claim did not wait: %v", err)
+			}
+			f.write("Resume the project", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "DELETE FROM project_pauses")
+				return err
+			})
+			if _, err := f.claim(builder1, nil); err != nil || f.task(task).GetHolderAgentId() != builder1 {
+				t.Fatalf("The claim did not succeed after the pause: %v", err)
+			}
+		})
+	}
+}
+
 func TestPlanAndClaim(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

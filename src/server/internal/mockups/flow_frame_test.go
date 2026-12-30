@@ -109,7 +109,7 @@ func TestAFlowAndAPreviewOfOnePageAnswerSideBySide(t *testing.T) {
 	read := func(context.Context, string) ([]byte, error) { return []byte("<h1>Inbox</h1>"), nil }
 	s.saved.put(savedFileKey{p.machine, p.checkout, commit, entry}, []byte("<h1>Inbox</h1>"))
 	t.Cleanup(s.saved.drop)
-	bundle, suffix := bundlePage(entry, read)
+	bundle, suffix := mockPage(entry, read)
 	var addresses []string
 	for range 4 {
 		for _, open := range []struct {

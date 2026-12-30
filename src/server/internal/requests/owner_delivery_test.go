@@ -238,7 +238,7 @@ FROM agents a JOIN thread_items t ON t.agent_id = a.id AND t.number = $2 WHERE a
 
 func TestAskOwnerFollowsResumedConversation(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"machine_restarted", "runner_updated"} {
+	for _, reason := range []string{"machine_restarted", "runner_updated", "paused"} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)

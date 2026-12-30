@@ -198,6 +198,18 @@ func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.T
 	return err
 }
 
+func (*createProjectAgentsDouble) PauseAgents(_ context.Context, _ *store.Tx, _, _ string, record func() error) error {
+	return record()
+}
+
+func (*createProjectAgentsDouble) ActOnStall(context.Context, store.Request, *webv1.ActOnStalledWorkRequest) (*webv1.ActOnStalledWorkResponse, error) {
+	return &webv1.ActOnStalledWorkResponse{}, nil
+}
+
+func (*createProjectAgentsDouble) ResumePausedAgents(_ context.Context, _ *store.Tx, _, _ string, clear func() error) error {
+	return clear()
+}
+
 // StopProjectAgents records the stop in the supplied transaction, so a refused write undoes it.
 func (*createProjectAgentsDouble) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO project_test_stops (project_id) VALUES ($1)", projectID)
@@ -426,7 +438,7 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		// since 2026-12-19 the start carries the decision of the Agents part (issue 2447).
 		MapTools: !f.agents.noMapTools,
 		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
-		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
+		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget), TestBaseBranch: mergeTarget,
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")

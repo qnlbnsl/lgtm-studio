@@ -28,6 +28,21 @@ func previewsRefused(ctx context.Context, q querier, project string) (refused bo
 	return refused, err
 }
 
+// PreviewDecisionOpen reports whether the owner refused previews and still has interface cells on Now, which only
+// the owner can settle.
+func PreviewDecisionOpen(ctx context.Context, q querier, project string) (bool, error) {
+	refused, err := previewsRefused(ctx, q, project)
+	if err != nil || !refused {
+		return false, err
+	}
+	var raw string
+	if err := q.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id=$1", project).Scan(&raw); err != nil {
+		return false, err
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	return len(nowInterface(extras)) > 0, err
+}
+
 // ReconsiderPreviews saves the owner's decision after a refusal of previews: the interface cells
 // move to later, or the owner selects again. Moving them to later is no permission, so the refusal
 // stands. Cells on Now need a new permission. The caller has checked that only interface timings differ.
@@ -104,7 +119,7 @@ func ReconsiderPreviews(ctx context.Context, tx *store.Tx, id string, choice *we
 // returnToImport moves an approved import from its last stages back to the work on its parts.
 // The next delivery starts where the last one ended and writes a setup of its own.
 func returnToImport(ctx context.Context, tx *store.Tx, id string) error {
-	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp()
+	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp(),delivery_problem=''
  WHERE project_id=$1 AND phase_id IN ('delivery','handover') AND end_result_agreed`, id)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err

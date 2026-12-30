@@ -247,6 +247,9 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", id); err != nil {
 			return nil, err
 		}
+		if _, err := tx.Exec(ctx, "DELETE FROM project_pauses WHERE project_id = $1", id); err != nil {
+			return nil, err
+		}
 		if err := s.stopPreviews(ctx, tx, id); err != nil {
 			return nil, err
 		}
@@ -322,11 +325,11 @@ func projectSettingsReceipt(header interface{ Values(string) []string }, procedu
 
 func projectSettingsError(err error) error {
 	switch err {
-	case errProjectMissing:
+	case errProjectMissing, errTeamMissing:
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectNoMergeTarget, errImportExtrasKind, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errImportFolderRemoved, errImportProjectLive, errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
+	case errImportFolderRemoved, errImportProjectLive, errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved, errProjectArchived:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)

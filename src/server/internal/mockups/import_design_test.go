@@ -1,7 +1,9 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,6 +68,7 @@ func checkImportedDesign(t *testing.T, db *store.Store) {
 		"type.css":      `:root {--font-body: "A; B", sans-serif}`,
 		"mock/434.html": "<p>State 434</p>",
 	}
+	drawing := sha256.Sum256([]byte("drawing"))
 	s := New(Options{Store: db, Display: listener, Machines: designMachineFunc(func(machine string, r machinecalls.Request) machinecalls.Result {
 		if machine != "machine" || r.Call.CheckoutPath != "/main" {
 			t.Errorf("wrong checkout %v", r.Call)
@@ -76,6 +79,12 @@ func checkImportedDesign(t *testing.T, db *store.Store) {
 				objects.Objects = append(objects.Objects, head)
 			}
 			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: objects}}}
+		}
+		if stat := r.Call.GetStatFile(); stat != nil {
+			if stat.Path != d.File || stat.GetCommit() != head {
+				t.Errorf("unexpected stat %v", r.Call)
+			}
+			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_StatFile{StatFile: &link.FileInfo{Size: 7, Sha256: drawing[:]}}}}
 		}
 		read := r.Call.GetReadFile()
 		data, ok := files[read.GetPath()]
@@ -166,6 +175,13 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 		t.Fatal(err)
 	}
 	t.Run("applied setup", check)
+	// An import counts its verified interface only against the content of the newest revision.
+	var kept []byte
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, "SELECT content_digest FROM design_file_revisions WHERE repository_id='repo' ORDER BY revision DESC LIMIT 1").Scan(&kept)
+	}); err != nil || !bytes.Equal(kept, drawing[:]) {
+		t.Errorf("the applied drawing has the digest %x: %v", kept, err)
+	}
 	t.Run("unreadable stylesheet", func(t *testing.T) {
 		broken := New(Options{Store: db, Machines: designMachineFunc(func(string, machinecalls.Request) machinecalls.Result {
 			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}}}
@@ -192,7 +208,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 			if _, err := saveMocks(ctx, tx, project, later, nil); err != nil {
 				return err
 			}
-			saved, err := saveDesign(ctx, tx, c, d, nil)
+			saved, err := saveDesign(ctx, tx, c, d, nil, false)
 			if err != nil {
 				return err
 			}
@@ -240,11 +256,58 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 			t.Fatal(err)
 		}
 	})
+	t.Run("outdated drawing and no surviving pages", func(t *testing.T) {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			index := []byte(`{"version":1,"outdated":true,"design":{"file":"main.fig","source_paths":["design/README.md","design/flows.md","tokens.css"]}}`)
+			if err := s.ImportAssets(ctx, tx, "repo", "machine", "/main", head, d.File, nil, index); err != nil {
+				return err
+			}
+			view, err := readDesign(ctx, tx, repo)
+			if err != nil {
+				return err
+			}
+			if !view.file.Exists || !view.file.Outdated || len(view.file.SourcePaths) != 1 || view.file.SourcePaths[0] != "tokens.css" || len(view.file.Flows) > 0 {
+				t.Errorf("unexpected drawing: %v", view.file)
+			}
+			mock, err := selectMock(ctx, tx, repo.key(), "", 0)
+			if err != nil {
+				return err
+			}
+			if len(mock.record.Screens) > 0 || len(mock.record.Components) > 0 {
+				t.Error("the previous previews still appear current")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("kept drawing reads the verified commit", func(t *testing.T) {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO verified_import_results(repository_id,project_id,commit_id,applied) VALUES ('repo','import',$1,true)`, head); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,setup_design)
+ VALUES('repo','folder','ready',(SELECT max(revision) FROM design_file_revisions WHERE repository_id='repo'))`); err != nil {
+				return err
+			}
+			view, err := readDesign(ctx, tx, repo)
+			if err != nil {
+				return err
+			}
+			if view.main.checkout != "" || view.recorded.checkout != "/main" || view.file.Commit != head {
+				t.Error("the drawing would use the working tree")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		authored := proto.CloneOf(d)
 		authored.Flows = []*link.DesignFlowRecord{{Screen: "Custom", Path: "custom.html"}}
 		authored.Components = []*link.DesignComponentRecord{{Name: "Custom", Group: "Controls"}}
-		if _, err := saveDesign(ctx, tx, c, authored, nil); err != nil {
+		if _, err := saveDesign(ctx, tx, c, authored, nil, false); err != nil {
 			return err
 		}
 		reply, err := fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) {

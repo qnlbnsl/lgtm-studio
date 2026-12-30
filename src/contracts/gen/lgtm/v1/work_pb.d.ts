@@ -12,6 +12,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
 import type { ImportPart } from "./checkouts_pb.js";
 import type { TestRunState } from "./tests_pb.js";
+import type { AgentPause } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/v1/work.proto.
@@ -889,6 +890,13 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: repeated lgtm.v1.AcceptanceCheck acceptance = 45;
    */
   acceptance: AcceptanceCheck[];
+
+  /**
+   * Failures Studio verified on the task's base before accepting this run.
+   *
+   * @generated from field: repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 46;
+   */
+  acceptedTestFailures: AcceptedTestFailure[];
 };
 
 /**
@@ -896,6 +904,61 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
  * Use `create(TaskSchema)` to create a new message.
  */
 export declare const TaskSchema: GenMessage<Task>;
+
+/**
+ * AcceptedTestFailure groups the failures also present on the base on one operating system.
+ *
+ * @generated from message lgtm.v1.AcceptedTestFailure
+ */
+export declare type AcceptedTestFailure = Message<"lgtm.v1.AcceptedTestFailure"> & {
+  /**
+   * The key of the suite that ran.
+   *
+   * @generated from field: string suite_key = 1;
+   */
+  suiteKey: string;
+
+  /**
+   * The operating system of both runs.
+   *
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * The names of the tests that failed in both runs.
+   *
+   * @generated from field: repeated string tests = 3;
+   */
+  tests: string[];
+
+  /**
+   * The commit before the change of the task.
+   *
+   * @generated from field: string base_commit = 4;
+   */
+  baseCommit: string;
+
+  /**
+   * The run of the suite on the base commit.
+   *
+   * @generated from field: string base_run_id = 5;
+   */
+  baseRunId: string;
+
+  /**
+   * The run of the suite on the work of the task.
+   *
+   * @generated from field: string run_id = 6;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AcceptedTestFailure.
+ * Use `create(AcceptedTestFailureSchema)` to create a new message.
+ */
+export declare const AcceptedTestFailureSchema: GenMessage<AcceptedTestFailure>;
 
 /**
  * TaskEvent is one event in the history of a task.
@@ -2308,6 +2371,123 @@ export declare type ImportBuildWork = Message<"lgtm.v1.ImportBuildWork"> & {
 export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
 
 /**
+ * ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
+ *
+ * @generated from message lgtm.v1.ImportReviewProgress
+ */
+export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress"> & {
+  /**
+   * The sprint that builds the deliverable.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The number of the deliverable that a person sees.
+   *
+   * @generated from field: uint32 number = 2;
+   */
+  number: number;
+
+  /**
+   * The short title that stays the same for the whole import.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * The team that submitted the work.
+   *
+   * @generated from field: string team_id = 4;
+   */
+  teamId: string;
+
+  /**
+   * The latest independent reviewer, even after the review ended.
+   *
+   * @generated from field: string reviewer_id = 5;
+   */
+  reviewerId: string;
+
+  /**
+   * One of queued, running, blocked or done.
+   *
+   * @generated from field: string state = 6;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportReviewProgress.
+ * Use `create(ImportReviewProgressSchema)` to create a new message.
+ */
+export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
+
+/**
+ * ImportDrawingWork describes one list of states or one page of links.
+ *
+ * @generated from message lgtm.v1.ImportDrawingWork
+ */
+export declare type ImportDrawingWork = Message<"lgtm.v1.ImportDrawingWork"> & {
+  /**
+   * The team that asked for the list.
+   *
+   * @generated from field: string team_id = 1;
+   */
+  teamId: string;
+
+  /**
+   * The agent that asked for the list.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * The name of the tool that the list runs.
+   *
+   * @generated from field: string tool = 3;
+   */
+  tool: string;
+
+  /**
+   * The current state or page, or the last one completed.
+   *
+   * @generated from field: string key = 4;
+   */
+  key: string;
+
+  /**
+   * How many entries of the list are finished.
+   *
+   * @generated from field: uint32 done = 5;
+   */
+  done: number;
+
+  /**
+   * How many entries the list has.
+   *
+   * @generated from field: uint32 total = 6;
+   */
+  total: number;
+
+  /**
+   * One of queued, running or finished. Only the last completion is included.
+   *
+   * @generated from field: string state = 7;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportDrawingWork.
+ * Use `create(ImportDrawingWorkSchema)` to create a new message.
+ */
+export declare const ImportDrawingWorkSchema: GenMessage<ImportDrawingWork>;
+
+/**
  * GetImportProgressResponse holds server-derived counts of an import project.
  *
  * @generated from message lgtm.v1.GetImportProgressResponse
@@ -2382,6 +2562,28 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportBuildWork build_work = 10;
    */
   buildWork: ImportBuildWork[];
+
+  /**
+   * One row for each approved deliverable, in the order of its sprint.
+   *
+   * @generated from field: repeated lgtm.v1.ImportReviewProgress reviews = 11;
+   */
+  reviews: ImportReviewProgress[];
+
+  /**
+   * One of queued, running, blocked or done. It is queued until the owner chooses the delivery, blocked after a
+   * refusal, and running while Studio publishes and the lead finishes. Only a complete import is done.
+   *
+   * @generated from field: string delivery = 12;
+   */
+  delivery: string;
+
+  /**
+   * The lists that run or wait in the drawing, and the last finished one.
+   *
+   * @generated from field: repeated lgtm.v1.ImportDrawingWork drawing = 13;
+   */
+  drawing: ImportDrawingWork[];
 };
 
 /**
@@ -3316,6 +3518,21 @@ export declare type Team = Message<"lgtm.v1.Team"> & {
    * @generated from field: bool need_to_know = 9;
    */
   needToKnow: boolean;
+
+  /**
+   * The pause of this team alone. Absent while there is none, also while the whole project is paused.
+   *
+   * @generated from field: lgtm.v1.AgentPause pause = 280;
+   */
+  pause?: AgentPause | undefined;
+
+  /**
+   * True when the team finished its work and Studio stopped its lead for that. It is false again once
+   * the lead works again.
+   *
+   * @generated from field: bool finished = 281;
+   */
+  finished: boolean;
 };
 
 /**
@@ -3710,6 +3927,21 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
    * @generated from field: bool outside_extras = 12;
    */
   outsideExtras: boolean;
+
+  /**
+   * The identity used in chat and approvals. An amendment keeps its own decision
+   * number but names the original deliverable here.
+   *
+   * @generated from field: uint32 deliverable_number = 13;
+   */
+  deliverableNumber: number;
+
+  /**
+   * The short title of that deliverable.
+   *
+   * @generated from field: string deliverable_title = 14;
+   */
+  deliverableTitle: string;
 };
 
 /**

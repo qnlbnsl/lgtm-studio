@@ -424,6 +424,7 @@ message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
   200 kept_file string
+  201 preview_path string
 message lgtm.link.v1.CallBytes
   1 call_id string
   2 offset uint64
@@ -736,6 +737,7 @@ message lgtm.link.v1.HttpHeader
 message lgtm.link.v1.ResolveObjects
   1 commit string
   2 paths string repeated
+  3 preview_dependencies bool
 message lgtm.link.v1.ResolvedObjects
   1 objects string repeated
 message lgtm.link.v1.StatFile
@@ -977,6 +979,7 @@ message lgtm.link.v1.TestSource
   6 definition string optional
   7 markers string repeated
   8 deleted_path_indices uint32 repeated
+  9 base_commit string
 message lgtm.link.v1.ListTests
   1 run_id string
   2 job_id string
@@ -1018,6 +1021,8 @@ message lgtm.link.v1.PackTestSource
   3 first_commit string optional
   4 branch string
   5 folder_target lgtm.link.v1.FolderTarget
+  6 commit string
+  7 merge_target string
 message lgtm.link.v1.TestsListed
   1 job_id string
   2 page uint32
@@ -1156,6 +1161,7 @@ message lgtm.link.v1.RepositoryScan
   1 setup_only bool
   2 import_snapshot bool
   283 contains_commit string
+  284 setup_commit string
 message lgtm.link.v1.CommitSetup
   130 action_triggers lgtm.v1.StudioActionTrigger repeated
   131 trigger_branch string

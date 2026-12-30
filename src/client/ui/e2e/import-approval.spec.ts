@@ -87,8 +87,7 @@ test('the lead writes the requirements while nothing waits for the owner', async
   await expect(page.locator('.ex-foot')).toContainText('Import requirements saved. Preparing deliverables');
   await shoot(page, '2-lead-writes-requirements');
   const review = page.locator('.ex-foot').getByRole('button', { name: 'Review deliverables', ...exact });
-  await expect(review).toBeDisabled();
-  await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+  await expect(review).toHaveCount(0);
   await tab(page).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
   // A draft offers no approval before the lead has confirmed it.
@@ -107,13 +106,13 @@ test('the review buttons follow readiness, and the chat of the Import lead shows
   const review = (selector: string) => page.locator(selector).getByRole('button', { name: 'Review deliverables', ...exact });
   await expect(talk).toBeVisible();
   await expect(review('.mc-talk')).toHaveCount(0);
-  await expect(review('.ex-foot')).toBeDisabled();
+  await expect(review('.ex-foot')).toHaveCount(0);
   saveExtras(studio, true);
   await expect(review('.ex-foot')).toBeEnabled();
   await expect(review('.mc-talk')).toHaveCount(0);
   saveExtras(studio, false);
   await expect(review('.mc-talk')).toHaveCount(0);
-  await expect(review('.ex-foot')).toBeDisabled();
+  await expect(review('.ex-foot')).toHaveCount(0);
   saveExtras(studio, true);
   await review('.ex-foot').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
@@ -126,14 +125,13 @@ test('the review buttons follow readiness, and the chat of the Import lead shows
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
   stage(studio, 'import', { ...written, agreed: true, agreedRevision: 2 });
   await goTo(page, root + '/center');
-  await expect(review('.ip-scope')).toHaveClass(/primary/);
+  await expect(review('.pl-head')).toHaveClass(/primary/);
   await expect(review('.mc-talk')).toHaveCount(0);
   // Refused previews take the confirmation back during the work. Approved deliverables stay open.
   saveExtras(studio, false);
-  await expect(page.getByText('Deliverables not ready.', exact)).toHaveCount(0);
-  await expect(review('.ip-scope')).toHaveClass(/primary/);
+  await expect(review('.pl-head')).toHaveClass(/primary/);
   await expect(review('.mc-talk')).toHaveCount(0);
-  await review('.ip-scope').click();
+  await review('.pl-head').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
 });
 
@@ -317,17 +315,17 @@ test('a local merge that did not finish waits for the owner', async ({ page, stu
 });
 
 test('a measured import keeps its percentage in the tree and marks what waits', async ({ page, studio }) => {
-  // The owner skipped all extras, so the tasks of the guide measure the import.
+  // The owner skipped all extras, so the tasks of the guide and the delivery measure the import.
   studio.server.change(ProjectService.method.watchProjects, id, { importScopeReady: true, settings: { importExtras: { suites: [], cells: [] } } });
   stage(studio, 'import', { ...written, statements: statements.slice(0, 1), agreed: true, agreedRevision: 2, agreedByExtras: true });
   const sprint = { id: 'guide', projectId: id, number: 1, name: 'Repository guide', goal: 'Guide', phaseId: 'execute', lane: SprintLane.IN_PROGRESS,
     statements: [1], label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: { done: 3, queued: 2 } };
   studio.server.save(WorkService.method.watchSprints, sprint as { id: string });
   await open(page, studio, '/center/import');
-  await expect(tree(page)).toHaveText('60%');
+  await expect(tree(page)).toHaveText('50%');
   await expect(tree(page).getByRole('img')).toHaveCount(0);
   studio.server.save(WorkService.method.watchSprints, { ...sprint, phaseId: 'paused' } as { id: string });
   await expect(tree(page).getByRole('img', { name: 'Waiting for your decision', ...exact })).toBeVisible();
-  await expect(tree(page)).toHaveText('60%');
+  await expect(tree(page)).toHaveText('50%');
   await shoot(page, '9-percentage-and-wait');
 });

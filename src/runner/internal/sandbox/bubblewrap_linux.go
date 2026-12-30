@@ -104,6 +104,12 @@ func BubblewrapCommand(program string, plan *Plan, argv []string) (Command, erro
 			fd := strconv.Itoa(3 + len(files))
 			files = append(files, row.File)
 			args = append(args, map[bool]string{false: "--ro-bind-fd", true: "--bind-fd"}[row.Writable], fd, row.Target)
+		case RowData:
+			if row.File == nil {
+				return Command{}, errors.New("sandbox: a data row without a descriptor: " + row.Target)
+			}
+			args = append(args, "--ro-bind-data", strconv.Itoa(3+len(files)), row.Target)
+			files = append(files, row.File)
 		case RowProc:
 			args = append(args, "--proc", row.Target)
 		case RowDev:

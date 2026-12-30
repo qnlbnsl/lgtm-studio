@@ -128,7 +128,7 @@ func (s *Service) retryExplorer(ctx context.Context, tx *store.Tx, project strin
 	if !p.leadRuns {
 		waits = "The import lead is not running."
 	}
-	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail=$3 WHERE project_id=$1 AND part=$2", project, p.name, waits); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail=$3,waived=false,waived_commit='' WHERE project_id=$1 AND part=$2", project, p.name, waits); err != nil {
 		return err
 	}
 	return s.tellImportDecision(ctx, tx, project, p, true)
@@ -156,7 +156,7 @@ func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, repository, 
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail='' WHERE project_id=$1 AND part='architecture'", project); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail='',waived=false,waived_commit='' WHERE project_id=$1 AND part='architecture'", project); err != nil {
 		return err
 	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {

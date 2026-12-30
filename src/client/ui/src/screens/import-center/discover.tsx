@@ -5,6 +5,7 @@ import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { machineOf } from '../../data';
 import { cx, href, Icon } from '../../lib';
+import { fullyPaused } from '../../project-run';
 import { t } from '../../texts';
 import { decideDiscovery, jobRunning } from '../../server/architecture';
 import { captureSession, reason } from '../../server/sync';
@@ -43,7 +44,8 @@ export function discoveryHeld(project: Project): boolean {
 /** A lead whose sign-in is renewed starts again without the owner, so its import has not stopped. */
 export function discoveryStopped(s: State, project: Project): boolean {
   const lead = s.agents.find(a => a.id === project.lead);
-  if (lead?.renewingSignIn) return false;
+  // A pause stops the lead too, and its end starts the lead again.
+  if (lead?.renewingSignIn || project.pause) return false;
   return lead?.state === 'failed' || lead?.state === 'stopped' || lead?.state === 'stopping';
 }
 
@@ -75,7 +77,8 @@ function DiscoveryPart({ project, part, path, job, decides }: {
   const [error, setError] = useState('');
   const id = 'dc-part-' + part.part;
   const done = hasResult(part);
-  const working = !part.waived && part.state === 'working';
+  const paused = part.state === 'working' && !part.waived && fullyPaused(project);
+  const working = !part.waived && part.state === 'working' && !paused;
   const attention = !done && !part.waived && !active(part);
   const describing = working && job && jobRunning(job) && job.stage === ArchitectureJobStage.DESCRIBING ? job : undefined;
   const count = describing?.descriptionsRequired
@@ -89,11 +92,11 @@ function DiscoveryPart({ project, part, path, job, decides }: {
     setBusy(false);
   };
   return <li class={cx('dc-part', done && 'done')} data-part={part.part} data-state={part.state}>
-    <Icon name={done ? 'circle-check' : part.waived ? 'minus' : working ? 'loader-circle' : attention ? 'circle-help' : 'clock'}
+    <Icon name={done ? 'circle-check' : part.waived ? 'minus' : paused ? 'pause' : working ? 'loader-circle' : attention ? 'circle-help' : 'clock'}
       size={14} class={working ? 'auth-spin' : undefined} />
     {path ? <a id={id} href={href(path)}>{name}</a> : <b id={id}>{name}</b>}
     <span class={attention ? cx('dc-tag', STATE_TONE[part.state]) : 'dc-state num'}>
-      {done ? t('import_center.discover.state.reported') : part.waived ? t('import_center.discover.skipped')
+      {done ? t('import_center.discover.state.reported') : part.waived ? t('import_center.discover.skipped') : paused ? t('pause.word')
         : count ? t('import_center.progress.measures.of', { count: count.done, total: count.total }) : stateName(part)}
     </span>
     {describing && <div class="dc-descriptions">
@@ -125,8 +128,8 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const failed = job && jobEndedBadly(job) ? failureText(job) : '';
   // The part keeps the reason that the server stored. A job that just ended precedes it.
   const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
-  const scanning = !stopped && discoveryRunning(project);
-  const running = !settled && scanning && !incomplete;
+  const paused = fullyPaused(project);
+  const running = !settled && !stopped && discoveryRunning(project) && !incomplete;
   const machineRecord = machineOf(s, project.machine);
   // The server ends each part that stalls or never starts, so every part comes to the owner or to its result.
   const held = parts.some(p => !hasResult(p) && !p.waived);
@@ -142,10 +145,10 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   // Studio repeats the map also after Define. The explorers belong to Define.
   const decides = (part: Part) => !project.importEndRequested && (!settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS);
 
-  return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running ? 'true' : 'false'}>
+  return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running && !paused ? 'true' : 'false'}>
     <header class="dc-head">
       <div class="dc-title">
-        <h2>{t(title, { name })}</h2>
+        <h2>{running && paused ? name : t(title, { name })}</h2>
         {sub && <p class="muted">{sub}</p>}
       </div>
     </header>
@@ -200,7 +203,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       </section>}
       <footer class="dc-next">
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}
-        <ReviewDeliverables project={project} scanning={scanning} />
+        <ReviewDeliverables project={project} />
         {nextStep && <button type="button" class={cx('btn', !deliverablesReady(project) && 'primary')} onClick={next}>
           {t(nextStep === 'products' ? 'import_center.discover.choose' : 'import_center.step.extras')}<Icon name="arrow-right" size={14} />
         </button>}

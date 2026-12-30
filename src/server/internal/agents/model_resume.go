@@ -87,6 +87,21 @@ ORDER BY last.created_at DESC, last.id DESC LIMIT 1`,
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return r, err
 			}
+			// A paused, idle writer can still have an owner question after filing
+			// its result. Resume the session without a task or a new turn. The
+			// agent receives no authority over a released or transferred task.
+			if err == nil && state == "completed" && task != "" {
+				var idle bool
+				if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a JOIN tasks t ON t.id=$2
+ WHERE a.id=$1 AND a.failure_reason='paused' AND a.resume_mark='without_turn' AND a.session_id IS NOT NULL
+ AND t.state IN ('done','dropped') AND t.holder_agent_id IS NULL
+ AND NOT EXISTS (SELECT 1 FROM tasks held WHERE held.holder_agent_id=a.id))`, agent, task).Scan(&idle); err != nil {
+					return r, err
+				}
+				if idle {
+					r = modelpolicy.ResolveRequest{Request: r.Request, OwnerSignIn: r.OwnerSignIn}
+				}
+			}
 			// An agent that started without a task goes back to that after its task is finished.
 			if err == nil && (r.TaskID != "" || state != "completed") {
 				r.TaskID = task

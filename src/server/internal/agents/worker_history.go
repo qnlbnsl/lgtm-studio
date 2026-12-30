@@ -23,8 +23,24 @@ func workerLabel(ctx context.Context, tx *store.Tx, project, parent, role, label
 		}
 		return label + " " + strconv.Itoa(n+1), nil
 	}
-	rows, err := tx.Query(ctx, `SELECT name FROM agents WHERE started_by_agent_id=$1 AND role=$2
- AND state NOT IN ('stopped','failed')`, parent, role)
+	// An import keeps reviewer names across all its teams and attempts.
+	// Starts already hold the project machine lock. Taking the project row
+	// here would reverse the discovery decision's project and settings locks.
+	query := `SELECT name FROM agents WHERE started_by_agent_id=$1 AND role=$2 AND state NOT IN ('stopped','failed')`
+	if role == "reviewer" {
+		var importing bool
+		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", project).Scan(&importing); err != nil {
+			return "", err
+		}
+		if importing {
+			if preferred != "" {
+				return preferred, nil
+			}
+			query = "SELECT name FROM agents WHERE project_id=$1 AND role=$2"
+			parent = project
+		}
+	}
+	rows, err := tx.Query(ctx, query, parent, role)
 	if err != nil {
 		return "", err
 	}

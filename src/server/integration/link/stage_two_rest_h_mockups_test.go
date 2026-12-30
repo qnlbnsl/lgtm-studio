@@ -88,7 +88,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 		if kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING {
 			t.Errorf("A record with a missing path was refused with %s, want MOCK_PATH_MISSING.", kind)
 		}
-		if record := f.work.called(t, start, "missing"); !strings.Contains(record.text(), "A path of the mockups is not in the commit.") {
+		if record := f.work.called(t, start, "missing"); !strings.Contains(record.text(), `Commit the missing local preview file "mock/about.html" or correct its reference.`) {
 			t.Errorf("The lead read %q, want the sentence of a missing path.", record.text())
 		}
 		if state := f.mockState(t, watch); state.GetRevision() != 2 {

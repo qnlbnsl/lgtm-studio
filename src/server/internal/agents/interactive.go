@@ -223,8 +223,8 @@ func (s *Service) closeForChange(ctx context.Context, tx *store.Tx, machineID, i
 func (s *Service) startChange(ctx context.Context, tx *store.Tx, machineID, id string, c modeState) error {
 	_, err := s.resumeLocked(ctx, tx, machineID, id, resumeRequest{handoffMode: c.targetMode})
 	switch {
-	case errors.Is(err, errResumeNotReady):
-		// Inventory opens the gate and retries this durable change.
+	case errors.Is(err, errResumeNotReady), errors.Is(err, projects.ErrPaused):
+		// Inventory opens the gate and retries this durable change, and so does the end of a pause.
 		return nil
 	case failsAlone(ctx, err):
 		cause := causeCannotResume

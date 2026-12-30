@@ -6,14 +6,16 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"google.golang.org/protobuf/proto"
 )
 
 // No chat text, owner notes, sample values, or server proofs travel with a clone.
 type portableAssets struct {
-	Version int                       `json:"version"`
-	Design  *link.RecordDesignRequest `json:"design,omitempty"`
-	Mockups *link.RecordMocksRequest  `json:"mockups,omitempty"`
+	Outdated bool                      `json:"outdated,omitempty"`
+	Version  int                       `json:"version"`
+	Design   *link.RecordDesignRequest `json:"design,omitempty"`
+	Mockups  *link.RecordMocksRequest  `json:"mockups,omitempty"`
 }
 
 func portableIndex(design *link.RecordDesignRequest, mock *link.RecordMocksRequest) ([]byte, error) {
@@ -56,6 +58,7 @@ func readPortable(data []byte, head, design string, screens []string) (portableA
 	}
 	if d := index.Design; d != nil {
 		d.Commit = head
+		d.SourcePaths = slices.DeleteFunc(d.SourcePaths, importpaths.DesignGuide)
 		if _, err := designPaths(d); err != nil {
 			return index, err
 		}

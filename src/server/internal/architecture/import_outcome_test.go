@@ -497,14 +497,42 @@ func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 			t.Fatalf("The explorer that was %s is %s, says %q and the lead heard %q.", state, now, detail, notices.told)
 		}
 	}
-	// A machine that stays away keeps the reason, and the owner can still go on.
+	// A retry replaces the owner's decision to go on without this result.
+	for _, part := range []string{mapped, "tests"} {
+		set(part, "blocked", "define", "idle")
+		if err := f.decide(project, part, goOn); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.decide(project, part, tryAgain); err != nil {
+			t.Fatal(err)
+		}
+		var state, revision string
+		var waived bool
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, "SELECT state,waived,waived_commit FROM import_discovery WHERE project_id=$1 AND part=$2", project, part).Scan(&state, &waived, &revision)
+		})
+		want := "pending"
+		if part == mapped {
+			want = "working"
+		}
+		if state != want || waived || revision != "" {
+			t.Errorf("The retry of %s is %s with waived=%t and waived_commit=%q.", part, state, waived, revision)
+		}
+		if part == mapped {
+			stopJob()
+		}
+	}
+	// A refused retry preserves the reason and the owner's earlier waiver.
 	set(mapped, "failed", "define", "idle")
+	if err := f.decide(project, mapped, goOn); err != nil {
+		t.Fatal(err)
+	}
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
 	if err := f.decide(project, mapped, tryAgain); code(err) != connect.CodeUnavailable {
 		t.Fatalf("A retry without the machine got %v.", err)
 	}
-	if now, detail, _ := read(mapped); now != "failed" || detail != "The reason." {
-		t.Fatalf("The map is %s and says %q.", now, detail)
+	if now, detail, waived := read(mapped); now != "failed" || detail != "The reason." || !waived {
+		t.Fatalf("The map is %s and says %q with waived=%t.", now, detail, waived)
 	}
 	for _, part := range []string{mapped, "tests"} {
 		for _, state := range []string{"failed", "interrupted", "blocked", "partial", "pending", "working"} {

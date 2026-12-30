@@ -139,6 +139,7 @@ message lgtm.v1.Task
   43 reviewed_subject_id string
   44 model_resolution lgtm.v1.ModelResolution
   45 acceptance lgtm.v1.AcceptanceCheck repeated
+  46 accepted_test_failures lgtm.v1.AcceptedTestFailure repeated
   reserved 12-12
   reserved points
 message lgtm.v1.TaskEvent
@@ -287,6 +288,28 @@ enum lgtm.v1.ImportProgressPart.TestingStage
   3 TESTING_STAGE_DEFERRED
   4 TESTING_STAGE_DOCUMENTATION
   5 TESTING_STAGE_DOCUMENTED
+message lgtm.v1.AcceptedTestFailure
+  1 suite_key string
+  2 os string
+  3 tests string repeated
+  4 base_commit string
+  5 base_run_id string
+  6 run_id string
+message lgtm.v1.ImportReviewProgress
+  1 sprint_id string
+  2 number uint32
+  3 title string
+  4 team_id string
+  5 reviewer_id string
+  6 state string
+message lgtm.v1.ImportDrawingWork
+  1 team_id string
+  2 agent_id string
+  3 tool string
+  4 key string
+  5 done uint32
+  6 total uint32
+  7 state string
 message lgtm.v1.ImportProgressPart
   1 sprint_id string
   2 suite string
@@ -324,6 +347,9 @@ message lgtm.v1.GetImportProgressResponse
   8 components_verified lgtm.v1.ImportMeasure
   9 empty_screen_sprint_ids string repeated
   10 build_work lgtm.v1.ImportBuildWork repeated
+  11 reviews lgtm.v1.ImportReviewProgress repeated
+  12 delivery string
+  13 drawing lgtm.v1.ImportDrawingWork repeated
 message lgtm.v1.EndImportRequest
   270 project_id string
   271 confirmation string
@@ -418,6 +444,8 @@ message lgtm.v1.Team
   7 deleted bool
   8 created_at google.protobuf.Timestamp
   9 need_to_know bool
+  280 pause lgtm.v1.AgentPause
+  281 finished bool
 message lgtm.v1.SetTeamNeedToKnowRequest
   1 team_id string
   2 on bool
@@ -464,6 +492,8 @@ message lgtm.v1.Statement
   10 pending bool
   11 dropped_by_owner bool
   12 outside_extras bool
+  13 deliverable_number uint32
+  14 deliverable_title string
 message lgtm.v1.EarlierWording
   1 revision uint32
   2 text string

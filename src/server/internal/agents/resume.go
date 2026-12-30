@@ -38,7 +38,7 @@ const (
 	// repeatLine begins each message that a resume after a restart sends again although it may have
 	// reached the agent before the restart, because no report proves its delivery (issue 194; the
 	// owner's ruling of 2026-11-25).
-	repeatLine = "LGTM Studio sent this message before the restart, and it may be a repeat."
+	repeatLine = "LGTM Studio sent this message before this conversation resumed, and it may be a repeat."
 	// sentRepeatLine begins a message that the server sends again while its agent runs, because
 	// an earlier prompt of it may have reached the agent (keepWithheldPrompt).
 	sentRepeatLine = "LGTM Studio sent this message before, and it may be a repeat."
@@ -270,6 +270,27 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if lead.archived {
 		return 0, errResumeArchived
 	}
+	// The read above locked the project, so no pause begins before this write ends.
+	if paused, err := agentPaused(ctx, tx, agentID); err != nil {
+		return 0, err
+	} else if paused {
+		return 0, projects.ErrPaused
+	}
+	if lead.failureReason == pausedReason {
+		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
+			return 0, err
+		}
+		if importWorker && pooledRole(role) {
+			if full, err := importFull(ctx, tx, lead.projectID); err != nil {
+				return 0, err
+			} else if full {
+				return 0, errChatCapacity
+			}
+		}
+		if err := releasePauseHold(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
+	}
 	// A restart can arrive after the owner reopened Define or a worker
 	// released its task. Recheck the assignment before issuing a new start.
 	if importWorker && chatID == "" {
@@ -277,7 +298,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if err != nil {
 			return 0, err
 		}
-		if allowed && (role == "builder" || role == "test_writer") {
+		if allowed && (role == "builder" || role == "test_writer") && !(lead.failureReason == pausedReason && req.automatic && req.withoutTurn) {
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND holder_agent_id=$2)", lead.projectID, agentID).Scan(&allowed); err != nil {
 				return 0, err
 			}
@@ -568,6 +589,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 				return 0, errResumeSessionChanged
 			}
 			start.WorktreeStartPoint = proto.String(req.reviewStartPoint)
+			if err := s.saveWorkerStartPoint(ctx, tx, start); err != nil {
+				return 0, err
+			}
 		}
 		// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
 		if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
@@ -750,6 +774,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	case req.automatic:
 		start.ResumeSessionId = lead.sessionID
 		text = restartMessage
+		if lead.failureReason == pausedReason {
+			text = pauseMessage
+		}
 	default:
 		start.ResumeSessionId = lead.sessionID
 	}
@@ -790,6 +817,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	if !handoff && pooledRole(role) {
 		var parent string
 		if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agentID).Scan(&parent); err != nil {
+			return 0, err
+		}
+		if err := board.ReopenMemberTeam(ctx, tx, agentID); err != nil {
 			return 0, err
 		}
 		_, label, _ := workerRole(agentRoles[role])
@@ -884,6 +914,7 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
+    start_installing_tool = NULL, start_installing_at = NULL,
     start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false, `+clearTerminalDialog+`,
     handoff_replacement = $10, handoff_stop_id = NULL, handoff_closing = false,
@@ -913,6 +944,11 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err := s.noteAtStep(ctx, tx, agentID, ""); err != nil {
 		return 0, err
 	}
+	if lead.failureReason == pausedReason && s.AfterPause != nil {
+		if err := s.AfterPause(ctx, tx, agentID, savedStart, startID); err != nil {
+			return 0, err
+		}
+	}
 	if withoutTurn {
 		// The messages that wait stay, and they move with their files to the new start. Issue 134,
 		// review round 1.
@@ -927,6 +963,9 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 		return 0, err
 	}
 	if err := saveItemSteps(ctx, tx, agentID, turn, openingSteps); err != nil {
+		return 0, err
+	}
+	if err := recordLedTeam(ctx, tx, agentID); err != nil {
 		return 0, err
 	}
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
@@ -971,13 +1010,15 @@ func (s *Service) startWaitingAgents(ctx context.Context, tx *store.Tx, machineI
 		return nil
 	}
 	rows, err := tx.Query(ctx, `
-SELECT id, resume_mark FROM agents WHERE machine_id = $1 AND resume_mark IS NOT NULL
+SELECT id, resume_mark, coalesce(failure_reason='paused',false) FROM agents WHERE machine_id = $1 AND resume_mark IS NOT NULL AND NOT holds_folder
+    AND NOT `+projects.PausedAgent("agents")+`
 ORDER BY role <> 'lead', id`, machineID)
 	if err != nil {
 		return err
 	}
 	type markedAgent struct {
 		ID, Mark string
+		Paused   bool
 	}
 	marked, err := pgx.CollectRows(rows, pgx.RowToStructByPos[markedAgent])
 	if err != nil {
@@ -1011,6 +1052,12 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
+		case agent.Paused && (errors.Is(err, errChatCapacity) || errors.Is(err, projects.ErrPaused)):
+			// The sweep retries marked agents when room opens, also after a restart.
+			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
+				return err
+			}
+			continue
 		case errors.Is(err, errResumeNotReady):
 			// The start gate is closed for the whole machine, so every mark waits.
 			_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume")
@@ -1067,7 +1114,7 @@ func automaticResumeRefused(err error) bool {
 	}
 	for _, refusal := range []error{
 		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
-		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, errResumeImportWork, board.ErrImportArchived,
+		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, projects.ErrPaused, errResumeImportWork, board.ErrImportArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 		modelpolicy.ErrAssignment, projects.ErrLeadChoiceUnavailable, projects.ErrLeadSignInUnavailable,
@@ -1084,20 +1131,28 @@ func automaticResumeRefused(err error) bool {
 // the next Resume, and its lead hears of its end, as in sprint 9. Its thread and its step name the refusal.
 // A resume refused for a level that the
 // harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
-// refusal (issue 272, review M6).
+// refusal (issue 272, review M6). A pause is no loss, so an agent that a pause stopped errors here for the
+// first time, and it stays stopped in an archived project.
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
-	var reason, machineID string
+	var state, reason, machineID string
 	var lastTurn int64
+	if err := releasePauseHold(ctx, tx, agentID); err != nil {
+		return err
+	}
 	var restartReason *string
+	archived := errors.Is(refusal, errResumeArchived)
 	if errors.Is(refusal, selection.ErrLevelNotOffered) {
 		restartReason = new("level_not_offered")
 	} else if errors.Is(refusal, modelpolicy.ErrAssignment) {
 		restartReason = new("model_unavailable")
 	}
 	err := tx.QueryRow(ctx, `
-UPDATE agents SET resume_mark = NULL, failure_reason = coalesce($2, failure_reason)
+UPDATE agents SET resume_mark = NULL,
+    state = CASE WHEN failure_reason = $3 AND $4::boolean THEN 'stopped' ELSE state END,
+    lost_at = CASE WHEN failure_reason = $3 AND NOT $4::boolean THEN transaction_timestamp() ELSE lost_at END,
+    failure_reason = CASE WHEN failure_reason = $3 AND $4::boolean THEN NULL WHEN failure_reason = $3 THEN coalesce($2, 'other') ELSE coalesce($2, failure_reason) END
 WHERE id = $1 AND resume_mark IS NOT NULL
-RETURNING failure_reason, last_turn, machine_id`, agentID, restartReason).Scan(&reason, &lastTurn, &machineID)
+RETURNING state, coalesce(failure_reason, ''), last_turn, machine_id`, agentID, restartReason, pausedReason, archived).Scan(&state, &reason, &lastTurn, &machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1119,7 +1174,7 @@ RETURNING failure_reason, last_turn, machine_id`, agentID, restartReason).Scan(&
 	if err := s.noteNotStarted(ctx, tx, agentID, lastTurn, refusal); err != nil {
 		return err
 	}
-	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: "failed", FailureReason: reason})
+	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: lastTurn, State: state, FailureReason: reason})
 }
 
 // noteNotStarted shows the owner why a failed agent did not start again, in its thread and at its step.
@@ -1209,7 +1264,7 @@ func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
-		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived), errors.Is(err, errResumeImportWork), errors.Is(err, board.ErrImportArchived), errors.Is(err, board.ErrOtherImport),
+		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived), errors.Is(err, projects.ErrPaused), errors.Is(err, errResumeImportWork), errors.Is(err, board.ErrImportArchived), errors.Is(err, board.ErrOtherImport),
 		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)

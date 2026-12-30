@@ -22,7 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-func importProposal(ctx context.Context, tx *store.Tx, projectID string) ([]string, error) {
+func importProposal(ctx context.Context, tx querier, projectID string) ([]string, error) {
 	var raw string
 	if err := tx.QueryRow(ctx, "SELECT import_deliverables FROM projects WHERE id=$1", projectID).Scan(&raw); err != nil {
 		return nil, err
@@ -216,17 +216,17 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 		return "", importProblem("An import needs between 1 and 128 deliverables.")
 	}
 	sort.Ints(numbers)
-	proposal, err := importProposal(ctx, tx, p.ID)
+	deliverables, err := ImportDeliverables(ctx, tx, p.ID)
 	if err != nil {
 		return "", err
 	}
-	rows, err := tx.Query(ctx, "SELECT number,id,name,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
+	rows, err := tx.Query(ctx, "SELECT number,id,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
 	if err != nil {
 		return "", err
 	}
 	type slot struct {
-		Number                int
-		ID, Name, Goal, Phase string
+		Number          int
+		ID, Goal, Phase string
 	}
 	existing, err := pgx.CollectRows(rows, pgx.RowToStructByPos[slot])
 	if err != nil {
@@ -248,13 +248,12 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 	for _, n := range numbers {
 		item := items[n]
 		current, found := slots[n]
-		name := current.Name
+		name := deliverables[uint32(n)].Title
 		refs := links[n]
 		if len(refs) == 0 {
 			refs = []int32{int32(n)}
 		}
 		if !found {
-			name = importTaskTitle(proposal, n, item.Text)
 			id, err := store.NewID()
 			if err != nil {
 				return "", err
@@ -537,7 +536,8 @@ func publishProblem(err error) string {
 // ImportBlocked preserves the verified branch and exposes an owner retry.
 // Publication failures do not invalidate the independent deliverable reviews.
 func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
-	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp()
+	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp(),
+        delivery_problem=coalesce((SELECT nullif(m.delivery_error,'') FROM project_merges m WHERE m.project_id=$1),'Studio could not publish the verified import. It is still on its branch.')
         WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)`, id)
 	if err != nil || changed.RowsAffected() == 0 {
 		return err
@@ -615,4 +615,51 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 		return invalid(capacityProblem)
 	}
 	return nil
+}
+
+// ImportDeliverables indexes the same identities for chat, owner decisions
+// and the lead. Keep removed statements addressable by old chat references.
+// A proposed amendment has its own decision but targets the original sprint.
+func ImportDeliverables(ctx context.Context, q querier, project string) (map[uint32]*linkv1.ImportDeliverable, error) {
+	var importing bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", project).Scan(&importing); err != nil || !importing {
+		return nil, err
+	}
+	proposal, err := importProposal(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT e.number,coalesce((SELECT w.text FROM end_result_wordings w
+ WHERE w.project_id=e.project_id AND w.number=e.number ORDER BY w.revision LIMIT 1),e.text)
+ FROM end_result_statements e
+ WHERE e.project_id=$1 AND (NOT e.exclusion OR e.dropped_by_owner) ORDER BY e.number`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := map[uint32]*linkv1.ImportDeliverable{}
+	for rows.Next() {
+		var n int
+		var text, name string
+		if err := rows.Scan(&n, &text); err != nil {
+			return nil, err
+		}
+		target := n
+		if original := items[uint32(amendmentTarget(text))]; original != nil {
+			target, name = int(original.Number), original.Title
+		} else {
+			name = importTaskTitle(proposal, n, text)
+		}
+		items[uint32(n)] = &linkv1.ImportDeliverable{Statement: uint32(n), Number: uint32(target), Title: name}
+	}
+	return items, rows.Err()
+}
+
+// The sprint can be renamed independently of its deliverable.
+func importTitle(ctx context.Context, q querier, project string, number int) (string, error) {
+	items, err := ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	return items[uint32(number)].GetTitle(), nil
 }

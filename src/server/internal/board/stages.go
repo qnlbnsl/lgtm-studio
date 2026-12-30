@@ -372,6 +372,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
 	to *webv1.WorkflowPhase, out output, heading string,
 ) error {
+	var problem string // Why the delivery of an import was refused.
 	if !p.Import && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
 		reason, err := projectCompletionHold(ctx, tx, stage)
 		if err != nil {
@@ -412,7 +413,9 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 				heading = "Studio queued the verified import for GitHub. Wait for merge confirmation. Do not push or ask for another approval."
 			} else if out.githubBlocked {
 				heading = "The import is verified locally. Check the GitHub account and base branch before retrying delivery."
+				problem = "Studio could not queue a pull request. The verified import is still on its branch."
 				if out.githubProblem != "" {
+					problem = out.githubProblem
 					heading = "The import is verified locally. Studio did not queue a pull request. " + out.githubProblem
 				}
 			} else if out.localMerged {
@@ -424,6 +427,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					return err
 				}
 				if local {
+					problem = "The local merge could not finish. The verified import is still on its branch."
 					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Deliverables."
 				}
 			}
@@ -431,9 +435,15 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp() WHERE project_id = $1`,
-		p.ID, to.GetId()); err != nil {
+UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp(), delivery_problem = $3 WHERE project_id = $1`,
+		p.ID, to.GetId(), problem); err != nil {
 		return err
+	}
+	if p.Import {
+		// The bell reads the owner's next step from the project.
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: p.ID, Change: store.Saved}); err != nil {
+			return err
+		}
 	}
 	if out.text != "" || out.url != nil || out.overridden {
 		if _, err := tx.Exec(ctx, `

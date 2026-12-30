@@ -478,10 +478,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})
+	agentService.AfterPause = mockups.ContinueUILists
+	agentService.DrawingsPending = mockups.UIListPending
 	// The stall watch follows the service's settings, tells leads through the notices, and returns
 	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
 	agentService.SetStallHooks(agents.StallHooks{
-		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending, mockups.UIListPending},
+		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending},
 		Watch: func(ctx context.Context, q machines.Querier) (*lgtmv1.StallWatch, error) {
 			current, err := settings.Read(ctx, q)
 			if err != nil {
@@ -566,6 +568,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	workflows := workflow.NewService(s)
 	agentService.Workflows = workflows
 	tools.SetWorkflows(workflows)
+	agentService.StartForLead = func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
+		return tools.StartForLead(ctx, tx, agentService, machineID, leadID, request)
+	}
 	tools.SetFirstStart(projectService.LaunchFirst)
 	workflows.Revoked = agentService.StopRevoked
 	workflows.ApplySuggestion = settings.ApplySuggestion
@@ -1011,6 +1016,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)
+	work.DrawingProgress = mockupService.DrawingProgress
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)

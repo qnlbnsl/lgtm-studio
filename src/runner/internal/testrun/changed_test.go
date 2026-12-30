@@ -104,9 +104,8 @@ func TestSnapshotChangedPaths(t *testing.T) {
 		t.Fatalf("without a base the paths were known: %v", source.ChangedPaths)
 	}
 
-	if err := testsource.RecordBase(ctx, dir, base, opts); err != nil {
-		t.Fatal(err)
-	}
+	run("branch", "delivery", base)
+	opts.BaseBranch = "delivery"
 	if status := run("status", "--porcelain"); strings.Contains(status, "lgtm") {
 		t.Fatalf("the base shows in the folder: %s", status)
 	}

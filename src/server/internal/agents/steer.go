@@ -148,6 +148,17 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 }
 
 func (s *Service) deliverValidatedMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
+	// An owner message waits through both the stop and the offline part
+	// of a resume. Reuse the durable queue for the next available turn.
+	if lead.startID != nil && queue && origin.Kind == webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER {
+		waits, err := matchesPause(ctx, tx, lead.agentID, pauseContinuation("a"))
+		if err != nil {
+			return DeliveredMessage{}, err
+		}
+		if waits {
+			return queueUsageMessage(ctx, tx, lead, origin, text)
+		}
+	}
 	if lead.final() {
 		return DeliveredMessage{}, errActionEnded
 	}

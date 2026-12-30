@@ -394,6 +394,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if read.Branch != nil {
 			fields["branch"] = read.GetBranch()
 		}
+		addWorkerRest(fields, read.GetPaused(), read.GetFinished())
 		addWorkerRequests(fields, read.GetRequests(), read.GetRequestsLeftOut())
 		value = fields
 	case *linkv1.CallToolResponse_StopWorker:
@@ -468,6 +469,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 				"role":      enumWord(worker.GetRole().String(), "WORKER_ROLE_"),
 				"state":     enumWord(worker.GetState().String(), "WORKER_STATE_"),
 			}
+			addWorkerRest(fields, worker.GetPaused(), worker.GetFinished())
 			addWorkerRequests(fields, worker.GetRequests(), worker.GetRequestsLeftOut())
 			workers = append(workers, fields)
 		}
@@ -623,7 +625,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if lookup, isMap := mapToolLookups[name]; isMap {
 		return architectureToolRequest(lookup, raw)
 	}
-	if name == "start_worker" || name == "message_worker" || name == "repair_checkout" {
+	if name == "start_worker" || name == "message_worker" || name == "repair_checkout" || name == "wait_for_work" || name == "pause_team" {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -1118,7 +1120,7 @@ var boardTools = map[string]bool{
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
 	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
 	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
-	"start_review_round": true, "close_review_round": true,
+	"start_review_round": true, "close_review_round": true, "wait_for_work": true, "pause_team": true,
 }
 
 // projectTools are the tools for a repository's projects, plan and chats. Their requests
@@ -1144,7 +1146,7 @@ func testToolDefinitions(str func(string) map[string]any,
 		{"run_tests", object("Run the tests of your repository on LGTM Studio's testing machines, never on your own. "+
 			"Without commit, the run tests your checkout as it is now, with its uncommitted changes. The call returns "+
 			"the run's identifier and its suites at once; when the run ends, its outcome, its failed tests and its "+
-			"slowest tests reach you in a message. read_test_run reads the whole run.", map[string]any{
+			"slowest tests reach you in a message. read_test_run reads the whole run. For named failures Studio checks the same suite on the merge base with the delivery branch automatically.", map[string]any{
 			"scope": map[string]any{"type": "string", "enum": []string{"changed", "all"}, "description": "changed " +
 				"runs the tests that your changes can affect, and all runs every test within the named suites. Absent for changed."},
 			"suites": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32},
@@ -1400,7 +1402,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
 			"file":         str("The path of the OpenPencil file in the commit."),
-			"source_paths": list(128, str("A repository-relative path at this commit."), "Supporting files and directories such as the design contract, token stylesheet, flows document and briefs directory. Omit trailing slashes."),
+			"source_paths": list(128, str("A repository-relative path at this commit."), "Inputs to the drawing, such as the design contract, token stylesheet and briefs directory. Omit navigation and review guides and trailing slashes."),
 			"flows":        list(64, flow, "The screens and states of the design flows."),
 			"components":   list(128, designComponent, "The components and variants of the design."),
 			"values":       list(512, designValue, "The design values beside the website's values."),
@@ -1445,20 +1447,24 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 // toolScope is what the tool server of a start offers: the tools that the server pinned to the
 // agent's assignment, and the marks that change what a tool's description says.
 type toolScope struct {
-	toolSet        linkv1.AgentToolSet
-	tools          []string
-	repositoryChat bool
-	importLead     bool
-	teamLead       bool
+	testBaseBranch     string
+	worktreeStartPoint string
+	toolSet            linkv1.AgentToolSet
+	tools              []string
+	repositoryChat     bool
+	importLead         bool
+	teamLead           bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
 	return toolScope{
-		toolSet:        start.GetToolSet(),
-		tools:          start.GetTools(),
-		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		teamLead:       start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+		toolSet:            start.GetToolSet(),
+		testBaseBranch:     start.GetTestBaseBranch(),
+		worktreeStartPoint: start.GetWorktreeStartPoint(),
+		tools:              start.GetTools(),
+		importLead:         start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		teamLead:           start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		repositoryChat:     start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
 	}
 }
 
@@ -1653,6 +1659,20 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
 				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
 		}, "sprint_id", "to_phase_id")},
+		{"wait_for_work", object("Record that a task or a sprint waits on purpose until another task or sprint of your project is done. Use it whenever you hold work or a review back. "+
+			"Studio wakes nobody for it and reports no stall while the awaited work moves. The wait ends by itself when the awaited work is done, and Studio tells you. A second call replaces it.", map[string]any{
+			"task_id":       str("The task that waits. Give either task_id or sprint_id."),
+			"sprint_id":     str("The sprint that waits, also when only its review waits."),
+			"reason":        text(1024, "Why it waits, in one sentence. Required unless end is true."),
+			"for_task_id":   str("The awaited task. Give either for_task_id or for_sprint_id."),
+			"for_sprint_id": str("The awaited sprint."),
+			"end":           flag("True to end the wait at once."),
+		})},
+		{"pause_team", object("Pause a team of yours: every agent of it stops at once, also in the middle of a tool call, and keeps its task, checkout and conversation. "+
+			"With resume, the same agents go on where they stopped. Use it instead of stop_worker when the work goes on later. Returns the names of the teams that changed.", map[string]any{
+			"worker_id": str("The identifier of the team's lead. Absent for all your teams."),
+			"resume":    flag("True to end the pause."),
+		})},
 		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. Give each a title, brief, kind and complexity, the files it may edit, "+
 			"the tasks it depends on and its done_when checks. An earlier task of the same call is #1, #2 and so on. Name statements for work on a statement whose wording changed. "+
 			"During import Decompose, add build tasks directly. Studio generates their review tasks on completion. Returns each task's identifier and label.", map[string]any{
@@ -1683,7 +1703,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"The states of the tasks to list. Absent for every state."),
 		})},
 		{"read_task", object("Read a whole task with its brief, files, dependencies, checks, its last outcome and summary, "+
-			"its commit, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
+			"its commit, accepted_test_failures with both runs, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
 			"current scope, including pending proposals and owner decisions.", map[string]any{
 			"task_id": task,
 			"scope_after": map[string]any{"type": "integer", "minimum": 0, "description": "Use 0 for the first scope page. " +
@@ -1696,7 +1716,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		{"finish_task", object("Finish the task that you hold, with a summary, the commit that holds the work and the changed files. "+
 			"complete ends it, or sends it to review when the workflow or its changed tests need one. blocked keeps it with you for your "+
 			"lead to decide, and handoff returns it to the queue with your summary as the note for its next holder. "+
-			"A review task also takes a verdict, a grade and flags. Returns the task's new state.", map[string]any{
+			"Studio must verify that every current failure or skip also occurred on the merge base for that test and operating system. A review task also takes a verdict, a grade and flags. Returns the task's new state.", map[string]any{
 			"task_id": task,
 			"outcome": words("The outcome.", "complete", "blocked", "handoff"),
 			"summary": text(20480, "What you did, what is left, and how it was checked. A review that passes needs one line for each check of its brief, "+

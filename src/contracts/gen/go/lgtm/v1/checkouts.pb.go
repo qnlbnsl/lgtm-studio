@@ -5467,25 +5467,27 @@ func (x *StudioWorkflow) GetWorkflowSha256() string {
 }
 
 type RepositoryInventory struct {
-	state           protoimpl.MessageState   `protogen:"open.v1"`
-	ActionTriggers  []*StudioActionTrigger   `protobuf:"bytes,130,rep,name=action_triggers,json=actionTriggers,proto3" json:"action_triggers,omitempty"`
-	StudioWorkflows []*StudioWorkflow        `protobuf:"bytes,131,rep,name=studio_workflows,json=studioWorkflows,proto3" json:"studio_workflows,omitempty"`
-	SetupObject     string                   `protobuf:"bytes,132,opt,name=setup_object,json=setupObject,proto3" json:"setup_object,omitempty"`
-	Head            string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
-	Branch          string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	Upstream        *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
-	Settings        []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
-	Designs         []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
-	Mockups         []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
-	Components      []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
-	Partial         bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
-	Files           uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
-	Summary         string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
-	Invalid         bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
-	Source          string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
-	Changed         bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
-	Design          string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
-	Screens         []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ActionTriggers  []*StudioActionTrigger `protobuf:"bytes,130,rep,name=action_triggers,json=actionTriggers,proto3" json:"action_triggers,omitempty"`
+	StudioWorkflows []*StudioWorkflow      `protobuf:"bytes,131,rep,name=studio_workflows,json=studioWorkflows,proto3" json:"studio_workflows,omitempty"`
+	SetupObject     string                 `protobuf:"bytes,132,opt,name=setup_object,json=setupObject,proto3" json:"setup_object,omitempty"`
+	// Digest of stale asset paths, empty when all recorded assets match.
+	StaleAssets string                   `protobuf:"bytes,133,opt,name=stale_assets,json=staleAssets,proto3" json:"stale_assets,omitempty"`
+	Head        string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Branch      string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	Upstream    *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Settings    []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
+	Designs     []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
+	Mockups     []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
+	Components  []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
+	Partial     bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
+	Files       uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
+	Summary     string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
+	Invalid     bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	Source      string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
+	Changed     bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
+	Design      string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
+	Screens     []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Only sent from the checkout to the server during test discovery.
 	TestDefinition *string             `protobuf:"bytes,16,opt,name=test_definition,json=testDefinition,proto3,oneof" json:"test_definition,omitempty"`
 	SetupRead      RepositorySetupRead `protobuf:"varint,17,opt,name=setup_read,json=setupRead,proto3,enum=lgtm.v1.RepositorySetupRead" json:"setup_read,omitempty"`
@@ -5566,6 +5568,13 @@ func (x *RepositoryInventory) GetStudioWorkflows() []*StudioWorkflow {
 func (x *RepositoryInventory) GetSetupObject() string {
 	if x != nil {
 		return x.SetupObject
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetStaleAssets() string {
+	if x != nil {
+		return x.StaleAssets
 	}
 	return ""
 }
@@ -6620,12 +6629,13 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xa6\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xca\n" +
 	"\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
-	"\fsetup_object\x18\x84\x01 \x01(\tR\vsetupObject\x12\x12\n" +
+	"\fsetup_object\x18\x84\x01 \x01(\tR\vsetupObject\x12\"\n" +
+	"\fstale_assets\x18\x85\x01 \x01(\tR\vstaleAssets\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
 	"\bupstream\x18\x03 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\x12\x1a\n" +

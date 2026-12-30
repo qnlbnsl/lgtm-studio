@@ -430,6 +430,38 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool renewing_sign_in = 101;
    */
   renewingSignIn: boolean;
+
+  /**
+   * True when a pause of the project or of the team stopped the agent. Its state is
+   * AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
+   * that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
+   *
+   * @generated from field: bool paused = 280;
+   */
+  paused: boolean;
+
+  /**
+   * True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
+   *
+   * @generated from field: bool finished = 281;
+   */
+  finished: boolean;
+
+  /**
+   * Independent import reviews form a separate team in the project tree.
+   * The assignment sprint identifies the row across changes of reviewer.
+   *
+   * @generated from field: string review_team_id = 102;
+   */
+  reviewTeamId: string;
+
+  /**
+   * The development tool that the machine installs before this agent starts. Present only while the
+   * agent is starting and the installation runs.
+   *
+   * @generated from field: optional string installing_tool = 103;
+   */
+  installingTool?: string | undefined;
 };
 
 /**
@@ -437,6 +469,57 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export declare const AgentSchema: GenMessage<Agent>;
+
+/**
+ * AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
+ * starts until it ends.
+ *
+ * @generated from message lgtm.v1.AgentPause
+ */
+export declare type AgentPause = Message<"lgtm.v1.AgentPause"> & {
+  /**
+   * When the pause began.
+   *
+   * @generated from field: google.protobuf.Timestamp paused_at = 1;
+   */
+  pausedAt?: Timestamp | undefined;
+
+  /**
+   * The lead that paused its team. Absent when a person paused.
+   *
+   * @generated from field: optional string by_agent_id = 2;
+   */
+  byAgentId?: string | undefined;
+
+  /**
+   * How many agents the pause stops, and its end starts again. A pause of the whole project leaves out the
+   * agents of a team that has its own pause.
+   *
+   * @generated from field: uint32 agents = 3;
+   */
+  agents: number;
+
+  /**
+   * How many of them have stopped.
+   *
+   * @generated from field: uint32 stopped = 4;
+   */
+  stopped: number;
+
+  /**
+   * The machines of the agents that have not stopped yet, ordered by identifier. A stop waits for a
+   * machine that is not connected, which its Runner shows.
+   *
+   * @generated from field: repeated string runner_ids = 5;
+   */
+  runnerIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.AgentPause.
+ * Use `create(AgentPauseSchema)` to create a new message.
+ */
+export declare const AgentPauseSchema: GenMessage<AgentPause>;
 
 /**
  * AgentHandoff is the last requested handoff of an agent.
@@ -2293,6 +2376,13 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
    */
   ACCOUNT_UNREADABLE = 181,
+
+  /**
+   * The harness did not start or died during the account check. It says nothing about the account.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED = 182;
+   */
+  ACCOUNT_CHECK_DIED = 182,
 }
 
 /**

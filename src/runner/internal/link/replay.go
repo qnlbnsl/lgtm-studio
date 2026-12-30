@@ -505,6 +505,8 @@ func validAgentReport(event *linkv1.Event) bool {
 			terminal.GetState() <= linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING &&
 			(terminal.GetState() == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING) == (terminal.GetDialogText() != "") &&
 			validReportString(terminal.GetDialogText(), terminalDialogLimit)
+	case *linkv1.Event_AgentStartInstalling:
+		return report != nil && validAgentStartInstalling(report.AgentStartInstalling)
 	case *linkv1.Event_AgentIdleClose:
 		return report != nil && validAgentIdleClose(report.AgentIdleClose)
 	case *linkv1.Event_MessageDelivered:
@@ -547,6 +549,12 @@ func validContextObserved(observed *linkv1.ContextObserved) bool {
 		observed.GetUsedTokens() <= contextTokenLimit
 }
 
+// validAgentStartInstalling checks the wait of a start for a development tool. An empty tool ends the wait.
+func validAgentStartInstalling(report *linkv1.AgentStartInstalling) bool {
+	return report != nil && validAgentIdentity(report.GetAgentId(), report.GetStartId(), report.GetRunId()) &&
+		validReportString(report.GetTool(), 64)
+}
+
 func validAgentIdentity(agent, start, run string) bool {
 	return validLinkCommandID(agent) && validLinkCommandID(start) && validLinkCommandID(run)
 }
@@ -568,6 +576,7 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER:

@@ -60,7 +60,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { BranchLogSeen, BranchMerged, ChildrenListed, FolderScanned, FolderSeen, RepositoryCloned, RepositoryMade, SigningKeyMade } from "./folders_pb.js";
-import type { AgentEnded, AgentIdleClose, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
+import type { AgentEnded, AgentIdleClose, AgentStarted, AgentStartFailed, AgentStartInstalling, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
 import type { SignInCode, SignInFinished, SignInOutput } from "./signins_pb.js";
@@ -398,6 +398,14 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: SigningKeyMade;
     case: "signingKeyMade";
+  } | {
+    /**
+     * A start waits for the installation of a development tool, or no longer waits for one.
+     *
+     * @generated from field: lgtm.link.v1.AgentStartInstalling agent_start_installing = 65;
+     */
+    value: AgentStartInstalling;
+    case: "agentStartInstalling";
   } | { case: undefined; value?: undefined };
 };
 

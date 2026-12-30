@@ -58,6 +58,7 @@ Your list of tools follows these instructions, under the heading `Your LGTM Stud
 - A post to your lead or to another lead goes to the Leads channel.
 - The project lead keeps `plan_sprint`, `write_end_result` and `move_project`. You cannot start a team lead.
 - A tool refuses a call on a sprint or a task of another team with one sentence.
+- When you hold a task, a sprint or its review back until other work is done, record it with `wait_for_work`. Studio then wakes nobody for it and reports no stall. The wait ends by itself.
 - Your workers take the tasks of your team's sprints only, and the project lead's workers never take them.
 
 ## Your team

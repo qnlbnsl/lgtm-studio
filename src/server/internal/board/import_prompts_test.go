@@ -19,7 +19,7 @@ func TestImportChoicesInOpeningAndReview(t *testing.T) {
 	b := f.board
 	f.write("apply import decisions", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_deliverables text;
 CREATE TABLE requests (id text, project_id text, agent_id text, kind text, open boolean, outcome smallint);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);

@@ -71,12 +71,18 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 		if err := tx.QueryRow(ctx, "SELECT name,goal FROM sprints WHERE project_id='p1'").Scan(&name, &goal); err != nil {
 			return err
 		}
-		if name != "Catalog artwork" || !strings.Contains(summary, name) || goal != "Include the revised artwork and tokens." {
+		if name != "Catalog artwork" || !strings.Contains(summary, "1. Record design sources") || strings.Contains(summary, name) || goal != "Include the revised artwork and tokens." {
 			t.Fatal("the task lost its rename or the new requirement")
 		}
 		return nil
 	})
 }
+
+// publishRefusal is a reason of the publisher for the owner.
+type publishRefusal string
+
+func (r publishRefusal) Error() string         { return string(r) }
+func (r publishRefusal) OwnerSentence() string { return string(r) }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 	t.Parallel()
@@ -100,14 +106,11 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN worktree_path text;
- ALTER TABLE agents ADD COLUMN start_id text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean);
- CREATE TABLE work_recoveries(request_id text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
@@ -146,8 +149,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before {
 					t.Fatal("advanced with an open question", err)
 				}
-				// The same request as an open notice about a stall does not stop the import.
-				if _, err = tx.Exec(ctx, "INSERT INTO work_recoveries VALUES ('asked')"); err != nil {
+				if _, err = tx.Exec(ctx, "UPDATE requests SET open=false"); err != nil {
 					t.Fatal(err)
 				}
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
@@ -175,7 +177,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
 						t.Fatal(err)
 					}
-					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], importReviewerStart("builder-1")) {
+					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], importReviewerStart("builder-1")) || !strings.Contains(f.told[before], "1. Capture the app") {
 						t.Fatal("missing review instructions on submission")
 					}
 					handoffs := len(f.told)
@@ -335,7 +337,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error {
 					if delivery == "github-offline" {
-						return importProblem("No account.")
+						return publishRefusal("No account.")
 					}
 					published = true
 					return nil
@@ -431,6 +433,11 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						t.Fatal("verified delivery left the refresh pending", refresh, err)
 					}
 				}
+				var problem string
+				wantProblem := map[string]string{"github-offline": "No account.", "retry-local": "The local merge could not finish. The verified import is still on its branch."}[delivery]
+				if err := tx.QueryRow(ctx, "SELECT delivery_problem FROM project_stages WHERE project_id='p1'").Scan(&problem); err != nil || problem != wantProblem {
+					t.Fatalf("The delivery was refused with %q, want %q: %v", problem, wantProblem, err)
+				}
 				if delivery == "github" || delivery == "github-offline" {
 					var saved string
 					if err := tx.QueryRow(ctx, "SELECT verified_commit FROM import_github_delivery WHERE project_id='p1'").Scan(&saved); err != nil || saved != head {
@@ -449,8 +456,14 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if !published || current.PhaseID != "publishing" || err != nil {
 						t.Fatal("Merge was not queued", err)
 					}
+					if _, err := tx.Exec(ctx, "INSERT INTO project_merges(project_id,delivery_error) VALUES('p1','The base changed.')"); err != nil {
+						return err
+					}
 					if err := b.ImportBlocked(ctx, tx, "p1"); err != nil {
 						return err
+					}
+					if err := tx.QueryRow(ctx, "SELECT delivery_problem FROM project_stages WHERE project_id='p1'").Scan(&problem); err != nil || problem != "The base changed." {
+						t.Fatalf("The refusal of GitHub became %q: %v", problem, err)
 					}
 					current, _, err = readStage(ctx, tx, "p1")
 					if err != nil || current.PhaseID != "delivery" {
@@ -687,6 +700,7 @@ func TestManualImportBlocked(t *testing.T) {
 			f := fixture(t)
 			f.write("decline manual publication", func(ctx context.Context, tx *store.Tx) error {
 				if _, err := tx.Exec(ctx, `CREATE TABLE import_github_delivery(project_id text);
+ CREATE TABLE project_merges(project_id text,delivery_error text);
  UPDATE projects SET kind='import',import_request_id='request' WHERE id='p1';
  UPDATE project_stages SET phase_id='publishing' WHERE project_id='p1'`); err != nil {
 					return err
@@ -704,5 +718,34 @@ func TestManualImportBlocked(t *testing.T) {
 				return nil
 			})
 		})
+	}
+}
+
+func TestImportVerdictAtEndOfProse(t *testing.T) {
+	t.Parallel()
+	checks := acceptance.Checks("s", "- Open dialog.", "")
+	result := fmt.Sprintf(`{"checks":[{"id":"%s","evidence":"Observed {dialog} with a \"}\" button."}],"findings":[],"pass":true}`, checks[0].Id)
+	for _, prefix := range []string{
+		"", "Verified. ", "Verified.", "The `dialog` reads \"OK\". ",
+		"First sentence. Second sentence! ", "Example:\n```json\n{}\n```\nConfirmed. ",
+		"It’s open.\n", "I checked `{dialog}`. ", "Example: `" + result + "`. Verified. ",
+		"A 13\" laptop.\n", "The code is in a `<pre>` block.\n", "The <code> element is styled.\n",
+		"I check the '90s sample.\n", "Example: `\n", "He said “\n", "Example: `\nVerified. ",
+		"    ", "\t", "> quoted\n", "\n~~~json\n", "```json\n", "<pre>\n", "<blockquote>\n",
+		"**Verdict:** ", "(final) ", "/p/{id} works. ", result + " ",
+	} {
+		if pass, why, retry := reviewVerdict(checks, prefix+result+" \r\n"); !pass || retry {
+			t.Errorf("%q: %s", prefix, why)
+		}
+	}
+	for _, answer := range []string{
+		result + "\nMore", result + " later", "Verified. " + result + ".",
+		"~~~json\nVerified. " + result, "```json\nVerdict: " + result,
+		"`" + result + "`", "Example: `value " + result, "He said “yes. " + result,
+		"Quote: \"" + result + "\"", "Quoted: '" + result, "Quoted: \"" + result,
+	} {
+		if pass, _, retry := reviewVerdict(checks, answer); pass || !retry {
+			t.Errorf("accepted %q", answer)
+		}
 	}
 }

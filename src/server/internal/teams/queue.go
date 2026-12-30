@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -271,6 +272,14 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	still, err := workflow.StillWaiting(ctx, tx, &w)
 	if err != nil || !still {
 		return "", false, err
+	}
+	// Keep every request in order, including workers and workflow steps. Recheck
+	// the caller's authority only when the pause ends.
+	if paused, err := projects.LeadPaused(ctx, tx, w.LeadID); err != nil {
+		return "", false, err
+	} else if paused {
+		reason := projects.ErrPaused.Error()
+		return reason, true, p.workflows.KeepWaiting(ctx, tx, w, reason)
 	}
 	var agentID, name string
 	err = tx.Savepoint(ctx, func(child *store.Tx) error {
