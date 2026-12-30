@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { test } from 'node:test';
-import { startHosting } from './hosting.mjs';
+import { packagedInterface, startHosting } from './hosting.mjs';
+import { openLoopback } from './loopback.mjs';
 
 const admission = '/internal/website-access';
 const login = '/lgtm.v1.SessionService/SignIn';
@@ -407,4 +408,26 @@ test('voice upgrades require website admission, same origin and normal session a
   server.disabled = false;
   assert.equal(await upgrade(url.origin), 'data');
   assert.equal(upgrades, 1);
+});
+
+test('Personal uses the same editor origin and forwards the drawing through its website', async t => {
+  const key = 'p'.repeat(52);
+  const path = '/frames/' + key + '/';
+  const { resources, url, checks } = await fixture(t, (req, res) => {
+    assert.equal(req.url, path + 'files/design.fig');
+    assert.equal(req.headers['x-lgtm-frame'], key);
+    assert.equal(req.headers.cookie, undefined);
+    assert.equal(req.headers.origin, url.origin);
+    res.end('saved');
+  });
+  const editorRoot = await packagedInterface(resources, true, 'editor');
+  const bridge = openLoopback(url, { editorRoot });
+  t.after(() => bridge.close());
+  const { host, port, origin } = new URL((await bridge.openFrame(path, 'editor')).url);
+  const local = 'http://127.0.0.1:' + port;
+  assert.equal((await read(local, '/', { headers: { host } })).body, 'editor');
+  assert.equal(checks.length, 0);
+  const reply = await read(local, '/files/design.fig', { method: 'PUT', headers: { host, origin } });
+  assert.equal(reply.body, 'saved');
+  assert.equal(checks.length, 1);
 });

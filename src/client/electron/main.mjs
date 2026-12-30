@@ -36,7 +36,7 @@ const stopping = new AbortController();
 const logs = personalLogs(BrowserWindow);
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 // `site` is what the window shows. `desktop` exists when the person chooses the installation in the app.
-let addons, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
+let addons, settings, tray, primary, loading, service, site, desktop, updates, root, editorRoot, ready = false;
 let startup, animated = Promise.resolve();
 
 /** True for an address of the interface that the window shows. */
@@ -136,10 +136,8 @@ function createWindow(show, launch, previous) {
   const destination = studioDestination({ ...settings, url: current.url, runnerURL: current.server, editorURL: personal ? native()?.editorURL : undefined });
   const blocked = url => destination(url) || !!loopback?.owns(url);
   const browser = { WebContentsView, session, clipboard, access, connected: guest };
-  loopback?.frames(win.webContents);
-  if ((current.server ?? current.url).protocol === 'https:') {
-    loopback?.attachFrames(win.webContents, address => !stopping.signal.aborted && site === current && current.owns(address));
-  }
+  if (current.server) loopback?.frames(win.webContents);
+  loopback?.attachFrames(win.webContents, address => !stopping.signal.aborted && site === current && current.owns(address));
   if (desktop) {
     const host = win.webContents;
     host.ipc.handle('studio:desktop', (event, action, value) => {
@@ -161,7 +159,7 @@ function createWindow(show, launch, previous) {
   guardStudioNavigation(contents, {
     ownAddress: current.owns, shell, retry: () => loadStudio(win, current), restart: () => { void explain(win); restartStudio(); },
     attachPopup(child) {
-      loopback?.frames(child.webContents);
+      if (current.server) loopback?.frames(child.webContents);
       attachBrowser(child, browser, current.owns, blocked);
     },
   });
@@ -411,7 +409,7 @@ async function start() {
 function configuredSite(ses) {
   const { url, server, profile } = settings;
   const owns = matches(url);
-  const attachMicrophone = limitPermissions(ses, () => primary, owns, dialog, true, macMedia, origin => loopback?.shown(origin) ?? origin);
+  const attachMicrophone = limitPermissions(ses, () => primary, owns, dialog, true, macMedia, loopback.shown, loopback.isEditor);
   limitLocalCookie(ses.webRequest, url);
   // The server names its own host in what it hands the page. Those requests go to its loopback ports.
   if (server) loopback?.route(ses);
@@ -427,7 +425,7 @@ async function startChosen() {
 
 function prepareDesktop() {
   let personal;
-  return createDesktop({ settings, root, session, dialog, macMedia, signal: stopping.signal, choice: savedChoice(settings.choiceFile),
+  return createDesktop({ settings, root, editorRoot, session, dialog, macMedia, signal: stopping.signal, choice: savedChoice(settings.choiceFile),
     currentWindow: () => primary,
     personalSite: () => personal ??= configuredSite(session.defaultSession),
     async choiceSite() {
@@ -465,11 +463,8 @@ function prepareDesktop() {
 let loopback;
 async function openInterface(trust) {
   root = await packagedInterface(settings.resources, app.isPackaged || settings.profile === 'compose');
-  if (!root && !needsLoopback(settings.url)) {
-    if (settings.url.protocol === 'https:') loopback = openLoopback(settings.url, { trust });
-    return;
-  }
-  loopback = openLoopback(settings.url, { root, trust });
+  loopback = openLoopback(settings.url, { root, editorRoot, trust });
+  if (!root && !needsLoopback(settings.url)) return;
   Object.assign(settings, { server: settings.url, url: new URL(await loopback.local(settings.url.href)) });
 }
 
@@ -477,9 +472,13 @@ async function launch() {
   if (!app.requestSingleInstanceLock()) return app.exit(0);
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
+    editorRoot = await packagedInterface(settings.resources, app.isPackaged, 'editor');
     if (['client', 'dedicated'].includes(settings.profile)) {
       await openInterface(certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate);
-    } else if (settings.profile === 'local') root = await packagedInterface(settings.resources, app.isPackaged || settings.choose);
+    } else if (settings.profile === 'local') {
+      root = await packagedInterface(settings.resources, app.isPackaged || settings.choose);
+      loopback = openLoopback(settings.url, { editorRoot });
+    }
     addons = await openAddons({ file: join(app.getPath('userData'), 'addons.json'), resources: settings.resources, signal: stopping.signal,
       installed: await installedCopy({ version: app.getVersion(), appPath: app.getAppPath() }) });
     await app.whenReady();

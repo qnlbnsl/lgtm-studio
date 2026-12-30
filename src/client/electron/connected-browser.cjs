@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   contextBridge.exposeInMainWorld('studioFrames', {
-    open: path => ipcRenderer.invoke('studio:frame', 'open', path),
+    open: (path, kind) => ipcRenderer.invoke('studio:frame', 'open', path, kind),
     close: url => ipcRenderer.invoke('studio:frame', 'close', url),
   });
   const site = process.argv?.find(argument => argument.startsWith('--studio-site='))?.slice(14);

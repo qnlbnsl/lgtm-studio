@@ -3,6 +3,9 @@ package mockups
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,8 +90,21 @@ func TestSQLiteEditorRenewalKeepsTheOriginalBinding(t *testing.T) {
 	}
 	now = now.Add(6 * time.Minute)
 	next, err := open(&initial.Id)
-	if err != nil || next.Id != initial.Id || next.Url != initial.Url || !next.ExpiresAt.AsTime().After(initial.ExpiresAt.AsTime()) {
+	if err != nil || next.Id != initial.Id || next.Url != initial.Url ||
+		initial.GetRelayPath() == "" || next.GetRelayPath() != initial.GetRelayPath() || !next.ExpiresAt.AsTime().After(initial.ExpiresAt.AsTime()) {
 		t.Fatal("Lost the live editor", err)
+	}
+	address, _ := url.Parse(next.Url)
+	for _, origins := range [][]string{nil, {"https://other.test"}, {"https://studio.test", "https://studio.test"}} {
+		req := httptest.NewRequest(http.MethodPut, "https://studio.test"+next.GetRelayPath()+"files/example.fig", nil)
+		req.Header.Set("X-Lgtm-Frame", address.Query().Get("lgtm_frame"))
+		req.Header.Set(store.RequestKeyHeader, "save")
+		req.Header["Origin"] = origins
+		reply := httptest.NewRecorder()
+		listener.Pages(http.NotFoundHandler()).ServeHTTP(reply, req)
+		if reply.Code != http.StatusForbidden {
+			t.Fatalf("Save with origins %v returned %d", origins, reply.Code)
+		}
 	}
 	record("/another")
 	if _, err := open(&initial.Id); connect.CodeOf(err) != connect.CodeNotFound {

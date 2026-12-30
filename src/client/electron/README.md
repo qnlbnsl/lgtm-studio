@@ -128,7 +128,11 @@ For a native development launch, set `LGTM_DESKTOP_RESOURCES` to the absolute pa
 The directory contains `bin/lgtm-server`, `bin/lgtm-runner`, `web/index.html`, `editor/index.html` and `runner-downloads/`.
 Windows binaries use the `.exe` extension.
 Windows also needs `worker/rootfs.tar` and its adjacent `.sha256` file.
-The static editor runs through the server's frame handler.
+Personal and connected desktops serve the packaged editor on a separate local origin.
+Only requests for the drawing go through the server's frame relay.
+The relay uses the same address and path prefix as the other Studio calls.
+A development launch without the editor bundle also fetches the editor through the relay.
+A web browser continues to use the server's display port.
 The separate headless editor tools are outside this bundle.
 
 For development with Docker Compose, run `LGTM_DESKTOP_PROFILE=compose npm start`.

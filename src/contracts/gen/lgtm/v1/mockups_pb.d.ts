@@ -114,6 +114,14 @@ export declare type MockupFrame = Message<"lgtm.v1.MockupFrame"> & {
    * @generated from field: google.protobuf.Timestamp expires_at = 3;
    */
   expiresAt?: Timestamp | undefined;
+
+  /**
+   * Only the design editor has a relay. A desktop gives it a separate local
+   * origin and forwards file requests through this path on the main listener.
+   *
+   * @generated from field: optional string relay_path = 4;
+   */
+  relayPath?: string | undefined;
 };
 
 /**

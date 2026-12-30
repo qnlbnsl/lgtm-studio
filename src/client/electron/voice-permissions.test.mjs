@@ -6,7 +6,7 @@ import { limitPermissions } from './voice-permissions.mjs';
 const url = 'https://studio.example.org/';
 const details = { mediaTypes: ['audio'], isMainFrame: true, requestingUrl: url };
 
-function fixture(local = false, macMedia, onPrompt) {
+function fixture(local = false, macMedia, onPrompt, isEditor) {
   let request, check, prompted = 0, address = url, allow = true;
   const handlers = new Map();
   const webContents = Object.assign(new EventEmitter(), {
@@ -20,7 +20,7 @@ function fixture(local = false, macMedia, onPrompt) {
     setPermissionCheckHandler(handler) { check = handler; },
   };
   const attach = limitPermissions(session, () => primary, u => u === url,
-    { showMessageBox: async () => { prompted++; onPrompt?.(); return { response: allow ? 1 : 0 }; } }, local, macMedia);
+    { showMessageBox: async () => { prompted++; onPrompt?.(); return { response: allow ? 1 : 0 }; } }, local, macMedia, undefined, isEditor);
   if (macMedia) attach(webContents);
   return {
     prepare: (senderFrame = webContents.mainFrame) => handlers.get('studio:microphone')({ senderFrame }),
@@ -147,4 +147,16 @@ test('a canceled Studio prompt, a Mac restriction and a denial are distinct', as
     assert.equal(await g.prepare(), status);
     assert.equal(g.check(), false);
   }
+});
+
+test('only the focused Studio window can paste into its packaged editor', async () => {
+  const editor = 'http://drawing.localhost:43001/';
+  const f = fixture(true, undefined, undefined, address => address === editor);
+  const paste = (requestingUrl, isMainFrame = false) => f.ask({ requestingUrl, isMainFrame }, 'clipboard-read');
+  assert.equal(await paste(editor), true);
+  assert.equal(await paste(editor, true), false);
+  assert.equal(await paste(url), false);
+  assert.equal(await paste('http://preview.localhost:43002/'), false);
+  f.focus(false);
+  assert.equal(await paste(editor), false);
 });

@@ -13,7 +13,7 @@ import { _electron } from '@playwright/test';
 import executablePath from 'electron';
 import { fingerprint } from './loopback.mjs';
 
-async function start(t, serve, debug, address = '127.0.0.1', packaged) {
+async function start(t, serve, debug, address = '127.0.0.1', packaged, editor) {
   const profile = mkdtempSync(join(tmpdir(), 'studio-launch-'));
   const passwordFile = join(profile, 'password');
   writeFileSync(passwordFile, 'test-only', { mode: 0o600 });
@@ -25,6 +25,10 @@ async function start(t, serve, debug, address = '127.0.0.1', packaged) {
       '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
     mkdirSync(join(profile, 'resources/web'), { recursive: true });
     writeFileSync(join(profile, 'resources/web/index.html'), packaged);
+    if (editor) {
+      mkdirSync(join(profile, 'resources/editor'));
+      writeFileSync(join(profile, 'resources/editor/index.html'), editor);
+    }
     server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, serve);
     env = { LGTM_DESKTOP_RESOURCES: join(profile, 'resources'), LGTM_DESKTOP_CERTIFICATE: fingerprint(new X509Certificate(readFileSync(cert))) };
   }
@@ -403,4 +407,28 @@ test('the packaged desktop gives a relayed frame its own origin and no Studio br
   await site.frameLocator('iframe').getByText('Isolated product').waitFor({ timeout: 6000 });
   assert.deepEqual(seen, [[path, key, undefined, undefined], [path + 'assets/app.js', key, undefined, undefined]]);
   await site.evaluate(url => window.studioFrames.close(url), url);
+});
+
+test('the packaged editor is a clipboard-enabled child, with no desktop bridge', async t => {
+  const { launch, desktop } = await start(t, (req, res) => {
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+    res.writeHead(404).end();
+  }, false, '127.0.0.1', '<main id="app"><h1>Studio</h1></main>', '<button>Editor</button>');
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.evaluate(async () => {
+    const editor = document.createElement('iframe');
+    editor.sandbox = 'allow-scripts allow-same-origin allow-downloads';
+    editor.allow = 'clipboard-read; clipboard-write';
+    editor.src = await window.studioFrames.open('/frames/' + 'd'.repeat(52) + '/', 'editor');
+    document.body.append(editor);
+  });
+  const editor = site.frameLocator('iframe').getByText('Editor');
+  await editor.click({ timeout: 6000 });
+  const permissions = await editor.evaluate(async () => [
+    typeof window.studioFrames,
+    (await navigator.permissions.query({ name: 'clipboard-read' })).state,
+    (await navigator.permissions.query({ name: 'clipboard-write' })).state,
+  ]);
+  assert.deepEqual(permissions, ['undefined', 'granted', 'granted']);
 });

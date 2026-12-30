@@ -54,9 +54,9 @@ export function isolateFrame(req, res) {
  * The folder of the packaged interface. Without one, a checkout opens the address of a development
  * server, so an edit reloads.
  */
-export async function packagedInterface(resources, required) {
-  if (!required && !await asset(await realpath(join(resources, 'web')).catch(() => '/nonexistent'), '/')) return;
-  return bundle(resources, 'web');
+export async function packagedInterface(resources, required, name = 'web') {
+  if (!required && !await asset(await realpath(join(resources, name)).catch(() => '/nonexistent'), '/')) return;
+  return bundle(resources, name);
 }
 
 /** False when the packaged interface is gone, because the app was moved or replaced while it runs. */

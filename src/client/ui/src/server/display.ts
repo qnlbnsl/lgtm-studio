@@ -15,18 +15,22 @@ export async function displayAnswers(address: string, signal: AbortSignal): Prom
 declare global {
   interface Window {
     studioFrames?: {
-      open(path: string): Promise<string | undefined>;
+      open(path: string, kind?: 'editor'): Promise<string | undefined>;
       close(url: string): Promise<void>;
     };
   }
 }
 
 /** The relay path belongs to the desktop alone. Only the separate local origin can be embedded. */
-export async function relayFrame(path: string, signal: AbortSignal): Promise<string | undefined> {
+export async function relayFrame(path: string, signal: AbortSignal, editor?: URL): Promise<string | undefined> {
   const bridge = window.studioFrames;
   if (!bridge || signal.aborted) return;
   try {
-    const address = await bridge.open(path);
+    const file = editor && URL.parse(editor.searchParams.get('file') ?? '');
+    const key = editor?.searchParams.get('lgtm_frame');
+    if (editor && (!file || file.origin !== editor.origin || !file.pathname.startsWith('/files/') ||
+        !key || path !== '/frames/' + key + '/' || file.searchParams.get('lgtm_frame') !== key)) return;
+    const address = editor ? await bridge.open(path, 'editor') : await bridge.open(path);
     if (!address) return;
     const close = () => void bridge.close(address).catch(() => {});
     const url = URL.parse(address);
@@ -36,6 +40,11 @@ export async function relayFrame(path: string, signal: AbortSignal): Promise<str
       return;
     }
     signal.addEventListener('abort', close, { once: true });
-    return address;
+    if (file && key) {
+      // OpenPencil binds Save only to a same-origin file with the frame key.
+      url.searchParams.set('lgtm_frame', key);
+      url.searchParams.set('file', url.origin + file.pathname + file.search);
+    }
+    return url.href;
   } catch { return; }
 }

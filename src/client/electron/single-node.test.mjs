@@ -231,6 +231,11 @@ test('a cached server image without the runner files is built again', async t =>
     process.env.PATH = previousPath;
     await rm(root, { recursive: true, force: true });
   });
+  // This fixture has a cached editor even when the checkout has local editor changes.
+  await writeFile(join(root, 'git'), `#!/bin/sh
+if [ "$1" = status ]; then exit 0; fi
+PATH=${JSON.stringify(previousPath)} exec git "$@"
+`, { mode: 0o700 });
   process.env.PATH = root + delimiter + previousPath;
   await writeFile(join(root, 'docker'), `#!/bin/sh
 case "$*" in
