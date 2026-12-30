@@ -85,8 +85,7 @@ type wholeImport struct {
 
 func startWholeImport(t *testing.T, w wholeServer) *wholeImport {
 	t.Helper()
-	r, repo := startImportRunner(t, w)
-	r.checkouts = newImportCheckouts(r.head)
+	r, repo := startImportRunner(t, w, func(r *importRunner) { r.checkouts = newImportCheckouts(r.head) })
 	return &wholeImport{importRunner: r, repo: repo,
 		requests: lgtmv1connect.NewRequestServiceClient(w.http, w.cfg.PublicURL),
 		work:     lgtmv1connect.NewWorkServiceClient(w.http, w.cfg.PublicURL),

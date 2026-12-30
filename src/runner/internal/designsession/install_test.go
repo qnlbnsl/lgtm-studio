@@ -102,7 +102,11 @@ func TestEmbeddedWorker(t *testing.T) {
 	if len(archive) == 0 {
 		t.Skip("Build with the openpencil tag and worker archive.")
 	}
-	editor, err := Open(t.Context(), t.TempDir(), func(key string) string {
+	state := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(t.TempDir(), state); err != nil {
+		t.Fatal(err)
+	}
+	editor, err := Open(t.Context(), state, func(key string) string {
 		if key == "LGTM_OPENPENCIL_WORKER" {
 			return ""
 		}

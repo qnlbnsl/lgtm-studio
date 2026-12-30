@@ -4949,16 +4949,6 @@ The next start of the same session has a different identifier.
 Studio should keep the site available to the same authorized browser across a release.
 See `src/server/internal/api/browser_forward.go`.
 
-## 2903. The whole-import test helper writes its checkouts after the runner starts
-
-Priority: P3. Area: server tests.
-Found on 2026-12-30 in a run with the race detector. State: open.
-`startWholeImport` sets the checkouts of its test runner after the goroutine of that runner has started.
-The race detector can report the write.
-The product code is not affected.
-The helper should set the checkouts before it starts the runner.
-See `src/server/internal/app/import_whole_test.go`.
-
 ## 2904. A browser or a separate preview tab still needs a reachable display port
 
 Priority: P3. Area: previews.
@@ -4996,3 +4986,13 @@ The test approved the local runner and restarted the server.
 The watch for runners then reported that the change feed was unavailable.
 The original session should receive the list of durable runners before the machine reconnects.
 See `TestLocalHostEnrollmentSurvivesRestart` in `src/server/internal/app/local_enrollment_test.go`.
+
+## 2925. One test holds the complete Go run for many minutes
+
+Priority: P2. Area: server tests.
+Found on 2026-12-30 in a complete run with the race detector. State: open.
+`TestStallNotice` took 35 minutes while other tests ran and three minutes alone without the race detector.
+All other tests had ended after about 20 minutes.
+Its cases for each database are subtests of one test, so the pool cannot spread them over processes.
+Splitting it into several tests would let the pool run them side by side.
+See `src/server/internal/requests/stall_notice_test.go`.

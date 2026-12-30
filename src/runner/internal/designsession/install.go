@@ -49,6 +49,11 @@ func Open(ctx context.Context, state string, getenv func(string) string) (*Manag
 			return nil, errors.New("The runner could not install OpenPencil. Studio will use the server editor.")
 		}
 	}
+	// Node checks the real path, and a folder on macOS can stand behind a link.
+	worker, err = filepath.EvalSymlinks(worker)
+	if err != nil {
+		return nil, errors.New("The OpenPencil worker is unavailable.")
+	}
 	return New([]string{node, "--permission", "--allow-fs-read=" + filepath.Dir(worker), "--disallow-code-generation-from-strings", worker}), nil
 }
 
