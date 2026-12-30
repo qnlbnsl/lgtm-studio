@@ -539,7 +539,7 @@ check.describe('Design with the desktop browser and architecture available', () 
     await page.goto(site.origin + '/#' + projectDesign);
     const top = page.getByRole('navigation', { name: 'Project views', ...exact });
     await expect(top.getByRole('link').first()).toHaveAccessibleName('Command center');
-    await expect(top.getByRole('link').first()).toHaveAttribute('aria-current', 'page');
+    await expect(top.getByRole('link', { name: 'Design', ...exact })).toHaveAttribute('aria-current', 'page');
     await expect(nav(page).getByRole('link')).toHaveText(['OpenPencil', 'Previews', 'Architecture', 'Browser']);
     await expect(active(page)).toHaveText('OpenPencil');
     const editor = editorFrame(page);
