@@ -4996,3 +4996,13 @@ All other tests had ended after about 20 minutes.
 Its cases for each database are subtests of one test, so the pool cannot spread them over processes.
 Splitting it into several tests would let the pool run them side by side.
 See `src/server/internal/requests/stall_notice_test.go`.
+
+## 2926. The Studio triggers box does not say what a trigger is
+
+Priority: P2. Area: website, import and Actions page.
+Found on 2026-12-30. State: open.
+The box shows a branch, a short commit and the button "Add trigger".
+The branch and the commit are where Studio reads the workflow files, but they look like a trigger that already exists.
+Nothing in the box names what starts, or when.
+A new wording or layout is shown to the owner as a picture before it is built.
+See `src/client/ui/src/screens/studio-triggers.tsx`.
