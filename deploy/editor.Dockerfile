@@ -91,8 +91,8 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
 
 # Optional export for a runner with Node installed. Keep the website and server out of this target.
 FROM build AS worker-build
-COPY --from=openpencil_adapter session.mjs session.test.mjs build-session.sh /src/packages/mcp/
-RUN sh packages/mcp/build-session.sh /tmp/worker
+COPY --from=openpencil_adapter session.mjs room.mjs room.test.mjs session.test.mjs build-session.sh /src/packages/mcp/
+RUN node --test packages/mcp/room.test.mjs && sh packages/mcp/build-session.sh /tmp/worker
 
 FROM build AS organizer-build
 COPY --from=openpencil_adapter ui-organize.mjs ui-layout.mjs ui-area-export.mjs ui-area-export.test.mjs ui-catalog.mjs ui-organize.test.mjs ui-catalog.test.mjs build-session.sh /src/packages/mcp/

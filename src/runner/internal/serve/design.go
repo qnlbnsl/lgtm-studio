@@ -16,12 +16,15 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designroom"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 )
 
-// DesignEditor has no checkout access. A worker receives a snapshot and returns a proposal.
+// DesignEditor holds the shared drawing. Preparation never publishes an edit.
 type DesignEditor interface {
-	Call(ctx context.Context, key string, document []byte, actor, tool string, arguments json.RawMessage, canSave bool) (json.RawMessage, []byte, error)
+	Prepare(context.Context, *checkout.Checkout, *linkv1.PrepareDesign) ([]byte, json.RawMessage, *designroom.Proposal, error)
+	Commit(context.Context, *checkout.Checkout, *linkv1.CommitDesign, *designroom.Proposal) error
+	Join(context.Context, *checkout.Checkout, *linkv1.JoinDesignRoom) (*designroom.Member, error)
 }
 
 const (
@@ -49,7 +52,7 @@ func newDesignProposals() designProposals {
 type designProposal struct {
 	checkout, path, actor string
 	base, updated         []byte
-	document              []byte
+	proposal              *designroom.Proposal
 	expires               time.Time
 	timer                 *time.Timer
 }
@@ -150,14 +153,11 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	file, err := opened.ReadDesign(req.Path)
-	if err != nil {
-		return nil, err
+	base, result, updated, err := s.opts.Designs.Prepare(ctx, opened, req)
+	var failure *checkout.Error
+	if errors.As(err, &failure) {
+		return nil, failure
 	}
-	if canSave && !bytes.Equal(req.BaseSha256, file.Info.Sha256) {
-		return nil, designChanged()
-	}
-	result, updated, err := s.opts.Designs.Call(ctx, opened.Path+"\x00"+req.Path, file.Data, req.Actor, req.Tool, args, canSave)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -182,7 +182,7 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 		if detail == "" || strings.ContainsRune(detail, 0) {
 			return nil, invalid
 		}
-		return &linkv1.PreparedDesign{BaseSha256: file.Info.Sha256, ToolError: detail}, nil
+		return &linkv1.PreparedDesign{BaseSha256: base, ToolError: detail}, nil
 	}
 	if err != nil || len(result) > designResultLimit {
 		return nil, invalid
@@ -191,16 +191,16 @@ func (s *Server) prepareDesign(ctx context.Context, opened *checkout.Checkout, r
 	if err != nil || len(masked) > designResultLimit || !json.Valid(masked) {
 		return nil, invalid
 	}
-	reply := &linkv1.PreparedDesign{BaseSha256: file.Info.Sha256, ResultJson: string(masked)}
+	reply := &linkv1.PreparedDesign{BaseSha256: base, ResultJson: string(masked)}
 	if updated == nil {
 		return reply, nil
 	}
-	if !canSave || len(updated) == 0 || len(updated) > checkout.MaxDesignFileBytes {
+	if !canSave || len(updated.Data) == 0 || len(updated.Data) > checkout.MaxDesignFileBytes {
 		return nil, invalid
 	}
 
-	digest := sha256.Sum256(updated)
-	p := &designProposal{checkout: opened.Path, path: req.Path, actor: req.Actor, base: file.Info.Sha256, updated: digest[:], document: updated, expires: s.opts.Now().Add(changeLimit)}
+	digest := sha256.Sum256(updated.Data)
+	p := &designProposal{checkout: opened.Path, path: req.Path, actor: req.Actor, base: base, updated: digest[:], proposal: updated, expires: s.opts.Now().Add(changeLimit)}
 	reply.Token = d.stage(p)
 	reserved = false
 	reply.UpdatedSha256 = digest[:]
@@ -228,12 +228,21 @@ func (d *designProposals) take(checkout string, req *linkv1.CommitDesign) (*desi
 
 // A repeated commit with the same call ID is answered from the existing receipt.
 // Different IDs cannot redeem the same proposal. WriteFile checks the disk again.
-func (s *Server) commitDesign(opened *checkout.Checkout, req *linkv1.CommitDesign) (*linkv1.WriteFileReply, error) {
+func (s *Server) commitDesign(ctx context.Context, opened *checkout.Checkout, req *linkv1.CommitDesign) (*linkv1.WriteFileReply, error) {
 	p, err := s.designs.take(opened.Path, req)
 	if err != nil || p == nil || !s.opts.Now().Before(p.expires) {
 		return nil, designChanged()
 	}
-	return opened.WriteFile(&linkv1.WriteFile{
-		Path: p.path, BaseSha256: p.base, Size: uint64(len(p.document)), DesignFile: true,
-	}, p.document)
+	if err = s.opts.Designs.Commit(ctx, opened, req, p.proposal); err != nil {
+		var refusal designsession.ToolError
+		if errors.As(err, &refusal) {
+			if message, e := s.screen([]byte(refusal)); e == nil && len(message) <= 256 && utf8.Valid(message) && !bytes.ContainsRune(message, 0) {
+				return nil, &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, Detail: string(message)}
+			}
+		}
+		return nil, err
+	}
+	// While live, the receipt identifies the accepted proposal. Saved carries
+	// the digest of the eventual file, which can include other members' work.
+	return &linkv1.WriteFileReply{Sha256: p.updated}, nil
 }

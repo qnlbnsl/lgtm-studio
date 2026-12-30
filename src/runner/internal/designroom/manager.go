@@ -1,0 +1,526 @@
+package designroom
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
+)
+
+const (
+	idle     = 2 * time.Minute
+	settle   = 750 * time.Millisecond
+	maxDelay = 10 * time.Second
+)
+
+var (
+	changed   = &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, Detail: "The drawing changed."}
+	busy      = &checkout.Error{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, Detail: "The drawing is busy."}
+	errHelper = errors.New("the drawing helper stopped")
+)
+
+type key struct{ Checkout, Path string }
+
+func (k key) folder() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(k.Checkout+"\x00"+k.Path)))
+}
+
+type Manager struct {
+	locator checkout.Locator
+	engine  *designsession.Manager
+	root    string
+	mu      sync.Mutex
+	active  map[key]*drawing
+	done    chan struct{}
+	wg      sync.WaitGroup
+}
+
+type drawing struct {
+	key
+	owner                    *Manager
+	mu                       sync.Mutex // Serializes editor commands, log records and membership, never a stream write.
+	worker                   *designsession.RoomWorker
+	log                      journal
+	members                  map[string]*Member
+	used, first, last, check time.Time
+	focus, gone              []byte
+	focused                  time.Time
+	closed                   bool
+}
+
+type response struct {
+	Result                               json.RawMessage
+	Error                                string
+	Snapshot, Update, Proposal, Document []byte
+	Vector, Presence, Gone, Sync         []byte
+	Refused                              v1.DesignRoomRefusalReason
+}
+
+type command map[string]any
+
+func New(engine *designsession.Manager, locator checkout.Locator) *Manager {
+	m := &Manager{engine: engine, locator: locator, root: filepath.Join(locator.StateDir, "design-rooms"),
+		active: make(map[key]*drawing), done: make(chan struct{})}
+	m.wg.Add(1)
+	go m.sweep()
+	return m
+}
+
+func (m *Manager) Close() {
+	m.mu.Lock()
+	select {
+	case <-m.done:
+	default:
+		close(m.done)
+	}
+	m.mu.Unlock()
+	m.wg.Wait()
+}
+
+func (m *Manager) acquire(ctx context.Context, opened *checkout.Checkout, name string) (*drawing, error) {
+	if checkout.ValidPath(name) != nil || !strings.EqualFold(path.Ext(name), ".fig") || !filepath.IsAbs(m.root) {
+		return nil, changed
+	}
+	k := key{opened.Path, name}
+	m.mu.Lock()
+	select {
+	case <-m.done:
+		m.mu.Unlock()
+		return nil, errHelper
+	default:
+	}
+	d := m.active[k]
+	if d == nil {
+		// Keep the existing machine limit on warm editors. A clean idle editor
+		// can be reopened from its checkpoint, even with an outstanding proposal.
+		if len(m.active) >= 2 && !m.evictIdle() {
+			m.mu.Unlock()
+			return nil, busy
+		}
+		d = &drawing{key: k, owner: m, log: journal{dir: filepath.Join(m.root, k.folder())}, members: make(map[string]*Member)}
+		m.active[k] = d
+		m.wg.Add(1)
+		go d.maintain()
+	}
+	m.mu.Unlock()
+	d.mu.Lock()
+	d.used = time.Now()
+	if d.closed || ctx.Err() != nil {
+		d.mu.Unlock()
+		return nil, changed
+	}
+	file, err := opened.ReadDesign(name)
+	if err == nil && d.worker != nil && !bytes.Equal(d.log.disk, file.Info.Sha256) {
+		d.stop()
+		err = d.log.setAside()
+	}
+	if err == nil && d.worker == nil {
+		err = d.start(ctx, file)
+	}
+	if err != nil {
+		d.stop()
+		d.mu.Unlock()
+		return nil, err
+	}
+	return d, nil
+}
+
+// Called under the manager lock. Never wait for an active editor here.
+func (m *Manager) evictIdle() bool {
+	for k, d := range m.active {
+		if !d.mu.TryLock() {
+			continue
+		}
+		if len(d.members) == 0 && d.first.IsZero() && d.worker != nil {
+			d.closed = true
+			d.stop()
+			delete(m.active, k)
+			d.mu.Unlock()
+			return true
+		}
+		d.mu.Unlock()
+	}
+	return false
+}
+
+func (d *drawing) start(ctx context.Context, file *checkout.FileRead) error {
+	dir := d.log.dir
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if err := state.SyncDir(d.owner.locator.StateDir); err != nil {
+		return err
+	}
+	if err := state.SyncDir(d.owner.root); err != nil {
+		return err
+	}
+	owner, _ := json.Marshal(d.key)
+	if err := state.WriteAtomic(dir, "owner", owner); err != nil {
+		return err
+	}
+	d.log = journal{dir: dir}
+	d.check = time.Now()
+	updates, err := d.log.recover(file.Info.Sha256)
+	if err != nil {
+		return err
+	}
+	d.worker, err = d.owner.engine.StartRoom()
+	if err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		r, err := d.call(ctx, command{"op": "open", "data": file.Data, "name": path.Base(d.Path)})
+		if err != nil || len(r.Snapshot) == 0 {
+			return errHelper
+		}
+		d.log.generation = generationID()
+		d.log.disk = file.Info.Sha256
+		return d.log.checkpoint(r.Snapshot)
+	}
+	if _, err = d.call(ctx, command{"op": "restore", "data": updates[0]}); err != nil {
+		return err
+	}
+	for _, data := range updates[1:] {
+		r, err := d.call(ctx, command{"op": "replay", "data": data})
+		if err != nil || r.Refused != 0 {
+			return errHelper
+		}
+	}
+	if d.log.saved < d.log.revision {
+		d.first = time.Now()
+	} else {
+		_ = os.Remove(filepath.Join(dir, "dirty"))
+	}
+	return nil
+}
+
+func (d *drawing) stop() {
+	for _, member := range d.members {
+		member.disconnect()
+	}
+	if d.worker != nil {
+		d.worker.Close()
+		d.worker = nil
+	}
+	d.focus, d.gone = nil, nil
+	d.first = time.Time{}
+}
+
+func (d *drawing) call(ctx context.Context, req command) (response, error) {
+	var r response
+	if d.worker == nil {
+		return r, errHelper
+	}
+	// Once a request is on the pipe, a page going away cannot interrupt a
+	// different member's editor. Only a helper timeout tears down the process.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	if err := d.worker.Exchange(ctx, req, &r); err != nil {
+		d.stop()
+		return response{}, errHelper
+	}
+	return r, nil
+}
+
+// A proposal is opaque to the runner. Bind it to this generation even if the
+// checkout later returns to a file with the same contents.
+type Proposal struct {
+	Generation string
+	Data       []byte
+}
+
+func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *linkv1.PrepareDesign) ([]byte, json.RawMessage, *Proposal, error) {
+	d, err := m.acquire(ctx, opened, req.Path)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer d.mu.Unlock()
+	base := d.log.head
+	if len(req.BaseSha256) != 0 {
+		if len(req.BaseSha256) != 32 || !d.log.versions[[32]byte(req.BaseSha256)] {
+			return nil, nil, nil, changed
+		}
+		base = req.BaseSha256
+	}
+	r, err := d.call(ctx, command{"op": "prepare", "actor": req.Actor, "tool": req.Tool, "arguments": json.RawMessage(req.ArgumentsJson), "canSave": len(req.BaseSha256) > 0})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if r.Error == "unsupported" {
+		return base, nil, nil, designsession.ErrUnsupported
+	}
+	if r.Error != "" {
+		return base, nil, nil, designsession.ToolError(r.Error)
+	}
+	if len(r.Proposal) == 0 {
+		return base, r.Result, nil, nil
+	}
+	return base, r.Result, &Proposal{Generation: d.log.generation, Data: r.Proposal}, nil
+}
+
+func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *linkv1.CommitDesign, proposal *Proposal) error {
+	d, err := m.acquire(ctx, opened, req.Path)
+	if err != nil {
+		return err
+	}
+	defer d.mu.Unlock()
+	if d.log.generation != proposal.Generation {
+		return changed
+	}
+	r, err := d.call(ctx, command{"op": "commit", "data": proposal.Data})
+	if err != nil {
+		return err
+	}
+	if r.Error != "" {
+		return designsession.ToolError(r.Error)
+	}
+	return d.accept(r, req.UpdatedSha256)
+}
+
+func (d *drawing) accept(r response, version []byte) error {
+	if len(r.Update) == 0 && len(version) == 0 {
+		return nil
+	}
+	if len(r.Update) > 0 && d.first.IsZero() {
+		if err := state.WriteAtomic(d.log.dir, "dirty", nil); err != nil {
+			d.stop()
+			return err
+		}
+		d.first = time.Now()
+	}
+	if len(version) == 0 {
+		h := sha256.New()
+		h.Write(d.log.head)
+		h.Write(r.Update)
+		version = h.Sum(nil)
+	}
+	if err := d.log.append(record{Update: r.Update, Version: version}); err != nil {
+		d.stop()
+		return err
+	}
+	if len(r.Update) == 0 {
+		return nil
+	}
+	d.last = time.Now()
+	// Give the editor time to draw a fast agent edit. The next agent
+	// replaces this selection. Neither presence frame enters the journal.
+	if len(r.Presence) > 0 {
+		d.focus, d.gone = r.Presence, r.Gone
+		d.focused = time.Now()
+		d.presence(d.focus)
+	}
+	d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Edit{Edit: &v1.DesignRoomEdit{Data: r.Update}}})
+	return nil
+}
+
+// State outlives an idle editor. Resume interrupted saves on startup and
+// remove state (including set-aside work) when the checkout is gone.
+func (m *Manager) sweep() {
+	defer m.wg.Done()
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		entries, _ := os.ReadDir(m.root)
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			dir := filepath.Join(m.root, entry.Name())
+			b, err := os.ReadFile(filepath.Join(dir, "owner"))
+			var k key
+			if err != nil || json.Unmarshal(b, &k) != nil || k.folder() != entry.Name() {
+				continue
+			}
+			m.mu.Lock()
+			active := m.active[k] != nil
+			m.mu.Unlock()
+			if active {
+				continue
+			}
+			opened, err := m.locator.Open(context.Background(), k.Checkout)
+			if err != nil {
+				m.mu.Lock()
+				if m.active[k] == nil && m.removed(k.Checkout) {
+					_ = os.RemoveAll(dir)
+				}
+				m.mu.Unlock()
+				continue
+			}
+			if _, err = os.Stat(filepath.Join(dir, "dirty")); err == nil {
+				if d, err := m.acquire(context.Background(), opened, k.Path); err == nil {
+					d.mu.Unlock()
+				}
+			}
+			opened.Close()
+		}
+		select {
+		case <-m.done:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// A failed Git command by itself is not evidence that work may be deleted.
+func (m *Manager) removed(folder string) bool {
+	if _, err := os.Stat(filepath.Join(folder, ".git")); errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	return state.CheckoutPlace(m.locator.Workspace, folder) == state.PlaceUnknown &&
+		!state.RepositorySaved(m.locator.StateDir, folder)
+}
+
+func (d *drawing) maintain() {
+	defer d.owner.wg.Done()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		shutdown := false
+		select {
+		case <-d.owner.done:
+			shutdown = true
+		case <-ticker.C:
+		}
+		d.mu.Lock()
+		if d.worker != nil {
+			if d.gone != nil && time.Since(d.focused) >= 1500*time.Millisecond {
+				d.presence(d.gone)
+				d.focus, d.gone = nil, nil
+			}
+			if !d.first.IsZero() && (shutdown || time.Since(d.last) >= settle || time.Since(d.first) >= maxDelay) {
+				d.save()
+			}
+			if d.worker != nil && time.Since(d.check) >= 3*time.Second {
+				d.check = time.Now()
+				d.inspect()
+			}
+		}
+		if d.worker != nil && (d.log.records >= 128 || d.log.growth >= MaxFrame) {
+			r, err := d.call(context.Background(), command{"op": "snapshot"})
+			if err != nil || len(r.Snapshot) == 0 || d.log.checkpoint(r.Snapshot) != nil {
+				d.stop()
+			}
+		}
+		if shutdown || d.worker == nil || (len(d.members) == 0 && d.first.IsZero() && time.Since(d.used) > idle) {
+			d.closed = true
+			d.stop()
+			d.owner.mu.Lock()
+			if d.owner.active[d.key] == d {
+				delete(d.owner.active, d.key)
+			}
+			d.owner.mu.Unlock()
+			d.mu.Unlock()
+			return
+		}
+		d.mu.Unlock()
+	}
+}
+
+func (d *drawing) inspect() {
+	opened, err := d.owner.locator.Open(context.Background(), d.Checkout)
+	if err != nil {
+		d.stop()
+		if d.owner.removed(d.Checkout) {
+			_ = os.RemoveAll(d.log.dir)
+		}
+		return
+	}
+	defer opened.Close()
+	file, err := opened.ReadDesign(d.Path)
+	if err != nil {
+		d.stop()
+		return
+	}
+	if !bytes.Equal(file.Info.Sha256, d.log.disk) {
+		d.stop()
+		_ = d.log.setAside()
+		return
+	}
+	_, _ = d.call(context.Background(), command{"op": "ping"})
+}
+
+// Only encoding the Yjs checkpoint needs the live helper. A separate process
+// does layout and export while the next edits enter the log.
+func (d *drawing) save() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r, err := d.call(ctx, command{"op": "snapshot"})
+	if err != nil || len(r.Snapshot) == 0 {
+		d.stop()
+		return
+	}
+	revision, worker := d.log.revision, d.worker
+	d.mu.Unlock()
+	saver, err := d.owner.engine.StartRoom()
+	var result response
+	if err == nil {
+		err = saver.Exchange(ctx, command{"op": "export", "data": r.Snapshot}, &result)
+		saver.Close()
+	}
+	d.mu.Lock()
+	if d.worker != worker {
+		return
+	}
+	if err == nil && len(result.Document) == 0 {
+		err = errHelper
+	}
+	if err == nil {
+		err = d.write(ctx, result.Document, revision)
+	}
+	if err != nil {
+		slog.Warn("design_save_failed", "error", err)
+		if d.worker == nil {
+			return
+		}
+		if checkout.AsCallError(err).Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+			d.stop()
+			_ = d.log.setAside()
+			return
+		}
+		d.first = time.Now()
+		d.last = d.first.Add(3 * time.Second)
+		d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_SaveFailed{SaveFailed: &v1.DesignRoomSaveFailed{}}})
+		return
+	}
+	if revision == d.log.revision {
+		d.first = time.Time{}
+		_ = os.Remove(filepath.Join(d.log.dir, "dirty"))
+		d.broadcast(&v1.DesignRoomFrame{Kind: &v1.DesignRoomFrame_Saved{Saved: &v1.DesignRoomSaved{Sha256: d.log.disk}}})
+	}
+}
+
+func (d *drawing) write(ctx context.Context, document []byte, revision uint64) error {
+	opened, err := d.owner.locator.Open(ctx, d.Checkout)
+	if err != nil {
+		return err
+	}
+	defer opened.Close()
+	digest := sha256.Sum256(document)
+	if err = d.log.append(record{Saving: digest[:], Saved: revision}); err != nil {
+		d.stop()
+		return err
+	}
+	_, err = opened.WriteFile(&linkv1.WriteFile{Path: d.Path, BaseSha256: d.log.disk, Size: uint64(len(document)), DesignFile: true}, document)
+	if err != nil {
+		return err
+	}
+	if err = d.log.append(record{Disk: digest[:], Saved: revision}); err != nil {
+		d.stop()
+	}
+	return err
+}

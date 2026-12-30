@@ -74,6 +74,10 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		s.generate(c, id, generate)
 		return
 	}
+	if machineCall.GetJoinDesignRoom() != nil {
+		s.joinDesignRoom(c, machineCall)
+		return
+	}
 	if s.terminalCall(c, machineCall) {
 		return
 	}
@@ -381,7 +385,7 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 	entryDone := &linkv1.EntryDone{}
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_CommitDesign:
-		written, err := s.commitDesign(opened, kind.CommitDesign)
+		written, err := s.commitDesign(ctx, opened, kind.CommitDesign)
 		if err != nil {
 			return failed(err)
 		}

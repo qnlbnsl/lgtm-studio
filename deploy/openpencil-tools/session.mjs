@@ -64,10 +64,10 @@ function editsText(name, args) {
     (name === 'update_node' && ['text', 'text_direction', 'font_size', 'font_weight'].some(k => k in args));
 }
 
-async function call({ actor, tool: name, arguments: args, canSave }) {
+async function call({ actor, tool: name, arguments: args, canSave }, shared) {
   const entry = tools.get(name);
   if (!entry) return { error: 'unsupported' };
-  if ((!graph && !pending) || typeof actor !== 'string' || !actor.trim() || !isObject(args) || typeof canSave !== 'boolean') return invalid;
+  if ((!shared && !graph && !pending) || typeof actor !== 'string' || !actor.trim() || !isObject(args) || typeof canSave !== 'boolean') return invalid;
   const { tool, write } = entry;
   if (write && !canSave) return { error: 'OpenPencil edit permission required.', unchanged: true };
   if (editsText(name, args)) return { error: 'unsupported' };
@@ -81,15 +81,15 @@ async function call({ actor, tool: name, arguments: args, canSave }) {
     graph = await readFigFile(new Blob([bytes]), { populate: 'all' });
     fontsReady = false;
   }
-  if (name === 'create_shape' && parsed.parent_id && !graph.getNode(parsed.parent_id)) {
+  const active = shared ?? graph;
+  if (name === 'create_shape' && parsed.parent_id && !active.getNode(parsed.parent_id)) {
     return { error: 'Parent layer not found.', unchanged: true };
   }
-  if (name === 'delete_nodes' && parsed.ids.some(id => id === graph.rootId || graph.getNode(id)?.type === 'CANVAS')) {
+  if (name === 'delete_nodes' && parsed.ids.some(id => id === active.rootId || active.getNode(id)?.type === 'CANVAS')) {
     return { error: 'A session cannot delete a page.', unchanged: true };
   }
   // The server excludes view mutations. A fresh facade keeps each call's
   // selection and proxy cache private without accumulating inactive actors.
-  const active = graph;
   const figma = new FigmaAPI(active, { fetch() { throw Error('Network access disabled.'); } });
   // A tool can throw after a partial edit. Only a complete export makes this
   // graph available for another call, even if the runner has queued one.
@@ -113,6 +113,7 @@ async function call({ actor, tool: name, arguments: args, canSave }) {
   if (!write) return { result };
 
   flushPendingLayout(active); // Sync changed components before computing layout.
+  if (shared) return { result, changed: true };
   const { data } = await io.writeDocument('fig', active, { renderThumbnail: false });
   if (data.byteLength > maxDocument) return { error: 'OpenPencil document too large.' };
   const document = Buffer.from(data).toString('base64');
@@ -134,7 +135,10 @@ async function handle(line) {
 }
 
 // Complete the export and drain the response before starting the next edit.
-for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+if (process.argv[2] === '--room') {
+  const { serveRoom } = await import('./room.mjs');
+  await serveRoom((active, request) => call(request, active));
+} else for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const response = JSON.stringify(await handle(line)) + '\n';
   await new Promise((resolve, reject) => process.stdout.write(response, err => err ? reject(err) : resolve()));
 }

@@ -1,0 +1,214 @@
+// Run in packages/mcp of the pinned, patched OpenPencil build.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { writeFile } from 'node:fs/promises'
+import { performance } from 'node:perf_hooks'
+
+let skip = false
+try { import.meta.resolve('@open-pencil/collab') }
+catch { skip = 'Requires the OpenPencil build workspace.' }
+
+async function drawing(t, screens = 1) {
+  const { openDrawing, exportDrawing } = await import('./room.mjs')
+  const { createEditor } = await import('@open-pencil/core')
+  const { openCollabRoom, COLLAB_ACTIONS: A, createActionRegistry } = await import('@open-pencil/collab')
+  const { FigmaAPI, flushPendingLayout } = await import('@open-pencil/core/figma-api')
+  const { ALL_TOOLS } = await import('@open-pencil/core/tools')
+  const { BUILTIN_IO_FORMATS, IORegistry } = await import('@open-pencil/core/io')
+  const { SceneGraph } = await import('@open-pencil/scene-graph')
+  const graph = new SceneGraph()
+  const ids = []
+  for (let i = 0; i < screens; i++) {
+    const screen = graph.createNode('FRAME', graph.getPages()[0].id, {
+      name: 'Screen ' + i, width: 400, height: 800, x: i * 480,
+    })
+    for (let j = 0; j < 10; j++) {
+      ids.push(graph.createNode('RECTANGLE', screen.id, { name: 'Card ' + j, width: 120, height: 44, y: j * 60 }).id)
+    }
+  }
+  const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false })
+  // Stand-in for the checked tool executor, exercising the same facade as session.mjs.
+  async function runTool(g, req) {
+    const api = new FigmaAPI(g, { fetch() { throw Error('Offline') } })
+    const result = await ALL_TOOLS.find(tool => tool.name === req.tool).execute(api, req.arguments)
+    flushPendingLayout(g)
+    return { result, changed: req.canSave }
+  }
+  if (screens > 1 && process.env.ROOM_FIXTURE) await writeFile(process.env.ROOM_FIXTURE, data, { mode: 0o600 })
+  const start = performance.now()
+  const server = await openDrawing({ document: data, name: 'Shop.fig' }, runTool)
+  t.after(() => server.close())
+  const open = performance.now() - start
+  const peers = []
+  function join(name) {
+    const editor = createEditor()
+    const queue = []
+    const transport = createActionRegistry((kind, data) => queue.push({ kind, data }))
+    const room = openCollabRoom({
+      roomId: 'shop',
+      editor: Object.assign(Object.create(editor), {
+        documentName: 'Shop', setDocumentName() {}, onDocumentRenamed: () => () => {},
+        adoptChanges: fn => fn(), isReadOnly: () => false, refreshVariables() {}, refreshDocumentSettings() {},
+      }),
+      joinRoom: () => ({ ...transport, onPeerJoin() {}, onPeerLeave() {}, leave: async () => {},
+        media: null, signalingConnected: () => true, discoveryMs: 0 }),
+    })
+    const peer = {
+      name, queue, room, editor, online: true,
+      deliver: (key, data) => transport.deliver(A[key], data, 'server'),
+      edit: fields => editor.recordEdit({ label: name }, () => editor.graph.updateNode(ids[0], fields)),
+      layer: () => editor.graph.getNode(ids[0]),
+      leave() { this.online = false; broadcast(server.leave(name)) },
+      rejoin() {
+        this.online = true
+        queue.length = 0
+        const { vector, presence } = server.join()
+        this.deliver('syncStep1', vector)
+        if (presence) this.deliver('awareness', presence)
+        room.connection.sendSyncStep1(new Uint8Array([0]), 'server')
+      },
+    }
+    t.after(() => { room.dispose(); editor.dispose() })
+    peers.push(peer)
+    peer.rejoin()
+    return peer
+  }
+  function broadcast({ update, presence, gone } = {}) {
+    for (const [key, data] of [['awareness', presence], ['yjsUpdate', update], ['awareness', gone]]) {
+      if (data) for (const p of peers) if (p.online) p.deliver(key, data)
+    }
+  }
+  let size = 0
+  async function settle() {
+    for (let i = 0; i < 12; i++) {
+      await new Promise(resolve => setImmediate(resolve))
+      if (!peers.some(p => p.online && p.queue.length)) return
+      for (const p of peers) if (p.online) for (const { kind, data } of p.queue.splice(0)) {
+        if (kind === A.syncStep1) {
+          const sync = server.sync(data)
+          size = sync.length
+          p.deliver('syncReply', sync)
+        } else if (kind === A.awareness) broadcast(server.presence(p.name, data))
+        else {
+          const change = server.receive(data, kind === A.syncReply, false)
+          assert.equal(change.refused, undefined)
+          broadcast(change)
+        }
+      }
+    }
+    assert.fail('The editors did not settle.')
+  }
+  const prepare = (actor, fields) => server.prepare({ actor, tool: 'update_node', arguments: { id: ids[0], ...fields }, canSave: true })
+  const commit = async p => {
+    const reply = await server.commit(p.proposal)
+    broadcast(reply)
+    return reply
+  }
+  return { server, join, settle, prepare, commit, peers, id: ids[0], exportDrawing, open, syncSize: () => size }
+}
+
+test('Two agents and a person share edits, undo, deletions and offline changes', { skip }, async t => {
+  const { join, settle, peers, server, prepare, commit, id } = await drawing(t)
+  const a = join('A'), b = join('B'), c = join('Desktop')
+  await settle()
+  const check = (width, height, name) => {
+    for (const p of peers) {
+      const layer = p.layer()
+      assert.deepEqual([layer.width, layer.height, layer.name], [width, height, name], p.name)
+    }
+  }
+  check(120, 44, 'Card 0')
+  const first = await prepare('A', { width: 133 })
+  const second = await prepare('B', { height: 66 })
+  const before = server.snapshot()
+  await prepare('C', { name: 'Never committed' })
+  assert.deepEqual(server.snapshot(), before)
+  c.edit({ name: 'Pay' })
+  await settle()
+  const change = await commit(first)
+  assert.ok(change.presence && change.gone)
+  await commit(second)
+  await settle()
+  check(133, 66, 'Pay')
+  c.editor.undo.undo()
+  await settle()
+  check(133, 66, 'Card 0')
+  // Force the Yjs tie-break opposite to arrival order.
+  a.room.ydoc.clientID = 9000
+  b.room.ydoc.clientID = 8000
+  a.edit({ width: 100 })
+  b.edit({ width: 101 })
+  c.edit({ height: 88 })
+  await settle()
+  check(101, 88, 'Card 0')
+  c.room.awareness.setLocalStateField('user', { name: 'Viewer' })
+  await settle()
+  assert.ok(a.room.awareness.getStates().has(c.room.awareness.clientID))
+  c.leave()
+  assert.ok(!a.room.awareness.getStates().has(c.room.awareness.clientID))
+  c.edit({ name: 'Away' })
+  a.edit({ height: 91 })
+  await settle()
+  c.rejoin()
+  await settle()
+  check(101, 91, 'Away')
+  const late = await prepare('A', { name: 'Too late' })
+  c.editor.recordEdit({ label: 'Remove' }, () => c.editor.graph.deleteNode(id))
+  await settle()
+  assert.ok((await commit(late)).error.includes(id))
+  assert.ok((await prepare('B', { height: 12 })).error.includes(id))
+  for (const p of peers) assert.equal(p.layer(), undefined)
+})
+
+test('A viewer and bad input leave the document intact', { skip }, async t => {
+  const { join, settle, server } = await drawing(t)
+  const viewer = join('Viewer')
+  await settle()
+  const before = server.snapshot()
+  viewer.edit({ width: 200 })
+  await new Promise(resolve => setImmediate(resolve))
+  for (const { data } of viewer.queue) assert.equal(server.receive(data, false, true).refused, 1)
+  for (const compressed of [false, true]) {
+    assert.equal(server.receive(Uint8Array.of(255), compressed, false).refused, 2)
+  }
+  assert.equal(server.receive(new Uint8Array(67108865), false, false).refused, 3)
+  const Y = await import('yjs')
+  const foreign = new Y.Doc()
+  foreign.getMap('unrelated').set('bad', true)
+  assert.equal(server.receive(Y.encodeStateAsUpdateV2(foreign), false, false).refused, 2)
+  foreign.destroy()
+  assert.deepEqual(server.snapshot(), before)
+})
+
+test('Deleting a page after preparation cannot restore its contents', { skip }, async t => {
+  const { join, settle, server, prepare, commit, id } = await drawing(t)
+  const peer = join('Desktop')
+  await settle()
+  const draft = await prepare('Designer', { width: 140 })
+  const graph = peer.editor.graph
+  const page = graph.getPages()[0].id
+  peer.editor.recordEdit({ label: 'Replace page' }, () => {
+    graph.addPage('New')
+    graph.deleteNode(page)
+  })
+  await settle()
+  const before = server.snapshot()
+  assert.ok((await commit(draft)).error.includes(id))
+  assert.deepEqual(server.snapshot(), before)
+})
+
+test('Measure a generated drawing', { skip: skip || !process.env.ROOM_MEASURE }, async t => {
+  const d = await drawing(t, 400)
+  const a = d.join('A'), b = d.join('B')
+  await d.settle()
+  const start = performance.now()
+  const saving = d.exportDrawing(d.server.snapshot())
+  const edit = performance.now()
+  a.edit({ width: 181 })
+  await d.settle()
+  assert.equal(b.layer().width, 181)
+  const latency = performance.now() - edit
+  const bytes = await saving
+  console.log({ screens: 400, layers: 4400, openMs: d.open, syncBytes: d.syncSize(), editMs: latency,
+    saveMs: performance.now() - start, fileBytes: bytes.length, rssMiB: process.memoryUsage().rss / 1048576 })
+})
