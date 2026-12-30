@@ -711,6 +711,16 @@ message lgtm.v1.AcceptanceCheck
   5 verifier_agent_id string
   6 candidate string
   7 expected_result string
+  8 observation lgtm.v1.EvidenceContext
+message lgtm.v1.EvidenceContext
+  1 method string
+  2 machine_id string
+  3 harness string
+  4 model_id string
+  5 commit string
+  6 run_id string
+  7 run_result string
+  8 preview_confirmed bool
 message lgtm.v1.WorkflowAgent
   1 id string
   2 profile string

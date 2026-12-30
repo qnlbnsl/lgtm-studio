@@ -138,6 +138,14 @@ ORDER BY machine_id`, now)
 		sweepFailed(ctx, "waits of workers", "", err)
 		result = errAgentSweep
 	}
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		idle, err := s.idleMachines(ctx, tx, at)
+		machineIDs = append(machineIDs, idle...)
+		return err
+	}); err != nil {
+		sweepFailed(ctx, "idle agents", "", err)
+		result = errAgentSweep
+	}
 	slices.Sort(machineIDs)
 	machineIDs = slices.Compact(machineIDs)
 	s.noteWorkerTime(rules)
@@ -172,7 +180,7 @@ func overdueStart(at string) string {
 		return fmt.Sprintf("%s - interval '%d minutes'", at, int(limit.Minutes()))
 	}
 	return `state = 'starting' AND start_id IS NOT NULL AND holds_folder
-    AND (start_installing_tool IS NULL AND coalesce(start_installing_at, created_at) <= ` + before(startLimit) + `
+    AND (start_installing_tool IS NULL AND coalesce(start_installing_at, idle_woken_at, created_at) <= ` + before(startLimit) + `
         OR start_installing_at <= ` + before(startLimit+agentreports.ToolInstallLimit) + `)`
 }
 
@@ -320,6 +328,7 @@ ORDER BY id`, machineID, checkedAt)
 			// sweep delivers. Issue 1904.
 			{"notices", func(tx *store.Tx) error { return s.sendWaitingNotices(ctx, tx, machineID, "") }},
 			{"waits of workers", func(tx *store.Tx) error { return s.watchWaits(ctx, tx, machineID, checkedAt) }},
+			{"idle agents", func(tx *store.Tx) error { return s.releaseIdleAgents(ctx, tx, machineID, checkedAt, rules) }},
 		}, func(p part) string { return p.name }, func(tx *store.Tx, p part) error { return p.do(tx) })
 	})
 }
@@ -574,6 +583,12 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		if err != nil || !ok {
 			return noticeRetired, err
 		}
+	}
+	// A notice stays in its queue until its agent has a process again.
+	if step, err := idleReleaseOf(ctx, tx, notice.LeadID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return noticePending, err
+	} else if step != "" {
+		return noticePending, s.wakeIdle(ctx, tx, machineID, notice.LeadID, true)
 	}
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID, answeredRequestID: notice.AnsweredRequestID}
 	// An answer has the owner's authority, just like SendMessage. Posts and

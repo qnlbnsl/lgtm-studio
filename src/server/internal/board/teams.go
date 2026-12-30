@@ -251,7 +251,7 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 			sprint.PhaseID = importStartPhase(w)
 		}
 		if importStartPhase(w) == "inventory" {
-			history, err := executionBrief(ctx, q, sprint.ID)
+			history, err := executionBrief(ctx, q, sprint.ID, 0)
 			if err != nil {
 				return "", err
 			}

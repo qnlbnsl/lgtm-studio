@@ -4,7 +4,7 @@
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import { PreviewService } from '@lgtm/api/preview';
+import { PreviewService, type PreviewCandidate } from '@lgtm/api/preview';
 import { Icon, cx, href, store, swap, uid } from '../lib';
 import * as act from '../actions';
 import * as server from '../server/sync';
@@ -67,6 +67,23 @@ export async function keyedCall(scope: server.SessionScope | null, intent: strin
 }
 /** A project, or the main checkout of a repository, as the calls name it. */
 export const placeOf = (id: string) => (id.startsWith(MAIN) ? { projectId: '', repositoryId: id.slice(MAIN.length) } : { projectId: id, repositoryId: '' });
+// Keep the returned order and script digests together until the owner presses Start.
+export async function findPreviews(scope: server.SessionScope | null, id: string): Promise<PreviewCandidate[]> {
+  if (!scope?.isCurrent()) return [];
+  try {
+    const reply = await scope.clients.previews.findPreviews(placeOf(id), { signal: scope.signal });
+    return scope.isCurrent() ? reply.candidates : [];
+  } catch (e) {
+    server.expireSession(scope, e);
+    throw e;
+  }
+}
+
+export function startFoundPreviews(scope: server.SessionScope | null, id: string, candidates: PreviewCandidate[]) {
+  const request = { ...placeOf(id), candidates };
+  return keyedCall(scope, 'start-found-previews:' + JSON.stringify(request), (c, o) => c.previews.startFoundPreviews(request, o));
+}
+
 // A change of direction ends the previous intent, even if its reply never arrived.
 const startPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o), 'stop-preview:' + id);
 const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o), 'start-preview:' + id);
@@ -102,8 +119,50 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   const { list, error, setError } = usePreviews(project.id);
   const current = () => store.state === s && !!scope?.isCurrent();
 
-  // The shown preview and the size are in the address. A choice takes the place of the last one.
-  const cur = list?.find((p) => p.id === route.query.get('show')) || list?.find((p) => p.state === 'running') || list?.[0] || null;
+  const empty = list?.length === 0;
+  const [candidates, setCandidates] = useState<PreviewCandidate[] | null>(null);
+  const pressed = useRef<PreviewCandidate[] | null>(null);
+  const [requested, setRequested] = useState('');
+  const online = s.machines.some((m) => m.id === project.machine && m.status === 'online');
+  const [refresh, setRefresh] = useState(0);
+  const looked = useRef(project.id);
+  useEffect(() => { if (empty) setRequested(''); }, [empty]);
+  useEffect(() => {
+    if (!empty) { setCandidates(null); return; }
+    if (requested) return;
+    let closed = false;
+    // A new look keeps the button in place, because the click that brings the window back can be on it.
+    if (looked.current !== project.id) { looked.current = project.id; setCandidates(null); }
+    void findPreviews(scope, project.id).then((found) => {
+      if (!closed && current()) setCandidates(found);
+    }, () => {
+      if (!closed && current()) setCandidates(shown => shown ?? []);
+    });
+    const returned = () => { if (document.visibilityState === 'visible') setRefresh(n => n + 1); };
+    document.addEventListener('visibilitychange', returned);
+    window.addEventListener('focus', returned);
+    return () => {
+      closed = true;
+      document.removeEventListener('visibilitychange', returned);
+      window.removeEventListener('focus', returned);
+    };
+  }, [empty, online, refresh, requested, project.id, scope]);
+
+  const startFound = (button: HTMLButtonElement) => {
+    // A focus refresh can replace the displayed command between press and release.
+    const offer = pressed.current ?? candidates;
+    pressed.current = null;
+    if (button.disabled || !offer?.[0]) return;
+    button.disabled = true;
+    setRequested(offer[0].name);
+    void startFoundPreviews(scope, project.id, offer).catch((e) => {
+      if (current()) { setRequested(''); act.toast(server.reason(e), 'error'); }
+    });
+  };
+
+  // The watch can deliver the other products before the one just started.
+  const cur = list?.find((p) => p.id === route.query.get('show')) || list?.find((p) => p.name === requested)
+    || list?.find((p) => p.state === 'running') || list?.find((p) => p.state === 'starting') || list?.[0] || null;
   const size = SIZES.find((x) => x.id === route.query.get('size')) || SIZES[2]!;
   const show = (id: string | undefined, sz: string) => { const q = new URLSearchParams(); if (id) q.set('show', id); if (sz !== 'full') q.set('size', sz);
     swap(`${placePath(project)}/design/previews${q.size ? '?' + q : ''}`); };
@@ -160,11 +219,22 @@ function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   const stop = () => { if (cur) void stopPreview(scope, cur.id).catch((e) => { if (current()) act.toast(server.reason(e), 'error'); }); };
 
   if (error && !list) return <div class="bw"><div class="bw-none"><Icon name="triangle-alert" size={20} class="error-text" /><strong>{error}</strong></div></div>;
-  if (!list) return <div class="bw" aria-busy="true" />;
+  if (!list || (empty && !candidates)) return <div class="bw" aria-busy="true" />;
   if (!cur) return <div class="bw">
     <div class="bw-none" data-empty>
       <Icon name="monitor" size={20} class="faint" />
-      <strong>{t('browser.browser_page.no_previews')}</strong>
+      {candidates?.[0] ? <>
+        <button type="button" class="btn primary" disabled={!!requested}
+          onPointerDown={() => { pressed.current = candidates; }}
+          onKeyDown={(e) => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) pressed.current = candidates; }}
+          onPointerCancel={() => { pressed.current = null; }}
+          onBlur={() => { pressed.current = null; }}
+          onClick={(e) => startFound(e.currentTarget)}><Icon name="play" size={13} />{t('browser.browser_page.start_previews')}</button>
+        <span class="mono muted" style="font-size:var(--text-sm);white-space:pre-wrap;overflow-wrap:anywhere">{candidates[0].command}</span>
+      </> : <>
+        <strong>{t('browser.browser_page.no_previews')}</strong>
+        <a class="btn" href={href(`${placePath(project)}/settings/previews`)}><Icon name="plus" size={13} />{t('browser.preview_row.add_preview')}</a>
+      </>}
     </div>
   </div>;
   const pick = <>

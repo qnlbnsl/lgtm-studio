@@ -19,7 +19,7 @@ func TestFreshAssignmentRequiresTheRunningPlacementAndDoesNotLeavePartialWrites(
 			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer,work_area integer,required_capabilities integer[] DEFAULT '{}',complexity_reason text,classification_revision bigint DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,files text[] DEFAULT '{}',state text DEFAULT 'ready',holder_agent_id text,read_only_boundary boolean DEFAULT false);
 INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,state,holder_agent_id) VALUES('old','project',1,2,4,'A bounded backend change.','claimed','agent'),('next','project',1,2,4,'The next bounded backend change.','ready',NULL);
-CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness text,model_id text,effort_id text,sign_in_id text,sign_in_revision bigint,start_mode integer,state text)`)
+CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness text,model_id text,effort_id text,sign_in_id text,sign_in_revision bigint,start_mode integer,state text,idle_release text,idle_previous_start text)`)
 				if err != nil {
 					return err
 				}
@@ -38,7 +38,7 @@ CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness te
 				if err = s.BindAssignment(ctx, tx, "agent", "start", original); err != nil {
 					return err
 				}
-				_, err = tx.Exec(ctx, `INSERT INTO agents VALUES('agent','start',$1,$2,$3,$4,$5,$6,1,'idle')`, original.Placement.MachineId, original.Selection.Harness, original.Selection.ModelId, original.Selection.EffortId, original.Placement.SignInId, original.Placement.CredentialRevision)
+				_, err = tx.Exec(ctx, `INSERT INTO agents VALUES('agent','start',$1,$2,$3,$4,$5,$6,1,'idle',NULL,NULL)`, original.Placement.MachineId, original.Selection.Harness, original.Selection.ModelId, original.Selection.EffortId, original.Placement.SignInId, original.Placement.CredentialRevision)
 				if err != nil {
 					return err
 				}

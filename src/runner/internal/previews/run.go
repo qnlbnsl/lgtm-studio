@@ -41,7 +41,8 @@ import (
 // Limits of a preview, from the rules of "Previews".
 const (
 	// readyLimit is how long a preview has to answer on its port.
-	readyLimit = 120 * time.Second
+	readyLimit   = 120 * time.Second
+	installLimit = 10 * time.Minute
 	// stopGrace is the time between the termination signal and the kill.
 	stopGrace = 10 * time.Second
 	// outputKept is how much of a preview's output the runner keeps in memory.
@@ -98,6 +99,8 @@ type Options struct {
 	Logger *slog.Logger
 	// ReadyLimit replaces the 120 seconds in which a preview must answer. Tests shorten it.
 	ReadyLimit time.Duration
+	// InstallLimit bounds package installation independently of product readiness.
+	InstallLimit time.Duration
 	// StopGrace replaces the 10 seconds between the termination signal and the kill.
 	StopGrace time.Duration
 }
@@ -144,6 +147,7 @@ type record struct {
 
 // preview is one preview that this runner started.
 type preview struct {
+	install       *installation
 	external      bool
 	id            string
 	port          uint32
@@ -171,6 +175,9 @@ func New(opts Options) (*Runner, error) {
 	}
 	if opts.ReadyLimit <= 0 {
 		opts.ReadyLimit = readyLimit
+	}
+	if opts.InstallLimit <= 0 {
+		opts.InstallLimit = installLimit
 	}
 	if opts.StopGrace <= 0 {
 		opts.StopGrace = stopGrace
@@ -299,6 +306,7 @@ func containsCommit(ctx context.Context, dir, commit string) bool {
 func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPreview, emit Emit, canStart func() bool) linkv1.CommandOutcome {
 	id, port := p.id, p.port
 	fail := func(reason web.PreviewFailureReason, detail string) linkv1.CommandOutcome {
+		p.install.finish()
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.previews[id] != p {
@@ -346,11 +354,29 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
+	manifests, locks := request.PackageManifests, request.WorkspaceLockfiles
+	// All owner starts can prepare a matching package. Only the first
+	// carries a digest. Imports retain their explicit component scope.
+	owner := request.ComponentPath == "" && request.SourceCommit == "" && !request.PreparePackages
+	if owner {
+		manifests, locks, err = foundPackages(ctx, dir, request)
+		if err != nil {
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES, err.Error())
+		}
+		// pnpm can install by itself before a script. It must not do that over an existing
+		// installation, and it need not after Studio's own.
+		if strings.HasPrefix(request.Command, "pnpm ") && (len(manifests) > 0 || installedModules(ctx, dir)) {
+			cmd.Env = append(cmd.Env, "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false", "npm_config_verify_deps_before_run=false")
+		}
+	}
 	var scratch string
 	if !r.opts.Scripted {
 		var tools []string
-		if request.GetPreparePackages() {
-			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, request.PackageManifests, request.WorkspaceLockfiles)
+		if owner && len(manifests) > 0 {
+			p.install = &installation{}
+		}
+		if request.GetPreparePackages() || p.install != nil {
+			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, manifests, locks, p.install)
 			if err != nil {
 				reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
 				if errors.Is(err, errTools) {
@@ -362,6 +388,9 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		scratch, err = r.isolatePreview(ctx, cmd, tools...)
 		if err != nil {
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX, "The preview sandbox is unavailable.")
+		}
+		if p.install != nil {
+			p.install.done = filepath.Join(scratch, "packages-ready")
 		}
 		p.scope = r.limitPreview(ctx, cmd)
 	}
@@ -435,7 +464,13 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		close(p.exited)
 	}()
 	r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, failure{})
-	if ready := r.waitReady(p); ready != nil {
+	installed := r.waitInstall(p)
+	var ready *endpoint
+	if installed {
+		p.install.finish()
+		ready = r.waitReady(p)
+	}
+	if ready != nil {
 		defer ready.transport.CloseIdleConnections()
 		r.mu.Lock()
 		ready.stopped, ready.exited = p.stopped, p.exited
@@ -464,6 +499,10 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 	case <-p.exited:
 		reason, detail = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED, detailExited
 	default:
+	}
+	if !installed {
+		reason = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
+		detail = "The preview packages could not be installed."
 	}
 	if r.endGroup(p) {
 		r.memoryFailure(p, emit)
@@ -614,6 +653,31 @@ func (r *Runner) over(p *preview) bool {
 	}
 }
 
+// Wait for the sandbox to finish installation before starting the port timer.
+func (r *Runner) waitInstall(p *preview) bool {
+	if p.install == nil || p.install.root == nil {
+		return true
+	}
+	timer := time.NewTimer(r.opts.InstallLimit)
+	defer timer.Stop()
+	tick := time.NewTicker(readyPoll)
+	defer tick.Stop()
+	for !p.install.ready() {
+		select {
+		case <-p.exited:
+			return p.install.ready()
+		case <-p.stopped:
+			return false
+		case <-r.ctx.Done():
+			return false
+		case <-timer.C:
+			return false
+		case <-tick.C:
+		}
+	}
+	return true
+}
+
 // waitReady selects one protocol for the process lifetime. A port accepting
 // connections alone is insufficient. Stop and process exit cancel a slow probe.
 func (r *Runner) waitReady(p *preview) *endpoint {
@@ -648,6 +712,7 @@ func (r *Runner) waitReady(p *preview) *endpoint {
 func (r *Runner) endGroup(p *preview) bool {
 	p.endOnce.Do(func() { p.stopTree(r.opts.StopGrace) })
 	<-p.exited
+	p.install.finish()
 	memory, failed := p.scope.End()
 	if failed {
 		p.scope.ResetFailed()

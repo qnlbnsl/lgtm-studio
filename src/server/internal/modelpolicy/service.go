@@ -106,7 +106,7 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 				}
 			}
 		}
-		_, inv, project, repository, e := s.load(ctx, tx, r.Msg.Scope)
+		_, inv, project, repository, e := s.load(ctx, tx, r.Msg.Scope, false)
 		if e != nil {
 			return nil, e
 		}

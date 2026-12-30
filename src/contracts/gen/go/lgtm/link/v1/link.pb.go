@@ -1411,6 +1411,8 @@ type Hello struct {
 	FetchesMergeCommit bool `protobuf:"varint,283,opt,name=fetches_merge_commit,json=fetchesMergeCommit,proto3" json:"fetches_merge_commit,omitempty"`
 	// This runner installs only the approved packages of a preview cell.
 	ScopesPreviewPackages bool `protobuf:"varint,285,opt,name=scopes_preview_packages,json=scopesPreviewPackages,proto3" json:"scopes_preview_packages,omitempty"`
+	// The runner checks the selected script of a found preview before launching it.
+	VerifiesFoundPreviews bool `protobuf:"varint,286,opt,name=verifies_found_previews,json=verifiesFoundPreviews,proto3" json:"verifies_found_previews,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1539,6 +1541,13 @@ func (x *Hello) GetFetchesMergeCommit() bool {
 func (x *Hello) GetScopesPreviewPackages() bool {
 	if x != nil {
 		return x.ScopesPreviewPackages
+	}
+	return false
+}
+
+func (x *Hello) GetVerifiesFoundPreviews() bool {
+	if x != nil {
+		return x.VerifiesFoundPreviews
 	}
 	return false
 }
@@ -2429,7 +2438,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xad\x05\n" +
+	"\x04kind\"\xe6\x05\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -2446,7 +2455,8 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rrunner_digest\x18\v \x01(\fR\frunnerDigest\x128\n" +
 	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\x121\n" +
 	"\x14fetches_merge_commit\x18\x9b\x02 \x01(\bR\x12fetchesMergeCommit\x127\n" +
-	"\x17scopes_preview_packages\x18\x9d\x02 \x01(\bR\x15scopesPreviewPackagesJ\x06\b\x9c\x02\x10\x9d\x02\"Y\n" +
+	"\x17scopes_preview_packages\x18\x9d\x02 \x01(\bR\x15scopesPreviewPackages\x127\n" +
+	"\x17verifies_found_previews\x18\x9e\x02 \x01(\bR\x15verifiesFoundPreviewsJ\x06\b\x9c\x02\x10\x9d\x02\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

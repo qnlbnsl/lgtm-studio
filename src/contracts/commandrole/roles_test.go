@@ -62,3 +62,25 @@ func TestPreviewOnlyAuthority(t *testing.T) {
 		t.Fatal("Preview accepts browser automation")
 	}
 }
+
+func TestFindPreviewAuthority(t *testing.T) {
+	t.Parallel()
+	call := &linkv1.MachineCall{Kind: &linkv1.MachineCall_FindPreviews{FindPreviews: &linkv1.FindPreviews{}}}
+	if !CallAllowed(call, true, true) || CallAllowed(call, true, false) || CallAllowed(call, false, true) {
+		t.Fatal("discovery requires both machine roles")
+	}
+	call.Changes = true
+	if CallAllowed(call, true, true) {
+		t.Fatal("discovery must be read only")
+	}
+	found := ""
+	for _, run := range []*linkv1.RunPreview{
+		{FoundScript: &found, UseRunningSite: true},
+		{FoundScript: &found, ComponentPath: "app", FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}},
+		{FoundScript: &found, PreparePackages: true, PackageManifests: []string{"package.json"}},
+	} {
+		if ValidPreviewScope(run) || RegisteredSite(run) {
+			t.Fatal(run)
+		}
+	}
+}

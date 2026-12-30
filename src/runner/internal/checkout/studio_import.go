@@ -27,7 +27,7 @@ import (
 const setupPath = ".lgtm/studio.json"
 const importBranch = "lgtm-studio-import"
 
-// Portable data, never a command, an account, a server address or a machine ID.
+// Portable data, including the sample site's command, but no accounts, server addresses or machine IDs.
 type setupDocument struct {
 	ActionTriggers []*web.StudioActionTrigger `json:"actionTriggers,omitempty"`
 

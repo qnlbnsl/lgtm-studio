@@ -11,12 +11,7 @@ import (
 )
 
 // No chat text, owner notes, sample values, or server proofs travel with a clone.
-type portableAssets struct {
-	Outdated bool                      `json:"outdated,omitempty"`
-	Version  int                       `json:"version"`
-	Design   *link.RecordDesignRequest `json:"design,omitempty"`
-	Mockups  *link.RecordMocksRequest  `json:"mockups,omitempty"`
-}
+type portableAssets = importlimits.Assets
 
 func portableIndex(design *link.RecordDesignRequest, mock *link.RecordMocksRequest) ([]byte, error) {
 	if design == nil && mock == nil {

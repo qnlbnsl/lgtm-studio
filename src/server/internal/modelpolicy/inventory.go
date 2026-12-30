@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
+func (s *Service) inventory(ctx context.Context, q Querier, continuing bool) (Inventory, error) {
 	if s.options.Inventory != nil {
 		inv, err := s.options.Inventory(ctx, q)
 		if len(inv.SignedInHarnesses) == 0 {
@@ -167,6 +167,9 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			if err != nil {
 				return inv, err
 			}
+			if continuing && accountUsage.BlocksContinuation != nil {
+				accountUsage.Blocks = accountUsage.BlocksContinuation
+			}
 			if exists && accountUsage.Blocks == nil {
 				return inv, ErrAssignment
 			}
@@ -270,5 +273,5 @@ func (s *Service) withProfileRevisions(inv Inventory) Inventory {
 
 // InventorySnapshot reads the machine and account evidence in the caller's snapshot.
 func (s *Service) InventorySnapshot(ctx context.Context, q Querier) (Inventory, error) {
-	return s.inventory(ctx, q)
+	return s.inventory(ctx, q, false)
 }

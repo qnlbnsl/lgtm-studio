@@ -109,9 +109,9 @@ INSERT INTO repositories VALUES ('r1', 'main');
 INSERT INTO projects (id,lead_agent_id) VALUES ('p1', '` + lead + `')`,
 		`INSERT INTO machines(id,host_name,name) VALUES ($1, 'desk-host', 'Desk'), ($2, 'laptop-host', '')`,
 		`INSERT INTO agents VALUES ($1, $2, 'lgtm/checkout-flow', '/work/trees/lead')`,
-		`INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path) VALUES ('f1', 'r1', $1, '/work/shop')`,
+		`INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path, root_commits) VALUES ('f1', 'r1', $1, '/work/shop',$2)`,
 	}
-	args := [][]any{nil, {desk, laptop}, {lead, desk}, {laptop}}
+	args := [][]any{nil, {desk, laptop}, {lead, desk}, {laptop, []string{}}}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		for i, sql := range statements {
 			if _, err := tx.Exec(ctx, sql, args[i]...); err != nil {

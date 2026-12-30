@@ -1696,6 +1696,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: string tool_guide = 140;
    */
   toolGuide: string;
+
+  /**
+   * True when the harness said that it can continue a session of an earlier process. The server gives
+   * the process of an idle agent back only then.
+   *
+   * @generated from field: bool can_resume_session = 220;
+   */
+  canResumeSession: boolean;
 };
 
 /**

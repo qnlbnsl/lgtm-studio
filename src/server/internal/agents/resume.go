@@ -206,6 +206,8 @@ type resumeRequest struct {
 	crash bool
 	// A change of run mode starts the same saved session in this mode without opening a turn.
 	handoffMode *webv1.RunMode
+	// idle gives an idle agent a process again, on its session and its assignment (idle_release.go).
+	idle bool
 }
 
 // resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
@@ -224,7 +226,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var machine machines.Machine
 	var savedMode webv1.RunMode
 	var writerRevision int64
-	var savedSignIn, savedStart, role, chatID, chatOpening, name string
+	var savedSignIn, savedStart, restoredStart, role, chatID, chatOpening, name string
 	var retired, importWorker bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
@@ -237,12 +239,12 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
-       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, ''), coalesce(idle_previous_start, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
 		&lead.archived, &importWorker, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
-		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
+		&chatID, &chatOpening, &retired, &name, &savedStart, &restoredStart); err != nil {
 		return 0, err
 	}
 	hadSession := lead.sessionID != nil
@@ -263,7 +265,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		targetSignIn = savedSignIn
 	}
-	if !handoff && lead.state != "stopped" && lead.state != "failed" {
+	if !handoff && !req.idle && lead.state != "stopped" && lead.state != "failed" || req.idle && lead.state != "idle" {
 		return 0, errResumeAgentLive
 	}
 	// The agents of an archived project are never resumed.
@@ -298,7 +300,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if err != nil {
 			return 0, err
 		}
-		if allowed && (role == "builder" || role == "test_writer") && !(lead.failureReason == pausedReason && req.automatic && req.withoutTurn) {
+		if allowed && (role == "builder" || role == "test_writer") && !(req.automatic && req.withoutTurn && (lead.failureReason == pausedReason || req.idle)) {
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND holder_agent_id=$2)", lead.projectID, agentID).Scan(&allowed); err != nil {
 				return 0, err
 			}
@@ -403,6 +405,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		mode = *req.handoffMode
 	}
+	var err error
 	var resolution *webv1.ModelResolution
 	var signIn *SignInChoice
 	if ownerDefault {
@@ -433,10 +436,14 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			lead.sessionID = nil
 		}
 	}
-	if s.modelPolicy != nil && !ownerDefault {
+	if s.modelPolicy != nil && !ownerDefault && req.idle {
+		if resolution, err = s.modelPolicy.ContinueResolution(ctx, tx, agentID, savedStart); err != nil {
+			return 0, err
+		}
+	} else if s.modelPolicy != nil && !ownerDefault {
 		var err error
 		exactStart := req.replacement || chatID != "" || req.crash && recovering || req.reviewLead != ""
-		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, exactStart)
+		previous, err := s.resumeSelection(ctx, tx, agentID, cmp.Or(restoredStart, savedStart), exactStart)
 		if err != nil {
 			return 0, err
 		}
@@ -567,10 +574,10 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[lead.permission.String()]),
 	}
 	modeStart(start, mode, writerRevision, terminalID)
-	// The start of a change keeps the checkout that the earlier start left (rule 5).
+	// KeepCheckout also prevents removal at the next ordinary stop.
+	// The stop that released a worker already preserved its worktree.
 	start.KeepCheckout = handoff
 	var folder resumedFolder
-	var err error
 	if chatID != "" {
 		start.ChatId, start.GlobalChat = chatID, role == roleGlobalChat
 		folder, err = s.chatFolder(ctx, tx, machineID, lead.projectID, role, start)
@@ -583,6 +590,10 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		folder, err = s.resumeFolder(ctx, tx, agentID, machineID, start)
 		if err != nil {
 			return 0, err
+		}
+		if req.idle && start.ImportLead {
+			// An import may have advanced past the pinned first commit.
+			start.KeepCheckout = true
 		}
 		if req.reviewStartPoint != "" {
 			if start.WorktreeBranch == nil {
@@ -676,7 +687,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	// The harness needs the goal and current phase steps again. Keep those
 	// separate from the owner's follow-up in the visible thread.
 	var openingSteps *webv1.PhaseSteps
-	if resolution != nil || freshSession {
+	if !req.idle && (resolution != nil || freshSession) {
 		// The owner's direct messages of the last start go on to this one. What Studio or another agent
 		// sent belonged to the earlier assignment.
 		if err := s.retireWaitingMessages(ctx, tx, agentID, waitingRetirement{
@@ -694,7 +705,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		if plan, err = readOpeningPlan(ctx, tx, agentID, savedStart, crashed, req); err != nil {
 			return 0, err
 		}
-	} else if !handoff {
+	} else if !handoff && !req.idle {
 		if _, err := releaseWaitingRows(ctx, tx, agentID, crashed); err != nil {
 			return 0, err
 		}
@@ -814,7 +825,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		start.OpeningTurn = uint64(plan.openingItem(text, lastItem+2))
 	}
 
-	if !handoff && pooledRole(role) {
+	if !handoff && !req.idle && pooledRole(role) {
 		var parent string
 		if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agentID).Scan(&parent); err != nil {
 			return 0, err
@@ -890,7 +901,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 			return 0, err
 		}
 	}
-	if !handoff {
+	if !handoff && !req.idle {
 		if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
 			return 0, err
 		}
@@ -913,7 +924,11 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
-    created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
+    -- An idle agent that goes on is no newer agent. Its start has a deadline of its own.
+    created_at = CASE WHEN $12 THEN created_at ELSE clock_timestamp() END, idle_woken_at = CASE WHEN $12 THEN clock_timestamp() END,
+    started_at = NULL, last_output_at = CASE WHEN $12 THEN last_output_at END,
+    idle_previous_start = CASE WHEN $12 THEN start_id END,
+    idle_release = CASE WHEN $12 THEN 'waking' END, idle_stop_id = NULL, idle_next = CASE WHEN $12 THEN idle_next END,
     start_installing_tool = NULL, start_installing_at = NULL,
     start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false, `+clearTerminalDialog+`,
@@ -926,7 +941,7 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END,
     state_thread_revision = CASE WHEN $4 THEN thread_revision ELSE thread_revision + 1 END
 WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn, start.ModelId, start.EffortId, mode, writerRevision, terminalID, handoff,
-		int64(start.OpeningTurn)).Scan(&turn, &revision)
+		int64(start.OpeningTurn), req.idle).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
 	}
@@ -934,7 +949,11 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 		if _, err = tx.Exec(ctx, "UPDATE agents SET harness=$2 WHERE id=$1", agentID, resolution.Selection.Harness); err != nil {
 			return 0, err
 		}
-		if err = s.modelPolicy.BindAssignment(ctx, tx, agentID, startID, resolution); err != nil {
+		bind := s.modelPolicy.BindAssignment
+		if req.idle {
+			bind = s.modelPolicy.BindContinuation
+		}
+		if err = bind(ctx, tx, agentID, startID, resolution); err != nil {
 			return 0, err
 		}
 		if err = s.syncModelSelection(ctx, tx, agentID, startID); err != nil {
@@ -1080,7 +1099,10 @@ ORDER BY role <> 'lead', id`, machineID)
 			return err
 		}
 	}
-	return s.startWaitingRenewals(ctx, tx, machineID, mayCheck)
+	if err := s.startWaitingRenewals(ctx, tx, machineID, mayCheck); err != nil {
+		return err
+	}
+	return s.wakeWaitingAgents(ctx, tx, machineID, "", mayCheck)
 }
 
 // failsAlone reports whether an error of one agent's start ends only that start. One agent never stops

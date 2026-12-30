@@ -97,7 +97,10 @@ INSERT INTO agents VALUES
     ('builder-2', 'p1', 'm1', 'Builder 2', 'builder', 'lead-1', 'codex', 'gpt', 'high', 'idle'),
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle');
 ALTER TABLE agents ADD COLUMN active_turn bigint;
+ALTER TABLE agents ADD COLUMN observed_model_id text;
 ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN idle_release text;
+ALTER TABLE agents ADD COLUMN idle_previous_start text;
 ALTER TABLE agents ADD COLUMN start_id text;
 ALTER TABLE agents ADD COLUMN finished_start text;
 CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text);

@@ -1,0 +1,23 @@
+version: 1
+name: Verifier
+purpose: Checks a change to Studio in a separate Studio built from it
+label: Reviewer
+tools:
+  - list_tasks
+  - read_task
+  - claim_task
+  - finish_task
+  - post
+  - read_posts
+  - run_tests
+  - read_test_run
+  - submit_session_report
+  - save_handoff
+permissions:
+  - repository.read
+  - repository.write
+  - board.read
+  - board.post
+  - board.work
+  - tests.run
+  - session.record

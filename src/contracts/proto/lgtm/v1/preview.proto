@@ -24,6 +24,10 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 service PreviewService {
   // Sends the previews of one place, followed by individual changes.
   rpc WatchPreviews(WatchPreviewsRequest) returns (stream WatchPreviewsResponse);
+  // Offers definitions for an empty place without saving them or running code.
+  rpc FindPreviews(FindPreviewsRequest) returns (FindPreviewsResponse);
+  // Saves the owner's selection in an empty place and starts only the first preview.
+  rpc StartFoundPreviews(StartFoundPreviewsRequest) returns (StartFoundPreviewsResponse);
   // Asks the preview's machine to share its site or run its command.
   rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
   // Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
@@ -193,3 +197,33 @@ message RemovePreviewRequest {
 }
 
 message RemovePreviewResponse {}
+
+// The website returns these definitions unchanged and in the order shown.
+message PreviewCandidate {
+  string name = 1;
+  string command = 2;
+  uint32 port = 3;
+  // The server assigns the machine of the checkout or preserves a registered site's host.
+  string runner_id = 4;
+  bool use_running_site = 5;
+  // The runner checks the selected package script again before launch.
+  // Empty for saved repository definitions.
+  string script_digest = 6;
+}
+
+message FindPreviewsRequest {
+  string project_id = 1;
+  string repository_id = 2;
+}
+
+message FindPreviewsResponse {
+  repeated PreviewCandidate candidates = 1;
+}
+
+message StartFoundPreviewsRequest {
+  string project_id = 1;
+  string repository_id = 2;
+  repeated PreviewCandidate candidates = 3;
+}
+
+message StartFoundPreviewsResponse {}

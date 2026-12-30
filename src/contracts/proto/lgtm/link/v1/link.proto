@@ -594,6 +594,8 @@ message Hello {
   reserved 284;
   // This runner installs only the approved packages of a preview cell.
   bool scopes_preview_packages = 285;
+  // The runner checks the selected script of a found preview before launching it.
+  bool verifies_found_previews = 286;
 }
 
 // Challenge proves the server and gives the machine a value to sign.

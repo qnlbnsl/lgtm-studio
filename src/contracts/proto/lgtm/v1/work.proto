@@ -1828,4 +1828,27 @@ message AcceptanceCheck {
   string candidate = 6;
   // The full expectation for the detail view.
   string expected_result = 7;
+  // What backs the result. Unset on a check without a verdict.
+  EvidenceContext observation = 8;
+}
+
+// EvidenceContext is what Studio recorded about a verdict when the reviewer gave it. Without a test
+// run or a confirmed preview, only the reviewer's own report supports the result.
+message EvidenceContext {
+  // One of reading, test, preview or picture. Empty when the reviewer asked for changes.
+  string method = 1;
+  // The reviewer's machine.
+  string machine_id = 2;
+  // The reviewer's harness.
+  string harness = 3;
+  // The reviewer's model, as its harness reported it, or else the chosen one.
+  string model_id = 4;
+  // The commit that the run tested, that the preview shows, or that the reviewer's checkout held.
+  string commit = 5;
+  // The Studio test run that belongs to the reviewed work.
+  string run_id = 6;
+  // The recorded result of that run, or of the suite that the check names: passed or failed.
+  string run_result = 7;
+  // Studio saw every view that the check names, on this submission.
+  bool preview_confirmed = 8;
 }

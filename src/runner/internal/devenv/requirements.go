@@ -32,7 +32,7 @@ func readRequirements(checkout string) (requirements, error) {
 	defer root.Close()
 	var r requirements
 	for _, name := range manifestNames {
-		data, err := readManifest(root, name)
+		data, err := ReadManifest(root, name)
 		if err != nil {
 			return requirements{}, err
 		}
@@ -58,13 +58,22 @@ func readRequirements(checkout string) (requirements, error) {
 
 const maxManifestBytes = 1 << 20
 
-func readManifest(root *os.Root, name string) ([]byte, error) {
+// ReadManifest reads one regular file of at most 1 MiB inside the checkout. A missing file returns nil.
+func ReadManifest(root *os.Root, name string) ([]byte, error) {
+	return ReadManifestLimit(root, name, maxManifestBytes)
+}
+
+// ReadManifestLimit applies the file's own byte limit to both inspection and reading.
+func ReadManifestLimit(root *os.Root, name string, limit int) ([]byte, error) {
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxManifestBytes {
-		return nil, fmt.Errorf("%s must be a regular file of at most 1 MiB", name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(limit) {
+		if limit == maxManifestBytes {
+			return nil, fmt.Errorf("%s must be a regular file of at most 1 MiB", name)
+		}
+		return nil, fmt.Errorf("%s must be a regular file of at most %d bytes", name, limit)
 	}
 	// A checkout can change between inspection and open. Avoid waiting on
 	// a substituted pipe, and check the opened identity before reading.
@@ -77,9 +86,9 @@ func readManifest(root *os.Root, name string) ([]byte, error) {
 	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
 		return nil, fmt.Errorf("%s changed while reading tool requirements", name)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxManifestBytes+1))
-	if err != nil || len(data) > maxManifestBytes {
-		return nil, fmt.Errorf("cannot read %s within the 1 MiB limit", name)
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(data) > limit {
+		return nil, fmt.Errorf("cannot read %s within the %d byte limit", name, limit)
 	}
 	return data, nil
 }

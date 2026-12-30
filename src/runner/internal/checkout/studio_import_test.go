@@ -318,7 +318,8 @@ func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
 			work := f.open(t, f.worktree)
 			req := &link.CommitSetup{Summary: "Library", ImportBranch: "lead", RequireGuide: true,
 				AssetPaths: []string{"button.html", "button.tsx", "input.html", "input.tsx"}}
-			mock := &link.RecordMocksRequest{Components: []*link.MockComponentRecord{button, input}}
+			site := &link.MockPreviewSite{Command: "node serve.mjs", Port: 4311}
+			mock := &link.RecordMocksRequest{Components: []*link.MockComponentRecord{button, input}, PreviewSite: site}
 			index := portableAssets{Version: 1, Mockups: mock}
 			if slices.Contains(tc.changed, "kit.fig") {
 				req.Design, mock.DesignFile = "kit.fig", "kit.fig"
@@ -366,7 +367,7 @@ func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
 			if err := json.Unmarshal(inv.AssetIndex, &saved); err != nil {
 				t.Fatal(err)
 			}
-			if saved.Version != 1 || saved.Design != nil || !proto.Equal(saved.Mockups, &link.RecordMocksRequest{Components: tc.want}) {
+			if saved.Version != 1 || saved.Design != nil || !proto.Equal(saved.Mockups, &link.RecordMocksRequest{Components: tc.want, PreviewSite: site}) {
 				t.Fatalf("wanted only %v, got %s", tc.want, inv.AssetIndex)
 			}
 		})

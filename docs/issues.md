@@ -4702,3 +4702,249 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2857. A lead without a model assignment cannot open a review in a workflow without a team lead
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by reading the review gate for the workflow `studio-change`. State: open.
+The owner can start a project on the default of a harness, or on a model that the Models settings do not know. The lead then has no model assignment.
+Studio refuses a review round of such a lead and tells it to start a team lead.
+A workflow of the owner without a place for a team lead has no such way out, so its sprint cannot leave the phase that needs the review.
+The workflow `studio-change` has such a place since 2026-12-30.
+What must hold: Studio refuses such a start for a workflow that needs the review, or names the missing place when the workflow is checked.
+Where: `roundAuthorID` in `src/server/internal/reviews/reviews.go`.
+
+## 2858. A sprint without a build task passes the gate for finished tasks
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+The gate `tasks_done` counts only open tasks, so a sprint without any task meets it.
+Such a sprint can then pass a verification and be released without a build, a test run or a review of code.
+The shipped build loop uses the same gate, and a sprint whose outcome already exists may pass there on purpose.
+What must hold: a workflow can demand at least one finished build task before a move.
+Where: `Evaluate` in `src/server/internal/workflow/gates.go`.
+
+## 2859. The ordinary reviewer can take the place of the verifier
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+Studio accepts the verdict of a product review from every independent agent with the role reviewer.
+It does not compare the place of that agent with a place that the workflow names for the phase.
+A lead that starts the place `reviewer` in Verify therefore gets a passed verification without a candidate.
+What must hold: a workflow can name the place that gives the verdict in a phase, and Studio accepts no other.
+Where: `src/server/internal/reviews/reviews.go` and `.lgtm/workflows/studio-change.json`.
+
+## 2860. A release accepts a later commit than the verified one
+
+Priority: P2. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+A product review is bound to the tasks and the statements of the sprint, and not to the head of the lead's branch.
+A commit on that branch after the verification leaves the checks verified, and the owner can release the sprint.
+What must hold: a new head of the branch makes the verification stale, or the release names both commits.
+Where: `ProductCandidate` in `src/server/internal/board/product_review.go`.
+
+## 2861. A played candidate accepts every test action of the stand-in
+
+Priority: P3. Area: testing.
+Found on 2026-12-30 by a review of `scripts/candidate`. State: open.
+With `--follow`, the caller can write every action of the stand-in, also those that test the sandbox.
+The stand-in of a candidate runs outside the agent sandbox, so such an action reaches the machine of the caller.
+Only a process of the same user can write these files.
+What must hold: a played candidate accepts only the actions that a check of Studio needs.
+Where: `follow` in `src/server/integration/link/testdata/stand-in/main.go`.
+
+## 2862. A project setting removes the verification from a workflow that depends on it
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+The owner can switch off the review by agents in the settings of a project before the lead plans a sprint.
+The sprint then keeps that value, and finished work leaves Verify without a product review.
+What must hold: the project shows that its workflow loses its verification with this setting.
+Where: `withProjectValues` and `needsReview` in `src/server/internal/board/sprints.go`.
+
+## 2863. A verification passes with evidence that names no build and no measurement
+
+Priority: P3. Area: workflows.
+Found on 2026-12-30 by a review of the workflow `studio-change`. State: open.
+Studio checks that a passed product review has one line of evidence for each check.
+It does not check that a line names the build of the candidate, the window size or a measured value, as the prompt of the verifier asks.
+What must hold: the evidence of a verification that needs a candidate names the build that was checked.
+Where: `CheckProductPass` in `src/server/internal/board/product_review.go`.
+
+## 2864. A post does not wake a lead without a model assignment
+
+Priority: P2. Area: agents.
+Found on 2026-12-30 by the test of the workflow `studio-change`. State: open.
+The owner can start a project on the default of a harness, or on a model that the Models settings do not know. The lead then has no model assignment.
+Studio saves a post to such a lead and refuses to wake it, also when the post requires an action. The author gets no error, and the answer only leaves the lead out of the agents that it woke.
+A handoff of a team lead therefore waits until the owner writes to the project lead.
+What must hold: a post that requires an action wakes such a lead, or the author gets a refusal.
+Where: `wakeBinding` in `src/server/internal/board/posts.go` and `SaveWake` in `src/server/internal/modelpolicy/messages.go`.
+
+## 2880. The brief of an import reviewer does not say how to name a preview or a picture
+
+Priority: P3. Area: import.
+Found on 2026-12-30 while the evidence of review checks was built. State: open.
+A reviewer of a task or a product review reads how to name a test run, a preview or a picture.
+The brief of an import review names this form only for the check of a test suite.
+It has no room for the whole text next to a large inventory and a long submission.
+Studio still reads such a statement in an import, and it marks the previews that it saw by itself.
+What must hold: a check of an import that a test run or a picture backs does not appear as a reading.
+Where: `PrepareImportReview` in `src/server/internal/board/import_review.go` and `MethodGuide` in `src/server/internal/acceptance/claim.go`.
+
+## 2881. A test run that executed no test can back a check as passed
+
+Priority: P2. Area: testing.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+A run counts a suite that the change does not affect as passed.
+A run in which no suite executed a test therefore has the result passed.
+The Acceptance view then shows that result as the evidence of a check.
+What must hold: a check shows a passed test run only when that run executed at least one test for it.
+Where: `readEvidenceRun` in `src/server/internal/board/review_evidence.go` and `src/server/internal/testruns/runs.go`.
+
+## 2882. An unknown test run in an import review costs a repair round
+
+Priority: P2. Area: import.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+The check of a test suite in an import needs a known run.
+When the reviewer leaves out the run or mistypes it, Studio records a blocker against the work of the team.
+The work is not at fault, but the team gets a repair round.
+What must hold: a slip of the reviewer gives a corrected verdict on the same submission and no repair round.
+Where: `validateImportRecords` in `src/server/internal/board/import_evidence.go` and `ApplyImportReview` in `src/server/internal/board/import_review.go`.
+
+## 2883. The model in the evidence of a check can be the chosen name instead of the reported one
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review of the evidence of review checks. State: open.
+A harness can report a model under another accepted name than the chosen one.
+Studio then keeps the chosen name on the agent, and the reported name stands only in the record of the model selection.
+The evidence of a check copies the name from the agent.
+What must hold: the evidence of a check names the model that the harness reported.
+Where: `recordEvidence` in `src/server/internal/board/review_evidence.go`, `src/server/internal/agents/reports.go` and `src/server/internal/agents/model_lead.go`.
+
+## 2884. Changing words in two refusals of an import review avoid the limit on repeated handoffs
+
+Priority: P3. Area: import.
+Found on 2026-12-30 by reading while the evidence of review checks was corrected. State: open.
+Studio stops handing the same refusal to the import lead after three times.
+It recognizes the same refusal by its text.
+The refusal of a check that is not assigned and the refusal of a missing capability contain words of the reviewer, so other words count as another refusal.
+What must hold: a refusal counts by the check and the kind of failure, as a refusal of evidence does.
+Where: `ApplyImportReview` in `src/server/internal/board/import_review.go`.
+
+## 2890. Two previews can need the same port
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A project can inherit the port of a running repository preview.
+Two projects on the same machine can also request that port.
+The second preview cannot start while the first holds it.
+Each preview needs a free port without disturbing the other product.
+
+## 2891. A Yarn preview can depend on its own configuration
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A project can configure Yarn in its checkout or use Plug’n’Play without a node_modules folder.
+The runner can refuse the configuration or mistake installed packages for a missing installation.
+The runner needs to recognize these installations and respect the project configuration.
+
+## 2892. A sample site can need packages in a fresh worktree
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+The recorded sample site starts directly from its command.
+If the site needs packages, it can fail in a fresh worktree.
+The import needs to record any preparation the sample site requires.
+
+## 2893. Repository Settings lacks a link to saved previews
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Add preview opens the Previews page in repository Settings while the list is empty.
+After a preview is saved, that button disappears.
+Repository Settings has no link back to the page for editing the saved preview.
+
+## 2894. A preview that installs packages skips the predev script
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+The runner disables package scripts during installation.
+The setting also reaches the product command on that start.
+A product that needs its `predev` script can fail on the first start and work on the next one.
+
+## 2895. A crash of the runner during an installation leaves a preview without its packages
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio creates the package folders before it installs into them, and removes them when the installation fails.
+A killed runner or a power loss leaves them behind, partly filled or empty.
+Studio then treats them as an installation of the owner, so every later start skips the installation.
+What must hold: after a crash, the next start removes only the folders that Studio created and installs again.
+Where: `foundPackages` in `src/runner/internal/previews/find.go` and `finish` in `src/runner/internal/previews/install.go`.
+
+## 2896. A failed installation can remove packages that a person installs at the same time
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+A person can install packages by hand in the folder that Studio created for its own installation.
+When Studio's installation then fails, Studio removes that folder with everything in it.
+What must hold: Studio removes only what its own installation wrote.
+Where: `finish` in `src/runner/internal/previews/install.go`.
+
+## 2897. The Previews page has no Stop while a preview starts
+
+Priority: P2. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+An installation of packages can take ten minutes, and the page only shows that the preview starts.
+The owner can end it only by removing the preview in Settings.
+What must hold: a preview that starts can be stopped on the page.
+Where: `PreviewView` in `src/client/ui/src/screens/browser.tsx`.
+
+## 2898. A preview does not say that installed packages are out of date
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio never changes packages that are already installed.
+After new dependencies arrive, a preview can therefore fail with a missing module.
+An unreadable folder in the workspace also makes Studio skip the installation without a message.
+What must hold: the failure names the missing installation as its cause.
+Where: `src/runner/internal/previews/run.go` and `src/runner/internal/previews/install.go`.
+
+## 2899. One package that cannot be fetched stops the previews of the whole workspace
+
+Priority: P3. Area: previews.
+Found on 2026-12-30 by a review. State: open.
+Studio installs the whole workspace of a lockfile once, so that every product of it can start.
+A part of the workspace that needs a private registry without credentials makes that installation fail.
+The other products then do not start, although their own packages are public.
+What must hold: a product starts when its own packages can be installed.
+Where: `nodeInstall` in `src/runner/internal/previews/prepare.go`.
+
+## 2900. A closing report can replace a waiting compaction
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review. State: open.
+A released agent stores one pending action while it waits for its session to resume.
+A later request for a closing report can replace a compaction that the owner already requested.
+Studio should keep both requests and run them in order.
+See `src/server/internal/agents/idle_release.go`.
+
+## 2901. Releasing a Codex agent can stop its background programs
+
+Priority: P3. Area: agents.
+Found on 2026-12-30 by a review. State: open.
+A Codex agent can leave a program running after its turn ends.
+The runner stops the whole process group when the agent gives its process back.
+Studio should preserve a background program that the project still needs.
+See `src/runner/internal/agents/guard.go`.
+
+## 2902. Releasing an agent ends its browser connection to a development site
+
+Priority: P3. Area: browser.
+Found on 2026-12-30 by a review. State: open.
+The browser forwards requests to a development site through one start of the agent.
+The connection ends when the agent gives its process back.
+The next start of the same session has a different identifier.
+Studio should keep the site available to the same authorized browser across a release.
+See `src/server/internal/api/browser_forward.go`.

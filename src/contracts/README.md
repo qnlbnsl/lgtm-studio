@@ -632,3 +632,30 @@ The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and
 The reason says that the harness did not start or died during the account check, and it says nothing about the account.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+### Find previews and start the first product
+
+On 2026-12-30, an amendment to link revision 9 added the read-only machine call `FindPreviews` at field 54.
+The website contract stays at revision 4.
+In every deployment mode, `PreviewService.FindPreviews` offers definitions only for an empty project or repository.
+The website returns those candidates in order with `StartFoundPreviews` and a request key.
+The existing watch shows the saved definitions and the state of the first launch.
+The runner advertises `verifies_found_previews` in its greeting.
+A runner without this capability receives no launch that depends on checking a discovered script.
+The optional `RunPreview.found_script` distinguishes an adopted command from a manual command or an import.
+An empty value denotes a copied repository command.
+A nonempty value identifies the package script or the sample site that the runner must verify for the first launch.
+Later starts use the saved command without this field.
+On any start by the owner outside an import, the runner can prepare missing packages for a matching product.
+The installation has ten minutes of its own before the product’s readiness check starts.
+
+On 2026-12-30, link revision 9 also gained the optional `RecordMocksRequest.preview_site` at field 289.
+Its `MockPreviewSite` message holds the command to run from the repository root and the listening port.
+In every deployment mode, the import saves this entry in the portable mockup record.
+Discovery offers the site first and checks both values before launch.
+
+### Resuming an idle session
+
+On 2026-12-30, an amendment to link revision 9 added field 220 of `AgentStarted`, `can_resume_session`.
+The runner sets it when the harness can reopen the session.
+In every deployment mode, the server keeps the process running when this field is absent or false.

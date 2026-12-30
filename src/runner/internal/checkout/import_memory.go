@@ -146,11 +146,17 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 	return true
 }
 
-type portableAssets struct {
-	Outdated bool                      `json:"outdated,omitempty"`
-	Version  int                       `json:"version"`
-	Design   *link.RecordDesignRequest `json:"design,omitempty"`
-	Mockups  *link.RecordMocksRequest  `json:"mockups,omitempty"`
+type portableAssets = importlimits.Assets
+
+// PreviewSite reads the sample site's declaration without running Git or opening any assets.
+func PreviewSite(data []byte) *link.MockPreviewSite {
+	var setup setupDocument
+	var index portableAssets
+	if !utf8.Valid(data) || json.Unmarshal(data, &setup) != nil || !validSetup(setup) ||
+		json.Unmarshal(setup.Index, &index) != nil || index.Version != 1 {
+		return nil
+	}
+	return index.Mockups.GetPreviewSite()
 }
 
 // A preview and the design are independent records. A changed component

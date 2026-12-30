@@ -79,6 +79,8 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 		if start.GetHarness() == "codex" {
 			config["codex"] = true
 			launch.modes = sprintEightCodexModes
+		} else if start.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
+			launch.modes = slices.Concat(launch.modes, []itemSevenOption{{"acceptEdits", "Accept edits"}})
 		}
 		config["options"] = launch.config(launch.modes[0].id, model, effort, launch.efforts)
 		body, err := json.Marshal(config)

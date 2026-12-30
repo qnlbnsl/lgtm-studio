@@ -18,7 +18,9 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	if err := CheckRunner(ctx, tx, machine, false); err != nil {
+	if err := CheckRunner(ctx, tx, machine, false); errors.Is(err, ErrAssignment) {
+		return ErrPlacementPending
+	} else if err != nil {
 		return err
 	}
 	p := start.GetLaunchPolicy()
@@ -42,7 +44,17 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err != nil {
 		return err
 	}
-	if agent != start.AgentId || bound != startID || state != "active" || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
+	// A completed assignment may reopen only its saved session without
+	// work, for example to file a closing report. Active tasks still need
+	// their holder, classification and review checks at dispatch.
+	moved, err := continued(ctx, tx, r.AssignmentId)
+	if err != nil {
+		return err
+	}
+	if moved && (start.GetResumeSessionId() == "" || start.Goal != "" || start.OpeningTurn != 0 || start.ImportLead && !start.KeepCheckout) {
+		return ErrAssignment
+	}
+	if agent != start.AgentId || bound != startID || state != "active" && !(moved && state == "completed") || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
 		return ErrAssignment
 	}
 	mode := "acp"
@@ -59,51 +71,88 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	} else if start.GetSignInId() != r.Placement.SignInId {
 		return ErrAssignment
 	}
-	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
-		return err
-	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {
 		return err
 	}
-	states := []string{"claimed"}
-	if original.ResumeBlocked {
-		states = append(states, "blocked")
+	if moved && state == "active" && r.TaskId != "" {
+		// The subject, authors or holder can change while the start is queued.
+		_, current, err := s.newestAssignment(ctx, tx, agent, startID)
+		if err != nil {
+			return err
+		}
+		// A blocked task stays with its worker, so the wake that brings the answer goes on (issue 2568).
+		original.ResumeBlocked = current.ResumeBlocked
 	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent, states...); err != nil {
-		return err
+	if state == "active" {
+		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
+			return err
+		}
+		states := []string{"claimed"}
+		if original.ResumeBlocked {
+			states = append(states, "blocked")
+		}
+		if err = s.checkTaskBinding(ctx, tx, r, agent, states...); err != nil {
+			return err
+		}
 	}
-	if err := s.validateExact(ctx, tx, original, r); err != nil {
+	if err := s.validateExact(ctx, tx, original, r, state == "active", moved); err != nil {
 		return err
 	}
 	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
-func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution) error {
-	if err := s.lockInventory(ctx, tx); err != nil {
-		return err
-	}
-	req, _, err := s.request(ctx, tx, original.Request)
+func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work, continuing bool) error {
+	selected, _, err := s.exactSelection(ctx, tx, original, r, work, continuing)
 	if err != nil {
 		return err
 	}
-	if req.Key.Kind == md.Reviewer {
+	if !SamePlacement(r.Placement, placementPB(selected.Placement)) {
+		if continuing {
+			return ErrPlacementPending
+		}
+		return ErrAssignment
+	}
+	return nil
+}
+
+// exactSelection checks the granted model, machine and account of a resolution against the current hard
+// policy and inventory. Preferences alone cannot replace a granted assignment. A review that gets work
+// reads its authors again, and otherwise its saved authors count.
+func (s *Service) exactSelection(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work, continuing bool) (*md.Selection, *v1.ModelSourceRevisions, error) {
+	if err := s.lockInventory(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	req, src, err := s.requestFor(ctx, tx, original.Request, continuing)
+	if err != nil {
+		return nil, nil, err
+	}
+	if work && req.Key.Kind == md.Reviewer {
 		if err = s.ReviewContext(ctx, tx, &req, r.TaskId); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	if err = s.bindPairRequest(ctx, tx, r, &req); err != nil {
-		return err
+		return nil, nil, err
 	}
 	req.ExactChoice = &md.Rung{ID: r.RungId, Harness: r.Selection.Harness, ModelID: r.Selection.ModelId, Canonical: r.Selection.CanonicalModel, Effort: r.Selection.EffortId, Tier: "standard"}
+	// The stored assignment, rather than a caller-supplied identifier, is the authority here.
 	req.GrantID = r.Id
 	req.TargetMachine = r.Placement.MachineId
 	req.TargetSignIn = r.Placement.SignInId
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
-	if err != nil || result.Selection == nil || !SamePlacement(r.Placement, placementPB(result.Selection.Placement)) {
-		return ErrAssignment
+	if err != nil || result.Selection == nil {
+		// Exact choices have one rung. A hard policy rejection happens
+		// before any placement is tried and must not be retried as usage.
+		if continuing && err == nil && len(result.Rejections) == 1 {
+			refusal := result.Rejections[0]
+			if refusal.MachineID != "" || refusal.Code == "no_eligible_machine" {
+				return nil, nil, ErrPlacementPending
+			}
+		}
+		return nil, nil, ErrAssignment
 	}
-	return nil
+	return result.Selection, src, nil
 }

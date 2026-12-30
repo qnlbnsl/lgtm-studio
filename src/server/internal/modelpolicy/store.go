@@ -45,8 +45,8 @@ type Inventory struct {
 
 // UsageState is an account-scoped eligibility snapshot supplied by the usage service.
 type UsageState struct {
-	Revision int64
-	Blocks   func(time.Time, string) bool
+	Revision                   int64
+	Blocks, BlocksContinuation func(time.Time, string) bool
 }
 type Options struct {
 	Store               *store.Store
@@ -196,7 +196,7 @@ func (s *Service) readScope(ctx context.Context, q Querier, kind, id string) (*v
 	out.Revision = rev
 	return out, nil
 }
-func (s *Service) load(ctx context.Context, q Querier, target *v1.ModelDefaultsScope) ([]*v1.ScopedModelOverrides, Inventory, string, string, error) {
+func (s *Service) load(ctx context.Context, q Querier, target *v1.ModelDefaultsScope, continuing bool) ([]*v1.ScopedModelOverrides, Inventory, string, string, error) {
 	kind, id, project, repository, err := s.checkScope(ctx, q, target)
 	if err != nil {
 		return nil, Inventory{}, "", "", err
@@ -214,7 +214,7 @@ func (s *Service) load(ctx context.Context, q Querier, target *v1.ModelDefaultsS
 	}
 	_ = kind
 	_ = id
-	inventory, err := s.inventory(ctx, q)
+	inventory, err := s.inventory(ctx, q, continuing)
 	return scopes, inventory, project, repository, err
 }
 func sources(scopes []*v1.ScopedModelOverrides, inv Inventory, version string) *v1.ModelSourceRevisions {

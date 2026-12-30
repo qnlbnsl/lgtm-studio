@@ -22,7 +22,7 @@ import { useLeadSignIn } from '../signins';
 import { StandingNotice, standingWord, useHarnessesInNeed } from '../sign-in-notice';
 import { useStanding } from '../server/sign-in-standing';
 import { TalkToggle } from './mission';
-import { browserAvailable, designPage } from './browser';
+import { browserAvailable, designPage, PreviewSettings, previewsOffered } from './browser';
 import { mapsOffered } from './map';
 import { mockupsOffered } from '../server/mockups';
 import { ServerFilesTab } from './files';
@@ -77,6 +77,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'tests':
       return parts.length <= 3 && testsOffered();
     case 'settings':
+      if (parts[3] === 'previews') return parts.length === 4 && previewsOffered();
       return parts.length <= 3 || (parts.length === 4 && ((parts[3] === 'import' && filesOffered()) || (parts[3] === 'agent-files' && agentFilesOffered()) || (parts[3] === 'models' && settingsOffered())));
     case 'design':
       switch (parts[3]) {
@@ -160,7 +161,9 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
     {serverTerm && <ServerTerminalPanel s={s} place={{ repositoryId: r.id }} />}
   </div> : view;
   const unavailable = terminal && terminalsOffered() ? center : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
-  const settingsBody = tab === 'settings' ? <div class="wf" data-main>
+  const settingsBody = tab !== 'settings' ? null : p3 === 'previews'
+    ? <div class="wf" data-main><PreviewSettings s={s} project={mainOf(s, r)} /></div>
+    : <div class="wf" data-main>
     <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
       {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>{t('repo.repository_page.models')}</a>}
       {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' && p3 !== 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
@@ -177,7 +180,7 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
         </button>
       </div>
     </div>
-  </div> : null;
+  </div>;
   if (!folders.length) return <div class="workspace"><div class="view">
     <nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
       <Tabs tabs={repoTabs.filter(({ id }) => id === 'settings')} current={tab} base={`/r/${r.id}/`} />

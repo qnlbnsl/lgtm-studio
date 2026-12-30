@@ -15,6 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { ArchitectureCall, ArchitectureCallReply } from "./architecture_pb.js";
 import type { RepositoryInventory, StudioActionTrigger } from "../../v1/checkouts_pb.js";
 import type { ReportTerminalViewResponse, StudioView } from "../../v1/terminals_pb.js";
+import type { FindPreviewsResponse } from "../../v1/preview_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 
@@ -559,8 +560,15 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "discardDesign";
   } | {
     /**
-     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 54
-     * to 59 stay free for other work.
+     * Read the web products of the checkout without executing any scripts.
+     *
+     * @generated from field: lgtm.link.v1.FindPreviews find_previews = 54;
+     */
+    value: FindPreviews;
+    case: "findPreviews";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
      */
@@ -925,6 +933,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: EntryDone;
     case: "discardDesign";
+  } | {
+    /**
+     * The products in order of preference.
+     *
+     * @generated from field: lgtm.v1.FindPreviewsResponse find_previews = 54;
+     */
+    value: FindPreviewsResponse;
+    case: "findPreviews";
   } | {
     /**
      * The result of the Architecture call.
@@ -4291,6 +4307,26 @@ export declare type CommitDesign = Message<"lgtm.link.v1.CommitDesign"> & {
  * Use `create(CommitDesignSchema)` to create a new message.
  */
 export declare const CommitDesignSchema: GenMessage<CommitDesign>;
+
+/**
+ * FindPreviews reads the checkout named by the machine call.
+ *
+ * @generated from message lgtm.link.v1.FindPreviews
+ */
+export declare type FindPreviews = Message<"lgtm.link.v1.FindPreviews"> & {
+  /**
+   * The attached folder or worktree to check before reading.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 1;
+   */
+  folderTarget?: FolderTarget | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FindPreviews.
+ * Use `create(FindPreviewsSchema)` to create a new message.
+ */
+export declare const FindPreviewsSchema: GenMessage<FindPreviews>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

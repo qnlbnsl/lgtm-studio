@@ -20,16 +20,19 @@ import (
 func TestOpenSetsSessionTimeouts(t *testing.T) {
 	t.Parallel()
 	s, _, _ := poolOpen(t, "defaults")
-	var idle, statement string
+	var idle, statement, compile string
 	err := s.Read(t.Context(), func(ctx context.Context, tx *ReadTx) error {
 		return tx.QueryRow(ctx, `SELECT current_setting('idle_in_transaction_session_timeout'),
-       current_setting('statement_timeout')`).Scan(&idle, &statement)
+       current_setting('statement_timeout'), current_setting('jit')`).Scan(&idle, &statement, &compile)
 	})
 	if err != nil {
 		t.Fatalf("Reading the session settings failed: %v", err)
 	}
 	if idle != "30s" || statement != "15s" {
 		t.Errorf("A read connection has idle_in_transaction_session_timeout %q and statement_timeout %q, want 30s and 15s.", idle, statement)
+	}
+	if compile != "off" {
+		t.Errorf("A read connection compiles its queries: jit is %q, want off.", compile)
 	}
 }
 

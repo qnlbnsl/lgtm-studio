@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
@@ -94,7 +95,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		_ = c.session.send(reply(s.readOwnSettings(id, own)))
 		return
 	}
-	if !sprintA(machineCall) && machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
+	if !sprintA(machineCall) && machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil && machineCall.GetFindPreviews() == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -633,6 +634,18 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 			return
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitConflict{GitConflict: parts}})
+	case *linkv1.MachineCall_FindPreviews:
+		result := &webv1.FindPreviewsResponse{}
+		if folders.CheckTarget(ctx, opened.Path, kind.FindPreviews.FolderTarget) == nil {
+			for _, candidate := range previews.Find(ctx, opened.Path) {
+				// A masked name must never become a different workspace selector.
+				text := candidate.Name + "\n" + candidate.Command
+				if masked, err := s.screen([]byte(text)); err == nil && string(masked) == text {
+					result.Candidates = append(result.Candidates, candidate)
+				}
+			}
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_FindPreviews{FindPreviews: result}})
 	case *linkv1.MachineCall_Architecture:
 		s.architectureCall(c, opened.Path, kind.Architecture, send)
 	}

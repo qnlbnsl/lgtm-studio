@@ -12,7 +12,7 @@ import (
 
 // View reads local policy and all dependencies in the caller's snapshot. It performs no writes.
 func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsRequest) (*v1.ResolvedModelDefaults, error) {
-	scopes, inv, project, repository, err := s.load(ctx, q, r.GetScope())
+	scopes, inv, project, repository, err := s.load(ctx, q, r.GetScope(), false)
 	if err != nil {
 		return nil, err
 	}

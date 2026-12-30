@@ -45,6 +45,23 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		}
 		err := s.modelPolicy.ValidateLaunch(ctx, tx, machine, command.Id, start)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
+			if !errors.Is(err, modelpolicy.ErrPlacementPending) {
+				// A refusal at first dispatch is definitive only before the
+				// command leaves the server. A replay must still reconcile.
+				var previous string
+				e := tx.QueryRow(ctx, `SELECT a.idle_previous_start FROM agents a
+ JOIN link_commands c ON c.id=a.start_id WHERE a.id=$1 AND c.id=$2 AND c.attempt=1
+ AND NOT c.dispatched AND a.idle_release='waking'`, start.AgentId, command.Id).Scan(&previous)
+				if e == nil {
+					if restored, e := s.undoIdleWake(ctx, tx, start.AgentId, command.Id); e != nil {
+						return false, e
+					} else if restored {
+						return false, s.failWake(ctx, tx, start.AgentId, previous, err)
+					}
+				} else if !errors.Is(e, pgx.ErrNoRows) {
+					return false, e
+				}
+			}
 			return false, s.modelPolicy.CancelUndispatchedStart(ctx, tx, start.AgentId, command.Id)
 		}
 		return err == nil, err
@@ -107,9 +124,14 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 		}
 		return false, nil
 	}
+	var current *webv1.ModelContinuationBinding
 	b, err := s.modelPolicy.MessageBinding(ctx, tx, agent, item)
-	if err == nil && b.ActiveLaunchId != start {
-		err = modelpolicy.ErrAssignment
+	if err == nil {
+		// The binding can name an earlier start of the assignment, whose process the idle agent gave back.
+		current, err = s.modelPolicy.Binding(ctx, tx, agent)
+		if err == nil && (current.ActiveLaunchId != start || !modelpolicy.SameAssignment(current, b)) {
+			err = modelpolicy.ErrAssignment
+		}
 	}
 	if err == nil {
 		_, err = s.modelPolicy.ValidateContinuation(ctx, tx, b)
@@ -124,7 +146,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 			if err != nil {
 				return false, err
 			}
-			if out.Refusal == 0 && out.Validation == nil && out.Binding.GetActiveLaunchId() == start && b != nil && b.AssignmentId == out.Binding.AssignmentId {
+			if out.Refusal == 0 && out.Validation == nil && current.GetActiveLaunchId() == start && modelpolicy.SameAssignment(current, b) && modelpolicy.SameAssignment(b, out.Binding) {
 				// A steer already has a waiting row. Return an unsent prompt to
 				// the same queue before Link settles the rejected command.
 				if command.GetPrompt() != nil {

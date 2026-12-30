@@ -97,15 +97,17 @@ type levelAgent struct {
 	machineID string
 	// waits is a lowering that the session applied, which waits for the agent's workers.
 	waits bool
+	// released says that the idle agent gave its process back, or does so now.
+	released bool
 }
 
 const levelAgentColumns = `id, state, start_id, permission_level, requested_level, level_ceiling, level_command_id,
-    level_previous_command_id, active_turn, last_turn, harness, machine_id, level_waits`
+    level_previous_command_id, active_turn, last_turn, harness, machine_id, level_waits, coalesce(idle_release IN ('releasing', 'released'), false)`
 
 func scanLevelAgent(row pgx.Row) (levelAgent, error) {
 	var agent levelAgent
 	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.ceiling,
-		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness, &agent.machineID, &agent.waits)
+		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness, &agent.machineID, &agent.waits, &agent.released)
 	return agent, err
 }
 
@@ -120,7 +122,7 @@ func (a levelAgent) highest() webv1.PermissionLevel {
 
 // living reports whether the agent has a start whose session the command SetLevel can reach.
 func (a levelAgent) living() bool {
-	return a.startID != nil && (a.state == "starting" || a.state == "working" || a.state == "idle")
+	return a.startID != nil && !a.released && (a.state == "starting" || a.state == "working" || a.state == "idle")
 }
 
 // target is the level that the agent has once every waiting change is applied.

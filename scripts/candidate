@@ -214,7 +214,7 @@ def reap():
         time.sleep(.03)
 
 
-def supervise(parent, postgres, folder, marker, expected):
+def supervise(parent, args, postgres, folder, marker, expected):
     os.setsid()
     log = (folder / "log").open("wb")
     proc = None
@@ -223,7 +223,8 @@ def supervise(parent, postgres, folder, marker, expected):
         info = build(folder, env, log, parent)
         if postgres:
             env["LGTM_TEST_POSTGRES"] = postgres
-        proc = subprocess.Popen([folder/"fixture", "-test.run=^TestCandidate$", "-test.timeout=0", "-test.v"],
+        proc = subprocess.Popen([folder/"fixture", "-test.run=^TestCandidate$", "-test.timeout=0", "-test.v",
+                                 *(["-candidate-follow"] if args.follow else [])],
                                 env=env, cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log,
                                 pass_fds=(marker.fileno(),))
         ready = folder / "ready.json"
@@ -262,6 +263,7 @@ def main():
     commands = parser.add_subparsers(dest="op", required=True)
     start = commands.add_parser("start")
     start.add_argument("--postgres", type=Path, help="file containing a disposable loopback test database URL")
+    start.add_argument("--follow", action="store_true", help="play the agents from outside, through the files in markers")
     commands.add_parser("list")
     for op in ("remove", "status", "restart", "step", "finish"):
         commands.add_parser(op).add_argument("folder", type=Path)
@@ -284,6 +286,8 @@ def main():
                 or not url.port or url.port in (8790, 8791, 8801, 9443, 9444)
                 or url.path != "/lgtm_store_test" or url.query != "sslmode=disable"):
             raise ValueError("Expected a disposable loopback lgtm_store_test database")
+    # The runner refuses an adapter that its group can change.
+    os.umask(0o022)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     # Both processes are subreapers. If the supervisor dies with the runner,
@@ -300,7 +304,7 @@ def main():
         pid = os.fork()
         if not pid:
             subreaper()
-            supervise(parent, postgres, folder, marker, expected)
+            supervise(parent, args, postgres, folder, marker, expected)
             return
         while True:
             child, status = os.waitpid(pid, os.WNOHANG)

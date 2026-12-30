@@ -51,6 +51,31 @@ A failed removal can leave a hidden folder whose name begins with `.lgtm-remove-
 The mark guards only against accidental removal.
 Anyone who can write as the same user can reproduce it.
 
+## Play the agents of a candidate
+
+Run `scripts/candidate start --follow` when the scripted agents must do more than one fixed step.
+Every agent then waits for its actions, and the caller decides each action after the result of the one before it.
+This holds for the first 200 turns of each process that plays an agent.
+After these turns, the process answers by itself, and a new process counts from the start again.
+The printed line has one more value, `markers`, which names a folder.
+A file `START-agent.json` in that folder names the agent of each start.
+Write the actions of a start as the files `START-do-1`, `START-do-2` and so on, and rename each into place when it is complete.
+The numbers continue in the agent's next turn.
+An action is one object in JavaScript Object Notation, for example `{"text": "Hello"}`, `{"where": "place"}` or `{"call": {"tool": "list_tasks", "result": "tasks"}}`.
+A call writes its result to the file `START-` followed by the name in `result`.
+The action `{"end": true}` ends the turn.
+The type `action` in `src/server/integration/link/testdata/stand-in/main.go` lists every action.
+
+## What the tests prove
+
+Run `node --test deploy/test/candidate.test.mjs` to test the launcher.
+It builds and starts three installations with SQLite, needs a browser, and needs no container.
+Do not change the checkout while it runs, because the launcher refuses a build whose files changed.
+It checks two installations side by side, a restart of the server during a turn, the removal after a crash, and one agent that the caller plays.
+No automatic check runs this test.
+Run `python3 deploy/test/candidate_test.py` for the fast checks of the launcher, which the pull request also runs.
+Neither test covers `--postgres`, a candidate inside the sandbox of an agent, or a real agent that uses a candidate.
+
 ## Choose the database
 
 The local profile uses SQLite by default.

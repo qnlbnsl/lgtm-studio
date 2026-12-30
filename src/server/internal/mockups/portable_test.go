@@ -36,6 +36,31 @@ func TestPortableInteractiveImport(t *testing.T) {
 	}
 }
 
+func TestInvalidPreviewSite(t *testing.T) {
+	t.Parallel()
+	for _, site := range []*link.MockPreviewSite{
+		{Command: "node serve.mjs"}, {Command: "node serve.mjs", Port: 65536}, {Port: 4311},
+		{Command: "  ", Port: 4311}, {Command: "node\rsecond", Port: 4311}, {Command: "node\nsecond", Port: 4311},
+		{Command: "node\u202eserve", Port: 4311}, {Command: "node\tserve", Port: 4311}, {Command: "node\x1bsecond", Port: 4311}, {Command: "node\x00second", Port: 4311}, {Command: strings.Repeat("é", 513), Port: 4311},
+	} {
+		mock := partScreens(strings.Repeat("a", 40), 0, 1)
+		mock.PreviewSite = site
+		if _, err := mockPaths(mock); err == nil {
+			t.Errorf("accepted %v", site)
+		}
+		data, err := portableIndex(nil, mock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []string{string(data), strings.Replace(string(data), `"preview_site":`, `"preview_site":"invalid","unused":`, 1)} {
+			got, err := readPortable([]byte(raw), mock.Commit, "", []string{mock.Screens[0].Path})
+			if err != nil || got.Mockups.GetPreviewSite() != nil || len(got.Mockups.GetScreens()) != 1 || len(got.Mockups.GetComponents()) != 1 {
+				t.Fatalf("bad site affected the portable record: %v %v", got, err)
+			}
+		}
+	}
+}
+
 type portableMachine struct{ designMachineFunc }
 
 func (portableMachine) Online(string) bool { return true }

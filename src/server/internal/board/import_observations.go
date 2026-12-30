@@ -214,6 +214,8 @@ type browserResult struct {
 	screens     map[string]bool
 	components  map[string]bool
 	limitations []string
+	// commit holds the previews, once nothing is missing.
+	commit string
 }
 
 // browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
@@ -412,7 +414,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 	}
 	if len(gaps) == 0 {
-		return browserResult{screens: checked, components: components, limitations: limitations}, nil
+		return browserResult{screens: checked, components: components, limitations: limitations, commit: m.Commit}, nil
 	}
 	return browserResult{screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }

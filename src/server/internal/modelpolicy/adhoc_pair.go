@@ -40,7 +40,7 @@ func (s *Service) resolveAdHocPair(ctx context.Context, tx *store.Tx, r ResolveR
 	if err := s.VerifiedProcess(ctx, tx, agent, start); err != nil {
 		return md.Result{}, "", err
 	}
-	if err := s.validateExact(ctx, tx, saved, b); err != nil {
+	if err := s.validateExact(ctx, tx, saved, b, true, false); err != nil {
 		return md.Result{}, "", err
 	}
 	build, _, err := s.request(ctx, tx, saved.Request)

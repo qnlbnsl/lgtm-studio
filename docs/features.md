@@ -42,7 +42,7 @@ They also describe how to check that an agent can finish the work it receives.
   Until then, run the desktop project and check sorting, keyboard focus and channel selection in narrow windows.
   Set `LGTM_TEST_PHONE=1` to include the phone project in `pnpm test:browser`.
 
-- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Test a changed checkout in a separate installation while keeping the task. As of 2026-12-28, the workflow for changing Studio itself has not merged.
+- **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Test a changed checkout in a separate installation while keeping the task. The workflow for [changing Studio through Studio](demonstration.md) is in the repository. As of 2026-12-30, tests with scripted agents prove its course up to the release, without the merge. No real agent has run it, and no verifier has checked a real candidate.
 
 On 2026-12-18, the owner chose to use Studio to review its own backlog after import.
 Check the [open issues](issues.md) against the development branch.
@@ -2942,8 +2942,33 @@ What the owner named, and where each stands:
 
 The following questions were raised in November.
 
-- The owner sets previews in Project Settings → Previews. An import team can start a managed preview after authorization.
+- The owner can add or correct a preview in Settings → Previews.
+- An import team can start a managed preview after authorization.
 - Issue 1618 concerned products that require their own origin. The desktop Browser opens a top-level page.
+
+### Find and start a web product from Previews
+
+On 2026-12-30, the owner decided that Previews should offer a single start button when a project or repository has no saved preview.
+The owner approved the page that day.
+In all four deployment modes, Start previews shows the first command beneath the button.
+When no command is available, Add preview opens the preview settings for this project or repository.
+
+A project first offers the saved previews of its repository.
+Commands run in the project lead’s worktree.
+A registered site keeps its own machine.
+Without a usable saved definition, the runner offers the clickable sample site recorded by the import first.
+Web server scripts in the checkout’s Node.js packages follow.
+It checks the main checkout for a repository.
+Looking runs no scripts and saves nothing.
+An offline machine or a runner without discovery support returns no suggestions.
+
+Starting saves the displayed list and starts the first command once.
+The first launch checks that the script or sample site still matches the offer.
+A later start runs the saved command even if the script changed.
+In a fresh checkout, the runner uses the frozen lockfile inside the preview sandbox.
+An existing package installation stays untouched.
+The owner can edit each definition in Settings → Previews.
+An agent still needs the separate permission for previews during an import.
 
 ## The Browser page: an address, an element picker, and a message to any lead
 
@@ -3619,6 +3644,7 @@ In Personal and Connect, the project Command Center shows an Acceptance section.
 The board links to the checks on each sprint and task.
 An import deliverable keeps its checks even when it has no child tasks.
 Expand a check to see the expected outcome, reviewer, submission and evidence.
+Studio also records what backs each verdict, as [the evidence of a review check](#evidence-of-a-review-check-on-30-december-2026) describes.
 The team list shows a short assignment label on a single line.
 
 During Define, the lead writes each check on its own line starting with a dash and a space.
@@ -3635,6 +3661,43 @@ Studio compares these targets with its stored records.
 A diagnostic assignment can report a test failure if the suite actually ran.
 The reviewer still checks the quality of the result and the agreed exclusions.
 Older records without evidence and workflows with review disabled do not earn a verified result.
+
+## Evidence of a review check on 30 December 2026
+
+This works in the same way in Personal and Connect.
+Studio saves what backs a verdict on each check at the moment that the reviewer gives it.
+The record holds the reviewer's machine, harness and model, the commit, and the method.
+The method is a reading, a test run, a browser preview or a picture.
+A later start of the reviewer on another machine or model does not change the record.
+
+A reviewer names a test run or another method in front of the evidence, for example `[test run=<run identifier> result=passed]` or `[preview]`.
+Evidence without such a statement counts as a reading.
+Studio adds the run and its recorded result when the run belongs to the reviewed work.
+The run that admitted a task belongs to it, also when another project of the repository made that run.
+`[test result=passed]` without a run stands for the run that admitted the task, when that run passed and the text names no other run.
+In every other case without a known run, the check has only the reviewer's own report.
+A check that names a suite takes the same form, and it shows the result of that suite.
+Methods and unknown runs are no evidence, so an observation of at least 8 bytes must follow them.
+This rule applies when a reviewer gives a verdict, and an older verdict keeps its display.
+A test run that Studio knows can stand alone.
+A statement that gives the run or the result twice counts as plain text.
+Studio marks a check of an import when it saw every assigned preview of that check on the same submission.
+
+Studio refuses a statement that contradicts its records.
+It refuses another result than the recorded one, a run of another commit than the submission of a task, and a run without the named suite.
+The commit in the reviewer's own checkout does not change what was submitted.
+The reviewer of a task or a product review can correct the statement in the same turn.
+The reviewer of an import gives a corrected verdict on the same submission, and the work of the team stays as it is.
+The brief of that next review always has room for the whole inventory and the whole submission.
+The last result and the division of work are shortened first.
+The lead gets three handoffs for the same kind of refusal of the same check, whichever run the reviewer names.
+A detail that is missing or that Studio does not know causes no refusal when an observation follows.
+Only the reviewer's own report then supports the check.
+
+The Acceptance view shows the method, the reviewer environment and the test result with a link to the run.
+A check without a test run or a confirmed preview has the mark "Agent report only".
+A request for changes has a reviewer environment without a method, because one summary covers all its checks.
+A preview outside an import is always the reviewer's own report, because Studio keeps no record of what a reviewer opened there.
 
 ## Studio chat and Super chat on 17 December 2026
 
@@ -4008,3 +4071,27 @@ What OpenPencil offers was compared on 2026-12-29 with version 0.19.0, which is 
 - OpenPencil has no click-through prototypes, and a proposal from 2026-12-28 (number 3178) would only keep and copy the links.
 - OpenPencil has connector lines, which stay visible, and `arrange` can place sections along them.
 - A draft proposal (number 3061) would compare and merge two versions of a design file by layer.
+
+## An idle agent gives its process back
+
+Studio releases idle processes in every deployment mode as of 2026-12-30.
+
+After 15 quiet minutes, a lead or a worker gives its process back to the machine.
+An open turn, a waiting message or notice, a running tool, a test, an action or an open question keeps the process alive.
+An interactive agent or an agent whose harness cannot resume a session keeps its process.
+A reviewer whose permission covers only one start also keeps its process.
+A chat still closes after an hour.
+
+The agent stays idle on screen.
+It keeps its session, task, folder, team membership, model assignment and place in the machine’s capacity limit.
+The release ends the harness process and any background programs that a Codex agent left in its process group.
+It also ends the browser connection that forwards a development site through that start.
+A message, a post, an answer, a compaction or a request for a closing report starts the same session again.
+For example, an import lead can wait for hours and wake when a worker posts its result.
+Studio saves waiting work across a server restart and sends it once the runner confirms the start.
+A paused project waits for the owner to resume it.
+An existing session can use the last 10 percent of the account’s allowance.
+If the machine or account is temporarily unavailable, Studio keeps the work queued and tries again.
+A post can wait for an offline machine to reconnect.
+The owner can send a message only when the machine is online.
+If the saved session cannot start, Studio shows the failure and retains the owner’s messages for the next start.

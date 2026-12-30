@@ -131,6 +131,12 @@ SELECT state = 'idle' AND active_turn IS NULL AND start_id IS NOT NULL FROM agen
 // a waiting message of its own turn, which the release at the reset begins. At most
 // maxWaitingMessages wait.
 func queueUsageMessage(ctx context.Context, tx *store.Tx, lead actionLead, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	return queueUnsentMessage(ctx, tx, lead, origin, text, true)
+}
+
+// queueUnsentMessage stores a message that begins a turn of its own later. usageHeld says that it waits for
+// the reset of the agent's account, and not only for the agent's process.
+func queueUnsentMessage(ctx context.Context, tx *store.Tx, lead actionLead, origin MessageOrigin, text string, usageHeld bool) (DeliveredMessage, error) {
 	var waiting int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1", lead.agentID).Scan(&waiting); err != nil {
 		return DeliveredMessage{}, err
@@ -150,8 +156,8 @@ WHERE id = $1 RETURNING last_item_number, thread_revision, state = 'idle' AND ac
 		return DeliveredMessage{}, err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held) VALUES ($1, $2, $3, true)`,
-		lead.agentID, item, *lead.startID); err != nil {
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held, unsent) VALUES ($1, $2, $3, $4, true)`,
+		lead.agentID, item, *lead.startID, usageHeld); err != nil {
 		return DeliveredMessage{}, err
 	}
 	if idle {

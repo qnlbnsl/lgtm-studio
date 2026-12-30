@@ -105,7 +105,7 @@ WHERE a.id = $1 AND a.start_id = $2 AND a.run_id IS NULL AND a.started_at IS NUL
 // the resume moves it to the new start (issue 134).
 //
 // A message whose Prompt or Steer was queued may have reached the agent, so it starts with the line that says
-// it may be a repeat. A message that waited for Send now without being sent starts without it. An answer, a
+// it may be a repeat. A message that waited without being sent starts without it. An answer, a
 // message with an attachment and a message of another agent need a prompt of their own.
 //
 // A restart that cut off a send does not use up a send of the message's budget. A crash of the program does,
@@ -119,7 +119,7 @@ func releaseWaitingRows(ctx context.Context, tx *store.Tx, agentID string, crash
 	rows, err := tx.Query(ctx, `
 SELECT w.item, t.text, t.origin, t.answered_request_id, t.post_id, t.message_references, w.sends,
     w.dispatched AND w.opening IS NULL,
-    w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
+    w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR w.unsent OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)
