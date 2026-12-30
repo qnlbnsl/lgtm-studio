@@ -750,7 +750,8 @@ the server. It tries the display port first. If the port is unreachable, the
 desktop gives the preview a separate local address and forwards its requests
 through the server's `/frames/` path. The same frame still uses one display
 port on the server. Closing the viewer releases both addresses. The design
-editor and a preview opened in a separate tab still need a reachable display port.
+editor of the desktop always works this way. A preview opened in a separate tab
+still needs a reachable display port.
 
 Without that setting, forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.
