@@ -5146,6 +5146,16 @@ The cause of that number of reports is corrected in issue 2940, so an ordinary a
 A stop should give up the remaining output after a short time.
 See `readKeeper` in `src/runner/internal/agents/keeper_client.go`.
 
+## 2943. Fifteen Go tests depend on how busy the machine is
+
+Priority: P3. Area: tests.
+Found on 2026-12-31. State: open.
+These tests errored on a shared machine in the full run and in a rerun with little load, on two versions that differ in unrelated code.
+The check of a pull request on GitHub runs only a fast part of the Go tests, so it does not show them.
+Some of them count messages, and a start that waits for a free place adds a message.
+A test should set its own resource budget instead of reading that of the machine.
+The tests are `TestDiscoveryReportOutlivesItsTurn`, `TestInteractiveWholeMode`, `TestLeadAnswersItsWaitingWorker`, `TestPartThreeAFinish`, `TestPartThreeAPosts`, `TestPartThreeBTeamLead`, `TestPartThreeCStuck`, `TestRecovery`, `TestServerLinkRevisionThreeFeedBudget`, `TestSprintNineRestart`, `TestSprintSevenNotices`, `TestSprintSevenTools`, `TestStageOnePermissions`, `TestSurvivalMachineRestart` and `TestWorkflowRevocationReachesEveryAgent`.
+
 ## 2945. The first load of the website is large and is not compressed
 
 Priority: P2. Area: server and website.

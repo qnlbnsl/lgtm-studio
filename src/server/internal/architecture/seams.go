@@ -52,9 +52,10 @@ type Conversations interface {
 	Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// StartDescriber starts an agent that describes a share of the map beside that conversation,
 	// with the same choice, tools and rules. It ends no other agent, and no list shows its chat. It
-	// returns machines.ErrAgentLimitReached while the runner runs its most agents, and
-	// machines.ErrAccountRefused when the account cannot answer. Send, Interrupt
-	// and Ended take its chat like the one of Start.
+	// returns machines.ErrAgentLimitReached while the runner runs its most agents,
+	// machines.ErrNotReady while the runner checks its agents after it connected, and
+	// machines.ErrAccountRefused when the account cannot answer. Send, Interrupt and Ended take its
+	// chat like the one of Start.
 	StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation
 	// when the chat is gone or its agent can no longer take a message.

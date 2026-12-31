@@ -402,6 +402,28 @@ func TestAFullMachineCostsAShareNoAttempt(t *testing.T) {
 	f.until("the second agent starts", func() bool { return len(f.describers()) == 2 })
 }
 
+// TestAMachineThatChecksItsAgentsCostsAShareNoAttempt has a runner that connected again and has not
+// reported its running agents.
+func TestAMachineThatChecksItsAgentsCostsAShareNoAttempt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	refuse := func(err error) {
+		f.chats.mu.Lock()
+		defer f.chats.mu.Unlock()
+		f.chats.describerErr = err
+	}
+	refuse(&unreached{cause: machines.ErrNotReady})
+	job := f.batches(2 * agentItems / batchSize)
+	time.Sleep(6 * f.limits.OfflineGrace)
+	for _, share := range f.shares(job) {
+		if share.state != shareWaiting || share.attempts != 0 {
+			t.Fatalf("A runner that checks its agents cost batch %d an attempt: %s %d", share.number, share.state, share.attempts)
+		}
+	}
+	refuse(nil)
+	f.until("the agents start", func() bool { return len(f.describers()) == shareAgents })
+}
+
 func TestTheDedicatedAgentDescribesWhenNoPlaceIsFree(t *testing.T) {
 	t.Parallel()
 	onBothStores(t, theDedicatedAgentDescribesWhenNoPlaceIsFree)

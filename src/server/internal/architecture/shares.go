@@ -611,7 +611,7 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		return err
 	}
 	now := s.now()
-	running, full := others, false
+	running, full, closed := others, false, false
 	hopeless := ""
 	for _, share := range shares {
 		if share.holdsAgent() {
@@ -660,6 +660,8 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 			switch {
 			case errors.Is(err, machines.ErrAgentLimitReached):
 				full = true
+			case errors.Is(err, machines.ErrNotReady):
+				closed = true
 			case errors.Is(err, machines.ErrAccountRefused):
 				hopeless = share.cause
 			case err != nil:
@@ -707,7 +709,7 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 	}
 	for range shares {
 		at := nextBatch(shares, "", now)
-		if at < 0 || full || spent || hopeless != "" {
+		if at < 0 || full || closed || spent || hopeless != "" {
 			break
 		}
 		if err := step(&shares[at]); err != nil {
@@ -756,7 +758,8 @@ func agentsSpent(shares []shareRow) (cause string, spent bool) {
 }
 
 // startShare starts an agent for a batch. A machine that runs its most agents costs no attempt, and
-// an account that cannot answer ends the share. The error names these two. Every other refusal
+// neither does one that connected again and still checks its agents. An account that cannot answer ends
+// the share. The error names these three. Every other refusal
 // costs an attempt.
 func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversations, j jobRow, repo repoRow, share *shareRow, missing int, now time.Time) error {
 	var conversation Conversation
@@ -775,7 +778,7 @@ func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversati
 		return nil
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case !errors.Is(err, machines.ErrAgentLimitReached):
+	case !errors.Is(err, machines.ErrAgentLimitReached) && !errors.Is(err, machines.ErrNotReady):
 		share.attempts++
 		share.cause = cleanSentence(refusalSentence(err), 300)
 		if share.attempts >= shareAttempts || errors.Is(err, machines.ErrAccountRefused) {
@@ -784,7 +787,7 @@ func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversati
 	}
 	share.since = now.Add(s.limits.OfflineGrace)
 	s.log.WarnContext(ctx, "An agent for a share of the descriptions could not start.", "job", j.id, "share", share.number, "error", err)
-	for _, known := range []error{machines.ErrAgentLimitReached, machines.ErrAccountRefused} {
+	for _, known := range []error{machines.ErrAgentLimitReached, machines.ErrNotReady, machines.ErrAccountRefused} {
 		if errors.Is(err, known) {
 			return known
 		}
