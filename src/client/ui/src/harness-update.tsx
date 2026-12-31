@@ -53,7 +53,8 @@ function Steps({ machine, now }: { machine: HarnessMachineUpdate; now?: number }
 
 function MachineRow({ machine, now, retry }: { machine: HarnessMachineUpdate; now?: number; retry: () => Promise<void> }) {
   const [pending, setPending] = useState(false);
-  const { state, machineName, fromVersion, toVersion, agentsRestarted } = machine;
+  const { state, machineName, toVersion, agentsRestarted } = machine;
+  const fromVersion = machine.fromVersion === toVersion ? '' : machine.fromVersion;
   const running = state === State.RUNNING;
   return <li class={cx('hu-machine', running && 'running')}>
     {running ? <Icon name="loader-circle" size={18} class="spin" title={t('harness_update.updating')} />
