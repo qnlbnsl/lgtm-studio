@@ -4,7 +4,7 @@ import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
   HarnessInstallState, HarnessSettingsSchema, HarnessSettingsService, InteractiveSupport,
   type HarnessSettings,
-  type FollowHarnessInstallResponse,
+  type FollowHarnessInstallResponse, type FollowHarnessUpdateResponse,
 } from '@lgtm/api/harness_settings';
 import { update } from '../lib';
 import { offers } from './api';
@@ -76,19 +76,36 @@ export async function setHarnessSettings(scope: SessionScope, settings: HarnessS
   }
 }
 
-export const installHarness = (scope: SessionScope, runnerId: string, harness: string, update = false, localModelUrl = '', localModelKey = '') =>
-  mutate(scope, [update ? 'update' : 'install', runnerId, harness, localModelUrl], (options) => scope.clients.harnessSettings.installHarness({ runnerId, harness, update, localModelUrl, localModelKey }, options));
+export const installHarness = (scope: SessionScope, runnerId: string, harness: string, configure: boolean, localModelUrl = '', localModelKey = '') =>
+  mutate(scope, [configure ? 'configure' : 'install', runnerId, harness, localModelUrl], (options) => scope.clients.harnessSettings.installHarness({ runnerId, harness, update: configure, localModelUrl, localModelKey }, options));
 
-/** Each opening reads a full snapshot, so reconnecting continues without repeating output. */
-export async function followHarnessInstall(scope: SessionScope, installId: string, signal: AbortSignal,
-    show: (snapshot: FollowHarnessInstallResponse) => void): Promise<void> {
+export const updateHarness = (scope: SessionScope, harness: string) =>
+  mutate(scope, ['update', harness], (options) => scope.clients.harnessSettings.updateHarness({ harness }, options));
+
+export const retryHarnessUpdate = (scope: SessionScope, updateId: string, runnerId: string) =>
+  mutate(scope, ['retry', updateId, runnerId], (options) => scope.clients.harnessSettings.retryHarnessUpdate({ updateId, runnerId }, options));
+
+export function followHarnessInstall(scope: SessionScope, installId: string, signal: AbortSignal,
+    show: (snapshot: FollowHarnessInstallResponse) => void) {
+  return followSnapshots(scope, signal, (signal) => scope.clients.harnessSettings.followHarnessInstall({ installId }, { signal }),
+    show, (snapshot) => snapshot.state !== HarnessInstallState.RUNNING);
+}
+
+export function followHarnessUpdate(scope: SessionScope, updateId: string, signal: AbortSignal,
+    show: (snapshot: FollowHarnessUpdateResponse) => void) {
+  return followSnapshots(scope, signal, (signal) => scope.clients.harnessSettings.followHarnessUpdate({ updateId }, { signal }), show);
+}
+
+/** Each opening reads a full snapshot. An update stays open for retries. */
+async function followSnapshots<T>(scope: SessionScope, signal: AbortSignal, open: (signal: AbortSignal) => AsyncIterable<T>,
+    show: (snapshot: T) => void, finished?: (snapshot: T) => boolean): Promise<void> {
   const both = AbortSignal.any([scope.signal, signal]);
   for (let delay = 500; !both.aborted; delay = Math.min(delay * 2, 8000)) {
     try {
-      for await (const snapshot of scope.clients.harnessSettings.followHarnessInstall({ installId }, { signal: both })) {
+      for await (const snapshot of open(both)) {
         if (both.aborted) return;
         show(snapshot);
-        if (snapshot.state !== HarnessInstallState.RUNNING) return;
+        if (finished?.(snapshot)) return;
         delay = 500;
       }
     } catch (error) {

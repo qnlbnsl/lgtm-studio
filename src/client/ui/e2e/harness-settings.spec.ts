@@ -29,6 +29,7 @@ async function peer(pageOrigin: string) {
   const machines = controlledWatch<{ change: { case: 'all'; value: { runners: (typeof desk | typeof offline)[] } } }>();
   const documents: SaveDocumentRequest[] = [];
   const installs: string[] = [];
+  const updates: string[] = [];
   const scans: string[] = [];
   const reads: string[] = [];
   const keys: (string | null)[] = [];
@@ -81,6 +82,11 @@ async function peer(pageOrigin: string) {
         }
         return { settings: body.settings };
       });
+      router.rpc(HarnessSettingsService.method.updateHarness, ({ harness }, { requestHeader }) => {
+        keys.push(requestHeader.get('Lgtm-Request-Key'));
+        updates.push(harness);
+        throw new ConnectError('No connected machine has this harness.', Code.FailedPrecondition);
+      });
       router.rpc(HarnessSettingsService.method.installHarness, (body, { requestHeader }) => {
         keys.push(requestHeader.get('Lgtm-Request-Key'));
         installs.push([body.runnerId, body.harness].join('/'));
@@ -102,7 +108,7 @@ async function peer(pageOrigin: string) {
   });
   // Let the server learn of the change before its watches deliver it to the page.
   const withdrawCodexSupport = () => { codexSupport = InteractiveSupport.HARNESS_UNPROVEN; };
-  return { server, machines, documents, installs, scans, reads, keys, withdrawCodexSupport };
+  return { server, machines, documents, installs, updates, scans, reads, keys, withdrawCodexSupport };
 }
 
 const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { origin: string } }>({
@@ -196,4 +202,18 @@ harnessTest('Both rescan controls report the changes from the machine feed', asy
   await expect.poll(() => rig.scans).toEqual([desk.id, desk.id]);
   feed.send({ change: { case: 'all', value: { runners: [{ ...desk, harnesses: [codex] }, offline] } } });
   await expect(page.getByText('Studio: Removed Claude Code.', { exact: true })).toBeVisible();
+});
+
+harnessTest('Update shows the server refusal without starting an installation', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/harnesses');
+  await expect.poll(() => rig.machines.attempts.length).toBeGreaterThan(0);
+  rig.machines.attempts[0]!.send({ change: { case: 'all', value: { runners: [desk, offline] } } });
+  await page.getByRole('region', { name: 'Claude Code', exact: true }).getByRole('button', { name: 'Update harness' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Update Claude Code' });
+  await expect(dialog.getByRole('alert')).toHaveText('No connected machine has this harness.');
+  expect(rig.updates).toEqual(['claude']);
+  expect(rig.keys).toEqual([expect.stringMatching(/./)]);
+  expect(rig.installs).toHaveLength(0);
+  await dialog.locator('.dialog-head').getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
 });
