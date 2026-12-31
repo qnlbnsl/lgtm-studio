@@ -365,7 +365,7 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
  CREATE TABLE import_reviews(worker_id text,sprint_id text);
  CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
- CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text);
+ CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text,builder_assignment text);
  CREATE TABLE import_empty_cells(project_id text,cell text,sprint_id text,source_commit text,reason text,PRIMARY KEY(project_id,cell));
  CREATE TABLE tool_call_receipts(agent_id text,start_id text,call_id text,request_sha256 bytea,reply bytea,PRIMARY KEY(agent_id,start_id,call_id));
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('r','Repo','main',true);
@@ -381,7 +381,7 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL,NULL,NULL,'Lead'),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL,NULL,NULL,'Team lead')`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
 	exec(`INSERT INTO teams VALUES($1,'p',false,$2)`, uiTeam, []string{"s"})
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
+	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
 	must(err)
 	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
@@ -477,7 +477,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("UPDATE agents SET permission_level=3")
 	peer.during = nil
 	exec("INSERT INTO previews VALUES ('failed','failed','p',$1,5002)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s','"+strings.Repeat("c", 40)+"')", uiTeam)
+	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES ('failed',$1,'/team','bad',false,1,'s','"+strings.Repeat("c", 40)+"')", uiTeam)
 	if blocked := call(uiTeam, 106, capture).GetRefusal().GetPreviewFailure(); blocked == nil {
 		t.Fatal("missing typed preview failure")
 	}
@@ -518,7 +518,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	peer.during = nil
 	exec("UPDATE sprints SET phase_id='done'")
 	exec("INSERT INTO previews VALUES ('integrated','running','p',$1,5001)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
+	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	if reply := call(uiLead, 101, check); reply.GetRefusal() == nil {
 		t.Fatal("expired team preview", reply)
 	}

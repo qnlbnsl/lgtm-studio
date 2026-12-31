@@ -69,7 +69,7 @@ func TestUIFlowLostReceipt(t *testing.T) {
 			}
 			lose(10, "/next")
 			exec("INSERT INTO previews VALUES ('failed','failed','p',$1,5002)", uiMachineID)
-			exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/work','bad',false,1,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
+			exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES ('failed',$1,'/work','bad',false,1,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 			if r := call(uiLead, 10, menuFlow(keys)); r.GetAddUiFlow() == nil || peer.writes != 4 {
 				t.Error("installed links reported as refused or rewritten", r)
 			}

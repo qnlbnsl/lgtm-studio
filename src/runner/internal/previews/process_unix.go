@@ -35,13 +35,19 @@ func (p *preview) startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 // to read resident sizes. Include reparented group members and descendants
 // that created their own process groups. Count each process only once.
 func treeMemory(group int) uint64 {
+	var total uint64
+	walkPreviewTree(group, func(_ int, bytes uint64) bool { total += bytes; return false })
+	return total
+}
+
+func walkPreviewTree(group int, visit func(int, uint64) bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,rss=")
 	cmd.Env = []string{"LC_ALL=C"}
 	out, err := cmd.Output()
 	if err != nil {
-		return 0
+		return false
 	}
 	children := make(map[int][]int)
 	resident := make(map[int]uint64)
@@ -62,13 +68,14 @@ func treeMemory(group int) uint64 {
 			children[parent] = append(children[parent], pid)
 		}
 	}
-	var total uint64
 	for len(pending) != 0 {
 		pid := pending[0]
-		total += resident[pid]
+		if visit(pid, resident[pid]) {
+			return true
+		}
 		pending = append(pending[1:], children[pid]...)
 	}
-	return total
+	return false
 }
 
 // stopGroup returns whether the group disappeared during the grace period.

@@ -494,7 +494,7 @@ func personalPreviewFixture(t *testing.T) *fixture {
 	return fixtureOnStore(t, db)
 }
 
-func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
+func setupImportTeam(f *fixture, policy string) {
 	f.service.options.ImportSetup = true
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
@@ -517,8 +517,8 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
         INSERT INTO teams VALUES('team','p1',false,ARRAY['sprint']);
         CREATE TABLE sprints(id text,project_id text,phase_id text);
         INSERT INTO sprints VALUES('sprint','p1','verify');
-        CREATE TABLE tasks(id text,sprint_id text,holder_agent_id text,state text,last_event_number int);
-        INSERT INTO tasks VALUES('work','sprint','builder','claimed',1);
+        CREATE TABLE tasks(id text,sprint_id text,holder_agent_id text,state text,last_event_number int,project_id text,kind int,read_only_boundary boolean);
+        INSERT INTO tasks VALUES('work','sprint','builder','claimed',1,'p1',1,false);
         CREATE TABLE import_reviews(worker_id text,sprint_id text);
         INSERT INTO import_reviews VALUES ('review','sprint'),('unrelated','other');
         INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path) VALUES
@@ -532,6 +532,10 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy=$1", policy)
 		return err
 	})
+}
+
+func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
+	setupImportTeam(f, policy)
 	name, port := "Demo", uint32(3100)
 	start := func(agent string) *link.StartImportPreviewResult {
 		t.Helper()

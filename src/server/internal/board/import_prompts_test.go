@@ -270,3 +270,63 @@ func TestDirectImportScopeGate(t *testing.T) {
 		return f.board.AgreeEndResult(ctx, tx, "p1", result.Revision)
 	})
 }
+
+func TestImportPhaseInputs(t *testing.T) {
+	t.Parallel()
+	w, ok := workflow.ShippedWorkflow(workflow.RepositoryImport)
+	if !ok {
+		t.Fatal("missing import workflow")
+	}
+	for phase, rules := range map[string][]string{
+		"import":    {"shared example", "update_sprint", "depends_on", "queued", "one writer"},
+		"decompose": {"inputs for writing", "running", "review", "distinct files", "from the submitted commit", "integration checks", "before Verify"},
+		"execute":   {"reserve review capacity", "private preview", "team preview_id", "second page is visible", "each generated review task", "exact submitted commit", "shared reference", "approved base"},
+	} {
+		steps := workflow.Phase(w.Workflow, phase).GetSteps()
+		for _, rule := range rules {
+			if !strings.Contains(steps, rule) {
+				t.Errorf("The %s instructions lack %q.", phase, rule)
+			}
+		}
+	}
+}
+
+// A resumed lead can follow the brief to release a queued team as soon as its
+// example is available, even while the earlier deliverable remains unfinished.
+func TestImportOpeningReleasesWritingDependency(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.exec("ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false")
+		f.confirmScope(&linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{guide("Document sample data and registration."), site(siteStatement)}})
+		f.write("release the writing dependency", func(ctx context.Context, tx *store.Tx) error {
+			var first, second string
+			if err := tx.QueryRow(ctx, "SELECT a.id,b.id FROM sprints a JOIN sprints b ON a.project_id=b.project_id WHERE a.project_id='p1' AND a.number=1 AND b.number=2").Scan(&first, &second); err != nil {
+				return err
+			}
+			setDependencies := func(ids ...string) error {
+				_, err := f.board.UpdateSprint(ctx, tx, lead, &linkv1.UpdateSprintRequest{SprintId: second, DependsOn: &linkv1.SprintIds{Ids: ids}})
+				return err
+			}
+			if err := setDependencies(first); err != nil {
+				return err
+			}
+			if err := f.board.CheckTeamStart(ctx, tx, lead, second); err == nil {
+				t.Fatal("team started with an unmet dependency")
+			}
+			opening, err := importOpening(ctx, tx, stageRow{ProjectID: "p1", PhaseID: "import"}, "")
+			if err != nil {
+				return err
+			}
+			for _, rule := range []string{"sprint_id=" + second + ") Waiting for dependencies.", "shared example", "update_sprint", "depends_on"} {
+				if !strings.Contains(opening, rule) {
+					t.Errorf("lead lost %q on resume", rule)
+				}
+			}
+			if err := setDependencies(); err != nil {
+				return err
+			}
+			return f.board.CheckTeamStart(ctx, tx, lead, second)
+		})
+	})
+}

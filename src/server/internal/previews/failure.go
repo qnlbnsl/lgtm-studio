@@ -81,7 +81,7 @@ func importFailure(ctx context.Context, q querier, project, sprint, agent string
  JOIN import_options o ON o.project_id=v.project_id
  LEFT JOIN sprints sp ON sp.id=b.sprint_id AND sp.project_id=v.project_id
  WHERE v.project_id=$1 AND o.setup_policy IN ('prepare','manual')
- AND NOT b.superseded AND b.failure_reason<>0
+ AND b.builder_assignment IS NULL AND NOT b.superseded AND b.failure_reason<>0
  AND (coalesce(b.sprint_id,'')='' OR sp.phase_id<>'done')
  AND ($2='' OR b.sprint_id=$2)
  AND ($3='' OR (coalesce(b.sprint_id,'')='' AND b.agent_id=$3)
@@ -142,7 +142,7 @@ func supersedeFailed(ctx context.Context, tx *store.Tx, r record) error {
  SELECT old.preview_id FROM import_preview_launches old
  JOIN previews v ON v.id=old.preview_id
  JOIN import_preview_launches replacement ON replacement.preview_id=$1
- WHERE old.preview_id<>$1 AND v.project_id=$2
+ WHERE old.builder_assignment IS NULL AND old.preview_id<>$1 AND v.project_id=$2
  AND (v.state IN ('failed','stopped')
       OR (v.state='running' AND old.failure_reason<>0 AND old.agent_id<>replacement.agent_id))
  AND coalesce(old.sprint_id,'')=coalesce(replacement.sprint_id,'')

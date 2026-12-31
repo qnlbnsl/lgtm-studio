@@ -2,13 +2,18 @@ package previews
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 var errInspect = errors.New("The runner could not verify the local listening socket.")
@@ -40,19 +45,33 @@ func loopbackAddress(raw string) string {
 // Register only an unambiguous listener of the runner account. The grant
 // includes the original binding, kernel socket inode and boot identifier.
 func localListener(port uint32) (listener, error) {
+	all, err := localListeners(port)
+	if err != nil {
+		return listener{}, err
+	}
+	if len(all) != 1 {
+		return listener{}, errors.New("More than one local listener uses this port.")
+	}
+	if all[0].id == "" {
+		return listener{}, errors.New("The site belongs to another account.")
+	}
+	return all[0], nil
+}
+
+func localListeners(port uint32) ([]listener, error) {
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil || len(boot) == 0 {
-		return listener{}, errInspect
+		return nil, errInspect
 	}
-	var found listener
+	var found []listener
 	reason := errors.New("No application is listening on this port.")
-	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+	for _, table := range []string{"/proc/net/tcp6", "/proc/net/tcp"} {
 		file, err := os.Open(table)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			return listener{}, errInspect
+			return nil, errInspect
 		}
 		defer file.Close()
 		rows := bufio.NewScanner(file)
@@ -72,22 +91,115 @@ func localListener(port uint32) (listener, error) {
 				continue
 			}
 			if row[7] != strconv.Itoa(os.Geteuid()) {
-				return listener{}, errors.New("The site belongs to another account.")
+				// Preserve the address as occupied, without granting it.
+				found = append(found, listener{host: host})
+				continue
 			}
 			if row[9] == "0" {
-				return listener{}, errInspect
+				return nil, errInspect
 			}
-			if found.id != "" {
-				return listener{}, errors.New("More than one local listener uses this port.")
-			}
-			found = listener{host: host, id: strconv.Itoa(int(port)) + " " + string(boot) + row[1] + " " + row[9]}
+			found = append(found, listener{host: host, socket: "socket:[" + row[9] + "]", id: strconv.Itoa(int(port)) + " " + string(boot) + row[1] + " " + row[9]})
 		}
 		if rows.Err() != nil {
-			return listener{}, errInspect
+			return nil, errInspect
 		}
 	}
-	if found.id == "" {
-		return listener{}, reason
+	if len(found) == 0 {
+		return nil, reason
 	}
 	return found, nil
+}
+
+// A port can be claimed by another application between closing the
+// reservation and the product binding it. Check the listener's process
+// tree before probing, then pin that listener for all subsequent dials.
+func (p *preview) probe(ctx context.Context) *endpoint {
+	if !p.importPort {
+		return probe(ctx, p.port)
+	}
+	sites, err := localListeners(p.port)
+	if err != nil {
+		return nil
+	}
+	// Check IPv4 last during discovery, then try it first. A different
+	// address on the same port cannot receive this connection.
+	for _, site := range slices.Backward(sites) {
+		if site.id == "" || !uniqueBinding(sites, site) || !p.ownsListener(site) {
+			continue
+		}
+		ep := probeSite(ctx, site.host, p.port, func() bool {
+			current, err := localListeners(p.port)
+			return err == nil && uniqueBinding(current, site)
+		})
+		if ep != nil {
+			return ep
+		}
+	}
+	return nil
+}
+
+func uniqueBinding(sites []listener, site listener) bool {
+	found := false
+	for _, candidate := range sites {
+		if candidate.host == site.host {
+			if found || candidate != site {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+func (p *preview) ownsListener(site listener) bool {
+	return walkPreviewTree(p.group, func(pid int, _ uint64) bool {
+		dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+		fds, _ := os.ReadDir(dir)
+		for _, fd := range fds {
+			target, err := os.Readlink(dir + "/" + fd.Name())
+			if err == nil && target == site.socket {
+				if group, err := syscall.Getpgid(pid); err == nil && group == p.group {
+					return true
+				}
+				return p.retainChild(pid)
+			}
+		}
+		return false
+	})
+}
+
+// A server can start its own process group. Pin its process before
+// rechecking ancestry. Stop only that child, even if its number is reused.
+func (p *preview) retainChild(pid int) bool {
+	fd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		return false
+	}
+	parent, start := processIdentity(pid)
+	key := record{Group: pid, Start: start}
+	for depth := 0; parent > 1 && parent != p.group && depth < 64; depth++ {
+		parent, _ = processIdentity(parent)
+	}
+	if start == 0 || parent != p.group || p.processRecord.Start == 0 || processStart(parent) != p.processRecord.Start || unix.PidfdSendSignal(fd, 0, nil, 0) != nil {
+		unix.Close(fd)
+		return false
+	}
+	if p.childStops[key] != nil {
+		unix.Close(fd)
+		return true
+	}
+	if len(p.childStops) >= 16 {
+		unix.Close(fd)
+		return false
+	}
+	if p.childStops == nil {
+		p.childStops = make(map[record]func())
+	}
+	p.childStops[key] = func() {
+		defer unix.Close(fd)
+		if unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0) == nil {
+			_, _ = unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 1000)
+		}
+	}
+	return true
 }

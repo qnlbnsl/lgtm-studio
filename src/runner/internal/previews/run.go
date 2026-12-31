@@ -149,6 +149,7 @@ type record struct {
 type preview struct {
 	install       *installation
 	external      bool
+	importPort    bool
 	id            string
 	port          uint32
 	dir           string
@@ -157,14 +158,16 @@ type preview struct {
 	stopTree      func(time.Duration)
 	scope         *sandbox.Scope
 	memoryBytes   func() uint64
-	endOnce       sync.Once
-	overLimit     bool // Set only by the call that ends the process tree.
-	output        *ring
-	endpoint      *endpoint
-	stopped       chan struct{}
-	stopOne       sync.Once
-	cancelStart   context.CancelFunc
-	exited        chan struct{}
+	// Only follow records and releases separately grouped listeners.
+	childStops  map[record]func()
+	endOnce     sync.Once
+	overLimit   bool // Set only by the call that ends the process tree.
+	output      *ring
+	endpoint    *endpoint
+	stopped     chan struct{}
+	stopOne     sync.Once
+	cancelStart context.CancelFunc
+	exited      chan struct{}
 }
 
 // New makes an agent supervisor. It stops the process groups that an earlier runner of the state folder left
@@ -273,14 +276,20 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 		}
 		return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 	}
+	importPort := usesImportPort(request)
 	for _, other := range r.previews {
 		if other.port == port {
+			if importPort {
+				// Ask the kernel for a free port after checking the checkout.
+				port = 0
+				break
+			}
 			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, detailPortTaken}, nil)
 			return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 		}
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	p := &preview{external: request.GetUseRunningSite(), id: id, port: port, dir: request.GetCheckoutPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{external: request.GetUseRunningSite(), importPort: importPort, id: id, port: port, dir: request.GetCheckoutPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
 	r.previews[id] = p
 	r.wait.Add(1)
 	return func(link context.Context) (linkv1.CommandOutcome, error) {
@@ -343,7 +352,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
 	}
 	if source := request.GetSourceCommit(); source != "" && !containsCommit(ctx, dir, source) {
-		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Merge that commit, then start the preview again.")
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Ask the lead for an updated worktree before retrying.")
 	}
 	if request.ComponentPath != "" && checkApp(dir, request.ComponentPath) != nil {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The approved preview folder is missing or unsafe.")
@@ -351,6 +360,15 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
+	}
+	var releasePort func()
+	if p.importPort {
+		releasePort = r.reserveImportPort(p)
+		if releasePort == nil {
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, detailPortTaken)
+		}
+		defer releasePort()
+		port = p.port
 	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
@@ -363,11 +381,12 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		if err != nil {
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES, err.Error())
 		}
-		// pnpm can install by itself before a script. It must not do that over an existing
-		// installation, and it need not after Studio's own.
-		if strings.HasPrefix(request.Command, "pnpm ") && (len(manifests) > 0 || installedModules(ctx, dir)) {
-			cmd.Env = append(cmd.Env, "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false", "npm_config_verify_deps_before_run=false")
-		}
+	}
+	// pnpm can install dependencies before running a script. For imports,
+	// only the approved preparation step may install, even when the preview
+	// command invokes pnpm indirectly through a script.
+	if !owner || (strings.HasPrefix(request.Command, "pnpm ") && (len(manifests) > 0 || installedModules(ctx, dir))) {
+		cmd.Env = append(cmd.Env, "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false", "npm_config_verify_deps_before_run=false")
 	}
 	var scratch string
 	if !r.opts.Scripted {
@@ -399,7 +418,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 			_ = os.RemoveAll(scratch)
 		}
 	}
-	if answers(port) {
+	if releasePort == nil && answers(port) {
 		cleanup()
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, detailPortTaken)
 	}
@@ -417,6 +436,9 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = write, write
+	if releasePort != nil {
+		releasePort()
+	}
 	stop, err := p.startTree(cmd)
 	if err != nil {
 		cleanup()
@@ -692,7 +714,7 @@ func (r *Runner) waitReady(p *preview) *endpoint {
 		cancel()
 	}()
 	for {
-		if ep := probe(ctx, p.port); ep != nil {
+		if ep := p.probe(ctx); ep != nil {
 			if ctx.Err() != nil {
 				ep.transport.CloseIdleConnections()
 				return nil
@@ -710,6 +732,10 @@ func (r *Runner) waitReady(p *preview) *endpoint {
 // endGroup waits for the leader and reports whether the runner or the kernel
 // ended this tree for exceeding its memory limit.
 func (r *Runner) endGroup(p *preview) bool {
+	for _, stop := range p.childStops {
+		stop()
+	}
+	p.childStops = nil
 	p.endOnce.Do(func() { p.stopTree(r.opts.StopGrace) })
 	<-p.exited
 	p.install.finish()

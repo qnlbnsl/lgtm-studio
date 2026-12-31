@@ -66,4 +66,4 @@ curl -fsS --max-time 10 "$LGTM_REVIEW_BROWSER_URL/ready" || {
 }
 export LGTM_TEST_REVIEW_BROWSER="${LGTM_REVIEW_BROWSER_URL:?Missing review browser address}"
 bash deploy/test/with-postgres.sh --network "$network" -- \
-    go test -v -count=1 -timeout 8m -run '^(TestUIImportEndToEnd|TestReviewBrowser|TestReviewBrowserLive)$' ./src/server/integration/link ./src/server/internal/mockups
+    go test -v -count=1 -timeout 8m -run '^(TestUIImportBuilderPreviews|TestUIImportEndToEnd|TestReviewBrowser|TestReviewBrowserLive)$' ./src/server/integration/link ./src/server/internal/mockups

@@ -135,7 +135,11 @@ func newImportTeam(t *testing.T) *importTeam {
 // builder starts the builder of a task.
 func (f *importTeam) builder(task string) *uiActor {
 	f.t.Helper()
-	return f.actor(f.team.call("start_worker", uiArgs{"role": "builder", "task_id": task}).GetStartWorker().GetWorkerId())
+	started := f.team.call("start_worker", uiArgs{"role": "builder", "task_id": task}).GetStartWorker()
+	if started.GetWorkerId() == "" {
+		f.t.Fatal("builder did not start", started)
+	}
+	return f.actor(started.WorkerId)
 }
 
 // allowReview has the team lead ask the owner for a reviewer of the same vendor and returns the

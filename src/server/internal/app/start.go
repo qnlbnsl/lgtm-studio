@@ -1131,6 +1131,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
 	st.workers.Go(func() { terminalService.Run(st.life) })
 	previewService.SetMachines(machineCalls)
+	st.workers.Go(func() { previewService.RunBuilderSweep(st.life, report) })
 	actionService.SetMachines(machineCalls)
 	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
 	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)
