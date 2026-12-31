@@ -23,6 +23,23 @@ func (f *stoppedStartFixture) releaseBuilder(t *testing.T) (StartedWorker, repor
 	return worker, b
 }
 
+// The removal of a repository stops its agents. One that gave its process back before a pause ends too, when
+// its machine answers the stop.
+func TestIdleWorkerStopsWithItsPausedProject(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		_, b := f.releaseBuilder(t)
+		f.pause(t, "")
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.StopProjectAgents(ctx, tx, f.project)
+		})
+		f.end(t, b, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+		if a := f.shown(t, b.agent); a.State != v1.AgentState_AGENT_STATE_STOPPED || a.HoldsFolder {
+			t.Fatalf("The waiting worker did not stop: %v", a)
+		}
+	})
+}
+
 // A pause while a worker has no process must not require another stop or
 // consume a waiting message. Its assignment follows the same session.
 func TestIdleWorkerWaitsThroughPause(t *testing.T) {

@@ -8,7 +8,7 @@ import { expect } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-test('Remove detaches the folders of a local repository after its agent stops', async ({ page, website }) => {
+test('Remove detaches the folders of a local repository and stops its agents', async ({ page, website }) => {
   const machine = { id: 'workstation', name: 'Workstation', state: RunnerState.ONLINE };
   const repository = {
     id: 'local-sample', name: 'Local sample', mainBranch: 'main', tracked: false,
@@ -23,7 +23,7 @@ test('Remove detaches the folders of a local repository after its agent stops', 
   };
   const lead = {
     id: project.leadAgentId, name: 'Project lead', runnerId: machine.id, projectId: project.id,
-    role: AgentRole.PROJECT_LEAD, state: AgentState.STOPPED,
+    role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE,
   };
   const clients = controlledAgentWatch(RunnerService.method.watchRunners);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
@@ -46,7 +46,7 @@ test('Remove detaches the folders of a local repository after its agent stops', 
         choices.register(router);
         router.rpc(ProjectService.method.untrackRepository, (request) => {
           expect(request.repositoryId).toBe(repository.id);
-          if (running) throw new ConnectError('An agent of the repository has not stopped.', Code.FailedPrecondition);
+          if (running) throw new ConnectError('A preview of the repository has not stopped.', Code.FailedPrecondition);
           repositories.attempts.at(-1)!.send({ change: { case: 'removedId', value: repository.id }, position: { value: 2n } });
           projects.attempts.at(-1)!.send({ change: { case: 'saved', value: {
             ...project, archived: true, folderId: '', removedRepositoryName: repository.name,
@@ -74,11 +74,11 @@ test('Remove detaches the folders of a local repository after its agent stops', 
       await page.getByRole('button', { name: 'Remove repository', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Remove Local sample?', exact: true });
       await expect(dialog.locator('.dialog-body')).toHaveText(
-        'All folders for this repository are detached. Its projects are archived. The files stay on their machines.',
+        'All folders for this repository are detached. Its agents stop and its projects are archived. The files stay on their machines.',
       );
       const remove = dialog.getByRole('button', { name: 'Remove repository', exact: true });
       await remove.click();
-      await expect(dialog.getByRole('alert')).toHaveText('An agent of the repository has not stopped.');
+      await expect(dialog.getByRole('alert')).toHaveText('A preview of the repository has not stopped.');
       running = false;
       await remove.click();
       await expect(page).toHaveURL(/#\/home$/);

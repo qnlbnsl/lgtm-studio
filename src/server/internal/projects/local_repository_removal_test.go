@@ -30,18 +30,26 @@ SELECT lead_agent_id, 1, 1, now(), 1, 'user', 'A record of the work.', $2 FROM p
 INSERT INTO folder_holds (start_id, folder_id, agent_id)
 SELECT $2, folder_id, lead_agent_id FROM projects WHERE id = $1`, work, start)
 
-	const running = "An agent of the repository has not stopped."
-	requireOperationRefusal(t, f.untrack(t, repository, "remove-local-idle"), connect.CodeFailedPrecondition, running)
-	if current := f.repository(t, repository); len(current.GetFolders()) != 2 {
-		t.Fatal("A refused removal must keep both attachments.")
+	stops := func() int {
+		return observeCreateProject[int](t, f.createProjectFixture, `SELECT count(*) FROM project_test_stops WHERE project_id = $1`, work)
 	}
-	execProjectMigrationSQL(t, f.observer, `UPDATE agents SET state = 'stopped' WHERE project_id = $1`, work)
-	requireOperationRefusal(t, f.untrack(t, repository, "remove-local-stopping"), connect.CodeFailedPrecondition, running)
+	execProjectMigrationSQL(t, f.observer, `
+INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1, 'waiting', 'main', now())`, work)
+	requireOperationRefusal(t, f.untrack(t, repository, "remove-local-merging"), connect.CodeFailedPrecondition, "A merge of the project has not ended.")
+	if current := f.repository(t, repository); len(current.GetFolders()) != 2 || stops() != 0 {
+		t.Fatal("A refused removal must keep both attachments and stop no agent.")
+	}
+	execProjectMigrationSQL(t, f.observer, `DELETE FROM project_merges WHERE project_id = $1`, work)
+	execProjectMigrationSQL(t, f.observer, `INSERT INTO project_pauses (project_id, team_id, paused_at) VALUES ($1, '', now())`, work)
 
-	// The start has ended. A residual reservation is removed with its folder.
-	execProjectMigrationSQL(t, f.observer, `UPDATE agents SET holds_folder = false WHERE project_id = $1`, work)
-	if result := f.untrack(t, repository, "remove-local-stopped"); result.err != nil {
-		t.Fatalf("The stopped local repository could not be removed: %v.", result.err)
+	if result := f.untrack(t, repository, "remove-local-idle"); result.err != nil {
+		t.Fatalf("The local repository with a waiting agent could not be removed: %v.", result.err)
+	}
+	if stops() != 1 {
+		t.Error("The removal must stop the agents of the project.")
+	}
+	if observeCreateProject[bool](t, f.createProjectFixture, `SELECT EXISTS (SELECT FROM project_pauses WHERE project_id = $1)`, work) {
+		t.Error("The removal must end the pause of the project.")
 	}
 	f.requireForgotten(t, repository)
 	if !slices.ContainsFunc(f.listedProjects(t), func(project *webv1.Project) bool {
