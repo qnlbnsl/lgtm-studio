@@ -5026,3 +5026,14 @@ The branch and the commit are where Studio reads the workflow files, but they lo
 Nothing in the box names what starts, or when.
 A new wording or layout is shown to the owner as a picture before it is built.
 See `src/client/ui/src/screens/studio-triggers.tsx`.
+
+## 2927. A changed shared script still requires browser checks for every state that loaded it
+
+Priority: P2. Area: import speed.
+Found on 2026-12-30 during the incremental import tests. State: open.
+A single translation can be compiled into a script that many states load.
+The drawing can reuse unchanged pixels or redraw a short title.
+The independent browser review still needs evidence for each state that loaded the changed script.
+A future optimization needs to distinguish changes to text from changes to behaviour in the executed code.
+Preserve checks for wrapping, accessible labels, state changes and clicks.
+See `src/server/internal/board/import_reuse.go` and `src/server/internal/mockups/ui_redraw.go`.
