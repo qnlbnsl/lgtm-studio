@@ -328,16 +328,41 @@ func TestHarnessSettingsInstallCodex(t *testing.T) {
 	codex := &codexMachine{f: f.signInFixture, id: m.id, scripts: m.scripts, markers: m.markers}
 	f.signInWithDevice(t, f.addCodexSignIn(t, "Work"), codex, tokens)
 	waitInstalledChoice(t, f, "codex")
-	if _, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{
-		RunnerId: m.id, Harness: "codex", Update: true,
-	})); err != nil {
+	page := harnessSettingsPage(f)
+	receipt, err := page.UpdateHarness(t.Context(), keyed(&webv1.UpdateHarnessRequest{Harness: "codex"}))
+	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := fixtureContext(t, 30*time.Second)
+	defer cancel()
+	watch, err := page.FollowHarnessUpdate(ctx, connect.NewRequest(&webv1.FollowHarnessUpdateRequest{UpdateId: receipt.Msg.UpdateId}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
 	update := receive(t, tap.commands, "the explicit harness update")
 	if update.GetId() == command || !update.GetDescribeHarness().GetInstall() {
 		t.Fatalf("Expected a fresh installation command, got %v", update)
 	}
 	tap.untilDescription(t, "codex", update.GetId(), nil)
+	for {
+		if !watch.Receive() {
+			t.Fatalf("The update watch ended early. %v", watch.Err())
+		}
+		frame := watch.Msg()
+		if len(frame.Machines) != 1 || frame.Machines[0].RunnerId != m.id || frame.ServerTime == nil {
+			t.Fatal(frame)
+		}
+		row := frame.Machines[0]
+		if row.State == webv1.HarnessUpdateState_HARNESS_UPDATE_STATE_RUNNING {
+			continue
+		}
+		if row.State != webv1.HarnessUpdateState_HARNESS_UPDATE_STATE_UPDATED || row.ToVersion != row.FromVersion || row.DownloadedAt == nil || row.ModelsCheckedAt == nil || row.EndedAt == nil || row.AgentsTotal != 0 {
+			t.Fatal(row)
+		}
+		break
+	}
+	watch.Close()
 	repository := settingsRepository(t, m)
 	_, lead := m.createProject(t, repository, "Start the newly installed Codex", "codex")
 	id, start := m.latestStart(t, lead, 0)

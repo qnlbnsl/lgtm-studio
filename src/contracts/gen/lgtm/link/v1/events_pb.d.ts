@@ -642,6 +642,35 @@ export declare type HarnessInstallOutput = Message<"lgtm.link.v1.HarnessInstallO
    * @generated from field: bytes output = 2;
    */
   output: Uint8Array;
+
+  /**
+   * Progress belongs to the exact installation attempt.
+   *
+   * @generated from field: string command_id = 3;
+   */
+  commandId: string;
+
+  /**
+   * The runner reports the pinned version before it resolves the archives.
+   *
+   * @generated from field: string version = 4;
+   */
+  version: string;
+
+  /**
+   * The share of all the archives, so it only grows within one attempt.
+   *
+   * @generated from field: optional uint32 download_percent = 5;
+   */
+  downloadPercent?: number | undefined;
+
+  /**
+   * The pinned parts are ready for the model check. The time is when the newest of them came to this
+   * machine. An agent that started before it still runs older parts.
+   *
+   * @generated from field: google.protobuf.Timestamp downloaded = 6;
+   */
+  downloaded?: Timestamp | undefined;
 };
 
 /**

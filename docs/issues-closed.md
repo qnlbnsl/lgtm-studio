@@ -33105,6 +33105,21 @@ The tool reports the start state.
 Studio saves an outstanding start until a runner confirms it or the request fails.
 The team lead receives a notice once, including after a retry or pause.
 
+## 2935. The harness update says Installed while it still works, and its Cancel button cancels nothing
+
+Priority: P3. Area: harnesses.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+The output shows "Installed." when the files are in place.
+The runner then starts the harness, reads its models and limits, and scans the machine again.
+The window shows Cancel until all of that is done, so a person can fear that the button removes the new version.
+The button only closes the window, and the update goes on.
+What must hold: the button says Close once the update runs, and the window names the step that is running.
+The window behaves in the same way in all four deployment modes.
+See `InstallHarnessDialog` in `src/client/ui/src/harnesses.tsx` and `installing` in `src/runner/internal/agents/describe.go`.
+The update now reports each step through the last agent restart.
+Close hides the window while the update continues.
+Done appears when the update ends.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

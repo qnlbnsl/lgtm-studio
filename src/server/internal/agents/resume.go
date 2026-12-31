@@ -789,6 +789,13 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		text = restartMessage
 		if lead.failureReason == pausedReason {
 			text = pauseMessage
+			var updating bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM harness_restarts WHERE agent_id=$1 AND start_id=$2 AND active)`, agentID, savedStart).Scan(&updating); err != nil {
+				return 0, err
+			}
+			if updating {
+				text = "LGTM Studio updated " + lead.harness + " between two of your tool calls, and resumed this conversation now. Continue the work where it stopped."
+			}
 		}
 	default:
 		start.ResumeSessionId = lead.sessionID

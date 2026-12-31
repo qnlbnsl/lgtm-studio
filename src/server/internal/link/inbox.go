@@ -806,8 +806,14 @@ func validProjectChatChanges(paths []string) bool {
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
-	return agentHarness(report.GetHarness()) &&
-		len(report.GetOutput()) > 0 && len(report.GetOutput()) <= harnessInstallPieceLimit
+	if report == nil || !agentHarness(report.Harness) {
+		return false
+	}
+	if report.CommandId == "" {
+		return len(report.Output) > 0 && len(report.Output) <= harnessInstallPieceLimit && report.Version == "" && report.DownloadPercent == nil && report.Downloaded == nil
+	}
+	return runUUID.MatchString(report.CommandId) && len(report.Output) == 0 && validReportText(report.Version, 64) && report.GetDownloadPercent() <= 100 &&
+		(report.Version != "" || report.DownloadPercent != nil || report.Downloaded.IsValid())
 }
 
 func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {

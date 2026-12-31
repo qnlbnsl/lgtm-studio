@@ -678,3 +678,11 @@ The server checks the complete answer against the same inventory and committed h
 Field 286 of `ImportRemainder` carries the keys of the unaffected drawing items through a refresh at that revision.
 Missing evidence grants no exemption from a check.
 These rules apply in every deployment mode.
+
+### Updating a harness on connected machines
+
+On 2026-12-31, an amendment to link revision 9 added fields 3 to 6 of `HarnessInstallOutput`.
+The command identifier ties the pinned version, download percentage and end of the download to one attempt.
+The end of the download carries the time when the newest part came to the machine, and an agent that started before it runs older parts.
+Field 201 of `StopAgent` lets the runner refuse an update during a tool call or an open request.
+These rules apply in every deployment mode.

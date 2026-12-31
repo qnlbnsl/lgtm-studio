@@ -80,7 +80,13 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND state = 'starting' AND r
 
 // ApplyAgentStarted binds the producer once, inside the machine-locked report write. The same
 // interactive producer reports a new session when the owner clears the conversation.
-func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) error {
+func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) (err error) {
+	defer func() {
+		if err == nil {
+			err = s.advanceHarnessRestarts(ctx, tx, machineID, report.GetAgentId(), false)
+		}
+	}()
+
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
 		!validLeadReportText(report.GetSessionId(), 256) ||
 		!validOptionalLeadReportText(report.CheckedOutBranch, 1024) ||
@@ -277,7 +283,13 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 }
 
 // ApplyAgentStartFailed releases an exact start for which no start report has applied.
-func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartFailed) error {
+func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartFailed) (err error) {
+	defer func() {
+		if err == nil {
+			err = s.advanceHarnessRestarts(ctx, tx, machineID, report.GetAgentId(), false)
+		}
+	}()
+
 	reason := startFailureReason(report.GetReason())
 	if reason == "" || !validLeadReportIDs(report.AgentId, report.StartId, report.RunId) ||
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
@@ -440,7 +452,13 @@ WHERE a.id = $1 AND a.machine_id = $2 AND EXISTS (
 
 // ApplyTurnEnded closes only the active turn of the bound producer. When a message still waits,
 // the oldest one begins the next turn in the same write, and the agent stays working.
-func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.TurnEnded) error {
+func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.TurnEnded) (err error) {
+	defer func() {
+		if err == nil {
+			err = s.advanceHarnessRestarts(ctx, tx, machineID, report.GetAgentId(), false)
+		}
+	}()
+
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
 		report.Turn == 0 || report.Turn > math.MaxInt64 {
 		return nil
@@ -528,7 +546,13 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.
-func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentEnded) error {
+func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentEnded) (err error) {
+	defer func() {
+		if err == nil {
+			err = s.advanceHarnessRestarts(ctx, tx, machineID, report.GetAgentId(), false)
+		}
+	}()
+
 	reason := leadEndReason(report.GetReason())
 	if reason == "" || !validLeadReportIDs(report.AgentId, report.StartId, report.RunId) ||
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
@@ -823,7 +847,7 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 		var paused bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN agent_stop_intents i
     ON i.agent_id = a.id AND i.machine_id = a.machine_id AND i.start_id = a.start_id
-    WHERE a.id = $1 AND i.owner_requested_by = $2)`, agentID, stopOwnerPaused).Scan(&paused); err != nil {
+    WHERE a.id = $1 AND i.owner_requested_by IN ($2,$3))`, agentID, stopOwnerPaused, stopOwnerUpdate).Scan(&paused); err != nil {
 			return err
 		}
 		if paused {

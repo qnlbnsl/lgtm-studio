@@ -50,6 +50,9 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 		if err := settleIdleStop(ctx, tx, settlement, stop.GetAgentId()); err != nil {
 			return err
 		}
+		if stop.HarnessUpdate && settlement.Outcome == link.OutcomeFailed {
+			return s.refuseHarnessRestart(ctx, tx, machineID, stop.AgentId, stop.StartId, command.Id)
+		}
 		return s.retireStopCommand(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId())
 	default:
 		return nil

@@ -727,8 +727,24 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		r.mu.Unlock()
 		return actionFailed, nil
 	}
+	// The keeper sees tool frames before the server does. Keep its decision
+	// and the stop together so another frame cannot open a call in between.
+	var guard *acpRequests
+	if request.HarnessUpdate && l.session != nil && l.endReason == 0 {
+		guard = &l.session.requests
+		guard.mu.Lock()
+		inCall := l.turn != nil && !l.turn.finished && len(guard.running) > 0
+		if l.preparing || l.interrupted || len(guard.held) > 0 || guard.answering > 0 || inCall {
+			guard.mu.Unlock()
+			r.mu.Unlock()
+			return actionFailed, nil
+		}
+	}
 	if request.GetKeepCheckout() {
 		if err := r.saveKeepCheckout(l.id); err != nil {
+			if guard != nil {
+				guard.mu.Unlock()
+			}
 			r.mu.Unlock()
 			return actionFailed, err
 		}
@@ -761,6 +777,9 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		l.stopLatch = latch
 	}
 	r.signalEndLocked(l, reasonStopped, true)
+	if guard != nil {
+		guard.mu.Unlock()
+	}
 	if !l.preparing {
 		if l.release != nil {
 			select {

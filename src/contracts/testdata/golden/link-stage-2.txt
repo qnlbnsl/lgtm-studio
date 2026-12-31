@@ -45,6 +45,10 @@ message lgtm.link.v1.IsolationLimits
 message lgtm.link.v1.HarnessInstallOutput
   1 harness string
   2 output bytes
+  3 command_id string
+  4 version string
+  5 download_percent uint32 optional
+  6 downloaded google.protobuf.Timestamp
 enum lgtm.link.v1.IsolationKind
   0 ISOLATION_KIND_UNSPECIFIED
   1 ISOLATION_KIND_BUBBLEWRAP

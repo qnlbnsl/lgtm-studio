@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
@@ -470,6 +471,25 @@ func PinnedEntries(harness string) []PinnedEntry {
 	return entries
 }
 
+// bundleSince returns when the newest file of a verified bundle was written on this machine. The files of
+// an entry are written once, when it is installed. Without a readable file it returns now.
+func bundleSince(launch adapterLaunch, now time.Time) time.Time {
+	var newest time.Time
+	for path := range launch.Members {
+		info, err := os.Stat(path)
+		if err != nil {
+			return now
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	if newest.IsZero() {
+		return now
+	}
+	return newest
+}
+
 func pinnedEntryFolder(cache *adapterCache) string {
 	return filepath.Join(cache.root, cache.version()+"-"+cache.archiveChecksum())
 }
@@ -583,6 +603,30 @@ func InstallRecipe(harness string) []byte {
 	return []byte(recipe.String())
 }
 
+type installProgressKey struct{}
+type installProgress struct {
+	send func(*linkv1.HarnessInstallOutput)
+	last time.Time
+	// opened counts the archives that this attempt began to fetch, and archives is how many the bundle has.
+	opened, archives int
+}
+
+// WithInstallProgress reports progress across all the archives of one description.
+func WithInstallProgress(ctx context.Context, send func(*linkv1.HarnessInstallOutput)) context.Context {
+	return context.WithValue(ctx, installProgressKey{}, &installProgress{send: send})
+}
+
+func (p *installProgress) percent(value uint32) {
+	if time.Since(p.last) < time.Second {
+		return
+	}
+	p.last = time.Now()
+	if p.archives > 0 {
+		value = min(uint32((p.opened-1)*100+int(value))/uint32(p.archives), 100)
+	}
+	p.send(&linkv1.HarnessInstallOutput{DownloadPercent: &value})
+}
+
 type installOutputKey struct{}
 
 // WithInstallOutput gives a description with install set the writer of its output. The link
@@ -604,9 +648,20 @@ func (d *describer) installing(ctx context.Context, command *linkv1.DescribeHarn
 			return resolve(ctx, install)
 		}
 		done = true
+		progress, _ := ctx.Value(installProgressKey{}).(*installProgress)
+		if progress != nil {
+			_, version := pinnedCaches(d.harness)
+			progress.archives = len(PinnedParts(d.harness))
+			if version != "" {
+				progress.send(&linkv1.HarnessInstallOutput{Version: version})
+			}
+		}
 		write(InstallRecipe(d.harness))
 		write([]byte("Installing the pinned parts.\n"))
 		launch, err := resolve(ctx, install)
+		if err == nil && progress != nil {
+			progress.send(&linkv1.HarnessInstallOutput{Downloaded: timestamppb.New(bundleSince(launch, time.Now()))})
+		}
 		if errors.Is(err, errAntigravityNotAdmitted) {
 			write([]byte("This Antigravity target is not admitted.\n"))
 		} else if err != nil {

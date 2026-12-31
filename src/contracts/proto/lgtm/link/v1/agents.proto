@@ -586,6 +586,8 @@ message StopAgent {
   // terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
   // cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
   bool may_refuse = 200;
+  // A harness update also waits for a gap between tool calls.
+  bool harness_update = 201;
 }
 
 // CloseWhenIdle closes the program of an interactive start at its next idle moment, for a change

@@ -8,6 +8,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
  * Describes the file lgtm/v1/harness_settings.proto.
@@ -307,6 +308,216 @@ export declare type FollowHarnessInstallResponse = Message<"lgtm.v1.FollowHarnes
 export declare const FollowHarnessInstallResponseSchema: GenMessage<FollowHarnessInstallResponse>;
 
 /**
+ * UpdateHarnessRequest names the harness. OpenCode is configured for one machine with InstallHarness.
+ *
+ * @generated from message lgtm.v1.UpdateHarnessRequest
+ */
+export declare type UpdateHarnessRequest = Message<"lgtm.v1.UpdateHarnessRequest"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateHarnessRequest.
+ * Use `create(UpdateHarnessRequestSchema)` to create a new message.
+ */
+export declare const UpdateHarnessRequestSchema: GenMessage<UpdateHarnessRequest>;
+
+/**
+ * UpdateHarnessResponse identifies the update that runs now.
+ *
+ * @generated from message lgtm.v1.UpdateHarnessResponse
+ */
+export declare type UpdateHarnessResponse = Message<"lgtm.v1.UpdateHarnessResponse"> & {
+  /**
+   * @generated from field: string update_id = 1;
+   */
+  updateId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UpdateHarnessResponse.
+ * Use `create(UpdateHarnessResponseSchema)` to create a new message.
+ */
+export declare const UpdateHarnessResponseSchema: GenMessage<UpdateHarnessResponse>;
+
+/**
+ * FollowHarnessUpdateRequest selects one update.
+ *
+ * @generated from message lgtm.v1.FollowHarnessUpdateRequest
+ */
+export declare type FollowHarnessUpdateRequest = Message<"lgtm.v1.FollowHarnessUpdateRequest"> & {
+  /**
+   * @generated from field: string update_id = 1;
+   */
+  updateId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.FollowHarnessUpdateRequest.
+ * Use `create(FollowHarnessUpdateRequestSchema)` to create a new message.
+ */
+export declare const FollowHarnessUpdateRequestSchema: GenMessage<FollowHarnessUpdateRequest>;
+
+/**
+ * FollowHarnessUpdateResponse replaces the previous state of the update.
+ *
+ * @generated from message lgtm.v1.FollowHarnessUpdateResponse
+ */
+export declare type FollowHarnessUpdateResponse = Message<"lgtm.v1.FollowHarnessUpdateResponse"> & {
+  /**
+   * The machines, in the order of their names. The order stays the same during the update.
+   *
+   * @generated from field: repeated lgtm.v1.HarnessMachineUpdate machines = 1;
+   */
+  machines: HarnessMachineUpdate[];
+
+  /**
+   * The server's clock at this state, from which the website counts the time of a running step.
+   *
+   * @generated from field: google.protobuf.Timestamp server_time = 2;
+   */
+  serverTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.FollowHarnessUpdateResponse.
+ * Use `create(FollowHarnessUpdateResponseSchema)` to create a new message.
+ */
+export declare const FollowHarnessUpdateResponseSchema: GenMessage<FollowHarnessUpdateResponse>;
+
+/**
+ * RetryHarnessUpdateRequest names the update and the machine where it errored.
+ *
+ * @generated from message lgtm.v1.RetryHarnessUpdateRequest
+ */
+export declare type RetryHarnessUpdateRequest = Message<"lgtm.v1.RetryHarnessUpdateRequest"> & {
+  /**
+   * @generated from field: string update_id = 1;
+   */
+  updateId: string;
+
+  /**
+   * @generated from field: string runner_id = 2;
+   */
+  runnerId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RetryHarnessUpdateRequest.
+ * Use `create(RetryHarnessUpdateRequestSchema)` to create a new message.
+ */
+export declare const RetryHarnessUpdateRequestSchema: GenMessage<RetryHarnessUpdateRequest>;
+
+/**
+ * RetryHarnessUpdateResponse is empty. The followed update shows the new attempt.
+ *
+ * @generated from message lgtm.v1.RetryHarnessUpdateResponse
+ */
+export declare type RetryHarnessUpdateResponse = Message<"lgtm.v1.RetryHarnessUpdateResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.RetryHarnessUpdateResponse.
+ * Use `create(RetryHarnessUpdateResponseSchema)` to create a new message.
+ */
+export declare const RetryHarnessUpdateResponseSchema: GenMessage<RetryHarnessUpdateResponse>;
+
+/**
+ * HarnessMachineUpdate is the update of one machine.
+ *
+ * @generated from message lgtm.v1.HarnessMachineUpdate
+ */
+export declare type HarnessMachineUpdate = Message<"lgtm.v1.HarnessMachineUpdate"> & {
+  /**
+   * @generated from field: string runner_id = 1;
+   */
+  runnerId: string;
+
+  /**
+   * @generated from field: string machine_name = 2;
+   */
+  machineName: string;
+
+  /**
+   * @generated from field: lgtm.v1.HarnessUpdateState state = 3;
+   */
+  state: HarnessUpdateState;
+
+  /**
+   * The step that runs, or the step that errored.
+   *
+   * @generated from field: lgtm.v1.HarnessUpdateStep step = 4;
+   */
+  step: HarnessUpdateStep;
+
+  /**
+   * The version before the update.
+   *
+   * @generated from field: string from_version = 5;
+   */
+  fromVersion: string;
+
+  /**
+   * The version that the update installs. Empty until the machine reports it.
+   *
+   * @generated from field: string to_version = 6;
+   */
+  toVersion: string;
+
+  /**
+   * When the machine's current attempt started, and when each step ended. A step that did not end has no time.
+   *
+   * @generated from field: google.protobuf.Timestamp started_at = 7;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp downloaded_at = 8;
+   */
+  downloadedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp models_checked_at = 9;
+   */
+  modelsCheckedAt?: Timestamp | undefined;
+
+  /**
+   * When the machine was updated or errored.
+   *
+   * @generated from field: google.protobuf.Timestamp ended_at = 10;
+   */
+  endedAt?: Timestamp | undefined;
+
+  /**
+   * The downloaded share from 0 to 100. Absent when the machine cannot tell.
+   *
+   * @generated from field: optional uint32 download_percent = 11;
+   */
+  downloadPercent?: number | undefined;
+
+  /**
+   * The agents that restart for this update, and those that already run again or ended.
+   *
+   * @generated from field: uint32 agents_total = 12;
+   */
+  agentsTotal: number;
+
+  /**
+   * @generated from field: uint32 agents_restarted = 13;
+   */
+  agentsRestarted: number;
+};
+
+/**
+ * Describes the message lgtm.v1.HarnessMachineUpdate.
+ * Use `create(HarnessMachineUpdateSchema)` to create a new message.
+ */
+export declare const HarnessMachineUpdateSchema: GenMessage<HarnessMachineUpdate>;
+
+/**
  * ReadOwnSettingsRequest names a machine and a harness.
  *
  * @generated from message lgtm.v1.ReadOwnSettingsRequest
@@ -494,6 +705,70 @@ export enum HarnessInstallState {
 export declare const HarnessInstallStateSchema: GenEnum<HarnessInstallState>;
 
 /**
+ * @generated from enum lgtm.v1.HarnessUpdateState
+ */
+export enum HarnessUpdateState {
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STATE_RUNNING = 1;
+   */
+  RUNNING = 1,
+
+  /**
+   * The new version is in use, and every agent that had to restart did.
+   *
+   * @generated from enum value: HARNESS_UPDATE_STATE_UPDATED = 2;
+   */
+  UPDATED = 2,
+
+  /**
+   * The step errored. The machine keeps the version that it had.
+   *
+   * @generated from enum value: HARNESS_UPDATE_STATE_ERRORED = 3;
+   */
+  ERRORED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.HarnessUpdateState.
+ */
+export declare const HarnessUpdateStateSchema: GenEnum<HarnessUpdateState>;
+
+/**
+ * @generated from enum lgtm.v1.HarnessUpdateStep
+ */
+export enum HarnessUpdateStep {
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STEP_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STEP_DOWNLOAD = 1;
+   */
+  DOWNLOAD = 1,
+
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STEP_CHECK_MODELS = 2;
+   */
+  CHECK_MODELS = 2,
+
+  /**
+   * @generated from enum value: HARNESS_UPDATE_STEP_RESTART_AGENTS = 3;
+   */
+  RESTART_AGENTS = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.HarnessUpdateStep.
+ */
+export declare const HarnessUpdateStepSchema: GenEnum<HarnessUpdateStep>;
+
+/**
  * HarnessSettingsService reads and changes the settings of harnesses. Every call requires a
  * website session. Each call that changes something requires Lgtm-Request-Key under the rules of
  * AgentService. GetServer lists lgtm.v1.HarnessSettingsService when the server has it.
@@ -545,6 +820,40 @@ export declare const HarnessSettingsService: GenService<{
     methodKind: "server_streaming";
     input: typeof FollowHarnessInstallRequestSchema;
     output: typeof FollowHarnessInstallResponseSchema;
+  },
+  /**
+   * UpdateHarness updates a harness on every connected machine that runs agents and has it, at once.
+   * While an update of the harness runs, it returns that update. Each machine downloads the parts
+   * that its Studio runner pins, reads the models again, and then restarts its living agents of the
+   * harness one at a time, each between two tool calls, on its saved conversation.
+   *
+   * @generated from rpc lgtm.v1.HarnessSettingsService.UpdateHarness
+   */
+  updateHarness: {
+    methodKind: "unary";
+    input: typeof UpdateHarnessRequestSchema;
+    output: typeof UpdateHarnessResponseSchema;
+  },
+  /**
+   * FollowHarnessUpdate sends the machines of an update, then all of them again after each change.
+   * The stream stays open after the update finished, because RetryHarnessUpdate can continue it.
+   *
+   * @generated from rpc lgtm.v1.HarnessSettingsService.FollowHarnessUpdate
+   */
+  followHarnessUpdate: {
+    methodKind: "server_streaming";
+    input: typeof FollowHarnessUpdateRequestSchema;
+    output: typeof FollowHarnessUpdateResponseSchema;
+  },
+  /**
+   * RetryHarnessUpdate runs the update again on one machine where it errored. The other machines go on.
+   *
+   * @generated from rpc lgtm.v1.HarnessSettingsService.RetryHarnessUpdate
+   */
+  retryHarnessUpdate: {
+    methodKind: "unary";
+    input: typeof RetryHarnessUpdateRequestSchema;
+    output: typeof RetryHarnessUpdateResponseSchema;
   },
   /**
    * ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the

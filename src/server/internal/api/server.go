@@ -601,6 +601,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure:   true,
 	lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure:       true,
 	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
+	lgtmv1connect.HarnessSettingsServiceUpdateHarnessProcedure:        true,
+	lgtmv1connect.HarnessSettingsServiceFollowHarnessUpdateProcedure:  true,
+	lgtmv1connect.HarnessSettingsServiceRetryHarnessUpdateProcedure:   true,
 	lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure:      true,
 }
 
@@ -1122,6 +1125,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure,
 			lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure,
 			lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
+			lgtmv1connect.HarnessSettingsServiceUpdateHarnessProcedure,
+			lgtmv1connect.HarnessSettingsServiceFollowHarnessUpdateProcedure,
+			lgtmv1connect.HarnessSettingsServiceRetryHarnessUpdateProcedure,
 			lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure)
 	}
 	if options.AgentFiles != nil {

@@ -48,6 +48,15 @@ const (
 	// HarnessSettingsServiceFollowHarnessInstallProcedure is the fully-qualified name of the
 	// HarnessSettingsService's FollowHarnessInstall RPC.
 	HarnessSettingsServiceFollowHarnessInstallProcedure = "/lgtm.v1.HarnessSettingsService/FollowHarnessInstall"
+	// HarnessSettingsServiceUpdateHarnessProcedure is the fully-qualified name of the
+	// HarnessSettingsService's UpdateHarness RPC.
+	HarnessSettingsServiceUpdateHarnessProcedure = "/lgtm.v1.HarnessSettingsService/UpdateHarness"
+	// HarnessSettingsServiceFollowHarnessUpdateProcedure is the fully-qualified name of the
+	// HarnessSettingsService's FollowHarnessUpdate RPC.
+	HarnessSettingsServiceFollowHarnessUpdateProcedure = "/lgtm.v1.HarnessSettingsService/FollowHarnessUpdate"
+	// HarnessSettingsServiceRetryHarnessUpdateProcedure is the fully-qualified name of the
+	// HarnessSettingsService's RetryHarnessUpdate RPC.
+	HarnessSettingsServiceRetryHarnessUpdateProcedure = "/lgtm.v1.HarnessSettingsService/RetryHarnessUpdate"
 	// HarnessSettingsServiceReadOwnSettingsProcedure is the fully-qualified name of the
 	// HarnessSettingsService's ReadOwnSettings RPC.
 	HarnessSettingsServiceReadOwnSettingsProcedure = "/lgtm.v1.HarnessSettingsService/ReadOwnSettings"
@@ -68,6 +77,16 @@ type HarnessSettingsServiceClient interface {
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.
 	// The stream ends after the terminal state and may be reopened with the same identifier.
 	FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest]) (*connect.ServerStreamForClient[v1.FollowHarnessInstallResponse], error)
+	// UpdateHarness updates a harness on every connected machine that runs agents and has it, at once.
+	// While an update of the harness runs, it returns that update. Each machine downloads the parts
+	// that its Studio runner pins, reads the models again, and then restarts its living agents of the
+	// harness one at a time, each between two tool calls, on its saved conversation.
+	UpdateHarness(context.Context, *connect.Request[v1.UpdateHarnessRequest]) (*connect.Response[v1.UpdateHarnessResponse], error)
+	// FollowHarnessUpdate sends the machines of an update, then all of them again after each change.
+	// The stream stays open after the update finished, because RetryHarnessUpdate can continue it.
+	FollowHarnessUpdate(context.Context, *connect.Request[v1.FollowHarnessUpdateRequest]) (*connect.ServerStreamForClient[v1.FollowHarnessUpdateResponse], error)
+	// RetryHarnessUpdate runs the update again on one machine where it errored. The other machines go on.
+	RetryHarnessUpdate(context.Context, *connect.Request[v1.RetryHarnessUpdateRequest]) (*connect.Response[v1.RetryHarnessUpdateResponse], error)
 	// ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
 	// global document, with the keys it leaves out. It only reads; "Import" is
 	// AgentFilesService.SaveDocument.
@@ -109,6 +128,24 @@ func NewHarnessSettingsServiceClient(httpClient connect.HTTPClient, baseURL stri
 			connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessInstall")),
 			connect.WithClientOptions(opts...),
 		),
+		updateHarness: connect.NewClient[v1.UpdateHarnessRequest, v1.UpdateHarnessResponse](
+			httpClient,
+			baseURL+HarnessSettingsServiceUpdateHarnessProcedure,
+			connect.WithSchema(harnessSettingsServiceMethods.ByName("UpdateHarness")),
+			connect.WithClientOptions(opts...),
+		),
+		followHarnessUpdate: connect.NewClient[v1.FollowHarnessUpdateRequest, v1.FollowHarnessUpdateResponse](
+			httpClient,
+			baseURL+HarnessSettingsServiceFollowHarnessUpdateProcedure,
+			connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessUpdate")),
+			connect.WithClientOptions(opts...),
+		),
+		retryHarnessUpdate: connect.NewClient[v1.RetryHarnessUpdateRequest, v1.RetryHarnessUpdateResponse](
+			httpClient,
+			baseURL+HarnessSettingsServiceRetryHarnessUpdateProcedure,
+			connect.WithSchema(harnessSettingsServiceMethods.ByName("RetryHarnessUpdate")),
+			connect.WithClientOptions(opts...),
+		),
 		readOwnSettings: connect.NewClient[v1.ReadOwnSettingsRequest, v1.ReadOwnSettingsResponse](
 			httpClient,
 			baseURL+HarnessSettingsServiceReadOwnSettingsProcedure,
@@ -124,6 +161,9 @@ type harnessSettingsServiceClient struct {
 	setHarnessSettings   *connect.Client[v1.SetHarnessSettingsRequest, v1.SetHarnessSettingsResponse]
 	installHarness       *connect.Client[v1.InstallHarnessRequest, v1.InstallHarnessResponse]
 	followHarnessInstall *connect.Client[v1.FollowHarnessInstallRequest, v1.FollowHarnessInstallResponse]
+	updateHarness        *connect.Client[v1.UpdateHarnessRequest, v1.UpdateHarnessResponse]
+	followHarnessUpdate  *connect.Client[v1.FollowHarnessUpdateRequest, v1.FollowHarnessUpdateResponse]
+	retryHarnessUpdate   *connect.Client[v1.RetryHarnessUpdateRequest, v1.RetryHarnessUpdateResponse]
 	readOwnSettings      *connect.Client[v1.ReadOwnSettingsRequest, v1.ReadOwnSettingsResponse]
 }
 
@@ -147,6 +187,21 @@ func (c *harnessSettingsServiceClient) FollowHarnessInstall(ctx context.Context,
 	return c.followHarnessInstall.CallServerStream(ctx, req)
 }
 
+// UpdateHarness calls lgtm.v1.HarnessSettingsService.UpdateHarness.
+func (c *harnessSettingsServiceClient) UpdateHarness(ctx context.Context, req *connect.Request[v1.UpdateHarnessRequest]) (*connect.Response[v1.UpdateHarnessResponse], error) {
+	return c.updateHarness.CallUnary(ctx, req)
+}
+
+// FollowHarnessUpdate calls lgtm.v1.HarnessSettingsService.FollowHarnessUpdate.
+func (c *harnessSettingsServiceClient) FollowHarnessUpdate(ctx context.Context, req *connect.Request[v1.FollowHarnessUpdateRequest]) (*connect.ServerStreamForClient[v1.FollowHarnessUpdateResponse], error) {
+	return c.followHarnessUpdate.CallServerStream(ctx, req)
+}
+
+// RetryHarnessUpdate calls lgtm.v1.HarnessSettingsService.RetryHarnessUpdate.
+func (c *harnessSettingsServiceClient) RetryHarnessUpdate(ctx context.Context, req *connect.Request[v1.RetryHarnessUpdateRequest]) (*connect.Response[v1.RetryHarnessUpdateResponse], error) {
+	return c.retryHarnessUpdate.CallUnary(ctx, req)
+}
+
 // ReadOwnSettings calls lgtm.v1.HarnessSettingsService.ReadOwnSettings.
 func (c *harnessSettingsServiceClient) ReadOwnSettings(ctx context.Context, req *connect.Request[v1.ReadOwnSettingsRequest]) (*connect.Response[v1.ReadOwnSettingsResponse], error) {
 	return c.readOwnSettings.CallUnary(ctx, req)
@@ -167,6 +222,16 @@ type HarnessSettingsServiceHandler interface {
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.
 	// The stream ends after the terminal state and may be reopened with the same identifier.
 	FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest], *connect.ServerStream[v1.FollowHarnessInstallResponse]) error
+	// UpdateHarness updates a harness on every connected machine that runs agents and has it, at once.
+	// While an update of the harness runs, it returns that update. Each machine downloads the parts
+	// that its Studio runner pins, reads the models again, and then restarts its living agents of the
+	// harness one at a time, each between two tool calls, on its saved conversation.
+	UpdateHarness(context.Context, *connect.Request[v1.UpdateHarnessRequest]) (*connect.Response[v1.UpdateHarnessResponse], error)
+	// FollowHarnessUpdate sends the machines of an update, then all of them again after each change.
+	// The stream stays open after the update finished, because RetryHarnessUpdate can continue it.
+	FollowHarnessUpdate(context.Context, *connect.Request[v1.FollowHarnessUpdateRequest], *connect.ServerStream[v1.FollowHarnessUpdateResponse]) error
+	// RetryHarnessUpdate runs the update again on one machine where it errored. The other machines go on.
+	RetryHarnessUpdate(context.Context, *connect.Request[v1.RetryHarnessUpdateRequest]) (*connect.Response[v1.RetryHarnessUpdateResponse], error)
 	// ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
 	// global document, with the keys it leaves out. It only reads; "Import" is
 	// AgentFilesService.SaveDocument.
@@ -204,6 +269,24 @@ func NewHarnessSettingsServiceHandler(svc HarnessSettingsServiceHandler, opts ..
 		connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessInstall")),
 		connect.WithHandlerOptions(opts...),
 	)
+	harnessSettingsServiceUpdateHarnessHandler := connect.NewUnaryHandler(
+		HarnessSettingsServiceUpdateHarnessProcedure,
+		svc.UpdateHarness,
+		connect.WithSchema(harnessSettingsServiceMethods.ByName("UpdateHarness")),
+		connect.WithHandlerOptions(opts...),
+	)
+	harnessSettingsServiceFollowHarnessUpdateHandler := connect.NewServerStreamHandler(
+		HarnessSettingsServiceFollowHarnessUpdateProcedure,
+		svc.FollowHarnessUpdate,
+		connect.WithSchema(harnessSettingsServiceMethods.ByName("FollowHarnessUpdate")),
+		connect.WithHandlerOptions(opts...),
+	)
+	harnessSettingsServiceRetryHarnessUpdateHandler := connect.NewUnaryHandler(
+		HarnessSettingsServiceRetryHarnessUpdateProcedure,
+		svc.RetryHarnessUpdate,
+		connect.WithSchema(harnessSettingsServiceMethods.ByName("RetryHarnessUpdate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	harnessSettingsServiceReadOwnSettingsHandler := connect.NewUnaryHandler(
 		HarnessSettingsServiceReadOwnSettingsProcedure,
 		svc.ReadOwnSettings,
@@ -220,6 +303,12 @@ func NewHarnessSettingsServiceHandler(svc HarnessSettingsServiceHandler, opts ..
 			harnessSettingsServiceInstallHarnessHandler.ServeHTTP(w, r)
 		case HarnessSettingsServiceFollowHarnessInstallProcedure:
 			harnessSettingsServiceFollowHarnessInstallHandler.ServeHTTP(w, r)
+		case HarnessSettingsServiceUpdateHarnessProcedure:
+			harnessSettingsServiceUpdateHarnessHandler.ServeHTTP(w, r)
+		case HarnessSettingsServiceFollowHarnessUpdateProcedure:
+			harnessSettingsServiceFollowHarnessUpdateHandler.ServeHTTP(w, r)
+		case HarnessSettingsServiceRetryHarnessUpdateProcedure:
+			harnessSettingsServiceRetryHarnessUpdateHandler.ServeHTTP(w, r)
 		case HarnessSettingsServiceReadOwnSettingsProcedure:
 			harnessSettingsServiceReadOwnSettingsHandler.ServeHTTP(w, r)
 		default:
@@ -245,6 +334,18 @@ func (UnimplementedHarnessSettingsServiceHandler) InstallHarness(context.Context
 
 func (UnimplementedHarnessSettingsServiceHandler) FollowHarnessInstall(context.Context, *connect.Request[v1.FollowHarnessInstallRequest], *connect.ServerStream[v1.FollowHarnessInstallResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.FollowHarnessInstall is not implemented"))
+}
+
+func (UnimplementedHarnessSettingsServiceHandler) UpdateHarness(context.Context, *connect.Request[v1.UpdateHarnessRequest]) (*connect.Response[v1.UpdateHarnessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.UpdateHarness is not implemented"))
+}
+
+func (UnimplementedHarnessSettingsServiceHandler) FollowHarnessUpdate(context.Context, *connect.Request[v1.FollowHarnessUpdateRequest], *connect.ServerStream[v1.FollowHarnessUpdateResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.FollowHarnessUpdate is not implemented"))
+}
+
+func (UnimplementedHarnessSettingsServiceHandler) RetryHarnessUpdate(context.Context, *connect.Request[v1.RetryHarnessUpdateRequest]) (*connect.Response[v1.RetryHarnessUpdateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.HarnessSettingsService.RetryHarnessUpdate is not implemented"))
 }
 
 func (UnimplementedHarnessSettingsServiceHandler) ReadOwnSettings(context.Context, *connect.Request[v1.ReadOwnSettingsRequest]) (*connect.Response[v1.ReadOwnSettingsResponse], error) {

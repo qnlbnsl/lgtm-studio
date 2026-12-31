@@ -3,6 +3,7 @@ package harnesssettings
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,30 @@ func recordInstall(tx *store.Tx, id string) error {
 func ApplyInstallOutput(ctx context.Context, tx *store.Tx, machine string, event *linkv1.Event) error {
 	report := event.GetHarnessInstallOutput()
 	var id string
+	if report.GetCommandId() != "" {
+		var bundle *time.Time
+		if report.Downloaded != nil {
+			since := report.Downloaded.AsTime()
+			bundle = &since
+		}
+		err := tx.QueryRow(ctx, `
+UPDATE harness_updates SET
+ to_version=coalesce(nullif($4,''),to_version),
+ download_percent=CASE WHEN $6 AND download_percent IS NOT NULL THEN 100 ELSE coalesce($5,download_percent) END,
+ step=CASE WHEN $6 THEN 2 ELSE step END,
+ downloaded_at=CASE WHEN $6 THEN clock_timestamp() END,
+ bundle_since=$7
+WHERE machine_id=$1 AND harness=$2 AND command_id=$3 AND state=1 AND step=1
+ AND EXISTS (SELECT 1 FROM link_commands WHERE id=$3 AND dispatched AND outcome IS NULL AND expires_at>clock_timestamp())
+RETURNING update_id`, machine, report.Harness, report.CommandId, report.Version, report.DownloadPercent, bundle != nil, bundle).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return RecordUpdate(tx, id)
+	}
 	err := tx.QueryRow(ctx, `
 UPDATE harness_installs AS i
 SET output = i.output || substring($3::bytea for $4 - octet_length(i.output))
@@ -60,15 +85,12 @@ func SettleInstall(ctx context.Context, tx *store.Tx, result link.Settlement) er
 		if err := tx.QueryRow(ctx, "SELECT harnesses FROM machines WHERE id = $1", result.MachineID).Scan(&data); err != nil {
 			return err
 		}
-		var inventory linkv1.HarnessesFound
-		if err := proto.Unmarshal(data, &inventory); err != nil {
+		version, err := installedVersion(data, description.GetHarness())
+		if err != nil {
 			return err
 		}
-		for _, harness := range inventory.GetHarnesses() {
-			if harness.GetName() == description.GetHarness() && harness.GetVersion() != "" {
-				state = webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED
-				break
-			}
+		if version != "" {
+			state = webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED
 		}
 	}
 	id := result.Command.GetId()
@@ -87,7 +109,25 @@ func SettleInstall(ctx context.Context, tx *store.Tx, result link.Settlement) er
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return recordInstall(tx, id)
+	if err = recordInstall(tx, id); err != nil {
+		return err
+	}
+	var update string
+	installed := state == webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED
+	err = tx.QueryRow(ctx, `
+UPDATE harness_updates SET
+ state=CASE WHEN $2 AND step=2 THEN 1 ELSE 3 END,
+ ended_at=CASE WHEN NOT $2 OR step=1 THEN clock_timestamp() END,
+ models_checked_at=CASE WHEN $2 AND step=2 THEN clock_timestamp() END,
+ step=CASE WHEN $2 AND step=2 THEN 3 ELSE step END
+WHERE command_id=$1 AND state=1 RETURNING update_id`, id, installed).Scan(&update)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return RecordUpdate(tx, update)
 }
 
 func readInstall(ctx context.Context, tx *store.ReadTx, id string) (*webv1.FollowHarnessInstallResponse, error) {

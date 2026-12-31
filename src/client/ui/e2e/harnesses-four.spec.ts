@@ -118,6 +118,7 @@ async function peer(pageOrigin: string) {
     router.rpc(SignInService.method.checkSignIn, (body) => { calls.check.push(body.signInId); return {}; });
     router.rpc(HarnessSettingsService.method.installHarness, (body) => {
       if (body.harness === 'opencode') expect(body.localModelKey === 'fixture-value').toBeTruthy();
+      expect(body.update).toBe(body.harness === 'opencode' && body.runnerId !== office.id);
       calls.install.push([body.runnerId, body.harness, ...(body.localModelUrl ? [body.localModelUrl] : [])]);
       return { installId: 'install-antigravity' };
     });
@@ -233,6 +234,21 @@ harnessTest('OpenCode configures a local model server without a sign-in', async 
   await expect.poll(() => rig.calls.install).toEqual([[office.id, 'opencode', url]]);
   await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   expect(rig.calls.start).toHaveLength(0);
+});
+
+harnessTest('OpenCode configuration still selects one installed machine and tests its address', async ({ page, rig }) => {
+  const card = page.getByRole('region', { name: 'OpenCode', ...exact });
+  await card.getByRole('button', { name: 'Configure and test' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Desk' })).toBeVisible();
+  await expect(dialog.getByText('Office')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Laptop' }).click();
+  const url = rig.origin + '/v1';
+  await dialog.getByLabel('Server key').fill('fixture-value');
+  await dialog.getByLabel('Local model base URL').fill(url);
+  await dialog.getByRole('button', { name: 'Configure and test' }).click();
+  await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
+  expect(rig.calls.install).toEqual([[laptop.id, 'opencode', url]]);
 });
 
 harnessTest('Antigravity installs the pinned release on the chosen machine', async ({ page, rig }) => {

@@ -2560,7 +2560,9 @@ type StopAgent struct {
 	// runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
 	// terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
 	// cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
-	MayRefuse     bool `protobuf:"varint,200,opt,name=may_refuse,json=mayRefuse,proto3" json:"may_refuse,omitempty"`
+	MayRefuse bool `protobuf:"varint,200,opt,name=may_refuse,json=mayRefuse,proto3" json:"may_refuse,omitempty"`
+	// A harness update also waits for a gap between tool calls.
+	HarnessUpdate bool `protobuf:"varint,201,opt,name=harness_update,json=harnessUpdate,proto3" json:"harness_update,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2619,6 +2621,13 @@ func (x *StopAgent) GetKeepCheckout() bool {
 func (x *StopAgent) GetMayRefuse() bool {
 	if x != nil {
 		return x.MayRefuse
+	}
+	return false
+}
+
+func (x *StopAgent) GetHarnessUpdate() bool {
+	if x != nil {
+		return x.HarnessUpdate
 	}
 	return false
 }
@@ -4902,13 +4911,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"CancelTurn\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\x04R\x04turn\"\x86\x01\n" +
+	"\x04turn\x18\x03 \x01(\x04R\x04turn\"\xae\x01\n" +
 	"\tStopAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12#\n" +
 	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\x12\x1e\n" +
 	"\n" +
-	"may_refuse\x18\xc8\x01 \x01(\bR\tmayRefuse\"E\n" +
+	"may_refuse\x18\xc8\x01 \x01(\bR\tmayRefuse\x12&\n" +
+	"\x0eharness_update\x18\xc9\x01 \x01(\bR\rharnessUpdate\"E\n" +
 	"\rCloseWhenIdle\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xd0\x01\n" +

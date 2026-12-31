@@ -4024,7 +4024,14 @@ See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the 
 
 On 2026-12-22 the owner chose to put Update harness beside Add account on the Harnesses page.
 The button is available for a supported harness on a connected machine that runs agents.
-When several machines qualify, the owner chooses one.
+On 2026-12-31, the owner chose to update all qualifying machines at once in every deployment mode.
+Each machine downloads the bundle and checks the models.
+It then restarts agents on the previous version one at a time between tool calls.
+Each agent resumes the same conversation.
+The owner can retry a machine that errored.
+Close hides the window while the update continues.
+Done appears when the update ends.
+OpenCode keeps its separate setup on each machine.
 The runner verifies its pinned bundle and reports the available models again.
 An update preserves saved accounts, settings and separate installations.
 A newer bundle becomes available through a newer Studio runner.

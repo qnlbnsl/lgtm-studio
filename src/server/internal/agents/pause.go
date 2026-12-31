@@ -44,10 +44,10 @@ func pausePending(agent string) string {
 	return "(" + projects.PausedAgent(agent) + " OR " + pauseContinuation(agent) + ")"
 }
 
-// pauseContinuation identifies only the agents the pause itself stops.
+// pauseContinuation covers the stop and the automatic resume that follows it.
 func pauseContinuation(agent string) string {
 	return "(coalesce(" + agent + ".failure_reason = '" + pausedReason + "',false) AND " + agent + ".resume_mark IS NOT NULL" +
-		" OR EXISTS (SELECT 1 FROM agent_stop_intents stop WHERE stop.machine_id = " + agent + ".machine_id AND stop.agent_id = " + agent + ".id AND stop.start_id = " + agent + ".start_id AND stop.owner_requested_by = '" + stopOwnerPaused + "'))"
+		" OR EXISTS (SELECT 1 FROM agent_stop_intents stop WHERE stop.machine_id = " + agent + ".machine_id AND stop.agent_id = " + agent + ".id AND stop.start_id = " + agent + ".start_id AND stop.owner_requested_by IN ('" + stopOwnerPaused + "','" + stopOwnerUpdate + "')))"
 }
 
 func awaitingPause(ctx context.Context, tx *store.Tx, id string) (bool, error) {
@@ -315,9 +315,9 @@ func startsPaused(ctx context.Context, tx *store.Tx, projectID, leadID string, t
 	return paused, err
 }
 
-// pausedStop reports whether a pause asked for the stop of the start, and nobody else did.
+// A pause and a harness update both keep the conversation for an automatic resume.
 func (i *stopIntent) paused() bool {
-	return i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerPaused
+	return i.updating() || i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerPaused
 }
 
 // PauseStopping distinguishes an outstanding pause from a permanent stop.

@@ -4,6 +4,7 @@ syntax = "proto3";
 
 package lgtm.v1;
 
+import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
@@ -25,6 +26,16 @@ service HarnessSettingsService {
   // FollowHarnessInstall sends the installation's retained output and state, then each change.
   // The stream ends after the terminal state and may be reopened with the same identifier.
   rpc FollowHarnessInstall(FollowHarnessInstallRequest) returns (stream FollowHarnessInstallResponse);
+  // UpdateHarness updates a harness on every connected machine that runs agents and has it, at once.
+  // While an update of the harness runs, it returns that update. Each machine downloads the parts
+  // that its Studio runner pins, reads the models again, and then restarts its living agents of the
+  // harness one at a time, each between two tool calls, on its saved conversation.
+  rpc UpdateHarness(UpdateHarnessRequest) returns (UpdateHarnessResponse);
+  // FollowHarnessUpdate sends the machines of an update, then all of them again after each change.
+  // The stream stays open after the update finished, because RetryHarnessUpdate can continue it.
+  rpc FollowHarnessUpdate(FollowHarnessUpdateRequest) returns (stream FollowHarnessUpdateResponse);
+  // RetryHarnessUpdate runs the update again on one machine where it errored. The other machines go on.
+  rpc RetryHarnessUpdate(RetryHarnessUpdateRequest) returns (RetryHarnessUpdateResponse);
   // ReadOwnSettings reads the owner's own settings of a harness on a machine, merged over the
   // global document, with the keys it leaves out. It only reads; "Import" is
   // AgentFilesService.SaveDocument.
@@ -157,6 +168,78 @@ message FollowHarnessInstallResponse {
   // The first 64 KiB of the output, including all earlier pieces that fit.
   bytes output = 1;
   HarnessInstallState state = 2;
+}
+
+// UpdateHarnessRequest names the harness. OpenCode is configured for one machine with InstallHarness.
+message UpdateHarnessRequest {
+  string harness = 1;
+}
+
+// UpdateHarnessResponse identifies the update that runs now.
+message UpdateHarnessResponse {
+  string update_id = 1;
+}
+
+// FollowHarnessUpdateRequest selects one update.
+message FollowHarnessUpdateRequest {
+  string update_id = 1;
+}
+
+// FollowHarnessUpdateResponse replaces the previous state of the update.
+message FollowHarnessUpdateResponse {
+  // The machines, in the order of their names. The order stays the same during the update.
+  repeated HarnessMachineUpdate machines = 1;
+  // The server's clock at this state, from which the website counts the time of a running step.
+  google.protobuf.Timestamp server_time = 2;
+}
+
+// RetryHarnessUpdateRequest names the update and the machine where it errored.
+message RetryHarnessUpdateRequest {
+  string update_id = 1;
+  string runner_id = 2;
+}
+
+// RetryHarnessUpdateResponse is empty. The followed update shows the new attempt.
+message RetryHarnessUpdateResponse {}
+
+enum HarnessUpdateState {
+  HARNESS_UPDATE_STATE_UNSPECIFIED = 0;
+  HARNESS_UPDATE_STATE_RUNNING = 1;
+  // The new version is in use, and every agent that had to restart did.
+  HARNESS_UPDATE_STATE_UPDATED = 2;
+  // The step errored. The machine keeps the version that it had.
+  HARNESS_UPDATE_STATE_ERRORED = 3;
+}
+
+enum HarnessUpdateStep {
+  HARNESS_UPDATE_STEP_UNSPECIFIED = 0;
+  HARNESS_UPDATE_STEP_DOWNLOAD = 1;
+  HARNESS_UPDATE_STEP_CHECK_MODELS = 2;
+  HARNESS_UPDATE_STEP_RESTART_AGENTS = 3;
+}
+
+// HarnessMachineUpdate is the update of one machine.
+message HarnessMachineUpdate {
+  string runner_id = 1;
+  string machine_name = 2;
+  HarnessUpdateState state = 3;
+  // The step that runs, or the step that errored.
+  HarnessUpdateStep step = 4;
+  // The version before the update.
+  string from_version = 5;
+  // The version that the update installs. Empty until the machine reports it.
+  string to_version = 6;
+  // When the machine's current attempt started, and when each step ended. A step that did not end has no time.
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp downloaded_at = 8;
+  google.protobuf.Timestamp models_checked_at = 9;
+  // When the machine was updated or errored.
+  google.protobuf.Timestamp ended_at = 10;
+  // The downloaded share from 0 to 100. Absent when the machine cannot tell.
+  optional uint32 download_percent = 11;
+  // The agents that restart for this update, and those that already run again or ended.
+  uint32 agents_total = 12;
+  uint32 agents_restarted = 13;
 }
 
 // ReadOwnSettingsRequest names a machine and a harness.

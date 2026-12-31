@@ -138,7 +138,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandStopAgent), &linkv1.Command{
 			Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
-				AgentId: stop.AgentId, StartId: stop.StartId, KeepCheckout: stop.KeepCheckout, MayRefuse: stop.MayRefuse,
+				AgentId: stop.AgentId, StartId: stop.StartId, KeepCheckout: stop.KeepCheckout, MayRefuse: stop.MayRefuse, HarnessUpdate: stop.HarnessUpdate,
 			}},
 		}, nil
 	case *linkv1.Command_CloseWhenIdle:

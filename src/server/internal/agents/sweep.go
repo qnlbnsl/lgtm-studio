@@ -99,6 +99,8 @@ WHERE `+overdueStart("COALESCE($1::timestamptz, statement_timestamp())")+`
 UNION
 SELECT machine_id FROM agent_stop_intents
 UNION
+SELECT machine_id FROM harness_restarts
+UNION
 SELECT n.machine_id FROM agent_waiting_notices n JOIN agents l ON l.id = n.lead_id
 WHERE l.state IN ('working', 'idle')
 UNION
@@ -323,6 +325,7 @@ ORDER BY id`, machineID, checkedAt)
 			{"changes of the run mode", func(tx *store.Tx) error { return s.sweepClosingChanges(ctx, tx, machineID, checkedAt) }},
 			// A check that expired without an answer settles much later, so it ends the wait here.
 			{"agents that waited for a check", func(tx *store.Tx) error { return s.startCheckedAgents(ctx, tx, machineID) }},
+			{"harness restarts", func(tx *store.Tx) error { return s.advanceHarnessRestarts(ctx, tx, machineID, "", true) }},
 			{"stall watch", func(tx *store.Tx) error { return s.watchStalls(ctx, tx, machine, checkedAt, rules) }},
 			// The stored notices go first, so that a wait notice is not held back behind one that this
 			// sweep delivers. Issue 1904.
@@ -767,7 +770,7 @@ func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID 
 		return err
 	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep, MayRefuse: intent.mayRefuse()}},
+		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep, MayRefuse: intent.mayRefuse(), HarnessUpdate: intent.updating()}},
 	}, s.limits.Stop)
 	if err != nil {
 		return err
