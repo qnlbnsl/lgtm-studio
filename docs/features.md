@@ -52,6 +52,8 @@ They also describe how to check that an agent can finish the work it receives.
   An information button explains the processor and memory targets of each level.
   The Import Center should offer progress views that show what is ready, what is waiting and why.
   The [progress alternatives](specs/2026-12-31-adaptive-imports.md#what-the-import-center-could-show) remain open for design.
+  A proposed addition is to measure storage as well as the processor and memory, because a slow disk can hold up the database while processors are free.
+  The levels should also respect the [reserved processor core](#improvements-from-the-december-31-import).
 
 - **Choose a machine for each operation** (agreed, 2026-12-31).
   The runner asks the server which approved machines can do the work.
@@ -89,6 +91,77 @@ Start with sandbox and credential risks.
 Then restore the test suite and investigate delays in agent startup and message delivery.
 Rank remaining issues by their effect on people using Studio.
 This project and the feature proposals above apply in [all deployment modes](modes.md).
+
+## Improvements from the December 31 import
+
+These entries come from watching an import of this repository on 2026-12-31.
+They are in the order of their expected benefit.
+None of them is started.
+Unless an entry says otherwise, it behaves in the same way in all four [deployment modes](modes.md).
+
+The first round holds the four small and separate changes: the capture order, the answer about a worker's start, the cleanup of team previews and the rotated arrow.
+The second round holds the database stalls and the reserved core.
+More parallel work gains little while the database stalls.
+The resource levels and the divided checks are larger projects.
+
+- **Draw first what other teams wait for** (agreed, 2026-12-31, not started).
+  Teams now take turns in one capture queue, whatever depends on their captures.
+  In this import, several teams waited for the sidebar and the top bar while unrelated captures ran.
+  A capture that other teams need goes first, and those teams start as soon as it is ready.
+  A lead can cancel a batch that is still queued.
+  A lead in this import queued the same 20 states twice and could not withdraw them.
+
+- **Keep the database from stalling** (idea, 2026-12-31).
+  The runner lost its link 27 times in under three hours, for about 99 seconds in total.
+  The longest gap was 27 seconds.
+  Agents kept working and the runner saved their reports, but a tool that needs the server can fail during a gap.
+  The worst group of losses coincided with a database write to disk that took 28 seconds.
+  This suggests the disk as a cause and does not prove it.
+  Send only what changed in place of an agent's whole record, as [issue 2932](issues.md#2932-every-change-of-an-agent-sends-its-whole-record-to-every-open-website) describes.
+  Measure what else writes the most, and reduce it.
+  If the database still stalls, give it faster or separate storage.
+  In the local modes, the server and the runner share one disk, so agents can slow the database directly.
+  In the remote modes, measure the disk of the server separately.
+
+- **Reserve a processor core for the system and the links** (agreed, 2026-12-31, not started).
+  The operating system, the network and the links must keep working when agents use every other processor.
+  Studio keeps agents, previews and captures off one full core, which includes both of its threads.
+  The runner uses that core, and so do the server and the database when they share the machine.
+  Capture browsers now run in the same process group as the runner, so they compete with its link.
+  Studio cannot restrict programs that it did not start.
+  When Studio runs in a container, the kernel and the network belong to the host, so the host needs a reserved core of its own.
+  In the remote modes, the server and each runner reserve a core on their own machines.
+  Linux, macOS and Windows need separate ways to do this.
+
+- **Say whether a worker started** (agreed, 2026-12-31, not started).
+  The call that starts a worker answers with started, failed or waiting.
+  A worker that waits for a place sends its lead a message when it starts and when it fails.
+  The [stall watch](#5-the-stall-watch) remains the second safeguard.
+  See [issue 2933](issues.md#2933-a-lead-is-not-told-that-a-waiting-worker-failed-to-start).
+  Check that no harness can hold up a start with a question about an update.
+
+- **Stop the previews of a finished team** (agreed, 2026-12-31, not started).
+  The private preview of a builder already ends after its task.
+  The preview of a team should end when the team finishes and no other work uses it.
+  Studio never stops a preview that the owner started.
+
+- **Divide the checks between builder and reviewer** (agreed, 2026-12-31, not started).
+  A builder opens once what it changed and then hands over its work.
+  It does not open every state or click every link.
+  A script opens every state, follows every link and reports page errors.
+  A cheaper model that suits design review then judges the pictures.
+  This needs a preview of the exact revision submitted for review, which the [next web project](specs/2026-12-31-adaptive-imports.md) describes.
+
+- **Capture rotated icons correctly** (agreed, 2026-12-31, not started).
+  The import team reported that the capture tool ignores the rotation of an arrow beside an open list.
+  The arrow points down on the website and right in the drawing.
+  Two captures of the Chats page failed for this reason.
+
+- **Reduce what team leads read again** (idea, 2026-12-31).
+  Team leads caused the largest share of the Claude usage in this import, mostly by rereading long conversations.
+  Shorten those conversations before changing the model.
+  Then try one team lead on a cheaper model in a later import, and compare its results with those of the other leads.
+  There is no evidence yet that a cheaper model does this work as well.
 
 ## Talking to leads
 
