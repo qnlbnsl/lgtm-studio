@@ -30,16 +30,19 @@ func frameNumbers(numbers []int) string {
 // page text, credentials, user-entered values or the frame capability.
 func previewOutcome(report []byte, clicks int, goal string, screenshot bool) string {
 	var v struct {
-		Before, After                json.RawMessage
-		Frames                       struct{ Blocked []int }
-		Completed                    int
-		Changes                      []bool
-		Errors                       []string
-		ConsoleError, RuntimeFailure bool
-		LoadFailure                  *struct{ Status int }
+		Before, After                                json.RawMessage
+		Frames                                       struct{ Blocked []int }
+		Completed                                    int
+		Changes                                      []bool
+		Errors                                       []string
+		ConsoleError, RuntimeFailure, BlockedRequest bool
+		LoadFailure                                  *struct{ Status int }
 	}
 	if json.Unmarshal(report, &v) != nil {
 		return "failed"
+	}
+	if v.BlockedRequest {
+		return "runtime-failure"
 	}
 	// A transient outage can also cause an exception. Preserve a
 	// permanent failure (for example a missing script) on this revision.

@@ -192,6 +192,7 @@ test('inspection rejects redirected scripts and requests outside the keyed frame
     assert.deepEqual(outside, [])
     assert.equal(report.before.text, 'Demo')
     assert.equal(report.loadFailure?.type, options.session ? undefined : 'script')
+    if (!options.session) assert.equal(report.blockedRequest, true)
     assert.match(report.errors.join(' '), /Blocked request/)
   }
 })

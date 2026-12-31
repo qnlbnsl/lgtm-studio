@@ -65,8 +65,15 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		if r := get(2); !r.repair || r.gap == "" {
 			t.Fatal("a peer addition hid the late runtime failure", r.gap)
 		}
-		exec("DELETE FROM import_preview_observations WHERE outcome='runtime-failure'")
-		exec("DELETE FROM mockup_revisions WHERE revision=2")
+		for i := 2; i <= 17; i++ {
+			observe(2, i, "", "viewed", map[string]string{"cart.html": a})
+			add(i + 1)
+		}
+		if r := get(2); !r.repair {
+			t.Fatal("a failure aged out after 16 unrelated additions")
+		}
+		exec("DELETE FROM import_preview_observations WHERE outcome='runtime-failure' OR revision>1")
+		exec("DELETE FROM mockup_revisions WHERE revision>=2")
 		record.Screens = record.Screens[:1]
 		first := get(2)
 		if first.gap != "" {

@@ -298,9 +298,11 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 		if err != nil {
 			return none, err
 		}
-		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND revision IN
- (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5)
- ORDER BY revision DESC LIMIT 16`, "project:"+project, rev, sprint, submission, scope)
+		// Bound ordinary history, but never let a peer's registrations
+		// push a hard failure out of this review's evidence.
+		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND (
+ revision IN (SELECT DISTINCT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND revision<$2 ORDER BY revision DESC LIMIT 16)
+ OR revision IN (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND outcome IN ('runtime-failure','strict-console')))`, "project:"+project, rev, sprint, submission, scope)
 		if err != nil {
 			return none, err
 		}

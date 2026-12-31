@@ -35,6 +35,8 @@ func TestObservedOutcome(t *testing.T) {
 		{`{"before":{"elements":2,"text":"Plan","frames":{"incomplete":true}}}`, 0, "failed"},
 		{`{"loadFailure":{"type":"script","status":502},"runtimeFailure":true}`, 0, "failed"},
 		{`{"loadFailure":{"type":"script","status":404},"runtimeFailure":true}`, 0, "runtime-failure"},
+		{`{"loadFailure":{"type":"document","status":0},"runtimeFailure":true,"blockedRequest":true}`, 0, "runtime-failure"},
+		{`{"loadFailure":{"type":"script","status":0},"runtimeFailure":true}`, 0, "failed"},
 		{`{"before":{"elements":0}}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
@@ -205,6 +207,18 @@ func TestReviewObservations(t *testing.T) {
 			})
 			if err != nil || count != 1 {
 				t.Fatal("late failure was lost", count, err)
+			}
+			req.Clicks = []string{"#missing"}
+			for _, raw := range [][]byte{[]byte(`{"loadFailure":{"type":"script","status":404},"runtimeFailure":true}`), reportOk} {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, raw, false, proof); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE revision=2 AND outcome='runtime-failure' AND input_files IS NULL").Scan(&count)
+			})
+			if err != nil || count != 1 {
+				t.Fatal("a later success erased a runtime error", count, err)
 			}
 			req.Clicks = []string{"#add"}
 			report := []byte(`{"before":{"elements":1,"text":"Add"},"completed":1,"after":{"elements":3,"text":"Account"},"changes":[true],"consoleError":true,"diagnostics":["Blocked autofocusing on a <input> element in a cross-origin subframe."],"errors":[]}`)
