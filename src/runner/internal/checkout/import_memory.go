@@ -15,6 +15,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/architecture"
 )
 
 const guideFile = ".lgtm/repository.md"
@@ -120,9 +121,9 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 		}
 	}
 	d.Loads.invalidate(stale)
+	var index portableAssets
 	if len(stale) > 0 {
-		var index portableAssets
-		if len(d.Index) > 0 && json.Unmarshal(d.Index, &index) != nil {
+		if len(d.Index) > 0 && (json.Unmarshal(d.Index, &index) != nil || index.Version != 1) {
 			return false
 		}
 		for _, source := range index.Design.GetSourcePaths() {
@@ -132,9 +133,24 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 		}
 	}
 	if len(stale) > 0 {
-		inv.StaleAssets = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(slices.Sorted(maps.Keys(stale)), "\x00"))))
+		// Two edits in the same path can invalidate different screens.
+		// The projected inventory is still stale and cannot approve a review.
+		digest := sha256.New()
+		for _, p := range slices.Sorted(maps.Keys(stale)) {
+			fmt.Fprintf(digest, "%s\x00%s\x00", p, actual[p])
+		}
+		inv.StaleAssets = fmt.Sprintf("%x", digest.Sum(nil))
 		add("interface")
-		return retainFreshAssets(inv, d.Index, stale)
+		var components []*link.ImportComponent
+		for _, item := range index.Mockups.GetComponents() {
+			source := item.GetSourcePath()
+			// A stale dependency of a preview module still invalidates it.
+			if stale[source] && len(d.Loads[source]) == 0 && actual[source] != d.Objects[source] {
+				components = append(components, &link.ImportComponent{SourcePath: source, Name: item.GetName()})
+			}
+		}
+		changed := architecture.CompareComponents(ctx, c.Path, d.Source, inv.Head, components, stale, d.Objects)
+		return retainFreshAssets(inv, index, stale, changed)
 	}
 	if len(d.Index) > 0 {
 		var compact bytes.Buffer
@@ -162,11 +178,7 @@ func PreviewSite(data []byte) *link.MockPreviewSite {
 // A preview and the design are independent records. A changed component
 // invalidates only the screens that use it. Keep the portable metadata in
 // sync with the paths so the receiving server can validate it as usual.
-func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[string]bool) bool {
-	var index portableAssets
-	if len(data) > 0 && (json.Unmarshal(data, &index) != nil || index.Version != 1) {
-		return false
-	}
+func retainFreshAssets(inv *web.RepositoryInventory, index portableAssets, stale map[string]bool, changed map[string]map[string]bool) bool {
 	d := index.Design
 	if stale[inv.Design] {
 		inv.Design, index.Design = "", nil
@@ -200,8 +212,13 @@ func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[stri
 			m.DesignFile = ""
 		}
 		drop := map[string]bool{}
+		staleComponent := func(c *link.MockComponentRecord) bool {
+			source := c.GetSourcePath()
+			affected, proved := changed[source][c.GetName()]
+			return c == nil || stale[c.GetDemoPath()] || stale[source] && (!proved || affected)
+		}
 		for _, c := range m.Components {
-			if stale[c.GetSourcePath()] || stale[c.GetDemoPath()] {
+			if staleComponent(c) {
 				for _, id := range c.GetScreenIds() {
 					drop[id] = true
 				}
@@ -224,7 +241,7 @@ func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[stri
 			return len(*ids) == 0
 		}
 		m.Components = slices.DeleteFunc(m.Components, func(c *link.MockComponentRecord) bool {
-			if c == nil || stale[c.SourcePath] || stale[c.DemoPath] {
+			if staleComponent(c) {
 				return true
 			}
 			// A fresh demo can still open after its last screen changes.

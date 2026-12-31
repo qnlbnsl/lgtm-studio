@@ -128,8 +128,9 @@ func resolveRoot(root string) (string, error) {
 	return resolved, nil
 }
 
-// Probe measures the checkout at root and compares it with an earlier scan. It parses no file.
-// It opens only tracked files that Git reports as modified, to hash them, and never a private one.
+// Probe hashes modified tracked files for a scan. An import comparison
+// instead reads named components and dependencies from committed trees.
+// Neither reads private files.
 func (m *Manager) Probe(ctx context.Context, root string, request *linkv1.ArchitectureProbe) (*linkv1.ArchitectureProbeReply, error) {
 	return probe(ctx, root, m.stateDir, request, openTracked)
 }
@@ -168,6 +169,7 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 			}
 			reply.ImportCommits = append(reply.ImportCommits, commit)
 		}
+		probeComponents(ctx, resolved, request, reply)
 		return reply, nil
 	}
 	handle, err := os.OpenRoot(resolved)

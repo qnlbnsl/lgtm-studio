@@ -1,0 +1,263 @@
+package architecture
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestImportProbeFollowsComponentReferences(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(contents string) string {
+		writeFile(t, root, "ui.tsx", contents)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Component revision")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	before := `function inner() {return <b>old</b>}
+export function Composer() {return inner()}
+function helper() {return <Composer/>}
+export const Thread = () => <div>{helper()}</div>
+export function Avatar() {return <i title="Composer"/>}
+export function Other() {return 1}`
+	base := commit(before)
+	req := &link.ArchitectureProbe{ImportSince: base}
+	for _, name := range []string{"Avatar", "Composer", "Thread"} {
+		req.ImportComponents = append(req.ImportComponents, &link.ImportComponent{SourcePath: "ui.tsx", Name: name})
+	}
+	for _, edit := range []string{
+		strings.Replace(before, "return inner()", "return <b />", 1),
+		strings.Replace(before, "old", "new", 1),
+	} {
+		commit(edit)
+		writeFile(t, root, "ui.tsx", "broken working tree")
+		got, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || !slices.Equal(got.AnalyzedPaths, []string{"ui.tsx"}) ||
+			len(got.UnchangedComponents) != 1 || got.UnchangedComponents[0].GetName() != "Avatar" ||
+			len(got.ChangedComponents) != 2 || got.ChangedComponents[0].GetName() != "Composer" || got.ChangedComponents[1].GetName() != "Thread" {
+			t.Fatalf("expected only Composer and its transitive consumer to change, got %v %v", got, err)
+		}
+	}
+	for _, edit := range []string{
+		before + "\nwindow.effect = true",
+		strings.Replace(before, "return 1", "return 2", 1),
+		before + "\nexport function broken(",
+		strings.Replace(before, "export function Avatar", "function Avatar", 1),
+	} {
+		commit(edit)
+		got, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || len(got.AnalyzedPaths) > 0 {
+			t.Fatalf("unsupported change marked complete %v %v", got, err)
+		}
+	}
+}
+
+func TestAmbiguousModuleChangesRequireFullCheck(t *testing.T) {
+	t.Parallel()
+	requested := map[string]bool{"Composer": true, "Avatar": true}
+	for name, src := range map[string]string{
+		"module initializer": `const cached = Composer();`,
+		"default export":     `export default function Other(){return Composer()}`,
+		"alias":              `export {Composer as Other}`,
+		"computed import":    `async function helper(p){return import(p)}`,
+		"self import":        `import {Composer as Alias} from './ui'`,
+		"dynamic reference":  `function helper(){return eval("Composer()")}`,
+		"unrecorded export":  `export function Other(){return Composer()}`,
+	} {
+		before := src + "\n" + `export function Composer(){return 1}
+export function Avatar(){return 3}`
+		after := strings.Replace(before, "return 1", "return 2", 1)
+		if got := moduleChanges("ui.tsx", []byte(before), []byte(after), requested, false); got != nil {
+			t.Errorf("%s authorized reuse: %v", name, got)
+		}
+	}
+}
+
+func TestImportProbeRequiresIndependentModuleGraph(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(value string) string {
+		writeFile(t, root, "ui.tsx", `export function Composer(){return <b>`+value+`</b>}
+export function Avatar(){return <i/>}`)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Component change")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	for file, src := range map[string]string{
+		"safe.tsx":              `import {Avatar as Icon} from "./ui"; export function Safe(){return <Icon/>}`,
+		"used.tsx":              `import {Composer as Icon} from "./ui"; export function Used(){return <Icon/>}`,
+		"routes/gallery.tsx":    `import {Safe} from "../safe.tsx"; export const Route=Safe`,
+		"routes/other.tsx":      `import {Used} from "../used"; export const Route=Used`,
+		"routes/dynamic.tsx":    `export async function Route(p:string){return import(p)}`,
+		"routes/alias.tsx":      `import {Route} from "@alias/screen"; export {Route}`,
+		"routes/star.tsx":       `import * as UI from "../ui"; export const Route=UI.Avatar`,
+		"routes/collision.tsx":  `import {Route} from "./dual"; export {Route}`,
+		"routes/dual.tsx":       `export function Route(){return 1}`,
+		"routes/dual.js":        `export function Route(){return 1}`,
+		"routes/escape.tsx":     `import {Route} from "../../foreign"; export {Route}`,
+		"routes/reexport.tsx":   `export {Composer as Route} from "../ui";`,
+		"routes/cycle.tsx":      `import "./cycle"; export function Route(){return "x"}`,
+		"routes/missing.tsx":    `import {Route} from "./missing-dep"; export {Route}`,
+		"routes/standalone.tsx": `import {h} from "preact"; export const Route=()=>h("i",{})`,
+	} {
+		writeFile(t, root, file, src)
+	}
+	base := commit("old")
+	commit("new")
+	writeFile(t, root, "used.tsx", "export const Used=0")
+	req := &link.ArchitectureProbe{
+		ImportSince:             base,
+		ImportComponents:        []*link.ImportComponent{{SourcePath: "ui.tsx", Name: "Avatar"}, {SourcePath: "ui.tsx", Name: "Composer"}},
+		ImportDependencySources: []string{"safe.tsx", "used.tsx", "routes/gallery.tsx", "routes/other.tsx", "routes/dynamic.tsx", "routes/alias.tsx", "routes/star.tsx", "routes/missing.tsx", "routes/standalone.tsx", "routes/collision.tsx", "routes/escape.tsx", "routes/reexport.tsx", "routes/cycle.tsx"},
+	}
+	got, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || !slices.Equal(got.IndependentSources, []string{"safe.tsx", "routes/gallery.tsx", "routes/standalone.tsx"}) {
+		t.Fatalf("expected only safe imports, got %v %v", got, err)
+	}
+}
+
+func TestImportProbeWithholdsMixedModuleChanges(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(value string) string {
+		writeFile(t, root, "shared.tsx", `export const Button=()=> <b>`+value+`</b>`)
+		writeFile(t, root, "page.tsx", `import {Button} from "./shared"; export const Home=()=> <Button/>; export const Shop=()=> <p>`+value+`</p>`)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Edit page and shared helper")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("old")
+	commit("new")
+	req := &link.ArchitectureProbe{ImportSince: base, ImportComponents: []*link.ImportComponent{
+		{Name: "Button", SourcePath: "shared.tsx"}, {Name: "Home", SourcePath: "page.tsx"}, {Name: "Shop", SourcePath: "page.tsx"},
+	}}
+	got, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || len(got.AnalyzedPaths) != 0 || len(got.UnchangedComponents) != 0 {
+		t.Fatalf("mixed change authorized reuse: %v %v", got, err)
+	}
+}
+
+func TestComponentComparisonRejectsSharedState(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		`class theme { static x = "light" } export function Composer(){theme.x = "old"}`,
+		`function theme(){} export function Composer(){theme.x = "old"}`,
+		`const theme=()=>{}; export function Composer(){theme["x"] = "old"}`,
+		`function theme(){} export function Composer(){set(theme, "old")}`,
+		`let theme = "light"; export function Composer(){theme = "old"}`,
+		`import {theme} from "./store"; export function Composer(){theme.x="old"}`,
+		`import {theme,setTheme} from "./store"; export function Composer(){setTheme("old")}`,
+		`const theme = {}; export function Composer(){theme.x = "old"}`,
+		`const theme = []; export function Composer(){theme.push("old")}`,
+		`const theme = []; export function Composer(){set(theme, "old")}`,
+		`let theme = "light"; function setTheme(s){theme=s}; export function Composer(){setTheme("old")}`,
+	} {
+		before := src + "\n" + `export function Avatar(){return <i>{theme}</i>}`
+		after := strings.Replace(before, "old", "new", 1)
+		if got := moduleChanges("ui.tsx", []byte(before), []byte(after), map[string]bool{"Composer": true, "Avatar": true}, false); got != nil {
+			t.Errorf("shared state was treated as independent: %v", got)
+		}
+	}
+}
+
+func TestImportProbeRejectsIndirectCycleAndUnresolvedImports(t *testing.T) {
+	t.Parallel()
+	for _, spec := range []string{"./toolbar", "@unknown/toolbar", "./missing"} {
+		root := t.TempDir()
+		gitIn(t, root, "init", "-q")
+		writeFile(t, root, "toolbar.tsx", `import {Composer} from "./ui"; export function Toolbar(){return <Composer/>}`)
+		commit := func(value string) string {
+			writeFile(t, root, "ui.tsx", `import {Toolbar} from "`+spec+`"; export function Composer(){return "`+value+`"} export function Avatar(){return <Toolbar/>}`)
+			gitIn(t, root, "add", "-A")
+			gitIn(t, root, "commit", "-qm", "Edit the composer")
+			return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+		}
+		base := commit("old")
+		commit("new")
+		req := &link.ArchitectureProbe{ImportSince: base, ImportComponents: []*link.ImportComponent{
+			{Name: "Composer", SourcePath: "ui.tsx"}, {Name: "Avatar", SourcePath: "ui.tsx"},
+		}}
+		got, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || len(got.AnalyzedPaths) != 0 {
+			t.Errorf("unknown import graph via %s authorized reuse: %v %v", spec, got, err)
+		}
+	}
+}
+
+func TestIndependentRoutesRequireAllUpstreamImporters(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	writeFile(t, root, "app/layout.tsx", `import {Composer as Compose} from "../ui"; export const Layout=()=> <Compose/>`)
+	writeFile(t, root, "app/login/page.tsx", `export const Login=()=> <button/>`)
+	commit := func(value string) string {
+		writeFile(t, root, "ui.tsx", `export function Composer(){return "`+value+`"} export function Avatar(){return <i/>}`)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Edit Composer")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("old")
+	commit("new")
+	req := &link.ArchitectureProbe{ImportSince: base, ImportComponents: []*link.ImportComponent{{Name: "Composer", SourcePath: "ui.tsx"}, {Name: "Avatar", SourcePath: "ui.tsx"}}, ImportDependencySources: []string{"app/login/page.tsx"}}
+	got, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || len(got.IndependentSources) != 0 {
+		t.Fatalf("unrecorded parent layout did not invalidate child route: %v %v", got, err)
+	}
+	req.ImportDependencySources = append(req.ImportDependencySources, "app/layout.tsx")
+	got, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || len(got.IndependentSources) != 0 {
+		t.Errorf("recorded parent layout did not invalidate child route: %v %v", got, err)
+	}
+	writeFile(t, root, "app/layout.tsx", `import {Shell} from "./shell"; export const Layout=()=> <Shell/>`)
+	writeFile(t, root, "app/shell.tsx", `import {Composer as Compose} from "../ui"; export const Shell=()=> <Compose/>`)
+	req.ImportSince = commit("original")
+	commit("changed")
+	req.ImportDependencySources = []string{"app/login/page.tsx", "app/shell.tsx"}
+	got, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || len(got.IndependentSources) != 0 {
+		t.Errorf("indirect layout did not invalidate child route: %v %v", got, err)
+	}
+}
+
+func TestIndependentSourcesBudgetIsPerGraph(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	var sources []string
+	for i := range 70 {
+		file := "route" + strconv.Itoa(i) + ".tsx"
+		writeFile(t, root, file, `export const Login=()=> <button/>`)
+		sources = append(sources, file)
+	}
+	for i := range 65 {
+		writeFile(t, root, "many"+strconv.Itoa(i)+".tsx", `import "./many`+strconv.Itoa(i+1)+`.tsx"`)
+	}
+	writeFile(t, root, "many65.tsx", `export const Extra=1`)
+	writeFile(t, root, "button.css", ".button {}")
+	commit := func(value string) string {
+		writeFile(t, root, "ui.tsx", `import "./button.css"; export function Composer(){return "`+value+`"} export function Avatar(){return <i/>}`)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Edit Composer")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("old")
+	commit("new")
+	req := &link.ArchitectureProbe{ImportSince: base, ImportComponents: []*link.ImportComponent{{Name: "Composer", SourcePath: "ui.tsx"}, {Name: "Avatar", SourcePath: "ui.tsx"}}, ImportDependencySources: append([]string{"many0.tsx"}, sources...)}
+	got, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || !slices.Equal(got.IndependentSources, sources) || len(got.UnchangedComponents) != 1 {
+		t.Fatalf("got %d independent sources and %d unchanged components, expected 70 and 1, error %v", len(got.GetIndependentSources()), len(got.GetUnchangedComponents()), err)
+	}
+	writeFile(t, root, "button.css", ".button{padding:1px}")
+	commit("newer")
+	got, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || len(got.AnalyzedPaths) > 0 {
+		t.Fatalf("changed stylesheet authorized reuse: %v %v", got, err)
+	}
+}
