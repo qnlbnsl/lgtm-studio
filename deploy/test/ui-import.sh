@@ -24,7 +24,9 @@ trap 'exit 143' TERM
 
 export LGTM_UI_NODE_MODULES="$PWD/node_modules"
 # The review service fetches a keyed frame from the loopback-only test server.
-# Run the repository service with the same installed Chromium as the capture runner.
+# Use Playwright's default headless shell, as the deployed review service does.
+# Forcing the full Chrome executable can put the sandboxed frame in a separate
+# process, where page coverage cannot see the module. Keep the sandbox enabled.
 mkdir "$scratch/node_modules"
 core=$(node -p 'const req = require("node:module").createRequire;
   const test = req(require.resolve("@playwright/test"));
@@ -32,8 +34,12 @@ core=$(node -p 'const req = require("node:module").createRequire;
 ln -s "$core" "$scratch/node_modules/playwright-core"
 cp deploy/review-browser/scheduling.mjs "$scratch/"
 sed -e 's/\.listen(8090,/.listen(0,/' \
-    -e 's/chromium.launch({ timeout:/chromium.launch({ executablePath: chromium.executablePath(), chromiumSandbox: true, timeout:/' \
+    -e 's/chromium.launch({ timeout:/chromium.launch({ chromiumSandbox: true, timeout:/' \
     deploy/review-browser/browser.mjs > "$scratch/browser.mjs"
+grep -Fq "chromium.launch({ chromiumSandbox: true," "$scratch/browser.mjs" || {
+    echo "The review browser test must launch Chromium with the sandbox enabled." >&2
+    exit 1
+}
 echo "server.once('listening', () => console.log(server.address().port))" >> "$scratch/browser.mjs"
 STUDIO_BROWSER_BIND=127.0.0.1 STUDIO_FRAME_HOST=127.0.0.1 node "$scratch/browser.mjs" > "$scratch/port" &
 browser=$!
