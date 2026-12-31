@@ -39,9 +39,11 @@ func TestDeliveryAfterSelectingTheInterfaceAgain(t *testing.T) {
 // importBranch answers as the runner of an import checkout does. A setup commit holds the index of
 // the mockups that were recorded when it was made.
 type importBranch struct {
-	inventory *web.RepositoryInventory
-	setups    int
-	bases     []string
+	inventory     *web.RepositoryInventory
+	setups        int
+	status        *link.GitStatusReply
+	rejectPending bool
+	bases         []string
 	// holds is the base that the branch contains. Every other base refuses the scan.
 	holds   string
 	missing string
@@ -54,6 +56,8 @@ func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Reques
 		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
 	case req.Call.GetRepositoryScan() != nil:
 		reply.Result = &link.CallReply_RepositoryScan{RepositoryScan: b.inventory}
+	case req.Call.GetGitStatus() != nil:
+		reply.Result = &link.CallReply_GitStatus{GitStatus: b.status}
 	case req.Call.GetResolveObjects().GetPreviewDependencies() && b.missing != "":
 		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, PreviewPath: b.missing}}
 	case req.Call.GetResolveObjects() != nil:
@@ -68,6 +72,11 @@ func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Reques
 		reply.Result = &link.CallReply_CommitSetup{CommitSetup: &link.GitCommitReply{Commit: setup.LocalImportCommit}}
 	default:
 		setup := req.Call.GetCommitSetup()
+		if b.rejectPending {
+			reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
+			break
+		}
+		b.inventory.Changed = false
 		b.setups++
 		b.inventory.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 		b.inventory.Source, b.inventory.Head = setup.Head, strings.Repeat(string(rune('b'+2*b.setups)), 40)
@@ -114,7 +123,31 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUE
 			}
 			return head
 		}
+		// A failed creation leaves the new setup untracked. Publication
+		// must not retry it. Delivery must ask the runner to check the bytes.
+		branch.inventory.Changed = true
+		pending := &link.GitChange{Path: ".lgtm/studio.json", Index: "?", Worktree: "?"}
+		branch.status = &link.GitStatusReply{Head: branch.inventory.Head, Branch: new(branch.inventory.Branch), Changes: []*link.GitChange{pending}}
+		refuse := func(allow bool, written int) {
+			t.Helper()
+			if head, why, err := s.CheckImport(ctx, tx, "import", allow); err != nil || why == "" || head != "" || branch.setups != written {
+				t.Fatalf("published a pending edit: %s %s %v", head, why, err)
+			}
+		}
+		refuse(false, 0)
+		branch.rejectPending = true
+		refuse(true, 0)
+		branch.rejectPending = false
+		branch.status.Truncated = true
+		refuse(true, 0)
+		branch.status.Truncated = false
+		pending.Path = "manual.html"
+		refuse(true, 0)
+		pending.Path = ".lgtm/studio.json"
 		first := deliver()
+		branch.inventory.Changed = true
+		refuse(true, 1)
+		branch.inventory.Changed = false
 
 		// The owner selects the interface after the delivery, and its mockups follow.
 		choice := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "web", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW}}}
@@ -137,6 +170,10 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUE
 			t.Fatalf("broken import reached delivery: %s %s %v", head, why, err)
 		}
 		branch.missing = ""
+		branch.inventory.Changed = true
+		branch.status.Head = branch.inventory.Head
+		refuse(true, 1)
+		pending.Index, pending.Worktree = "M", " "
 		second := deliver()
 		var pin string
 		if err := tx.QueryRow(ctx, "SELECT commit_id FROM verified_import_results WHERE project_id='import'").Scan(&pin); err != nil || pin != second {

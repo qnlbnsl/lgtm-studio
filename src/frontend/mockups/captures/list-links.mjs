@@ -135,7 +135,7 @@ async function list(job, rules) {
 }
 
 const parts = new Map(), reports = new Map();
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://preview.invalid'), query = url.searchParams;
@@ -163,7 +163,9 @@ createServer(async (req, res) => {
     let body = await readFile(file);
     if (job) {
       const script = `(${prepare})();history.replaceState(null,'',${JSON.stringify(job.route)});${capture}\n` +
-        `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false'});addEventListener('load',()=>(${list})(${JSON.stringify(job)},${JSON.stringify(rules)}));`;
+        // Claim readiness before the sample's document listener in pages.js.
+        `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false'},{capture:true,once:true});` +
+        `addEventListener('load',()=>(${list})(${JSON.stringify(job)},${JSON.stringify(rules)}));`;
       body = body.toString().replace(/<head[^>]*>/i, tag => tag + '<script>' + script.replaceAll('</', '<\\/') + '</script>');
     }
     res.writeHead(200, { 'Content-Type': types[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });

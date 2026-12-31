@@ -423,6 +423,48 @@ async function measureStyles(frame, options) {
   return { computedStyles, fontFaces: result.fontFaces, fontFacesTruncated: result.fontFacesTruncated }
 }
 
+// Chromium measures the real module, including reads made during startup and
+// clicks. Never infer an unused message from a missing function or script.
+// The server independently parses the module and checks the source digest.
+function messageReads(coverage, url) {
+  const scripts = coverage.filter(s => s.url === url)
+  if (scripts.length !== 1) return
+  const { source, functions } = scripts[0]
+  if (!source || source.length > 1 << 20 || !source.startsWith('const messages={__proto__:null,\n')) return
+  const lines = source.split('\n')
+  const count = lines.length - 4
+  if (count < 1 || count > 16384 || lines.at(-3) !== '};' || lines.at(-1) !== '') return
+  const ranges = new Map()
+  for (const fn of functions) {
+    const first = fn.ranges[0]
+    if (!first || !Number.isSafeInteger(first.count) || first.count < 0 || ranges.has(first.startOffset)) return
+    ranges.set(first.startOffset, first)
+  }
+  const top = ranges.get(0)
+  if (top?.count !== 1 || top.endOffset !== source.length) return
+  const bits = Buffer.alloc(Math.ceil(count / 8))
+  let offset = lines[0].length + 1, read = 0, expected = 2
+  // Both the VM and JavaScript string offsets count UTF-16 code units.
+  for (let i = 0; i < count; i++) {
+    const line = lines[i + 1], colon = line.indexOf(':')
+    if (colon < 3) return
+    if (line.startsWith('()=>', colon + 1)) {
+      const range = ranges.get(offset + colon + 1)
+      if (!range || range.endOffset !== offset + line.length - 1) return
+      expected++
+      if (range.count) {
+        bits[i >> 3] |= 1 << (i & 7)
+        read++
+      }
+    }
+    offset += line.length + 1
+  }
+  const lookup = ranges.get(offset + '};\nexport default '.length)
+  if (read === 0 || read > 2048 || !lookup?.count || ranges.size !== expected) return
+  return { source: createHash('sha256').update(source).digest('hex'), bits: bits.toString('base64') }
+}
+
+
 async function inspect(options, res) {
   const { port, path, clicks = [], viewport, agent, session, screenshot, color_scheme: colorScheme,
     style_properties: properties, style_selector: selector = ':root', style_attributes: attributes = {} } = options
@@ -482,6 +524,19 @@ async function inspect(options, res) {
       runtimeFailure = true
       issue(text)
     }
+    // A second document or execution context could read the catalog
+    // outside this trace. Keep the original file-level check in that case.
+    let traceURL, documents = 0, tracing = false
+    let ambiguous = live || options.traceMessages !== true
+    if (!ambiguous) {
+      page.on('worker', () => { ambiguous = true })
+      page.on('frameattached', () => { if (page.frames().length > 2) ambiguous = true })
+      page.on('framedetached', () => { ambiguous = true })
+      // A hash or history update keeps the same document and coverage.
+      page.on('request', req => {
+        if (req.isNavigationRequest() && ++documents > 1) ambiguous = true
+      })
+    }
     const forward = inspectionRelay(abort.signal)
     tab.handle = async route => {
       const req = route.request()
@@ -504,6 +559,16 @@ async function inspect(options, res) {
         try {
           return await forward(route, async () => {
             forwarded.add(req)
+            if (!ambiguous && dest.pathname.endsWith('.messages.mjs')) {
+              if (traceURL || req.resourceType() !== 'script' || dest.search || dest.hash) ambiguous = true
+              else {
+                traceURL = req.url()
+                try {
+                  await page.coverage.startJSCoverage({ resetOnNavigation: false })
+                  tracing = true
+                } catch { ambiguous = true }
+              }
+            }
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
             if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
             blockedRequest = true
@@ -790,6 +855,12 @@ async function inspect(options, res) {
         report.screenshot = picture.jpeg.toString('base64')
         if (picture.scale < 1) report.screenshotScale = picture.scale
       } else report.screenshotOmitted = 'The image exceeds the link budget.'
+    }
+    if (tracing && !ambiguous && documents === 1 && !errors.size && !loadFailure) {
+      try {
+        const reads = messageReads(await page.coverage.stopJSCoverage(), traceURL)
+        if (reads && !ambiguous && documents === 1) report.messageReads = reads
+      } catch { /* Missing coverage only costs a future check. */ }
     }
     if (live) {
       await page.goto('about:blank')

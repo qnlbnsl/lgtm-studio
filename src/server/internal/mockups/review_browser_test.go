@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -103,6 +104,35 @@ func TestReviewBrowser(t *testing.T) {
 	}
 	if json.Unmarshal(raw, &result) != nil || result.Before.Text != "Ready" || result.After.Text != "Clicked" || len(result.Errors) != 0 {
 		t.Fatal(string(raw))
+	}
+	// Trace the real sandboxed module with the same service and ordinary
+	// report limit. Startup reads one message and the click reads another.
+	const name = "design/mockups/assets/home.messages.mjs"
+	for _, clicks := range [][]string{nil, {"button"}} {
+		inputs := &previewInputs{entry: "design/mockups/screens/home.html", commit: strings.Repeat("a", 40)}
+		inputs.page, suffix = mockPage(inputs.entry, func(_ context.Context, file string) ([]byte, error) {
+			var data []byte
+			switch file {
+			case inputs.entry:
+				data = []byte(`<button></button><script type=module>import m from "../assets/home.messages.mjs";const b=document.querySelector("button");b.textContent=m("first");b.onclick=()=>b.textContent=m("second")</script>`)
+			case name:
+				data = []byte(exampleCatalog)
+			default:
+				return nil, errNotFound
+			}
+			inputs.add(file, data)
+			return data, nil
+		})
+		report, err := service.inspectFrame(t.Context(), target{}, inputs, suffix, &linkv1.ReadDesignRecordRequest{Clicks: clicks})
+		if err != nil || strings.Contains(string(report), "messageReads") {
+			t.Fatal("internal trace in report", err, string(report))
+		}
+		var proof struct {
+			Catalogs map[string]struct{ Indices []int }
+		}
+		if json.Unmarshal(inputs.snapshot(), &proof) != nil || !slices.Equal(proof.Catalogs[name].Indices, []int{0, 1}[:1+len(clicks)]) {
+			t.Fatalf("wrong catalog evidence for %v: %s %s", clicks, inputs.snapshot(), report)
+		}
 	}
 }
 

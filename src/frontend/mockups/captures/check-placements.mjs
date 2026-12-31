@@ -219,7 +219,7 @@ async function check(job, total) {
   document.body.textContent = JSON.stringify(report, null, 2);
   document.body.dataset.stateReady = 'true';
 }
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://preview.invalid');
@@ -238,7 +238,9 @@ createServer(async (req, res) => {
     if (job) {
       const script = `(${prepareWidth})();history.replaceState(null,'',${JSON.stringify(job.route)});` +
         (job.first ? `sessionStorage.setItem('placement-began',String(performance.timeOrigin+performance.now()));` : '') +
-        `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false';(${check})(${JSON.stringify(job)},${jobs.length})});`;
+        // Claim readiness before the sample's document listener in pages.js.
+        `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false'},{capture:true,once:true});` +
+        `addEventListener('DOMContentLoaded',()=>(${check})(${JSON.stringify(job)},${jobs.length}));`;
       body = body.toString().replace(/<head[^>]*>/i, tag => tag + '<script>' + script.replaceAll('</', '<\\/') + '</script>');
     }
     res.writeHead(200, { 'Content-Type': types[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });

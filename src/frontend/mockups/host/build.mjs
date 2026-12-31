@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { extractMessages } from './messages.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { readFile, writeFile, mkdir, readdir, rm, cp } from 'node:fs/promises';
 import { resolve, relative, dirname } from 'node:path';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const ui = resolve(root, '../../client/ui');
 const requireUI = createRequire(resolve(ui, 'package.json'));
+const babel = requireUI('@babel/core');
 function resolveBrowser(source, importer) {
   const req = importer ? createRequire(importer) : requireUI;
   let path;
@@ -102,6 +104,11 @@ await mkdir(site, { recursive: true });
 if (!team) {
   await rm(resolve(site, 'assets/shared'), { recursive: true, force: true });
   await build(settings(resolve(site, 'assets/shared'), entries, false));
+  const chunks = resolve(site, 'assets/shared/chunks');
+  const entry = resolve(chunks, 'website.js');
+  const { website, messages } = extractMessages(await readFile(entry, 'utf8'), babel);
+  await writeFile(resolve(chunks, 'website.messages.mjs'), messages);
+  await writeFile(entry, website);
   // A single real main.ts entry preserves its static style imports before app styles.
   // The multi-entry module library is built independently, so its traversal order cannot change the cascade.
   const cssSettings = settings(resolve(site, 'assets/shared'), { styles: resolve(ui, 'src/main.ts') }, false);
@@ -138,12 +145,24 @@ for (const name of teams) {
 }
 // Refresh this shared inventory on every build, including a later team's build.
 const availablePages = (await readdir(site)).filter(file => file.endsWith('.html')).map(file => file.slice(0, -5)).sort();
-await writeFile(resolve(site, 'assets/pages.js'), 'window.__samplePages=' + JSON.stringify(availablePages) + ';\n');
+// A module can still be awaiting a sample flow when the document loads.
+// The same URL reuses the browser's module and waits for its evaluation.
+const readiness = `document.addEventListener('DOMContentLoaded', async () => {
+  const entries = document.querySelectorAll('script[type="module"][src]');
+  const body = document.body;
+  if (entries.length !== 1 || !entries[0].getAttribute('src').trim() || !body || body.hasAttribute('data-state-ready')) return;
+  body.dataset.stateReady = 'false';
+  try { await import(entries[0].src); } catch { return; }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (body.dataset.stateReady === 'false') body.dataset.stateReady = 'true';
+  }));
+}, { once: true });
+`;
+await writeFile(resolve(site, 'assets/pages.js'), 'window.__samplePages=' + JSON.stringify(availablePages) + ';\n' + readiness);
 // Parse JavaScript syntax so prose such as "from fmt" cannot become an import.
-const babel = requireUI('@babel/core');
 const dependencies = new Map();
 for (const file of await walk(site)) {
-  if (!file.endsWith('.js')) continue;
+  if (!file.endsWith('.js') && !file.endsWith('.mjs')) continue;
   const ast = babel.parseSync(await readFile(file, 'utf8'), { sourceType: 'module', configFile: false, babelrc: false });
   const imports = [];
   function visit(node) {

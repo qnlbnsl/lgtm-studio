@@ -235,6 +235,10 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if session == nil {
 		session = make(map[string]any)
 	}
+	inputs, trace := handler.(*previewInputs)
+	if trace {
+		session["traceMessages"] = true
+	}
 	session["port"] = frame.Port
 	session["path"] = address.Path + suffix
 	session["viewport"] = req.GetViewport()
@@ -293,7 +297,14 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if req.Screenshot {
 		limit += 44 * 1024
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(limit+1)))
+	readLimit := limit
+	if trace {
+		readLimit += 3072
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(readLimit+1)))
+	if trace && len(raw) <= readLimit {
+		raw = inputs.stripMessageReads(raw)
+	}
 	if response.StatusCode != http.StatusOK || err != nil || len(raw) > limit || !json.Valid(raw) || bytes.Contains(raw, []byte(address.Path)) {
 		return nil, errors.New("The browser could not inspect this preview. Check the saved entry and its assets.")
 	}

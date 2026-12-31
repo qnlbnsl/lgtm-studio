@@ -203,23 +203,26 @@ The desktop tray menu and native dialogs are not captured.
 
 ## The sample preview, screen counts and gaps
 
-`node src/frontend/mockups/serve.mjs --port <port>` serves the committed sample pages on this computer only, and needs no packages.
-It was executed.
+`node src/frontend/mockups/serve.mjs --port <port>` served the saved pages locally without packages.
 Open `/shared-app-shell.html`.
-The pages run the unchanged website with invented records and need no Studio server.
-After a source change, `node src/frontend/mockups/host/build.mjs` builds them again and needs the packages of `U:`.
-That build was executed by the preview teams of this import, and not for this guide.
-`src/frontend/mockups/README.md` explains records, pages and limits.
-A call without a sample answer is named in a corner of the page.
+The unchanged website runs on invented records without a Studio server.
+After a source change, rebuild with `node src/frontend/mockups/host/build.mjs` and the packages of `U:`.
+The preview teams ran this build.
+See `src/frontend/mockups/README.md` for the records, pages and limits.
+A corner of the page names calls without sample answers.
 
-The sample record holds 86 screens.
-`design/import-interface.fig` draws 1,026 states of these screens and of the shared components, with 1,181 links.
-Three links of the start screens work only in the saved pages.
-It shows only the top 1280 by 800 pixels of a page.
-Some form controls, maps and editors in it are pictures, not drawn parts.
-The owner accepted 104 states with differences of about one pixel as known limits on 2026-12-28.
-The files `*-open-pages.json` and `shared-open-failures.json` in `src/frontend/mockups/captures/` list them.
-The tray menu, native dialogs and the phone layout of the workflow sheet are not drawn.
+The sample record covers 86 screens.
+`design/import-interface.fig` has 1,026 screen and shared component states with 1,181 links.
+Three start links work only in the saved pages.
+The drawing shows the top 1280 by 800 pixels.
+Some controls, maps and editors are pictures.
+It omits the tray menu, native dialogs and the phone layout of the workflow sheet.
+
+The comparison found differences in 126 states.
+On 2026-12-28 the owner accepted differences of about one pixel in 104 states as known limits.
+`src/frontend/mockups/captures/` lists these in `*-open-pages.json` and `shared-open-failures.json`.
+The review classified 136 regions in 22 other component states as false positives.
+The same folder lists those states separately in `shared-component-differences.json`.
 
 ## The owner's scope for this import, recorded on 2026-12-27
 

@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('./site/', import.meta.url));
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]);
 if (args.indexOf('--port') < 0 || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Use --port <1..65535>');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://preview.invalid');

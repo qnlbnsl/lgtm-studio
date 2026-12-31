@@ -70,28 +70,78 @@ func (c *Checkout) treeObjects(ctx context.Context, head string, paths []string,
 	return objects, true
 }
 
-func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventory, d setupDocument) bool {
+func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventory, d setupDocument) web.RepositorySetupRead {
+	const (
+		valid      = web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
+		invalid    = web.RepositorySetupRead_REPOSITORY_SETUP_READ_INVALID
+		unreadable = web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE
+	)
 	inv.OutstandingParts = slices.Clone(d.Deferred)
 	if len(d.Objects) == 0 {
-		return len(d.Index) == 0
+		if len(d.Index) > 0 {
+			return invalid
+		}
+		return valid
+	}
+	for parent, children := range d.Loads {
+		if d.Objects[parent] == "" {
+			return invalid
+		}
+		for _, child := range children {
+			if d.Objects[child] == "" {
+				return invalid
+			}
+		}
+	}
+	stale := make(map[string]bool)
+	// A setup without load edges may still include pages that load scripts.
+	// Bind their dependencies to the recorded source, never to today's tree.
+	if d.Loads == nil {
+		paths := slices.Sorted(maps.Keys(d.Objects))
+		inputs := make(map[string]string)
+		files, err := c.scanPreviewFiles(ctx, d.Source, paths, inputs, stale)
+		if err != nil {
+			if AsCallError(err).Kind == link.CallErrorKind_CALL_ERROR_KIND_GIT_FAILED {
+				_, code, err := gitRun(ctx, c.git, c.Path, nil, 128, "--no-replace-objects", "rev-parse", "--verify", "--quiet", "--end-of-options", d.Source+"^{commit}")
+				if err != nil || code != 1 {
+					return unreadable
+				}
+			}
+			// The source may be absent in a shallow checkout. Keep the drawing
+			// and the guide, but do not present unverified pages as current.
+			for _, p := range paths {
+				if screenName(p) {
+					stale[p] = true
+				}
+			}
+		} else {
+			d.Loads = files
+			d.Objects = maps.Clone(d.Objects)
+			for p, id := range inputs {
+				if recorded, exists := d.Objects[p]; !exists {
+					d.Objects[p] = id
+				} else if recorded != id {
+					stale[p] = true
+				}
+			}
+		}
 	}
 	var paths []string
 	for p, id := range d.Objects {
-		if !validObjectName(id) {
-			return false
+		if !validObjectName(id) || !assetName(p) || p == setupPath {
+			return invalid
 		}
 		paths = append(paths, p)
 	}
 	actual, ok := c.importObjects(ctx, inv.Head, paths)
 	if !ok {
-		return false
+		return unreadable
 	}
 	add := func(part string) {
 		if !slices.Contains(inv.OutstandingParts, part) {
 			inv.OutstandingParts = append(inv.OutstandingParts, part)
 		}
 	}
-	stale := make(map[string]bool)
 	for p, id := range d.Objects {
 		if p == guideFile {
 			if actual[p] != id {
@@ -110,21 +160,11 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 			stale[p] = true
 		}
 	}
-	for parent, children := range d.Loads {
-		if d.Objects[parent] == "" {
-			return false
-		}
-		for _, child := range children {
-			if d.Objects[child] == "" {
-				return false
-			}
-		}
-	}
 	d.Loads.invalidate(stale)
 	var index portableAssets
 	if len(stale) > 0 {
 		if len(d.Index) > 0 && (json.Unmarshal(d.Index, &index) != nil || index.Version != 1) {
-			return false
+			return invalid
 		}
 		for _, source := range index.Design.GetSourcePaths() {
 			if importpaths.DesignGuide(source) && len(d.Loads[source]) == 0 {
@@ -150,16 +190,19 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 			}
 		}
 		changed := architecture.CompareComponents(ctx, c.Path, d.Source, inv.Head, components, stale, d.Objects)
-		return retainFreshAssets(inv, index, stale, changed)
+		if !retainFreshAssets(inv, index, stale, changed) {
+			return invalid
+		}
+		return valid
 	}
 	if len(d.Index) > 0 {
 		var compact bytes.Buffer
 		if json.Compact(&compact, d.Index) != nil {
-			return false
+			return invalid
 		}
 		inv.AssetIndex = compact.Bytes()
 	}
-	return true
+	return valid
 }
 
 type portableAssets = importlimits.Assets

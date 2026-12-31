@@ -292,6 +292,8 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 	}
 	// Reuse observations only after comparing the record actually viewed.
 	// A page could have changed and changed back during this review.
+	const historyLimit = 16
+	priorRecords := 0
 	revisions := []int{rev}
 	if ids := namedScreens(checks, screens); len(ids) > 0 {
 		current, err := screenDigest(raw, ids)
@@ -301,13 +303,14 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 		// Bound ordinary history, but never let a peer's registrations
 		// push a hard failure out of this review's evidence.
 		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND (
- revision IN (SELECT DISTINCT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND revision<$2 ORDER BY revision DESC LIMIT 16)
- OR revision IN (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND outcome IN ('runtime-failure','strict-console')))`, "project:"+project, rev, sprint, submission, scope)
+ revision IN (SELECT DISTINCT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND revision<$2 ORDER BY revision DESC LIMIT $6)
+ OR revision IN (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND outcome IN ('runtime-failure','strict-console')))`, "project:"+project, rev, sprint, submission, scope, historyLimit)
 		if err != nil {
 			return none, err
 		}
 		defer old.Close()
 		for old.Next() {
+			priorRecords++
 			var n int
 			var previous []byte
 			if err := old.Scan(&n, &previous); err != nil {
@@ -422,15 +425,23 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 		if k.state != "" {
 			label += fmt.Sprintf(" state %q", k.state)
 		}
-		if current := observations[k]; current == nil {
-			if proof, ok := previous[k]; ok && proof.Entry == entry && proof.Files[entry] != "" && (!action || proof.Changed) {
-				pass.Items = append(pass.Items, proof)
-				reused = append(reused, label)
-				return
+		// A full history window can omit even the name of a lazily loaded
+		// dependency. The current verdict still counts, but cannot be reused.
+		if priorRecords < historyLimit {
+			proof, matched := previous[k]
+			matched = matched && proof.Entry == entry && proof.Files[entry] != ""
+			if current := observations[k]; current == nil {
+				if matched && (!action || proof.Changed) {
+					pass.Items = append(pass.Items, proof)
+					reused = append(reused, label)
+					return
+				}
+			} else if standard[k] && !incomplete[k] && current.Files[entry] != "" {
+				if !matched || current.inheritReads(proof) {
+					current.Entry = entry
+					pass.Items = append(pass.Items, *current)
+				}
 			}
-		} else if standard[k] && !incomplete[k] && current.Files[entry] != "" {
-			current.Entry = entry
-			pass.Items = append(pass.Items, *current)
 		}
 		if !seen[k] && failed[k] {
 			gaps = append(gaps, "reopen "+label+" without clicks, then exercise only enabled controls")

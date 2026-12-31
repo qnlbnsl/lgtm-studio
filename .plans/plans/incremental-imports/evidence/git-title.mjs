@@ -11,13 +11,13 @@ import { draw, pool, studio } from '../../../../tools/ui-capture/replay.mjs';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const fixtures = join(root, 'src/frontend/mockups');
 const site = join(fixtures, 'site');
-const chunk = join(site, 'assets/shared/chunks/website.js');
+const chunk = join(site, 'assets/shared/chunks/website.messages.mjs');
 const original = 'Merge {branch} into {target}';
 const short = 'Combine {branch} into {target}';
 const long = short + ' and check that every change passes all of the required checks before the pull request gets merged into the target branch';
 const source = readFileSync(chunk, 'utf8');
-assert.equal(source.split(original).length, 2, 'Expected a single merge title in the shared script.');
-const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.svg':'image/svg+xml' };
+assert.equal(source.split(original).length, 2, 'Expected a single merge title in the message catalog.');
+const mime = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.svg':'image/svg+xml' };
 
 async function capture({ page, wait }, title) {
   let loaded = false;
@@ -28,7 +28,7 @@ async function capture({ page, wait }, title) {
     const body = path === chunk ? Buffer.from(source.replace(original, title)) : readFileSync(path);
     return { status:200, headers:{ 'content-type':mime[extname(path)] || 'application/octet-stream' }, body:body.toString('base64') };
   });
-  assert.ok(loaded, page + ' did not use the shared script.');
+  assert.ok(loaded, page + ' did not load the message catalog.');
   return result;
 }
 

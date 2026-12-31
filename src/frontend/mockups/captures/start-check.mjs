@@ -152,7 +152,7 @@ async function check(job, total) {
   document.body.replaceChildren('Checked');
   document.body.dataset.stateReady = 'true';
 }
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://preview.invalid');
@@ -172,7 +172,9 @@ createServer(async (req, res) => {
       const target = new URL(job.start, 'http://preview.invalid');
       // The page reads its state from the address, so set it before the page's own scripts run.
       const start = `history.replaceState(null,'',${JSON.stringify(target.pathname + target.search + target.hash)});`
-        + `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false';(${check})(${JSON.stringify(job)},${job.total})});`;
+        // Claim readiness before the sample's document listener in pages.js.
+        + `addEventListener('DOMContentLoaded',()=>{document.body.dataset.stateReady='false'},{capture:true,once:true});`
+        + `addEventListener('DOMContentLoaded',()=>(${check})(${JSON.stringify(job)},${job.total}));`;
       body = body.toString().replace(/<head[^>]*>/i, tag => tag + (bounds ? frame : '') + '<script>' + start.replaceAll('</', '<\\/') + '</script>');
     }
     if (bounds && /\.(css|html)$/.test(file)) body = resize(body.toString());

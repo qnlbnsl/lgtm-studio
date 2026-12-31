@@ -5033,7 +5033,22 @@ Priority: P2. Area: import speed.
 Found on 2026-12-30 during the incremental import tests. State: open.
 A single translation can be compiled into a script that many states load.
 The drawing can reuse unchanged pixels or redraw a short title.
-The independent browser review still needs evidence for each state that loaded the changed script.
-A future optimization needs to distinguish changes to text from changes to behaviour in the executed code.
-Preserve checks for wrapping, accessible labels, state changes and clicks.
-See `src/server/internal/board/import_reuse.go` and `src/server/internal/mockups/ui_redraw.go`.
+On 2026-12-30 the preview builder separated plain translations from the program.
+A complete browser trace lets the server reuse a check if only unused plain messages changed.
+A script with embedded text still requires another check for every state that loaded it.
+A change to executable code can alter routing, accessible labels or clicks.
+See the [measurements](../.plans/plans/import-script-reuse/evidence/results.md).
+
+## 2928. A replay of the saved drawing flags more states than the original review recorded
+
+Priority: P1. Area: import fidelity.
+Found on 2026-12-30 in the local replay. State: open.
+The current comparison reported 3,447 regions across 511 of 1,026 states.
+The original review recorded 495 regions across 126 states.
+The counts describe different stages of review.
+All placements and link checks passed in the replay.
+The original and reorganized drawings produced identical images across 39 control states.
+These included the four states that triggered every comparison method.
+Reproduce the original rendering environment and compare the raw regions before applying historical decisions.
+Keep new differences open for review.
+See the [control and limitations](../.plans/plans/import-script-reuse/evidence/results.md).

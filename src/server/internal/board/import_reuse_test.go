@@ -82,7 +82,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		if err := savePreviewPass(ctx, tx, id, first.pass); err != nil {
 			return err
 		}
-		names, err := AcceptedPreviewFiles(ctx, tx, "p1")
+		names, _, err := AcceptedPreviewInputs(ctx, tx, "p1")
 		if err != nil || strings.Join(names, ",") != "cart.html,computed.js,dark.css,open.html,shared.js" {
 			t.Fatal(names, err)
 		}
@@ -96,7 +96,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		}
 		files := map[string]string{"cart.html": a, "computed.js": a, "dark.css": a, "open.html": b, "shared.js": a}
 		save := func() {
-			if err := SavePreviewFiles(ctx, tx, "p1", 2, files); err != nil {
+			if err := SavePreviewFiles(ctx, tx, "p1", 2, files, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -140,7 +140,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		}
 		record.Screens = append(record.Screens, &link.MockScreenRecord{Id: "other", Path: "other.html"})
 		add(3)
-		if err := SavePreviewFiles(ctx, tx, "p1", 3, files); err != nil {
+		if err := SavePreviewFiles(ctx, tx, "p1", 3, files, nil); err != nil {
 			return err
 		}
 		if r := get(3); r.gap != "" || len(r.reused) != 2 {
