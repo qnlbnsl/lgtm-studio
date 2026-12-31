@@ -15,7 +15,7 @@ import (
 // Independent sources are stronger evidence than recorded screen links.
 // Follow only unambiguous relative script imports and known framework imports.
 // A cycle, re-export, missing module or exhausted budget gives no exemption.
-func independentSources(ctx context.Context, root string, req *link.ArchitectureProbe, head string, changes map[string]map[string]bool, touched map[string]bool) []string {
+func independentSources(ctx context.Context, root string, req *link.ArchitectureProbe, head string, changes map[string]map[string]bool, touched, dependencies map[string]bool) []string {
 	if len(req.ImportDependencySources) == 0 || len(req.ImportDependencySources) > 1024 {
 		return nil
 	}
@@ -29,7 +29,8 @@ func independentSources(ctx context.Context, root string, req *link.Architecture
 			continue
 		}
 		seen[file] = true
-		if !touched[file] && graph.check(file, nil) {
+		// A file imported by the edited module can be a child route.
+		if !dependencies[file] && !touched[file] && graph.check(file, nil) {
 			independent = append(independent, file)
 			continue
 		}
@@ -42,6 +43,13 @@ func independentSources(ctx context.Context, root string, req *link.Architecture
 		}
 		if !touched[file] {
 			dependent = append(dependent, stem)
+		}
+	}
+	// A dependent source can compose a changed component around a
+	// second imported route, even if its name is not a framework convention.
+	for _, file := range graph.branches {
+		if !graph.checked[file] {
+			return nil
 		}
 	}
 	if len(independent) > 0 && !knownImporters(ctx, root, req, head, changes, dependent) {
@@ -61,6 +69,7 @@ type sourceGraph struct {
 	changes          map[string]map[string]bool
 	touched, checked map[string]bool
 	resolved         map[string]string
+	branches         []string
 }
 
 func (g *sourceGraph) check(file string, names *js.ImportStmt) bool {
@@ -117,6 +126,16 @@ func (g *sourceGraph) check(file string, names *js.ImportStmt) bool {
 	}
 	var refs sourceImports
 	js.Walk(&refs, tree)
+	scripts := 0
+	for _, imp := range refs.imports {
+		spec := strings.Trim(string(imp.Module), `"'`)
+		if !frameworkImport(spec) && path.Ext(spec) != ".css" {
+			scripts++
+		}
+	}
+	if scripts > 1 || scripts != 0 && refs.unknown {
+		g.branches = append(g.branches, file)
+	}
 	if refs.unknown && !g.projection {
 		return false
 	}
@@ -198,7 +217,11 @@ func knownImporters(ctx context.Context, root string, req *link.ArchitectureProb
 	for file, names := range changes {
 		edited = file
 		known[file] = true
-		args = append(args, "-e", "/"+strings.TrimSuffix(path.Base(file), path.Ext(file)))
+		stem := strings.TrimSuffix(path.Base(file), path.Ext(file))
+		if strings.EqualFold(stem, "index") {
+			return false
+		}
+		args = append(args, "-e", "/"+stem)
 		for name, changed := range names {
 			if changed {
 				args = append(args, "-e", name)
@@ -208,6 +231,10 @@ func knownImporters(ctx context.Context, root string, req *link.ArchitectureProb
 	// graph.check already followed indirect imports between recorded
 	// modules. Search for unrecorded parents of every dependent source.
 	for _, stem := range dependent {
+		// A directory index can also be imported by its parent name.
+		if strings.EqualFold(stem, "index") {
+			return false
+		}
 		args = append(args, "-e", "/"+stem)
 	}
 	if len(args) > 256 {

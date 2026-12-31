@@ -31,8 +31,13 @@ var moduleLoaders = map[string]api.Loader{
 // An active refresh requires full dependency evidence. A saved setup only
 // projects its recorded links and remains stale for a new review.
 func CompareComponents(ctx context.Context, root, since, head string, requested []*link.ImportComponent, touched map[string]bool, saved map[string]string) map[string]map[string]bool {
+	changes, _ := compareComponentSources(ctx, root, since, head, requested, touched, saved)
+	return changes
+}
+
+func compareComponentSources(ctx context.Context, root, since, head string, requested []*link.ImportComponent, touched map[string]bool, saved map[string]string) (map[string]map[string]bool, map[string]bool) {
 	if !objectName.MatchString(since) || !objectName.MatchString(head) || len(requested) > importlimits.Components {
-		return nil
+		return nil, nil
 	}
 	groups := map[string]map[string]bool{}
 	for _, c := range requested {
@@ -47,16 +52,15 @@ func CompareComponents(ctx context.Context, root, since, head string, requested 
 			groups[p] = map[string]bool{}
 		}
 		if c.Name == "" || len(c.Name) > 240 || groups[p][c.Name] {
-			return nil
+			return nil, nil
 		}
 		groups[p][c.Name] = true
 	}
 	// A second edited module can change an otherwise identical consumer.
 	// Local declaration references alone cannot rule that out.
 	if len(groups) != 1 || ctx.Err() != nil {
-		return nil
+		return nil, nil
 	}
-	result := map[string]map[string]bool{}
 	for p := range groups {
 		old, id := moduleSource(ctx, root, since, p)
 		if old == nil || saved != nil && saved[p] != id {
@@ -68,14 +72,14 @@ func CompareComponents(ctx context.Context, root, since, head string, requested 
 		}
 		changes := moduleChanges(p, old, current, groups[p], saved != nil)
 		if changes == nil {
-			return nil
+			return nil, nil
 		}
 		graph := sourceGraph{ctx: ctx, root: root, since: since, head: head, checked: map[string]bool{}, resolved: map[string]string{}, edited: p, projection: saved != nil}
 		if graph.check(p, nil) {
-			result[p] = changes
+			return map[string]map[string]bool{p: changes}, graph.checked
 		}
 	}
-	return result
+	return nil, nil
 }
 
 // Check the mode and size before reading a blob. A literal tree lookup also
@@ -118,7 +122,7 @@ func probeComponents(ctx context.Context, root string, req *link.ArchitecturePro
 			touched[p] = true
 		}
 	}
-	changes := CompareComponents(ctx, root, req.ImportSince, reply.Revision, req.ImportComponents, touched, nil)
+	changes, dependencies := compareComponentSources(ctx, root, req.ImportSince, reply.Revision, req.ImportComponents, touched, nil)
 	reply.AnalyzedPaths = slices.Sorted(maps.Keys(changes))
 	for _, c := range req.ImportComponents {
 		if changed, ok := changes[c.GetSourcePath()][c.GetName()]; ok {
@@ -131,7 +135,7 @@ func probeComponents(ctx context.Context, root string, req *link.ArchitecturePro
 		}
 	}
 	if len(changes) > 0 {
-		reply.IndependentSources = independentSources(ctx, root, req, reply.Revision, changes, touched)
+		reply.IndependentSources = independentSources(ctx, root, req, reply.Revision, changes, touched, dependencies)
 	}
 	if proto.Size(reply) > 512<<10 {
 		reply.IndependentSources = nil
@@ -196,7 +200,10 @@ func describeModule(tree *js.AST) []declaration {
 		d.code = text.String()
 		js.Walk(referenceVisitor{refs: d.refs, escapes: d.escapes}, stmt)
 		var node js.INode = stmt
-		if export, ok := stmt.(*js.ExportStmt); ok && !export.Default {
+		if export, ok := stmt.(*js.ExportStmt); ok {
+			if export.Default {
+				return nil
+			}
 			node = export.Decl
 			d.exported = true
 			if len(export.Module) == 0 {
@@ -227,32 +234,27 @@ func describeModule(tree *js.AST) []declaration {
 				d.name = string(n.Name.Name())
 			}
 		case *js.VarDecl:
-			// A shared object can change through assignment, a method or
-			// an escape into a call. An immutable primitive cannot.
-			for _, value := range n.List {
-				v, ok := value.Binding.(*js.Var)
-				if !ok {
-					return nil
-				}
-				if n.TokenType == js.ConstToken {
-					switch value.Default.(type) {
-					case *js.BinaryExpr:
-						if constantExpression(value.Default) {
-							continue
-						}
-					case *js.LiteralExpr, *js.ArrowFunc, *js.FuncDecl:
-						continue
-					}
-				}
-				d.mutable = append(d.mutable, string(v.Name()))
+			// A declaration with several bindings has no single identity.
+			if len(n.List) != 1 {
+				return nil
 			}
-			if n.TokenType == js.ConstToken && len(n.List) == 1 {
-				if v, ok := n.List[0].Binding.(*js.Var); ok {
-					switch n.List[0].Default.(type) {
-					case *js.ArrowFunc, *js.FuncDecl:
-						d.name = string(v.Name())
+			value := n.List[0]
+			v, ok := value.Binding.(*js.Var)
+			if !ok {
+				return nil
+			}
+			name := string(v.Name())
+			if n.TokenType == js.ConstToken {
+				switch value.Default.(type) {
+				case *js.ArrowFunc, *js.FuncDecl:
+					d.name = name
+				default:
+					if !constantExpression(value.Default) {
+						d.mutable = append(d.mutable, name)
 					}
 				}
+			} else {
+				d.mutable = append(d.mutable, name)
 			}
 		}
 		if d.name != "" {

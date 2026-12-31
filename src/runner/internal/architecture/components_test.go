@@ -147,6 +147,9 @@ func TestImportProbeWithholdsMixedModuleChanges(t *testing.T) {
 func TestComponentComparisonRejectsSharedState(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
+		`export default class theme { static x = "light" } export function Composer(){theme.x = "old"}`,
+		`export default function theme(){} export function Composer(){theme.x = "old"}`,
+		`const noop=()=>{}, theme=()=>{}; export function Composer(){theme.x = "old"}`,
 		`class theme { static x = "light" } export function Composer(){theme.x = "old"}`,
 		`function theme(){} export function Composer(){theme.x = "old"}`,
 		`const theme=()=>{}; export function Composer(){theme["x"] = "old"}`,
@@ -259,5 +262,59 @@ func TestIndependentSourcesBudgetIsPerGraph(t *testing.T) {
 	got, err = probe(t.Context(), root, "", req, nil)
 	if err != nil || len(got.AnalyzedPaths) > 0 {
 		t.Fatalf("changed stylesheet authorized reuse: %v %v", got, err)
+	}
+}
+
+func TestIndependentSourcesRejectImplicitWrappers(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		module, parent string
+		files          map[string]string
+	}{
+		"directory shell": {"ui.tsx", "app/shell/index.tsx", map[string]string{
+			"app/layout.tsx":      `import {Shell} from "./shell"; export const Layout=()=> <Shell/>`,
+			"app/shell/index.tsx": `import {Composer} from "../../ui"; export const Shell=()=> <Composer/>`,
+		}},
+		"directory module": {"ui/index.tsx", "", map[string]string{
+			"app/layout.tsx": `import * as kit from "../ui"; export const Layout=({tag})=> kit[tag]()`,
+		}},
+		"recorded main": {"ui.tsx", "app/main.tsx", map[string]string{
+			"app/main.tsx": `import {Composer} from "../ui"; import {Login} from "./login"; export const Main=()=> <Composer><Login/></Composer>`,
+		}},
+		"lazy child": {"ui.tsx", "app/container.tsx", map[string]string{
+			"app/container.tsx": `import {Composer} from "../ui"; export const Main=async()=> <Composer>{await import("./login")}</Composer>`,
+		}},
+		"edited ancestor": {"ui.tsx", "", map[string]string{
+			"ui.tsx": `import "./app/login";`,
+		}},
+		"indirect child": {"ui.tsx", "app/container.tsx", map[string]string{
+			"app/container.tsx": `import {Composer} from "../ui"; import {Page} from "./page"; export const Main=()=> <Composer><Page/></Composer>`,
+			"app/page.tsx":      `import {Login} from "./login"; export const Page=()=> <Login/>`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			gitIn(t, root, "init", "-q")
+			for file, data := range tc.files {
+				writeFile(t, root, file, data)
+			}
+			writeFile(t, root, "app/login.tsx", `export const Login=()=> <button/>`)
+			commit := func(value string) string {
+				writeFile(t, root, tc.module, tc.files[tc.module]+`export function Composer(){return "`+value+`"} export function Avatar(){return <i/>}`)
+				gitIn(t, root, "add", "-A")
+				gitIn(t, root, "commit", "-qm", "Change Composer")
+				return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+			}
+			base := commit("old")
+			commit("new")
+			req := &link.ArchitectureProbe{ImportSince: base, ImportComponents: []*link.ImportComponent{{Name: "Composer", SourcePath: tc.module}, {Name: "Avatar", SourcePath: tc.module}}, ImportDependencySources: []string{"app/login.tsx"}}
+			if tc.parent != "" {
+				req.ImportDependencySources = append(req.ImportDependencySources, tc.parent)
+			}
+			got, err := probe(t.Context(), root, "", req, nil)
+			if err != nil || len(got.IndependentSources) != 0 {
+				t.Errorf("wrapper authorized reuse of its child route: %v %v", got, err)
+			}
+		})
 	}
 }
