@@ -1,6 +1,7 @@
 package mockups
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,8 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protodelim"
+
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -26,26 +28,57 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-type drawingStream struct{ *drawingRunner }
-
-func (drawingStream) Roles() (bool, bool)  { return true, false }
-func (drawingStream) CloseRequest() error  { return nil }
-func (drawingStream) CloseResponse() error { return nil }
-func (r drawingStream) Send(v *pb.ServeRequest) error {
-	select {
-	case r.up <- v:
-		return nil
-	case <-r.ctx.Done():
-		return r.ctx.Err()
+// serveDrawings connects the stream to a real drawing service of the runner. It is a
+// program of its own, because the server's tests must not import the runner.
+func serveDrawings(t *testing.T, stream *drawingRunner, workspace, state, worker string) (stop func()) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "drawings")
+	if out, err := exec.Command("go", "build", "-o", program, "../../../runner/runnertest/drawings").CombinedOutput(); err != nil {
+		t.Fatalf("Could not build the drawing service: %s", out)
 	}
-}
-func (r drawingStream) Receive() (*pb.ServeResponse, error) {
-	select {
-	case v := <-r.down:
-		return v, nil
-	case <-r.ctx.Done():
-		return nil, r.ctx.Err()
+	run := exec.Command(program, workspace, state, worker)
+	run.Stderr = t.Output()
+	in, err := run.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
 	}
+	out, err := run.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		for r := bufio.NewReader(out); ; {
+			v := new(pb.ServeRequest)
+			if protodelim.UnmarshalFrom(r, v) != nil {
+				return
+			}
+			select {
+			case stream.up <- v:
+			case <-stream.ctx.Done():
+				_, _ = io.Copy(io.Discard, r)
+				return
+			}
+		}
+	}()
+	go func() {
+		defer in.Close()
+		for {
+			select {
+			case v := <-stream.down:
+				if _, err := protodelim.MarshalTo(in, v); err != nil {
+					return
+				}
+			case <-stream.ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() { <-read; _ = run.Wait() }
 }
 
 type captureMachine struct {
@@ -85,12 +118,8 @@ func TestCaptureOverLiveEdit(t *testing.T) {
 	must(os.WriteFile(filepath.Join(repo, file), original, 0600))
 	stream := &drawingRunner{ctx, make(chan *pb.ServeRequest, 16), make(chan *pb.ServeResponse, 16)}
 	hub := machinecalls.NewHub(machinecalls.Limits{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = runnertest.ServeDrawings(ctx, workspace, state, worker, drawingStream{stream})
-	}()
-	defer func() { cancel(); <-done }()
+	stopped := serveDrawings(t, stream, workspace, state, worker)
+	defer func() { cancel(); stopped() }()
 	go func() { _ = hub.Serve(ctx, "machine", stream) }()
 	must(hub.WaitOnline(ctx, "machine"))
 	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
