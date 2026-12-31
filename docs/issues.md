@@ -5152,3 +5152,19 @@ The button only closes the window, and the update goes on.
 What must hold: the button says Close once the update runs, and the window names the step that is running.
 The window behaves in the same way in all four deployment modes.
 See `InstallHarnessDialog` in `src/client/ui/src/harnesses.tsx` and `installing` in `src/runner/internal/agents/describe.go`.
+
+## 2936. A file that opens in Studio has no preview, and a plugin cannot add one
+
+Priority: P2. Area: Files.
+Found on 2026-12-31. State: open.
+The Files tab shows a text file only as its source, so a Markdown document appears with its marks instead of its headings, tables and links.
+The tab shows images, and it shows only a notice for any other binary file.
+What must hold: a file that has a preview can be read as a preview, and its source stays one step away.
+What must hold: a plugin can add the preview of a file type, with Markdown as the first one.
+Related features for a file type can come from a plugin in the same way.
+An add-on cannot do this today, because it only describes a view of Studio data and cannot run a program.
+A preview therefore needs a new add-on type beside those in "Future add-on types" of [the feature list](features.md).
+Such a plugin runs in the website and never on the server.
+The way a person switches between the preview and the source needs a picture before it is built.
+The preview works in the same way in all four deployment modes, because the website draws it from the file that the runner sends.
+See `openFile` in `src/client/ui/src/screens/files.tsx`.
