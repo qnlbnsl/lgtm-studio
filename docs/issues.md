@@ -5155,3 +5155,13 @@ The check of a pull request on GitHub runs only a fast part of the Go tests, so 
 Some of them count messages, and a start that waits for a free place adds a message.
 A test should set its own resource budget instead of reading that of the machine.
 The tests are `TestDiscoveryReportOutlivesItsTurn`, `TestInteractiveWholeMode`, `TestLeadAnswersItsWaitingWorker`, `TestPartThreeAFinish`, `TestPartThreeAPosts`, `TestPartThreeBTeamLead`, `TestPartThreeCStuck`, `TestRecovery`, `TestServerLinkRevisionThreeFeedBudget`, `TestSprintNineRestart`, `TestSprintSevenNotices`, `TestSprintSevenTools`, `TestStageOnePermissions`, `TestSurvivalMachineRestart` and `TestWorkflowRevocationReachesEveryAgent`.
+
+## 2945. The first load of the website is large and is not compressed
+
+Priority: P2. Area: server and website.
+Found on 2026-12-31 on a running installation. State: open.
+Every connection of the website receives about 9.5 megabytes before the first screen appears.
+The streams are sent without compression, although ordinary replies are compressed.
+The load also holds every agent of archived projects.
+On a slow connection a person waits a long time after every reconnect.
+The streams should be compressed, and the records of archived projects should load when a person opens them.

@@ -120,7 +120,10 @@ function scheduleWebsiteCheck(scope: SessionScope, connection: ConnectionWatch):
   clearTimeout(connection.timer);
   if (!scope.isCurrent() || connection.retry || !connection.interval) return;
   const delay = Math.max(0, connection.activityAt + connection.interval - Date.now());
-  connection.timer = setTimeout(() => { void checkWebsiteConnection(scope, connection, false); }, delay);
+  connection.timer = setTimeout(() => {
+    if (Date.now() < connection.activityAt + connection.interval) scheduleWebsiteCheck(scope, connection);
+    else void checkWebsiteConnection(scope, connection, false);
+  }, delay);
 }
 
 function pauseWatches(scope: SessionScope, connection: ConnectionWatch): void {
@@ -226,6 +229,8 @@ function startSession(server: ServerCandidate): void {
   if (server.server.services.includes(SettingsService.typeName)) {
     const connection: ConnectionWatch = { attempts: new Set(), interval: 15_000, activityAt: Date.now() };
     connectionWatches.set(scope, connection);
+    // The first message of a watch can be several megabytes, which takes a while on a slow connection.
+    server.onBytes = () => { connection.activityAt = Date.now(); };
     signal.addEventListener('abort', () => clearTimeout(connection.timer), { once: true });
   }
 }

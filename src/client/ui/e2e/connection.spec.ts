@@ -116,3 +116,36 @@ connectionTest('a refused discovery uses sign-in and an old reply cannot restore
   await expect(page.getByRole('button', { name: 'Sign in', ...exact })).toBeVisible();
   await expect.poll(() => state(page)).toMatchObject({ draft });
 });
+
+connectionTest('a first snapshot that takes longer than the check interval is received whole', async ({ page, rig }) => {
+  await page.addInitScript((path) => {
+    const received = window.fetch;
+    const probe = Object.assign(window, { slowReplies: 0 });
+    // A slow connection: the reply arrives in 12 pieces, one every two seconds.
+    window.fetch = async (input, init) => {
+      const reply = await received(input, init);
+      if (!String(input instanceof Request ? input.url : input).endsWith(path)) return reply;
+      probe.slowReplies++;
+      const pieces = reply.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        async transform(chunk, output) {
+          const size = Math.ceil(chunk.length / 12);
+          for (let at = 0; at < chunk.length; at += size) {
+            await new Promise((done) => setTimeout(done, 2_000));
+            output.enqueue(chunk.slice(at, at + size));
+          }
+        },
+      }));
+      return new Response(pieces, { status: reply.status, headers: reply.headers });
+    };
+  }, '/lgtm.v1.RunnerService/WatchRunners');
+  await page.clock.install();
+  await page.goto(rig.origin + '/#/settings?section=remote');
+  await expect.poll(() => page.evaluate(() => typeof window.repositorySessionProbe.bridge?.connect)).toBe('function');
+  await page.evaluate((address) => window.repositorySessionProbe.bridge!.connect(address), rig.service.origin);
+  await page.evaluate(() => window.lgtm.act.signIn('browser fixture input'));
+  const slowReplies = () => page.evaluate(() => (window as unknown as { slowReplies: number }).slowReplies);
+  await expect.poll(slowReplies).toBe(1);
+  for (let second = 0; second < 30; second++) await page.clock.runFor(1_000);
+  await expect(badge(page, 'Live')).toBeVisible();
+  expect(await slowReplies()).toBe(1);
+});
