@@ -839,3 +839,42 @@ func TestWatchGlobalRefresh(t *testing.T) {
 		}
 	})
 }
+
+// A source that takes its new snapshot on the open stream stays open through refreshes. A change that
+// the new snapshot already holds is not sent again, and later changes still arrive.
+func TestWatchSnapshotOnRefresh(t *testing.T) {
+	t.Parallel()
+	x := newFix(t)
+	before := wRec{"row", "p1", "before"}
+	position := x.save(before.ID, before.Scope, before.Value)
+	source := x.source("p1")
+	source.RefreshKey, source.SnapshotOnRefresh = "!refresh", true
+	r := x.serve(source, make(chan time.Time), nil)
+	defer r.cancel()
+	requireSnapshot(t, r.next(t, "the first snapshot"), position, before)
+
+	// One write holds the refresh and an ordinary change, so the new snapshot covers both.
+	after := wRec{"row", "p1", "after"}
+	x.write(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE records SET value = $1 WHERE id = $2", after.Value, after.ID); err != nil {
+			return err
+		}
+		if err := tx.Record(ref(source.Topic, "", source.RefreshKey, store.Saved)); err != nil {
+			return err
+		}
+		return tx.Record(ref(source.Topic, "p1", after.ID, store.Saved))
+	})
+	refreshed := r.next(t, "the snapshot of the refresh")
+	if refreshed.Snapshot == nil || len(refreshed.Snapshot.Records) != 1 || refreshed.Snapshot.Records[0] != after || refreshed.Position <= position {
+		t.Fatalf("The refresh sent %+v, want a new snapshot with the changed record.", refreshed)
+	}
+
+	last := wRec{"row", "p1", "last"}
+	saved := x.save(last.ID, last.Scope, last.Value)
+	requireSaved(t, r.next(t, "a change after the refresh"), saved, last)
+	select {
+	case <-r.task.Done():
+		t.Fatal("The refresh ended the watch.")
+	default:
+	}
+}

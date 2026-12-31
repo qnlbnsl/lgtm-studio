@@ -85,6 +85,8 @@ type usageAccount struct {
 	limits   []*linkv1.AccountLimitReading
 	ordinary *bool
 	read     bool
+	// unread names, for the log, why a known account has no reading.
+	unread string
 	// sampledAt is when the limit request was sent. A live reading that arrives during the probe
 	// is newer, so the server keeps it over the probe's reading (finding m3 of review
 	// s1-conform-account-usage).
@@ -1127,6 +1129,9 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 		}
 		account, err := d.readAccount(ctx, launch, true)
 		if err != nil || account.subject == "" || !account.read {
+			if err == nil && account.unread != "" && r.opts.Logger != nil {
+				r.opts.Logger.Warn("account_usage_unread", "harness", binding.harness, "reason", account.unread)
+			}
 			return
 		}
 		key, err := loadUsageKey(r.opts.StateDir)

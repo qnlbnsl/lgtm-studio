@@ -147,7 +147,7 @@ func (s *Service) WatchHarnessChoices(ctx context.Context, _ *connect.Request[we
 
 func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Row) (T, error), enrich func(context.Context, *store.ReadTx, T) error) watch.Source[T] {
 	return watch.Source[T]{
-		Topic: topic, RefreshKey: agentCollectionRefreshKey,
+		Topic: topic, RefreshKey: agentCollectionRefreshKey, SnapshotOnRefresh: true,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]T, error) {
 			rows, err := tx.Query(ctx, snapshot)
 			if err != nil {

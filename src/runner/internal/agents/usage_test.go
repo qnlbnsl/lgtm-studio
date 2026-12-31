@@ -140,6 +140,22 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 			t.Fatalf("A sign-in without an address was not reported as an unknown identity: %v.", description)
 		}
 	})
+	t.Run("without_windows", func(t *testing.T) {
+		t.Parallel()
+		// An answer without a window keeps the identity and is not a reading, which would erase the
+		// windows that the server holds.
+		for name, limits := range map[string]string{
+			"null": `null`, "null windows": `{"five_hour":null,"seven_day":null}`, "unknown window": `{"other":{"utilization":5}}`,
+		} {
+			lines := claudeCompanionLines(usageFixtureEmail)
+			lines[2] = `{"type":"control_response","response":{"subtype":"success","request_id":"lgtm-usage-2",` +
+				`"response":{"rate_limits_available":true,"rate_limits":` + limits + `}}}`
+			description := describeWith(t, lines...)
+			if description.AccountId == nil || description.GetAccountUsage() != nil {
+				t.Errorf("%s: the description was %v, want the account without a reading.", name, description)
+			}
+		}
+	})
 	t.Run("failed_read", func(t *testing.T) {
 		t.Parallel()
 		description := describeWith(t, `{"type":"system","subtype":"init"}`,

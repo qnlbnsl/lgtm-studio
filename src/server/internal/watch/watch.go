@@ -24,6 +24,9 @@ type Source[T any] struct {
 	Load      func(context.Context, *store.ReadTx, string) (T, bool, error)
 	// RefreshKey identifies a global save that requires a new snapshot.
 	RefreshKey string
+	// SnapshotOnRefresh sends the new snapshot on the open stream. Without it the watch ends, and
+	// the reader reopens it. Only a reader that replaces its list on every snapshot can use it.
+	SnapshotOnRefresh bool
 	// Matches selects dependent topics whose changes reload this view.
 	Matches func(store.FeedRow) bool
 }
@@ -116,18 +119,7 @@ func serve[T any](
 		}
 	}()
 
-	var records []T
-	var permit Permit
-	head, err := s.Snapshot(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		checkCtx, finish := context.WithTimeout(ctx, authorizationTimeout)
-		defer finish()
-		if err := authorize(context.WithValue(checkCtx, permitSlot{}, &permit), tx, source.Authorize); err != nil {
-			return err
-		}
-		var err error
-		records, err = source.Snapshot(ctx, tx)
-		return err
-	})
+	head, records, permit, err := readSnapshot(ctx, s, source)
 	if err != nil {
 		return err
 	}
@@ -156,6 +148,32 @@ func serve[T any](
 			return err
 		}
 		refresh := source.RefreshKey != "" && row.Scope == "" && row.Change == store.Saved && row.Key == source.RefreshKey
+		if row.Position <= head {
+			// A snapshot sent after this change already holds it.
+			if err := sub.Ack(row.Position); err != nil {
+				return err
+			}
+			continue
+		}
+		if refresh && source.SnapshotOnRefresh && row.Topic == source.Topic {
+			head, records, permit, err = readSnapshot(ctx, s, source)
+			if err != nil {
+				return err
+			}
+			if err := context.Cause(ctx); err != nil {
+				return err
+			}
+			if err := admit(permit); err != nil {
+				return err
+			}
+			if err := send(ctx, Message[T]{Position: head, Snapshot: &Snapshot[T]{Records: records}}); err != nil {
+				return err
+			}
+			if err := sub.Ack(row.Position); err != nil {
+				return err
+			}
+			continue
+		}
 		if row.Topic == source.Topic && (refresh || row.Scope == source.Scope) || source.Matches != nil && source.Matches(row) {
 			message, permit, err := readChange(ctx, s, source, row, refresh)
 			if err != nil {
@@ -175,6 +193,24 @@ func serve[T any](
 			return err
 		}
 	}
+}
+
+// readSnapshot authorizes and reads the complete list, and returns the feed position that it holds and
+// the permit that its authorization granted.
+func readSnapshot[T any](ctx context.Context, s *store.Store, source Source[T]) (int64, []T, Permit, error) {
+	var records []T
+	var permit Permit
+	head, err := s.Snapshot(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		checkCtx, finish := context.WithTimeout(ctx, authorizationTimeout)
+		defer finish()
+		if err := authorize(context.WithValue(checkCtx, permitSlot{}, &permit), tx, source.Authorize); err != nil {
+			return err
+		}
+		var err error
+		records, err = source.Snapshot(ctx, tx)
+		return err
+	})
+	return head, records, permit, err
 }
 
 // readChange authorizes and loads one change in one read, and returns the permit that its authorization granted.
