@@ -76,23 +76,30 @@ test('Extras names the size of the selected work, and the save starts the import
   expect(studio.server.callsOf(WorkService.method.agreeEndResult)).toHaveLength(0);
 });
 
-test('the save opens the deliverables with the lead before the work starts', async ({ page, studio }) => {
+test('the save opens the progress with the lead before the deliverables are written', async ({ page, studio }) => {
   studio.server.answer(RequestService.method.finishImportExtras, ({ extras }) => {
     saveExtras(studio, false);
     return { extras };
   });
+  lead(studio, AgentState.WORKING);
   await open(page, studio, '/center/extras');
-  await shoot(page, 'after-1-extras');
+  await expect(page.locator('.mc-talk')).toHaveCount(0);
   await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
-  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
-  await expect(page.getByRole('complementary', { name: 'Import requirements', ...exact })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#${root}/center/import$`));
   await expect(page.locator('.mc-talk')).toBeVisible();
-  await shoot(page, 'after-2-deliverables');
-  // The saved choices are closed.
+  await expect(page.locator('.ic-progress')).toContainText('Import requirements saved. Preparing deliverables');
+  await shoot(page, 'progress-1-before-deliverables');
+  await expect(page.locator('.pl-head').getByRole('button', { name: 'Review deliverables', ...exact })).toHaveCount(0);
+  saveExtras(studio, true);
+  await expect(page.locator('.pl-head')).toContainText('The requirements are ready for approval.');
+  await expect(page.locator('.pl-head').getByRole('button', { name: 'Review deliverables', ...exact })).toBeEnabled();
+  saveExtras(studio, false);
+  // The import opens on the same page later, and the saved choices are closed.
+  await goTo(page, root + '/center');
+  await expect(page.locator('.ic-progress')).toBeVisible();
   await goTo(page, root + '/center/extras');
   await expect(page.locator('.ex-foot')).toContainText('Import requirements saved');
   await expect(page.locator('.ex-table input:enabled, .ex-table .ex-all:enabled, .ex-table .ex-set:enabled')).toHaveCount(0);
-  await shoot(page, 'after-3-extras-again');
 });
 
 test('the lead writes the requirements while nothing waits for the owner', async ({ page, studio }) => {

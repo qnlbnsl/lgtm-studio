@@ -1,10 +1,10 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { machineOf, resultRoute } from '../../data';
+import { machineOf } from '../../data';
 import { ReviewDeliverables } from './review-deliverables';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
-import { go, Icon } from '../../lib';
+import { Icon } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
@@ -75,12 +75,10 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const [busy, setBusy] = useState(false);
   // The project watch and the save reply can arrive in either order.
   const [confirmed, setConfirmed] = useState(false);
-  // The lead writes the deliverables next and asks in its conversation. A choice during the work returns to the progress.
+  // The saved choice opens the progress, where the lead writes the deliverables and asks its questions.
   useEffect(() => {
-    if (!confirmed || !saved) return;
-    if (settled) next();
-    else go(resultRoute(project.id));
-  }, [confirmed, saved, settled, next, project.id]);
+    if (confirmed && saved) next();
+  }, [confirmed, saved, next]);
   // A later refusal opens the interface choices once more.
   useEffect(() => { if (!props.reconsider) setConfirmed(false); }, [props.reconsider]);
   const [failed, setFailed] = useState(false);

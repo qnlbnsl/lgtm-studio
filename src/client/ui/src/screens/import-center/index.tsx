@@ -54,7 +54,7 @@ function productsDecision(s: State, project: Project) {
   return saved || forms.length ? 'pending' : 'absent';
 }
 
-// The Import step opens only after the owner has approved the confirmed scope.
+// The work starts only after the scope is approved.
 function scopeSettled(s: State, project: Project): boolean {
   const phase = projectStage(project.id)?.phaseId;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
@@ -67,8 +67,8 @@ export function skipsProducts(s: State, project: Project): boolean {
 }
 
 export function reachedStep(s: State, project: Project): StepId {
-  if (scopeSettled(s, project)) return 'import';
-  if (project.importExtras) return 'extras';
+  // The lead writes the deliverables after the owner has saved Extras, and its conversation stands beside the Import step.
+  if (scopeSettled(s, project) || project.importExtras) return 'import';
   // The server takes no scope choice before each part has its result or the owner goes on without it.
   if (!project.importDiscoverySettled) return 'discover';
   const decision = productsDecision(s, project);
@@ -227,7 +227,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
         : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} reconsider={refused.length > 0} />
-        : <ProgressStep {...props} blockedSprints={failures.map(f => f.sprintId)} />}
+        : <ProgressStep {...props} settled={settled} blockedSprints={failures.map(f => f.sprintId)} />}
     </div>
   </div>;
 }

@@ -28,7 +28,7 @@ export function ImportPercentage({ s, project, waits }: Pick<StepProps, 's' | 'p
   return <span class="ip-waits" title={waits}><span role="img" aria-label={waits}><Icon name="circle-help" size={12} /></span>{pct}%</span>;
 }
 
-export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {
+export function ProgressStep({ s, project, settled, blockedSprints }: StepProps & { settled: boolean; blockedSprints: string[] }) {
   const all = progressInputOf(s, project, useServerProgress(s, project));
   // The plan and its button already show the approval and the delivery.
   const step = ownerDecisions(s, project.id).find((r) => r.importStep)?.id;
@@ -41,11 +41,13 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
     const items = [...(id === 'needs' ? blocked : []), ...groups.find((x) => x.id === id)?.items ?? []];
     return items.length > 0 && <Group id={id} items={items} />;
   };
+  // Before the scope is approved there is no work to count.
+  const before = !settled && project.importExtras ? t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting') : undefined;
   const button = deliverablesReady(project) && <ReviewDeliverables project={project} />;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {loading ? <div class="ip-card"><header class="pl-head"><span class="muted">{t('import_center.progress.loading')}</span>{button}</header></div>
-      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
-    {!loading && <Plan s={s} project={project} input={input} overall={overall} button={button} />}
+      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
+    {!loading && <Plan s={s} project={project} input={input} overall={overall} before={before} button={button} />}
     {group('needs')}
     {group('unresolved')}
     {group('left')}
