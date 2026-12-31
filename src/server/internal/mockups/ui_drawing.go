@@ -30,6 +30,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// The machine remembers a write by call ID. Give each rebuilt upload a
+// fresh ID while the tool receipt and staged intent keep their originals.
+const uiWriteAttempts = 3
+
+var errUIWriteChanged = store.NewDomainError("The drawing changed during the import.")
+
 const uiBytes = 16 << 20
 
 var uiProperty = regexp.MustCompile(`^[^\p{Cc}]{1,48}$`)
@@ -796,6 +802,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			return nil, err
 		}
 		defer unlock()
+		attempts := 0
+	retry:
+		attempts++
 		doc, base, err := s.uiDocument(ctx, job)
 		if job.Action == "check" {
 			if e := s.invalidateUI(ctx, c, role, req, job, base); e != nil {
@@ -911,9 +920,11 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if recovered {
 				return nil
 			}
-			switch _, status := s.writeDesignBytes(ctx, job.owner, req.CallId, job.Path, base, updated); status {
+			switch _, status := s.writeDesignBytes(ctx, job.owner, "", job.Path, base, updated); status {
 			case http.StatusNoContent:
 				return nil
+			case http.StatusPreconditionFailed:
+				return errUIWriteChanged
 			case http.StatusBadGateway:
 				// The file may be saved. The kept intent lets the next attempt find out.
 				return errUIUnconfirmed
@@ -921,6 +932,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 				return errPencilChanged
 			}
 		})
+		if errors.Is(err, errUIWriteChanged) && attempts < uiWriteAttempts {
+			goto retry
+		}
 		if err != nil {
 			return job.saveRefusal(err)
 		}
@@ -991,7 +1005,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIUnapproved, errUIComponent, errUIOtherTask, errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
+	case errUIWriteChanged, errUIUnapproved, errUIComponent, errUIOtherTask, errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

@@ -235,13 +235,41 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	if err != nil || len(parts) == 0 {
 		return err
 	}
-	start := l.done()
-	capture := parts[0].plan.Action == "capture"
 	unlock, err := s.lockUI(ctx, parts[0].plan)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	// Keep the browser captures, but rebuild the drawing and its checks from
+	// the new checkout. A refused upload installed none of its staged intents.
+	for attempt := 1; ; attempt++ {
+		err = s.drawGroup(ctx, l, parts, unlock)
+		if !errors.Is(err, errUIWriteChanged) || attempt+l.progress.Retries >= uiWriteAttempts {
+			return err
+		}
+		if err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			for i := range parts {
+				p := &parts[i]
+				if p.job.pending != nil {
+					if e := swapUIIntent(ctx, tx, p.c.repositoryID, p.job.Key, p.job.pending, nil); e != nil {
+						return e
+					}
+				}
+			}
+			return l.setStaged(ctx, tx, 0)
+		}); err != nil {
+			return err
+		}
+		for i := range parts {
+			parts[i].job.pending = nil
+			parts[i].reply = nil
+		}
+	}
+}
+
+func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlock func()) error {
+	start := l.done()
+	capture := parts[0].plan.Action == "capture"
 	doc, base, err := s.uiDocument(ctx, parts[0].plan)
 	if !capture {
 		first := &parts[0]
@@ -673,9 +701,11 @@ func (s *Service) writeUIGroup(ctx context.Context, tx *store.Tx, first *uiPart,
 	if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
 		return e
 	}
-	switch _, status := s.writeDesignBytes(ctx, first.job.owner, first.req.CallId, first.job.Path, base, updated); status {
+	switch _, status := s.writeDesignBytes(ctx, first.job.owner, "", first.job.Path, base, updated); status {
 	case http.StatusNoContent:
 		return nil
+	case http.StatusPreconditionFailed:
+		return errUIWriteChanged
 	case http.StatusBadGateway:
 		// A fast reconnect may let us confirm the whole group immediately.
 		if actual, e := s.uiFileDigest(ctx, first.plan); e == nil && bytes.Equal(actual, digest) {

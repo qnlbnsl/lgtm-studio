@@ -117,8 +117,15 @@ After editing, call `openpencil` with `{"operation":"save"}` before committing a
 The operation requires edit permission and returns the file digest once the checkout includes the accepted edits.
 
 A version remains valid across intervening edits in the same drawing generation.
-An external file replacement begins a new generation.
 An edit targeting a deleted layer is refused.
+An external file replacement begins a new generation.
+A save from an agent that last worked on the previous generation reports that the drawing was replaced.
+
+In both deployment modes, the interface import works from the checkout without opening a room.
+If a room has accepted edits that are missing from the file, the runner refuses the upload and exports those edits.
+The import reads the new file and rebuilds the capture.
+The room pauses new edits during export and for up to 15 seconds afterward.
+A successful replacement ends the pause immediately.
 
 ### What a standalone worker costs on large drawings
 

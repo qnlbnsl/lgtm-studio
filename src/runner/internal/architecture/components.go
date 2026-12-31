@@ -137,7 +137,7 @@ func probeComponents(ctx context.Context, root string, req *link.ArchitecturePro
 	if len(changes) > 0 {
 		reply.IndependentSources = independentSources(ctx, root, req, reply.Revision, changes, touched, dependencies)
 	}
-	if proto.Size(reply) > 512<<10 {
+	if proto.Size(reply) > probeReplyBytes {
 		reply.IndependentSources = nil
 		reply.AnalyzedPaths, reply.UnchangedComponents, reply.ChangedComponents = nil, nil, nil
 	}

@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -476,5 +477,33 @@ func testUnrelatedImportCommits(t *testing.T, ctx context.Context, tx *store.Tx,
 			}
 		}
 		w.Since = step.revision
+	}
+}
+
+func TestImportProbeFrameLimit(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations())
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,source_path text,component_name text);
+ WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<450)
+ INSERT INTO ui_items SELECT 'repo','p',printf('web/%050d.tsx',i),printf('Button%d',i) FROM n`); err != nil {
+			return err
+		}
+		w := importWatch{Repo: "repo", Project: "p", Path: strings.Repeat("x", 2048)}
+		for _, tc := range []struct{ tips, keepTips, keepComponents int }{{0, 0, 450}, {100, 100, 0}, {1600, 0, 0}} {
+			req := &link.ArchitectureProbe{ImportSince: strings.Repeat("a", 40)}
+			for range tc.tips {
+				req.ImportTips = append(req.ImportTips, &link.ImportHistoryTip{Commit: strings.Repeat("b", 40)})
+			}
+			if err := importComponents(ctx, tx, w, req); err != nil {
+				return err
+			}
+			if !fitsImportProbe(w.Path, req) || len(req.ImportComponents) != tc.keepComponents || len(req.ImportDependencySources) != tc.keepComponents || len(req.ImportTips) != tc.keepTips {
+				t.Fatalf("%d tips: got %d components, %d paths, %d tips", tc.tips, len(req.ImportComponents), len(req.ImportDependencySources), len(req.ImportTips))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

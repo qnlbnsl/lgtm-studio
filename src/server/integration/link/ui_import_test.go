@@ -411,7 +411,14 @@ func TestUIImportEndToEnd(t *testing.T) {
 	restAWrite(t, f.checkout, masterPath, []byte(source))
 	external := sprintNineCommit(t, f.checkout, "Change the default order count")
 	left = f.session(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)
-	if left.Revision != external || !slices.Contains(left.ChangedPaths, masterPath) || len(left.Cells) != 1 || left.Cells[0].Component != "src" || left.Cells[0].Part != web.ImportPart_IMPORT_PART_INTERFACE {
+	// The screens in the shop show the changed button, so both interface cells need the refresh.
+	scope := map[string]bool{}
+	for _, cell := range left.Cells {
+		if cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
+			scope[cell.Component] = true
+		}
+	}
+	if left.Revision != external || !slices.Contains(left.ChangedPaths, masterPath) || len(left.Cells) != 2 || !scope["src"] || !scope["shop"] {
 		t.Fatal("refresh scope", left)
 	}
 	lead = f.startImport()
