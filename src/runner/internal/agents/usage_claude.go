@@ -104,13 +104,13 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 	sampledAt := time.Now()
 	if err := exchange.claudeControl(ctx, "lgtm-usage-2", map[string]any{"subtype": "get_usage", "skip_behaviors": true}, &usage); err != nil {
 		// A signed-in account without a reading keeps its identity.
+		account.unread = "request_failed"
 		return account, nil
 	}
 	if usage.Available == nil || !*usage.Available {
+		account.unread = "limits_not_available"
 		return account, nil
 	}
-	account.read = true
-	account.sampledAt = sampledAt
 	for key, raw := range usage.RateLimits {
 		window, known := claudeWindows[key]
 		if !known || raw == nil {
@@ -137,6 +137,14 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 		}
 		account.limits = append(account.limits, reading)
 	}
+	if len(account.limits) == 0 {
+		// Claude Code answers so when its own request for the limits failed. As a complete reading
+		// it would erase the windows that the server holds.
+		account.unread = "limits_empty"
+		return account, nil
+	}
+	account.read = true
+	account.sampledAt = sampledAt
 	sortUsageLimits(account.limits)
 	return account, nil
 }

@@ -116,6 +116,13 @@ choicesTest('real choices keep option presence and the standalone permission', a
   agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
   await expect.poll(() => page.evaluate(() => window.agentChoicesProbe.workspace())).toEqual({ ready: true });
 
+  await test.step('A second whole list on the open agents watch keeps the workspace ready.', async () => {
+    agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => window.agentChoicesProbe.workspace())).toEqual({ ready: true });
+    expect(agents.attempts).toHaveLength(1);
+  });
+
   const selection = { ...claude, modelId: firstModel.id, effortId: firstModel.efforts[0]!.id };
   const save = (value: MessageInitShape<typeof HarnessChoiceSchema>) => {
     choices.attempts[0]!.send({ change: { case: 'saved', value } });

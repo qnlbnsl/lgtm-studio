@@ -86,9 +86,7 @@ func TestAgentCollectionWatches(t *testing.T) {
 		leads[0].Name = "Lead recovered after refresh"
 		choices[0].Result = nil
 		refreshed := writeCollectionDouble(t, f, leads[0], choices[0], store.Saved, "!refresh")
-		requireCollectionEnd(t, agents, connect.CodeAborted, "The watch fell behind and must be reopened.")
-		requireCollectionEnd(t, harnesses, connect.CodeAborted, "The watch fell behind and must be reopened.")
-		agents, harnesses = openCollections(t, client, token)
+		// The refresh arrives as a new list on the open streams, so the website stays connected.
 		requireCollectionSnapshots(t, agents, harnesses, refreshed, leads, choices[:1])
 	})
 
