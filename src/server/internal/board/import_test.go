@@ -37,6 +37,39 @@ func TestImportTaskTitle(t *testing.T) {
 	}
 }
 
+func TestDeliverableTitle(t *testing.T) {
+	t.Parallel()
+	proposal := []string{"The guide describes the repository"}
+	const sentence = "The entry, first-run and global screens of src/client are captured.\n- Expected change: the drawing gains one section."
+	for _, tc := range []struct {
+		number                 int
+		goal, assignment, want string
+	}{
+		{1, "The repository has a guide.", "Repository guide", "The guide describes the repository"},
+		{4, sentence, "Entry, first-run and global screens", "Entry, first-run and global screens"},
+		{4, sentence, "", "The entry"},
+		{5, "Capture dialogs: both themes.", "Renamed", "Capture dialogs"},
+	} {
+		if got := deliverableTitle(proposal, tc.number, tc.goal, tc.assignment); got != tc.want {
+			t.Errorf("deliverable %d: got %q, want %q", tc.number, got, tc.want)
+		}
+	}
+}
+
+func TestScreenTarget(t *testing.T) {
+	t.Parallel()
+	for goal, want := range map[string]uint32{
+		"- [screens:33] Each screen opens.":                            33,
+		"- [screens:1] The inventory covers the actual screens.":       0,
+		"- [screen:home] Verify Home.\n- [screen:inbox] Verify Inbox.": 2,
+		"- [components:linked] Each dialog links to its screen.":       0,
+	} {
+		if got := screenTarget(acceptance.Checks("draft", goal, "")); got != want {
+			t.Errorf("%q: got %d screens, want %d", goal, got, want)
+		}
+	}
+}
+
 func TestImportTaskKeepsRenameAfterRequirementEdit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

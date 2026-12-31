@@ -847,6 +847,9 @@ message ImportProgressPart {
   // For a saved Extras grid, the component state has a capture, or its component has a demo in the
   // mockup record.
   ImportMeasure components_built = 21;
+  // While the inventory is pending, the number of screens that the deliverable agrees to. Zero when it
+  // names no number. The inventory replaces it.
+  uint32 agreed_screens = 22;
 }
 
 // ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays

@@ -24,8 +24,10 @@ const FIELDS = {
 function direct(parts: readonly Part[]): Work['measures'] {
   const sum: NonNullable<Work['measures']> = {};
   for (const part of parts) for (const [id, field] of Object.entries(FIELDS) as [MeasureId, (typeof FIELDS)[MeasureId]][]) {
-    const m = part[field], old = sum[id];
-    if (!m) continue;
+    const found = part[field], old = sum[id];
+    // Before its team lists the work, only the number of screens in the deliverable can be shown.
+    if (!found || part.inventoryPending && !(part.agreedScreens && id.startsWith('screens_'))) continue;
+    const m = part.inventoryPending ? { ...found, total: part.agreedScreens!, totalKnown: true } : found;
     const totalKnown = m.totalKnown && (old?.totalKnown ?? true);
     sum[id] = { count: m.count + (old?.count ?? 0), totalKnown, total: totalKnown ? m.total + (old?.total ?? 0) : 0 };
   }

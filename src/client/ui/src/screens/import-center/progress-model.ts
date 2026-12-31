@@ -38,6 +38,8 @@ export interface ProgressItem {
   stage?: string; detail?: string; who?: string; route?: string; request?: boolean; conversation?: boolean; requests?: RequestInput[];
   part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
   leftKind?: string; answer?: string; component?: boolean; asYouGo?: boolean;
+  /** The work goes on, and its team has not listed the screens and components yet. */
+  unlisted?: boolean;
 }
 export interface ProgressGroup { id: GroupId; items: ProgressItem[] }
 export interface Overall {
@@ -166,7 +168,9 @@ function deliverable(row: Work, requests: RequestInput[], steps: ReturnType<type
       item.reason = 'stale';
       item.stage = undefined;
     } else if (row.reason || (finished && !item.primary && !row.sharedSuites)) {
-      item.state = blocked ? 'blocked' : 'unresolved';
+      // A team that has yet to list its work is no problem to resolve. Its deliverable shows it.
+      item.unlisted = row.reason === 'pending' && !finished && !!row.sprintIds;
+      if (!item.unlisted) item.state = blocked ? 'blocked' : 'unresolved';
       item.reason = row.reason ?? 'pending';
       item.total = item.pct = undefined;
     }
@@ -178,9 +182,31 @@ function deliverable(row: Work, requests: RequestInput[], steps: ReturnType<type
   return item;
 }
 
-function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps>; settledTests?: boolean })[], input: ProgressInput,
+// Each state and theme of a screen and each component counts as an item once a team has listed them. The
+// first full import had 1,026 items for 86 screens. An agreed screen has this weight until then, so the
+// percentage starts low and does not fall when the lists arrive.
+const ITEMS_PER_SCREEN = 12;
+
+type Counted = ProgressItem & { own?: ReturnType<typeof interfaceSteps>; settledTests?: boolean; agreedScreens?: number; assignments?: number };
+
+/** The expected items of the assignments without a list. Undefined when too few of them have a size to go by. */
+function expectedItems(items: readonly Counted[]): number | undefined {
+  const waiting = items.filter(x => x.unlisted);
+  const listed = items.filter(x => x.capability === 'interface' && !x.unlisted && x.total).map(x => ({ items: x.total!, of: x.assignments || 1 }));
+  const agreed = waiting.filter(x => x.agreedScreens).map(x => ({ items: x.agreedScreens! * ITEMS_PER_SCREEN, of: 1 }));
+  const open = waiting.length - agreed.length;
+  const sized = [...listed, ...agreed], of = sized.reduce((n, x) => n + x.of, 0);
+  if (waiting.some(x => x.capability !== 'interface') || open >= of) return undefined;
+  const each = sized.reduce((n, x) => n + x.items, 0) / of;
+  return agreed.reduce((n, x) => n + x.items, 0) + open * each;
+}
+
+function summary(all: Counted[], input: ProgressInput,
   reviews: readonly Review[], delivery: string, drawing: readonly DrawingWork[]): Overall | null {
-  if (!items.length && !reviews.length) return null;
+  if (!all.length && !reviews.length) return null;
+  const expected = all.some(x => x.unlisted) ? expectedItems(all) : 0;
+  // A selected path without any item is what the waiting assignments will fill.
+  const items = expected ? all.filter(x => !x.unlisted && !(x.capability === 'interface' && x.component && !x.own && x.state !== 'done')) : all;
   const reviewsDone = reviews.filter(r => r.state === 'done').length;
   // Each component displays its full inventory. Only the first assignment
   // contributes a shared screen to the overall counts and elapsed estimate.
@@ -193,7 +219,7 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
   }).filter(x => x.total);
   const done = counted.reduce((n,x) => n + x.done!, 0);
   const total = counted.reduce((n,x) => n + x.total!, 0);
-  const estimated = counted.length > 0 && counted.every(x => x.estimate);
+  const estimated = !expected && counted.length > 0 && counted.every(x => x.estimate);
   const hasCapability = items.some(x => x.capability);
   const basis = estimated ? 'estimated' : !hasCapability ? 'tasks' : items.every(x => x.capability) ? 'selected' : 'mixed';
   const visual = items.filter(item => item.capability === 'interface');
@@ -201,18 +227,18 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
     basis, done, total, agents: input.agentsWorking, reviewsDone, reviewsTotal: reviews.length,
     checksDone: visual.reduce((n, x) => n + (x.own?.checked ?? 0), 0),
     checksTotal: visual.every(x => x.own?.total !== undefined) ? visual.reduce((n, x) => n + x.own!.total!, 0) : undefined,
-    deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length,
+    deliverables: all.length, deliverablesDone: items.filter(x => x.state === 'done').length,
   };
-  if (items.every(x => x.total === 0)) result.basis = 'empty';
+  if (!expected && items.every(x => x.total === 0)) result.basis = 'empty';
   // Configuration has no test denominator. A finished shared run may
   // likewise have no per-file index. Delivery confirms those settled rows
   // without making up a count of tests.
   if (items.some(x => x.capability && (x.total === undefined && !x.settledTests || x.reason === 'stale' && x.done === x.total))) return result;
-  if (!total && !reviews.length && !(delivery === 'done' && items.some(x => x.settledTests))) return result;
+  if (!total && !expected && !reviews.length && !(delivery === 'done' && items.some(x => x.settledTests))) return result;
   // A built page, its capture and its automatic check each contribute one step.
   // A task or a test contributes one. Keep the relative elapsed estimates
   // within that work, without assigning invented minute estimates to reviews.
-  const steps = counted.reduce((n, x) => n + (x.own?.stepCount ?? x.total!), 0);
+  const steps = counted.reduce((n, x) => n + (x.own?.stepCount ?? x.total!), (expected ?? 0) * 3);
   const stepsDone = counted.reduce((n, x) => n + (x.own?.stepsDone ?? x.progress!), 0);
   let share = steps ? stepsDone / steps : 0;
   if (estimated) {
@@ -223,7 +249,7 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
     if (minutes > 0) share = counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0) / minutes;
   }
   if (total) result.workPct = percent(share, 1);
-  const complete = delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
+  const complete = !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
     drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
     input.sprints.every(s => s.phaseId === 'done' && reviews.some(r => r.sprintId === s.id)) &&
     input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
@@ -263,7 +289,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
         return { ...item, settledTests, done, progress: done, total };
       }
     }
-    return { ...item, settledTests, own: row.repeated ? interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) : steps };
+    return { ...item, settledTests, agreedScreens: row.agreedScreens, assignments: row.sprintIds?.length, own: row.repeated ? interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) : steps };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {

@@ -8,7 +8,7 @@ export interface Cell { kind: Capability; component: string; timing: Timing }
 export interface Estimate { kind: Capability; component: string; low: number; high: number }
 export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
-  sharedComponents?: readonly string[]; inventoryPending?: boolean;
+  sharedComponents?: readonly string[]; inventoryPending?: boolean; agreedScreens?: number;
   sprintId: string; directory: string; suite: string; screenId?: string; componentId?: string;
   screensBuilt?: MeasureInput; screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
   componentsBuilt?: MeasureInput; componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
@@ -32,6 +32,8 @@ export interface Work extends SprintInput {
   repeated?: Measures;
   measures?: Measures;
   buildTasks?: MeasureInput;
+  /** The screens that the deliverable agrees to, while its team has not listed them. */
+  agreedScreens?: number;
 }
 export type Measures = Partial<Record<MeasureId, MeasureInput>>;
 
@@ -163,7 +165,9 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       if (part.inventoryPending) {
         // An unfinished inventory keeps the assignment pending even if
         // another part of the same assignment has no mapped owner.
-        ensure(undefined, sp, part.sprintId).reason = 'pending';
+        const row = ensure(undefined, sp, part.sprintId);
+        row.reason = 'pending';
+        if (part.agreedScreens) row.agreedScreens = part.agreedScreens;
         continue;
       }
       if (saved && (!component || !now.has(component))) {
