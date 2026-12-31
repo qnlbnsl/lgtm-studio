@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2854.
+The highest number in use on 2026-12-29 was 2856.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -50,7 +50,7 @@ There is no such entry.
 - 2729, chat: No overall chat starts on a Mac.
 - 2829, import: The design file of an import is hard to read and heavy to open.
 
-### P2: 118 entries
+### P2: 120 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784, 2835.
 - Architecture: 2615.
@@ -58,7 +58,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541, 2814, 2833.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2751, 2755, 2774, 2811, 2812, 2828, 2834, 2844.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2751, 2755, 2774, 2811, 2812, 2828, 2834, 2844, 2855, 2856.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -4702,6 +4702,31 @@ The changes of the lead therefore look like changes of the reviewer.
 The check is also skipped without a word when the saved start of an agent cannot be read.
 What must hold: every agent has a recorded start, and only its own changes count.
 Where: `src/runner/internal/agents/keeper_client.go`.
+
+## 2855. The setup reader accepts a saved page whose program is missing
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the [first import audit](research/2026-12-29-studio-import.md). State: open.
+In a disposable copy of the original import, the only change was to remove the script that starts the shared application page.
+The runner still reported a valid setup with 86 screens and no outstanding parts.
+The saved list of files includes the page, but it has no entry for the program that the page loads.
+What must hold: a missing or changed local dependency makes the affected preview stale before Studio offers it as current.
+Unrelated previews keep their evidence.
+The setup reader is common to all four deployment modes.
+Where: `mockPaths` in `src/server/internal/mockups/tools.go`, `CheckImport` in `src/server/internal/mockups/import.go` and `verifyMemory` in `src/runner/internal/checkout/import_memory.go`.
+
+## 2856. The guide leaves 22 component states out of the account of visual differences
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the [first import audit](research/2026-12-29-studio-import.md). State: open.
+The guide lists 104 states with accepted differences.
+The final record links 126 active states to differences that were classified as false positives.
+The four lists cover the 102 screen states and two states of the Cited component.
+The other 22 component states include 11 states of Dialog and six of FolderPickerDialog.
+This difference in the totals does not establish that the drawings are wrong.
+What must hold: the handover reconciles every active state with a visual exception and distinguishes the kinds of exception.
+The same report is needed in all four deployment modes.
+Where: `.lgtm/repository.md`, the four lists in `src/frontend/mockups/captures/` and the current regions and verdicts in `src/server/internal/mockups/ui_check.go`.
 
 ## 2857. A lead without a model assignment cannot open a review in a workflow without a team lead
 
