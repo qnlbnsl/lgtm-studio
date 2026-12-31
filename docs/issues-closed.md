@@ -33160,6 +33160,7 @@ An agent that calls no tool for 15 minutes is stopped, and the rest of its batch
 The time in which the runner is away does not count.
 An agent that does not confirm its stop within 5 minutes no longer holds its batch or its place.
 The step ends early only when no description arrives for an hour.
+The number of agents that end without a complete batch is limited, and so is the whole step.
 These rules apply in all four deployment modes.
 See `src/server/internal/architecture/shares.go`.
 
@@ -33171,6 +33172,7 @@ The runner screens the output of an agent for secrets before it sends the output
 When a read ended inside a character of several bytes, the screen returned text but took no bytes from its input.
 The sender then sent the same text again and again and never read further, so the agent waited forever.
 The incomplete character now waits for its next bytes, and the screen returns no text without taking bytes.
+The screen also counted a masked secret by the length of its mark, so a read that ended at a secret could send a part of it. It now counts the bytes that it holds back.
 Every message and every tool output passes this screen, so any agent could stop in this way.
 An agent that started before the correction keeps the old code until it starts again.
 These rules apply in all four deployment modes.

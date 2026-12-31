@@ -52,3 +52,35 @@ func TestACutCharacterWaitsForItsRest(t *testing.T) {
 		}
 	}
 }
+
+// TestAHeldSecretStaysWhole ends a read at a secret that could still grow into a longer one, also
+// with a cut character after it. No part of the secret leaves in the clear.
+func TestAHeldSecretStaysWhole(t *testing.T) {
+	t.Parallel()
+	const secret = "sk-test-0123456789abcdefghijklmnopqrstuvwxyz"
+	filter := &keeperFilter{secrets: []string{secret, secret + "-longer-value"}}
+	s := &outputSender{opts: OutputOptions{Filter: filter.outputFilter()}}
+	s.stream = s.opts.Filter.NewText()
+	for _, reads := range [][]string{{"key " + secret, " \u2026 end"}, {"key " + secret + " \xe2", "\x80\xa6 end"}, {"key " + secret + "\xe2", "\x80\xa6 end"}} {
+		var got strings.Builder
+		var raw []byte
+		spill := ""
+		for i, more := range append(reads, "") {
+			raw = append(raw, more...)
+			for range 50 {
+				text, consumed, rest, err := s.screenText(raw, spill, i == len(reads), maxOutputPiece)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if text == "" {
+					break
+				}
+				got.WriteString(text)
+				raw, spill = raw[consumed:], rest
+			}
+		}
+		if want := strings.ReplaceAll(strings.Join(reads, ""), secret, keeperRedacted); "key "+strings.TrimPrefix(got.String(), "key ") != want {
+			t.Errorf("The reads %q give %q, want %q", reads, got.String(), want)
+		}
+	}
+}

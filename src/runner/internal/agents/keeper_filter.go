@@ -238,6 +238,9 @@ func (s *keeperText) Push(piece []byte) string {
 	return text
 }
 
+// Held is the number of input bytes that the next Flush gives out.
+func (s *keeperText) Held() int { return len(s.pending) }
+
 func (s *keeperText) Flush() string {
 	text, _ := s.filter.screenStream(string(s.pending), true)
 	s.pending = nil

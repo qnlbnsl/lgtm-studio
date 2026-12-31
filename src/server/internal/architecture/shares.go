@@ -285,12 +285,12 @@ func shareOfAgent(ctx context.Context, q querier, agentID string) (shareRow, job
 	return share, job, err == nil, err
 }
 
-// agentsOfEarlierJobs counts the describing agents of earlier jobs that were told to stop and did
-// not end yet.
-func agentsOfEarlierJobs(ctx context.Context, tx *store.ReadTx, chats Conversations, job jobRow) (int, error) {
+// agentsOfEarlierJobs counts the describing agents of earlier jobs that were told to stop after a
+// time and did not end yet.
+func agentsOfEarlierJobs(ctx context.Context, tx *store.ReadTx, chats Conversations, job jobRow, after time.Time) (int, error) {
 	rows, err := tx.Query(ctx, `
 SELECT s.chat_id FROM architecture_shares s JOIN architecture_jobs j ON j.id = s.job_id
-WHERE j.repository_id = $1 AND s.job_id <> $2 AND s.state = $3`, job.repositoryID, job.id, shareStopping)
+WHERE j.repository_id = $1 AND s.job_id <> $2 AND s.state = $3 AND s.since > $4`, job.repositoryID, job.id, shareStopping, after)
 	if err != nil {
 		return 0, err
 	}
@@ -391,6 +391,9 @@ func (s *Service) stopShares(ctx context.Context, tx *store.Tx, jobID string) er
 		}
 		if share.holdsAgent() {
 			// The agent keeps its place, also for the next job, until its end is confirmed.
+			if share.state != shareStopping {
+				share.since = s.now()
+			}
 			share.state = shareStopping
 		} else {
 			share.state, share.result = share.result, ""
@@ -451,7 +454,7 @@ func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job job
 			}
 			looks[share.number] = look
 		}
-		others, err = agentsOfEarlierJobs(ctx, tx, chats, job)
+		others, err = agentsOfEarlierJobs(ctx, tx, chats, job, s.now().Add(-s.limits.StopGrace))
 		return err
 	})
 	return shares, looks, others, err
@@ -696,13 +699,15 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		}
 		return nil
 	}
-	// A cause that every agent meets must not start one for every batch.
-	if cause, spent := agentsSpent(shares); spent && hopeless == "" {
+	// A cause that every agent meets must not start one for every batch. The agents that still work go
+	// on, and those that complete a batch let further ones start.
+	cause, spent := agentsSpent(shares)
+	if spent && running == 0 && hopeless == "" {
 		hopeless = cause
 	}
 	for range shares {
 		at := nextBatch(shares, "", now)
-		if at < 0 || full || hopeless != "" {
+		if at < 0 || full || spent || hopeless != "" {
 			break
 		}
 		if err := step(&shares[at]); err != nil {
@@ -730,21 +735,24 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 	return nil
 }
 
-// agentsSpent reports whether the job started the agents that its queue needs and shareAttempts more
-// for every place, with the cause that the last batch gives.
+// agentsSpent reports whether too many agents ended without a complete batch: shareAttempts for every
+// place, and as many more for every agent that completed one. It returns the last cause.
 func agentsSpent(shares []shareRow) (cause string, spent bool) {
-	started, items := map[string]bool{}, 0
+	useful, useless := map[string]bool{}, map[string]bool{}
 	for _, share := range shares {
-		items += len(share.items)
-		for _, agent := range share.earlier {
-			started[agent] = true
-		}
-		if share.agentID != "" {
-			started[share.agentID] = true
-		}
 		cause = nonEmpty(share.cause, cause)
+		if share.state == shareDone && len(share.earlier) > 0 {
+			useful[share.earlier[len(share.earlier)-1]] = true
+		}
 	}
-	return nonEmpty(cause, shareStoppedSentence), len(started) >= shareAgents*shareAttempts+(items+agentItems-1)/agentItems
+	for _, share := range shares {
+		for _, agent := range share.earlier {
+			if !useful[agent] {
+				useless[agent] = true
+			}
+		}
+	}
+	return nonEmpty(cause, shareStoppedSentence), len(useless) >= shareAttempts*(shareAgents+len(useful))
 }
 
 // startShare starts an agent for a batch. A machine that runs its most agents costs no attempt, and

@@ -88,8 +88,8 @@ func (s *Service) describeLimit() time.Duration {
 	return max(s.limits.PlanningLimit*3, time.Minute)
 }
 
-// describeDeadline is when the describing step ends unless another description arrives. A step that
-// makes progress never runs out of time.
+// describeDeadline is when the describing step ends unless another description arrives. An agent that
+// sends the same descriptions for ever is bounded too: each agentItems items add one limit at most.
 func (s *Service) describeDeadline(ctx context.Context, job jobRow) (time.Time, error) {
 	from := *job.describingStartedAt
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -99,7 +99,11 @@ func (s *Service) describeDeadline(ctx context.Context, job jobRow) (time.Time, 
 		}
 		return err
 	})
-	return from.Add(s.describeLimit()), err
+	deadline := from.Add(s.describeLimit())
+	if last := job.describingStartedAt.Add(s.describeLimit() * time.Duration(2+job.descriptionsNeeded/agentItems)); last.Before(deadline) {
+		deadline = last
+	}
+	return deadline, err
 }
 
 // toolDescribe checks and saves one batch of descriptions, and answers with the progress and the

@@ -756,10 +756,10 @@ func (s *outputSender) screenText(raw []byte, spill string, final bool, limit in
 	stream := s.opts.Filter.NewText()
 	end := outputPrefix(raw, min(len(raw), limit))
 	safe := stream.Push(raw[:end])
-	tail := stream.Flush()
+	held, tail := flushHeld(stream)
 	if final && end == len(raw) {
 		safe += tail
-		tail = ""
+		held, tail = 0, ""
 	}
 	if end < len(raw) && len(tail) != 0 && len(safe) < limit {
 		// A match may cross the piece boundary. Extend the input until the
@@ -771,15 +771,15 @@ func (s *outputSender) screenText(raw []byte, spill string, final bool, limit in
 			safe += stream.Push(raw[end : end+width])
 			end += width
 		}
-		tail = stream.Flush()
+		held, tail = flushHeld(stream)
 		if final && end == len(raw) {
 			safe += tail
-			tail = ""
+			held = 0
 		}
 	}
 	safe = spill + safe
 	if !final || end < len(raw) {
-		end -= min(end, len(tail))
+		end -= min(end, held)
 	}
 	cut := outputPrefix([]byte(safe), limit)
 	if cut == 0 || end == 0 && spill == "" {
@@ -787,6 +787,17 @@ func (s *outputSender) screenText(raw []byte, spill string, final bool, limit in
 		return "", 0, "", nil
 	}
 	return safe[:cut], end, safe[cut:], nil
+}
+
+// flushHeld ends a stream and returns the text that it held back, with the number of input bytes that
+// this text stands for. A masked secret and a broken character have another length than their input.
+func flushHeld(stream TextStream) (int, string) {
+	if s, ok := stream.(interface{ Held() int }); ok {
+		held := s.Held()
+		return held, stream.Flush()
+	}
+	tail := stream.Flush()
+	return len(tail), tail
 }
 
 // cutCharacter returns how many bytes at the end of text begin a character that needs more bytes.

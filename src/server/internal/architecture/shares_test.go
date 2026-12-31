@@ -458,7 +458,11 @@ func anAgentKeepsItsPlaceUntilItsEndIsConfirmed(t *testing.T, f *fixture) {
 	if n := len(f.describers()); n != 5 {
 		t.Fatalf("The retry started %d agents while four of the job before still ran", n-5)
 	}
-	f.chats.set(func(c *fakeChats) { c.slow = false })
+	// Nor do they hold their places for ever.
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE architecture_shares SET since = $2 WHERE job_id = $1`, job, time.Now().Add(-time.Hour))
+		return err
+	})
 	f.until("the retry has its agents", func() bool { return f.inState(next, shareWorking) == shareAgents })
 }
 
@@ -657,15 +661,19 @@ func TestACauseOfEveryAgentEndsTheQueue(t *testing.T) {
 	for i := range shares {
 		shares[i].items = make([]string, batchSize)
 	}
-	for i := range 16 {
+	for i := range 11 {
 		shares[i%8].earlier = append(shares[i%8].earlier, fmt.Sprint(i))
 	}
 	if _, spent := agentsSpent(shares); spent {
-		t.Fatal("Sixteen agents spend a queue of 300 items.")
+		t.Fatal("Eleven agents without a batch spend the queue.")
 	}
-	shares[9].earlier, shares[9].cause = []string{"16"}, "The agent's turn errored."
+	shares[9].earlier, shares[9].cause = []string{"11"}, "The agent's turn errored."
 	if cause, spent := agentsSpent(shares); !spent || cause != "The agent's turn errored." {
-		t.Fatalf("Seventeen agents do not spend the queue: %q", cause)
+		t.Fatalf("Twelve agents without a batch do not spend the queue: %q", cause)
+	}
+	shares[10].state, shares[10].earlier = shareDone, []string{"3", "12"}
+	if _, spent := agentsSpent(shares); spent {
+		t.Fatal("An agent that completes a batch lets no further agent start.")
 	}
 }
 
