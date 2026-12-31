@@ -186,6 +186,12 @@ func previewFailure(failure *linkv1.CallError) *previewProblem {
 }
 
 func (s *Service) resolveObjects(ctx context.Context, checkout place, commit string, paths []string) (map[string]string, error) {
+	return s.resolveInputObjects(ctx, checkout, commit, paths, true)
+}
+
+// Preview registration follows static references. Matching a browser read
+// instead requires the raw object of every file served for that observation.
+func (s *Service) resolveInputObjects(ctx context.Context, checkout place, commit string, paths []string, dependencies bool) (map[string]string, error) {
 	objects := make(map[string]string, len(paths))
 	unique := make([]string, 0, len(paths))
 	for _, name := range paths {
@@ -203,7 +209,7 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 		}
 		batch := unique[:count]
 		resolved, err := s.call(ctx, checkout, machinecalls.Request{Call: &linkv1.MachineCall{
-			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch, PreviewDependencies: true}},
+			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: batch, PreviewDependencies: dependencies}},
 		}})
 		if err != nil {
 			return nil, err
@@ -222,6 +228,11 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 		}
 		for i, value := range values {
 			if value == "" {
+				// A removed file invalidates just the earlier observations
+				// that read it. Registration itself still requires every path.
+				if !dependencies {
+					continue
+				}
 				return nil, errMissingPath
 			}
 			if !validCommit(value) {

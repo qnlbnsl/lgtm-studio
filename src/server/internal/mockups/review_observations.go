@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -35,9 +36,14 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		Changes                      []bool
 		Errors                       []string
 		ConsoleError, RuntimeFailure bool
-		LoadFailure                  *json.RawMessage
+		LoadFailure                  *struct{ Status int }
 	}
 	if json.Unmarshal(report, &v) != nil {
+		return "failed"
+	}
+	// A transient outage can also cause an exception. Preserve a
+	// permanent failure (for example a missing script) on this revision.
+	if f := v.LoadFailure; f != nil && (f.Status == 0 || f.Status >= 500 && f.Status < 600) {
 		return "failed"
 	}
 	if v.RuntimeFailure {
@@ -134,18 +140,25 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 // The browser runs outside the original transaction. Recheck the assignment,
 // turn and revision before saving a late result. Only an assigned reviewer
 // can write proof. A team checking its own preview cannot satisfy the gate.
-func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, report []byte, imagePresent bool) (string, error) {
+func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, report []byte, imagePresent bool, inputFiles []byte) (string, error) {
 	var outcome string
 	err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var id, goal string
+		var current bool
 		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT r.sprint_id FROM import_reviews r
  JOIN sprints sp ON sp.id=r.sprint_id JOIN agents a ON a.id=r.worker_id
  WHERE r.worker_id=$1 AND sp.project_id=$2 AND sp.phase_id='verify' AND a.active_turn=$3
- AND a.project_id=sp.project_id AND a.role='reviewer' AND a.state='working'
- AND (SELECT max(revision) FROM mockup_revisions WHERE scope=$4)=$5),'')`, key.agent, t.projectID, key.turn, t.key(), key.revision).Scan(&id); err != nil || id == "" {
+ AND a.project_id=sp.project_id AND a.role='reviewer' AND a.state='working'),''),
+ coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$4)=$5,false)`, key.agent, t.projectID, key.turn, t.key(), key.revision).Scan(&id, &current); err != nil || id == "" {
 			return err
 		}
 		if report == nil {
+			if err := board.InvalidatePreviewPass(ctx, tx, id); err != nil {
+				return err
+			}
+			if !current {
+				return nil
+			}
 			block := 1
 			if s.options.ReviewBrowserURL == "" || s.options.Display == nil {
 				block = 2
@@ -165,15 +178,34 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			viewport = "phone"
 		}
 		actions, _ := json.Marshal(append([]string{}, req.Clicks...))
+		styled := 0
+		if hasStyleOptions(req) {
+			styled = 1
+			actions, _ = json.Marshal([]any{req.Clicks, req.ColorScheme, req.StyleSelector, req.StyleProperties, req.StyleAttributes})
+		}
 		ah, oh := sha256.Sum256(actions), sha256.Sum256(report)
 		outcome = previewOutcome(report, len(req.Clicks), goal, imagePresent)
+		// A peer can register an unrelated screen before this call
+		// returns. Save failures against the inspected revision, since
+		// the board can still use its observations for an identical
+		// assignment. Never promote a late success.
+		if outcome == "failed" || outcome == "runtime-failure" || outcome == "strict-console" || outcome == "needs-image" || strings.HasSuffix(outcome, "unchanged") {
+			if err := board.InvalidatePreviewPass(ctx, tx, id); err != nil {
+				return err
+			}
+		} else if !current {
+			outcome = ""
+			return nil
+		}
+		if outcome != "viewed" && outcome != "interactive" && outcome != "changed" {
+			inputFiles = nil
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO import_preview_observations
- (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome)
- SELECT sprint_id,submission,scope_sha256,$3,$4,$5,$6,worker_id,$7,$8,$9 FROM import_reviews WHERE worker_id=$1 AND sprint_id=$2
+ (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome,input_files,styled)
+ SELECT sprint_id,submission,scope_sha256,$3,$4,$5,$6,worker_id,$7,$8,$9,$10,$11 FROM import_reviews WHERE worker_id=$1 AND sprint_id=$2
  ON CONFLICT (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,action_sha256) DO UPDATE
- SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome
- WHERE excluded.outcome IN ('strict-console','runtime-failure') OR (import_preview_observations.outcome NOT IN ('strict-console','runtime-failure')
- AND (excluded.outcome NOT IN ('failed','needs-image') OR import_preview_observations.outcome IN ('failed','needs-image')))`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], outcome)
+ SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome,input_files=excluded.input_files,styled=excluded.styled
+ WHERE excluded.outcome IN ('strict-console','runtime-failure') OR import_preview_observations.outcome NOT IN ('strict-console','runtime-failure')`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], outcome, inputFiles, styled)
 		return err
 	})
 	return outcome, err

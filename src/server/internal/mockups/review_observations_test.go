@@ -2,10 +2,14 @@ package mockups
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -29,6 +33,8 @@ func TestObservedOutcome(t *testing.T) {
 		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":1,"populated":0,"blocked":[2]}},"errors":["broken"]}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":1,"populated":0,"blocked":[2]}}}`, 1, "failed"},
 		{`{"before":{"elements":2,"text":"Plan","frames":{"incomplete":true}}}`, 0, "failed"},
+		{`{"loadFailure":{"type":"script","status":502},"runtimeFailure":true}`, 0, "failed"},
+		{`{"loadFailure":{"type":"script","status":404},"runtimeFailure":true}`, 0, "runtime-failure"},
 		{`{"before":{"elements":0}}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
@@ -89,7 +95,7 @@ func TestReviewObservations(t *testing.T) {
 			s := New(Options{Store: db})
 			req := &linkv1.ReadDesignRecordRequest{ScreenId: new("home"), Clicks: []string{"button"}}
 			for _, key := range []previewAttempt{{"review", 1, 2}, {"review", 2, 1}, {"lead", 2, 2}, {"review", 2, 2}, {"review", 2, 2}} {
-				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`), false); err != nil {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`), false, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,11 +106,111 @@ func TestReviewObservations(t *testing.T) {
 			if err != nil || count != 1 {
 				t.Fatal(count, err)
 			}
+			proof := []byte(`{"site/login.html":"02c0ca780f590ac72f287561087a9b05913d1093"}`)
+			key := previewAttempt{"review", 2, 2}
+			reportOk := []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)
+			for _, styled := range []bool{false, true, false} {
+				req.ColorScheme = nil
+				if styled {
+					req.ColorScheme = new("dark")
+				}
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, reportOk, false, proof); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(DISTINCT styled) FROM import_preview_observations WHERE outcome='changed' AND input_files=$1", proof).Scan(&count)
+			})
+			if err != nil || count != 2 {
+				t.Fatal("theme check erased standard inputs", count, err)
+			}
+			transient := []byte(`{"loadFailure":{"type":"script","status":502},"runtimeFailure":true}`)
+			for _, raw := range [][]byte{transient, reportOk} {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, raw, false, proof); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE outcome='changed'").Scan(&count)
+			})
+			if err != nil || count != 2 {
+				t.Errorf("a transient load failure became permanent: %d %v", count, err)
+			}
+			for _, tc := range []struct {
+				key    previewAttempt
+				report []byte
+				keep   int
+			}{
+				{previewAttempt{"review", 1, 2}, transient, 1},
+				{previewAttempt{"review", 2, 1}, reportOk, 1},
+				{previewAttempt{"review", 2, 1}, transient, 0},
+				{key, []byte(`{"before":{"elements":1,"text":"Save"},"completed":1,"after":{"elements":1,"text":"Save"},"changes":[false],"consoleError":true,"frames":{"blocked":[3]}}`), 0},
+			} {
+				if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+					_, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES ('s',$1) ON CONFLICT(sprint_id) DO UPDATE SET evidence=excluded.evidence", proof)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.savePreviewObservation(ctx, tc.key, target{projectID: "p"}, req, tc.report, false, nil); err != nil {
+					t.Fatal(err)
+				}
+				err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+					return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_passes").Scan(&count)
+				})
+				if err != nil || count != tc.keep {
+					t.Errorf("baseline retained for wrong turn or revision: key %v, rows %d, expected %d, err %v", tc.key, count, tc.keep, err)
+				}
+			}
+			if t.Failed() {
+				return
+			}
+			listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+			defer listener.Close()
+			browser := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"loadFailure":{"type":"script","status":502}}`))
+			}))
+			defer browser.Close()
+			inspection := New(Options{Store: db, Display: listener, ReviewBrowserURL: browser.URL})
+			saved := mockRevision{reviewing: true, number: 2, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}
+			for _, styled := range []bool{true, false} {
+				req.ColorScheme = nil
+				if styled {
+					req.ColorScheme = new("dark")
+				}
+				if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+					_, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES ('s',$1)", proof)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				response, err := inspection.inspectSavedPreview(ctx, key, target{projectID: "p"}, req, "site/login.html", saved)
+				if err != nil || !strings.Contains(response.GetRefusal().GetSentence(), "502") {
+					t.Fatal(response, err)
+				}
+				err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+					return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE outcome='failed' AND revision=2 AND input_files IS NULL AND submission=3 AND NOT EXISTS(SELECT 1 FROM import_preview_passes)").Scan(&count)
+				})
+				if err != nil || styled && count != 1 || !styled && count != 2 {
+					t.Fatal("a previous success masked a failed load", count, err)
+				}
+			}
+			// A late error remains bound to the original revision. It must
+			// still be visible if a peer changed only unrelated screens.
+			if _, err := s.savePreviewObservation(ctx, previewAttempt{"review", 2, 1}, target{projectID: "p"}, req, []byte(`{"runtimeFailure":true}`), false, nil); err != nil {
+				t.Fatal(err)
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE revision=1 AND outcome='runtime-failure' AND input_files IS NULL").Scan(&count)
+			})
+			if err != nil || count != 1 {
+				t.Fatal("late failure was lost", count, err)
+			}
 			req.Clicks = []string{"#add"}
 			report := []byte(`{"before":{"elements":1,"text":"Add"},"completed":1,"after":{"elements":3,"text":"Account"},"changes":[true],"consoleError":true,"diagnostics":["Blocked autofocusing on a <input> element in a cross-origin subframe."],"errors":[]}`)
 			for _, viewport := range []string{"desktop", "phone"} {
 				req.Viewport = &viewport
-				got, err := s.savePreviewObservation(ctx, previewAttempt{"review", 2, 2}, target{projectID: "p"}, req, report, false)
+				got, err := s.savePreviewObservation(ctx, previewAttempt{"review", 2, 2}, target{projectID: "p"}, req, report, false, nil)
 				if err != nil || got != "diagnostic:changed" {
 					t.Fatalf("%s saved preview: %s, %v", viewport, got, err)
 				}
