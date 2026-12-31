@@ -5145,3 +5145,13 @@ The runner handles the end of a process only after every earlier report, and thi
 The cause of that number of reports is corrected in issue 2940, so an ordinary agent leaves few of them.
 A stop should give up the remaining output after a short time.
 See `readKeeper` in `src/runner/internal/agents/keeper_client.go`.
+
+## 2943. Fifteen Go tests depend on how busy the machine is
+
+Priority: P3. Area: tests.
+Found on 2026-12-31. State: open.
+These tests errored on a shared machine in the full run and in a rerun with little load, on two versions that differ in unrelated code.
+They pass in the check on GitHub.
+Some of them count messages, and a start that waits for a free place adds a message.
+A test should set its own resource budget instead of reading that of the machine.
+The tests are `TestDiscoveryReportOutlivesItsTurn`, `TestInteractiveWholeMode`, `TestLeadAnswersItsWaitingWorker`, `TestPartThreeAFinish`, `TestPartThreeAPosts`, `TestPartThreeBTeamLead`, `TestPartThreeCStuck`, `TestRecovery`, `TestServerLinkRevisionThreeFeedBudget`, `TestSprintNineRestart`, `TestSprintSevenNotices`, `TestSprintSevenTools`, `TestStageOnePermissions`, `TestSurvivalMachineRestart` and `TestWorkflowRevocationReachesEveryAgent`.

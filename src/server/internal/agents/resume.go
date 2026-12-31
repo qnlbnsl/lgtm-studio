@@ -50,7 +50,7 @@ var (
 	errResumeCleaningUp     = store.NewDomainError("The agent's earlier start is still being cleaned up.")
 	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
 	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
-	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+	errResumeNotReady       = machines.ErrNotReady
 	errResumeChecking       = store.NewDomainError("The machine is checking the sign-in.")
 	errResumeSessionChanged = store.NewDomainError("The saved session cannot be resumed with the current agent choice.")
 	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
@@ -1170,7 +1170,7 @@ func automaticResumeRefused(err error) bool {
 // A resume refused for a level that the
 // harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
 // refusal (issue 272, review M6). A pause is no loss, so an agent that a pause stopped errors here for the
-// first time, and it stays stopped in an archived project.
+// first time, and it stays stopped in an archived project, also when the pause came before its start.
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
 	var state, reason, machineID string
 	var lastTurn int64
@@ -1188,7 +1188,8 @@ func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agent
 UPDATE agents SET resume_mark = NULL,
     state = CASE WHEN failure_reason = $3 AND $4::boolean THEN 'stopped' ELSE state END,
     lost_at = CASE WHEN failure_reason = $3 AND NOT $4::boolean THEN transaction_timestamp() ELSE lost_at END,
-    failure_reason = CASE WHEN failure_reason = $3 AND $4::boolean THEN NULL WHEN failure_reason = $3 THEN coalesce($2, 'other') ELSE coalesce($2, failure_reason) END
+    failure_reason = CASE WHEN failure_reason = $3 AND $4::boolean THEN NULL WHEN failure_reason = $3 THEN coalesce($2, 'other') ELSE coalesce($2, failure_reason) END,
+    failure_before_start = failure_before_start AND NOT (coalesce(failure_reason, '') = $3 AND $4::boolean)
 WHERE id = $1 AND resume_mark IS NOT NULL
 RETURNING state, coalesce(failure_reason, ''), last_turn, machine_id`, agentID, restartReason, pausedReason, archived).Scan(&state, &reason, &lastTurn, &machineID)
 	if errors.Is(err, pgx.ErrNoRows) {

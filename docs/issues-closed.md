@@ -33178,6 +33178,21 @@ An agent that started before the correction keeps the old code until it starts a
 These rules apply in all four deployment modes.
 See `screenText` in `src/runner/internal/agents/output.go`.
 
+## 2942. Removing a project with an agent that was paused before its start cuts the runner's connection
+
+Priority: P1. Area: server.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+A pause can stop an agent before its start was confirmed.
+When its project was then archived, the server recorded the agent as stopped but kept the mark that it errored before its start.
+The database refuses that combination, and the write belonged to the runner's connection.
+The connection therefore closed every one to two seconds, and no message reached any agent of the machine.
+The server now clears the mark in the same write.
+Each start that a runner refused while it checked its agents also cost a batch of descriptions one of its three attempts.
+An import that ran at that time lost its whole map in about two minutes.
+Such a refusal now costs no attempt, and the batches wait for the runner.
+These rules apply in all four deployment modes.
+See `refuseAutomaticResume` in `src/server/internal/agents/resume.go` and `startShare` in `src/server/internal/architecture/shares.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

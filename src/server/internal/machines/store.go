@@ -32,6 +32,8 @@ var (
 	// ErrAgentLimitReached refuses another agent on a machine that runs its most agents. A place
 	// becomes free when one of them ends.
 	ErrAgentLimitReached = store.NewDomainError("The machine has reached its agent limit.")
+	// ErrNotReady refuses an agent until the inventory of the machine's current connection has applied.
+	ErrNotReady = store.NewDomainError("The machine is checking its running agents.")
 	// ErrAccountRefused refuses an agent because its account is signed out or has no usage left, so
 	// that no other agent of the account can start either.
 	ErrAccountRefused = store.NewDomainError("The account cannot answer.")

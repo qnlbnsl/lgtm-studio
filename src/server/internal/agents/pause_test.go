@@ -264,6 +264,23 @@ func TestPersonStopsAPausedAgent(t *testing.T) {
 	})
 }
 
+// An agent that a pause stopped before its start was confirmed ends as stopped in an archived project.
+func TestArchivedProjectStopsAnAgentPausedBeforeItsStart(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		_, builder, _ := f.team(t)
+		f.pause(t, "")
+		f.end(t, builder, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+		f.exec(t, "UPDATE agents SET failure_before_start = true WHERE id = $1", builder.agent)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.refuseAutomaticResume(ctx, tx, builder.agent, errResumeArchived)
+		})
+		if a := f.shown(t, builder.agent); a.State != v1.AgentState_AGENT_STATE_STOPPED || a.Paused {
+			t.Fatalf("The paused agent is shown as %v.", a)
+		}
+	})
+}
+
 // asTeam makes a worker the lead of a team that holds the fixture's sprint.
 func (f *stoppedStartFixture) asTeam(t *testing.T, worker string) {
 	t.Helper()
