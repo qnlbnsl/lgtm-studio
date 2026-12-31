@@ -289,10 +289,11 @@ export async function verifyImport(request) {
   // it belongs to changes. Both the button and row labels matter.
   for (const [name,layout] of [
     ['open','heading'],['Open'],['button'],['open','flat'],['button','flat'],['instance'],
-    ['button','columns'],['open','divider'],['open','mixed'],['Open','nested'],
+    ['button','columns'],['open','divider'],['open','mixed'],['Open','nested'],['Open','mixed nested'],
   ]) {
     const flat=layout==='flat', columns=layout==='columns' || layout==='divider';
-    const mixed=layout==='mixed', nested=layout==='nested', heading=layout==='heading' || mixed || nested;
+    const mixed=layout==='mixed' || layout==='mixed nested', nested=layout==='nested' || layout==='mixed nested';
+    const heading=layout==='heading' || mixed || nested;
     file=prior;
     const rows = structuredClone(next);
     rows.Capture.fonts=fonts;
@@ -305,7 +306,7 @@ export async function verifyImport(request) {
     const selected=titles.length-1, previous=titles[selected];
     rows.Capture.spec.children=titles.flatMap((label,i)=>{
       const action=mixed && i===1 ? 'View' : 'Open';
-      const open = {...frame,name:nested?'Open':name==='button'?'button':'open',x:50,h:20,w:60,
+      const open = {...frame,name:nested?action:name==='button'?'button':'open',x:50,h:20,w:60,
         children:[{...text,prop:undefined,name:action,text:action}]};
       const actions = {...frame,name:'actions',w:190,h:20,children:[
         open,{...frame,name:'button',x:120,h:20,w:60,children:[{...text,prop:undefined,name:'Edit',text:'Edit'}]},
@@ -346,6 +347,14 @@ export async function verifyImport(request) {
       if (deferred) { swapped.Deferred=swapped.Links; swapped.Links={}; }
       [title(swapped,0).text,title(swapped,selected).text]=[previous,'Alpha'];
       await assert.rejects(run(swapped), refusal);
+      if (mixed && nested) {
+        // A label in the button's column is not a complete action.
+        const loose=structuredClone(rows);
+        const middle=loose.Capture.spec.children[2].children;
+        middle[1]={...middle[1].children[0],text:'Details'};
+        if (deferred) { loose.Deferred=loose.Links; loose.Links={}; }
+        await assert.rejects(run(loose), refusal);
+      }
     }
     if (flat || columns) continue;
     if (heading) {

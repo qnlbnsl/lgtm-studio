@@ -190,12 +190,9 @@ function linkContexts(graph,root,layers,linked,patch) {
   }
   for (const ids of [...layers.values(),...placements.values()]) {
     if (ids.length<2 || !ids.some(id=>Object.hasOwn(linked,id))) continue;
-    const groups = new Map(), containsControl = new Set();
+    const groups = new Map();
     for (const [index,id] of ids.entries()) {
-      const node=graph.getNode(id), own=label(node);
-      for (let parent=node.parentId; parent!==root.id && !containsControl.has(parent); parent=graph.getNode(parent).parentId) {
-        containsControl.add(parent);
-      }
+      const own=label(graph.getNode(id));
       if (!groups.has(own)) groups.set(own,[]);
       groups.get(own).push({index,id});
     }
@@ -229,7 +226,7 @@ function linkContexts(graph,root,layers,linked,patch) {
           }
         }
       }
-      for (const {id,index,row} of peers) {
+      for (const {id,index,row,control} of peers) {
         if (!Object.hasOwn(linked,id)) continue;
         let scope=own;
         if (row) {
@@ -239,16 +236,30 @@ function linkContexts(graph,root,layers,linked,patch) {
           else {
             // Interleaved titles also belong to the list. A heading or
             // footer outside the row range does not identify a row.
-            if (!flat.has(row.parentId)) {
+            const path=[];
+            if (control.type==='FRAME') {
+              for (let n=control; n.id!==row.id; n=graph.getNode(n.parentId)) {
+                path.unshift(graph.getNode(n.parentId).childIds.indexOf(n.id));
+              }
+            }
+            const key=JSON.stringify([row.parentId,row.type,row.name,path]);
+            if (!flat.has(key)) {
               const siblings=graph.getChildren(row.parentId);
               const matches=n=>counts.has(n.id);
               const between=siblings.slice(siblings.findIndex(matches)+1,siblings.findLastIndex(matches));
-              // A complete sibling row with a different action is
-              // independent. Loose labels still widen the context.
-              const complete=n=>n.type===row.type && n.name===row.name && containsControl.has(n.id);
-              flat.set(row.parentId,between.some(n=>!matches(n) && !complete(n) && text(n).length));
+              // A different action may have a different name. Require
+              // its frame at the same child path in the same kind of row.
+              const complete=n=>{
+                if (!path.length || n.type!==row.type || n.name!==row.name) return false;
+                for (const i of path) {
+                  n=graph.getNode(n.childIds[i]);
+                  if (!n) return false;
+                }
+                return n.type===control.type && text(n).length>0;
+              };
+              flat.set(key,between.some(n=>!matches(n) && !complete(n) && text(n).length));
             }
-            scope=label(flat.get(row.parentId) ? graph.getNode(row.parentId) : row);
+            scope=label(flat.get(key) ? graph.getNode(row.parentId) : row);
           }
         }
         result.set(id,JSON.stringify([ids.length,index,own,peers.length,outer.length,scope]));
