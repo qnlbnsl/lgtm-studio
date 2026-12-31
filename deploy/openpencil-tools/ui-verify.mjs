@@ -287,7 +287,11 @@ export async function verifyImport(request) {
   file = prior;
   // A numbered button can stay at the same position while the row
   // it belongs to changes. Both the button and row labels matter.
-  for (const [name,flat] of [['open'],['Open'],['button'],['open',true],['button',true],['instance']]) {
+  for (const [name,layout] of [
+    ['open','heading'],['Open'],['button'],['open','flat'],['button','flat'],['instance'],
+    ['button','columns'],['open','divider'],
+  ]) {
+    const flat=layout==='flat', columns=layout==='columns' || layout==='divider', heading=layout==='heading';
     file=prior;
     const rows = structuredClone(next);
     rows.Capture.fonts=fonts;
@@ -306,6 +310,13 @@ export async function verifyImport(request) {
       const children=[{...text,prop:undefined,name:label,text:label,trunc:false},control];
       return flat ? children.map(c=>({...c,y:36*i})) : [{...frame,name:'row',y:36*i,h:36,children}];
     });
+    const spec=rows.Capture.spec;
+    if (columns) {
+      const column=(name,index)=>({...frame,name,children:spec.children.map(row=>({...row.children[index],y:row.y}))});
+      spec.children=[column('titles',0),column('controls',1)];
+      if (layout==='divider') spec.children[1].children.splice(1,0,{...frame,name:'divider',y:30,h:1});
+    }
+    if (heading) spec.children.unshift({...text,prop:undefined,name:'Users',text:'Users',trunc:false});
     const table=await run(rows);
     const number=name==='button' ? 3 : 2;
     const id=placed ? table.instances[1].node_id : table.layers[name][number-1];
@@ -315,7 +326,12 @@ export async function verifyImport(request) {
     rows.Links = {[id]:source.node};
     const repeatedRows = await run(rows);
     const refusal = placed ? /add_ui_flow/ : new RegExp('add_ui_flow.*'+name+' #'+number);
-    const title=(job,i)=>flat ? job.Capture.spec.children[2*i] : job.Capture.spec.children[i].children[0];
+    const title=(job,i)=>{
+      const children=job.Capture.spec.children;
+      if (columns) return children[0].children[i];
+      if (flat) return children[2*i];
+      return children[heading ? i+1 : i].children[0];
+    };
     for (const deferred of [false,true]) {
       const changed=structuredClone(rows);
       title(changed,1).name=title(changed,1).text='Gamma';
@@ -327,17 +343,28 @@ export async function verifyImport(request) {
       [title(swapped,0).text,title(swapped,1).text]=['Beta','Alpha'];
       await assert.rejects(run(swapped), refusal);
     }
-    if (flat) continue;
-    if (name==='open') {
+    if (flat || columns) continue;
+    if (heading) {
       const rename=structuredClone(rows);
-      rename.Capture.spec.children[1].children[1].children[0].text='Close';
+      rename.Capture.spec.children[2].children[1].children[0].text='Close';
       await assert.rejects(run(rename), refusal);
     }
-    // Editing a different row must still allow a one-layer redraw.
-    const adjacent=structuredClone(rows);
-    title(adjacent,0).name=title(adjacent,0).text='Delta';
-    adjacent.Redraw={Layer:repeatedRows.layers.Alpha[0],Before:'Alpha',Text:'Delta',Name:'Delta',Width:40,Room:50};
-    assert.ok((await run(adjacent)).redrawn);
+    // Titles outside Beta's row must leave the link and its target intact.
+    const linkedFile=file;
+    for (const [before,after] of heading ? [['Users','Members'],['Alpha','Delta']] : [['Alpha','Delta']]) {
+      const adjacent=structuredClone(rows);
+      const label=before==='Users' ? adjacent.Capture.spec.children[0] : title(adjacent,0);
+      label.name=label.text=after;
+      if (heading) {
+        file=linkedFile;
+        const full=structuredClone(adjacent);
+        await run(full);
+        assert.ok((await run({...full,Action:'check'})).interaction);
+      }
+      file=linkedFile;
+      adjacent.Redraw={Layer:repeatedRows.layers[before][0],Before:before,Text:after,Name:after,Width:60,Room:100};
+      assert.ok((await run(adjacent)).redrawn);
+    }
   }
   file=prior;
   // Different labels distinguish two buttons even inside the same frame.

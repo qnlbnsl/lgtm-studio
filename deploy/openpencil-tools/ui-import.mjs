@@ -200,31 +200,41 @@ function linkContexts(graph,root,layers,linked,patch) {
       if (!peers.some(({id})=>Object.hasOwn(linked,id))) continue;
       // A distinct label identifies Save among Save and Cancel. For
       // identical controls find the largest subtree with just one copy.
-      const counts = new Map(), flat = new Map();
-      if (peers.length>1) for (const {id} of peers) {
-        for (let n=graph.getNode(id); n.id!==root.id; n=graph.getNode(n.parentId)) {
-          counts.set(n.id,(counts.get(n.id) || 0)+1);
-        }
-      }
-      for (const {id,index} of peers) {
-        if (!Object.hasOwn(linked,id)) continue;
-        let row = graph.getNode(id);
-        if (peers.length>1) {
-          while (counts.get(row.parentId)===1) row=graph.getNode(row.parentId);
-          const parent=graph.getNode(row.parentId);
-          // Plain wrappers may have been flattened. When titles sit
-          // between controls, guard the enclosing list as a whole.
-          if (!flat.has(parent.id)) flat.set(parent.id,graph.getChildren(parent.id).some(child=>!counts.has(child.id)));
-          if (flat.get(parent.id)) row=parent;
-          // With no other label in the row, look for context outside
-          // the button group. Stop as soon as there is other text.
-          if (label(row)===own) {
-            const perControl = text(row).length;
-            row=parent;
-            while (row.id!==root.id && text(row).length===perControl*counts.get(row.id)) row=graph.getNode(row.parentId);
+      const counts = new Map(), rows = new Map(), flat = new Map();
+      if (peers.length>1) {
+        for (const {id} of peers) {
+          for (let n=graph.getNode(id); n.id!==root.id; n=graph.getNode(n.parentId)) {
+            counts.set(n.id,(counts.get(n.id) || 0)+1);
           }
         }
-        result.set(id,JSON.stringify([ids.length,index,own,peers.length,label(row)]));
+        for (const peer of peers) {
+          let row=graph.getNode(peer.id);
+          while (counts.get(row.parentId)===1) row=graph.getNode(row.parentId);
+          peer.row=row;
+          const key=label(row);
+          rows.set(key,(rows.get(key) || 0)+1);
+        }
+      }
+      for (const {id,index,row} of peers) {
+        if (!Object.hasOwn(linked,id)) continue;
+        let scope=own;
+        if (row) {
+          // Identical action groups may sit in a separate column from
+          // their row titles. Only the enclosing screen is safe then.
+          if (rows.get(label(row))>1) scope=label(root);
+          else {
+            // Interleaved titles also belong to the list. A heading or
+            // footer outside the row range does not identify a row.
+            if (!flat.has(row.parentId)) {
+              const siblings=graph.getChildren(row.parentId);
+              const matches=n=>counts.has(n.id);
+              const between=siblings.slice(siblings.findIndex(matches)+1,siblings.findLastIndex(matches));
+              flat.set(row.parentId,between.some(n=>!matches(n) && text(n).length));
+            }
+            scope=label(flat.get(row.parentId) ? graph.getNode(row.parentId) : row);
+          }
+        }
+        result.set(id,JSON.stringify([ids.length,index,own,peers.length,scope]));
       }
     }
   }
