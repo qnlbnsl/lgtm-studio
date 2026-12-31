@@ -79,6 +79,7 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   assert.deepEqual(plain.errors, [])
   const broken = await inspect('broken', ['button'])
   assert.deepEqual(broken.loadFailure, { type: 'script', status: 502 })
+  assert.equal(broken.blockedRequest, undefined)
   assert.equal(broken.completed, 0)
   const empty = await inspect('empty', [])
   assert.equal(empty.loadFailure, undefined)
@@ -194,6 +195,26 @@ test('inspection rejects redirected scripts and requests outside the keyed frame
     assert.equal(report.loadFailure?.type, options.session ? undefined : 'script')
     if (!options.session) assert.equal(report.blockedRequest, true)
     assert.match(report.errors.join(' '), /Blocked request/)
+  }
+})
+
+test('saved previews report a policy denial even before a request reaches the frame handler', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; sandbox allow-scripts allow-popups allow-forms")
+    const src = 'https://outside.invalid/missing.js'
+    if (req.url.endsWith('/initial')) return res.end(`<body>Page<script src="${src}"></script>`)
+    res.end(`<button id="open">Open</button><script>
+      document.querySelector('#open').onclick = () => {
+        const script = document.createElement('script')
+        script.src = '${src}'
+        script.onerror = () => { throw Error('missing script') }
+        document.body.appendChild(script)
+      }
+    </script>`)
+  })
+  for (const report of [await inspect('initial'), await inspect('click', ['#open'])]) {
+    assert.equal(report.blockedRequest, true, JSON.stringify(report))
   }
 })
 

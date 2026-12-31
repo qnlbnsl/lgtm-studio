@@ -503,6 +503,7 @@ async function inspect(options, res) {
           req.method() === 'GET' && !req.redirectedFrom()) {
         try {
           return await forward(route, async () => {
+            forwarded.add(req)
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
             if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
             blockedRequest = true
@@ -523,6 +524,12 @@ async function inspect(options, res) {
       }
     })
     page.on('requestfailed', req => {
+      // A saved page's content policy can refuse an external script or
+      // stylesheet before Chromium asks the frame handler for it.
+      if (!live && !forwarded.has(req) && ['script', 'stylesheet'].includes(req.resourceType())) {
+        const dest = new URL(req.url())
+        if (dest.origin !== origin || !dest.pathname.startsWith(key)) blockedRequest = true
+      }
       failedResource(req, 0)
       issue(req.resourceType() + ' failed to load')
     })
