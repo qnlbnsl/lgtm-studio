@@ -265,7 +265,7 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       // The step signs the agent in on the machine that it names: this computer on the Personal path.
       onSignIn: signIn ? () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer }) : undefined,
       onConfigure: harness === 'opencode' && harnessSettingsOffered() && on.some(m => m.status === 'online')
-        ? () => act.openDialog({ type: 'real-harness-install', harness, machine: signer, update: true }) : undefined,
+        ? () => act.openDialog({ type: 'real-harness-install', harness, machine: signer, configure: true }) : undefined,
       onAddAccount: signIn || harness === 'opencode' ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
       body: signIn && on.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness))) ? <p>{t('signins.machine_only')}</p> : undefined,
     });

@@ -5,6 +5,7 @@ import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } fro
 import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
+import { UpdateHarnessDialog } from './harness-update';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, href, keepInView, parseRoute, store } from './lib';
 import { modelName } from './model-policy';
@@ -328,9 +329,9 @@ export function RealHarnesses({ s }: { s: State }) {
               <h2>{harnessName(harness)}</h2>
               <span class={cx('badge outline', !signedIn && 'warn')}>{t(harness === 'opencode' ? 'harnesses.local.count' : 'harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
-              {updatable.length > 0 && <button type="button" class="btn sm" onClick={() => act.openDialog({
-                type: 'real-harness-install', harness, update: true, machine: updatable.length === 1 ? updatable[0]?.id : undefined,
-              })}><Icon name="refresh-cw" size={13} />{t(harness === 'opencode' ? 'harnesses.local.configure' : 'harness_settings.update')}</button>}
+              {updatable.length > 0 && <button type="button" class="btn sm" onClick={() => act.openDialog(harness === 'opencode'
+                ? { type: 'real-harness-install', harness, configure: true, machine: updatable.length === 1 ? updatable[0]?.id : undefined }
+                : { type: 'real-harness-update', harness })}><Icon name="refresh-cw" size={13} />{t(harness === 'opencode' ? 'harnesses.local.configure' : 'harness_settings.update')}</button>}
               {harness === 'opencode' ? null : entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
                 : catalogue.loading || catalogue.error ? <AddSignInButton harness={harness} />
                 : installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
@@ -361,14 +362,16 @@ function canUpdate(machine: Machine, harness: string): boolean {
     runsAgents(machine) && !!machine.harnesses?.[harness];
 }
 
+registerDialog('real-harness-update', ({ d }) => <UpdateHarnessDialog harness={d.harness} name={harnessName(d.harness)} />);
+
 function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const harness: string = d.harness;
-  const update = d.update === true;
   const local = harness === 'opencode';
+  const configure = local && d.configure === true;
   const [address, setAddress] = useState('');
   const [key, setKey] = useState('');
-  const eligible = update ? canUpdate : canInstall;
-  const progress = t(update ? 'harness_settings.updating' : 'service.add_subscription.installing');
+  const eligible = configure ? canUpdate : canInstall;
+  const progress = t(configure ? 'harnesses.local.configuring' : 'service.add_subscription.installing');
   const [scope] = useState(server.captureSession);
   const [machineId, setMachineId] = useState<string | undefined>(d.machine);
   const [stage, setStage] = useState<'recipe' | 'requested' | 'import'>('recipe');
@@ -384,8 +387,8 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {
-    if (!local && !update && stage === 'requested' && !installId && installed) setStage('import');
-  }, [stage, installId, installed, update]);
+    if (!local && stage === 'requested' && !installId && installed) setStage('import');
+  }, [stage, installId, installed, local]);
   useEffect(() => {
     if (!scope || !installId) return;
     const controller = new AbortController();
@@ -397,13 +400,13 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
       if (state === HarnessInstallState.FAILED) {
         setStage('recipe');
         setInstallId('');
-        setError(t(local ? 'harnesses.local.unavailable' : update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
+        setError(t(local ? 'harnesses.local.unavailable' : 'harness_settings.install_failed'));
       }
     }).catch((failure) => {
       if (!controller.signal.aborted && current()) setError(server.reason(failure));
     });
     return () => controller.abort();
-  }, [scope, installId, update]);
+  }, [scope, installId, local]);
 
   const finish = (id: string) => {
     if (d.forAccount) act.openDialog({ type: 'sign-in-add', harness, machine: id });
@@ -415,7 +418,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     setError('');
     setOutput('');
     try {
-      const receipt = await installHarness(scope, machine.id, harness, update, address.trim(), key);
+      const receipt = await installHarness(scope, machine.id, harness, configure, address.trim(), key);
       if (current()) {
         setInstallId(receipt.installId);
         setStage('requested');
@@ -459,25 +462,25 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     }
   };
   const close = () => { if (!pending) act.closeDialog(); };
-  const title = t(update ? 'harness_settings.update_name' : d.forAccount ? 'service.add_subscription.add_account_name' : 'harness_catalog.install_harness.install_name', { name: harnessName(harness) });
+  const title = t(configure ? 'harness_settings.update_name' : d.forAccount ? 'service.add_subscription.add_account_name' : 'harness_catalog.install_harness.install_name', { name: harnessName(harness) });
   if (!machine && !machineId) return <Dialog title={title} onClose={close} foot={
     <button type="button" class="btn" onClick={close}>{t('service.add_subscription.cancel')}</button>
   }>
     <h3>{t('service.add_subscription.machine')}</h3>
     <div class="svc-rows">
-      {s.machines.filter((item) => update ? canUpdate(item, harness) : canInstall(item, harness) || (item.status === 'online' && reportedHarnesses(item).includes(harness))).map((item) =>
-        <button key={item.id} type="button" class="btn" onClick={() => update || canInstall(item, harness) ? setMachineId(item.id) : finish(item.id)}>
+      {s.machines.filter((item) => configure ? canUpdate(item, harness) : canInstall(item, harness) || (item.status === 'online' && reportedHarnesses(item).includes(harness))).map((item) =>
+        <button key={item.id} type="button" class="btn" onClick={() => configure || canInstall(item, harness) ? setMachineId(item.id) : finish(item.id)}>
           {canInstall(item, harness) ? t('harness_catalog.install_harness.install_on_name', { name: item.name }) : item.name}
         </button>)}
     </div>
   </Dialog>;
 
-  const updated = (update || local) && stage === 'import';
-  const importing = !update && stage === 'import';
-  const importOffered = !local && agentFilesOffered();
+  const configured = local && stage === 'import';
+  const importing = !local && stage === 'import';
+  const importOffered = agentFilesOffered();
   const importLabel = t('harness_settings.import_from', { machine: machine?.name ?? '' });
   return <Dialog title={title} onClose={close} foot={<>
-    {updated ? <button type="button" class="btn primary" onClick={close}>{t('service.add_subscription.done')}</button>
+    {configured ? <button type="button" class="btn primary" onClick={close}>{t('service.add_subscription.done')}</button>
     : importing && machine ? <>
       <button type="button" class="btn" onClick={() => finish(machine.id)} disabled={pending}>{t('harness_settings.skip')}</button>
       {importOffered && (preview?.found
@@ -486,12 +489,12 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     </> : <>
       <button type="button" class="btn" onClick={close} disabled={pending}>{t('service.add_subscription.cancel')}</button>
       {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !eligible(machine, harness) || (local && !address.trim())}>
-        {pending ? progress : t(local ? 'harnesses.local.configure' : update ? 'harness_settings.update' : 'service.add_subscription.install')}
+        {pending ? progress : t(local ? 'harnesses.local.configure' : 'service.add_subscription.install')}
       </button>}
     </>}
   </>}>
     {machine ? <>
-      {updated ? <p class="success-text" role="status">{t(update ? 'harness_settings.updated' : 'harness_settings.installed_on', { machine: machine.name })}</p>
+      {configured ? <p class="success-text" role="status">{t(configure ? 'harnesses.local.configured' : 'harness_settings.installed_on', { machine: machine.name })}</p>
       : importing ? <>
         <p class="success-text" role="status">{t('harness_settings.installed_on', { machine: machine.name })}</p>
         {importOffered && <h3>{importLabel}</h3>}
@@ -504,10 +507,6 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
         </> : <p role="status">{t('harness_settings.no_settings_file')}</p>)}
       </> : <>
         <p>{machine.name}</p>
-        {update && !local && <>
-          <p>{t('harness_settings.update_version', { version: machine.harnesses?.[harness] ?? '—' })}</p>
-          <p>{t('harness_settings.update_info')}</p>
-        </>}
         {local && stage === 'recipe' && <>
           <p>{t('harnesses.local.platform')}</p>
           <label for="local-model-base">{t('harnesses.local.address')}</label>
