@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./chunk-project.js","./chunk-project-repo.js"])))=>i.map(i=>d[i]);
-import{t as e}from"./chunk-preload-helper.js";import{prepare as t}from"../shared/runtime.js";t(`light`,`/r/lgtm`);var{projectPage:n,control:r}=await e(async()=>{let{projectPage:e,control:t}=await import(`./chunk-project.js`);return{projectPage:e,control:t}},__vite__mapDeps([0,1]),import.meta.url);await n(`/r/lgtm`),await r(`.pull-rows li:first-child a`),(await r(`.pull-rows li:first-child button`)).click();

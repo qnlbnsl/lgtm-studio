@@ -22,7 +22,8 @@ A mismatch stops the export.
 The next capture can recognize a moved drawing while preserving any subsequent edits.
 For this import, all three supported snapshot formats matched for each of the 435 states and 591 components.
 
-The registered [drawing](../../design/import-interface.fig) now has ten area pages and a components page.
+The registered drawing of the first import had ten area pages and a components page.
+It was removed on 2026-12-31 to make room for a new import, and it remains in Git history at `7b7813dfc`.
 The [organizer](../../third_party/open-pencil/README.md#opening-a-smaller-copy-of-an-import) exports ten smaller drawings, a file of components and a searchable index that works offline.
 Each smaller drawing carries the masters and variants it needs.
 Every instance with a component reference resolved after reopening the exported files.

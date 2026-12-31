@@ -1,1 +1,0 @@
-export{M as GITHUB_MARK}from"../chunks/website.js";

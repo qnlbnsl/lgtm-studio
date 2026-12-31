@@ -1,1 +1,0 @@
-export{or as ArchitecturePage}from"../../../chunks/website.js";

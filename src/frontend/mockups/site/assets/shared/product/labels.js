@@ -1,1 +1,0 @@
-export{$ as LABEL_IN_TEXT,et as labelsIn}from"../chunks/website.js";

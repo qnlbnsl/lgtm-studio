@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./chunk-setup.js","./chunk-preload-helper.js"])))=>i.map(i=>d[i]);
-import{t as e}from"./chunk-preload-helper.js";import{prepare as t}from"../shared/runtime.js";t(`light`,`/r/orchard/design/file`);var{mount:n,control:r,clickText:i,desktopStandIn:a}=await e(async()=>{let{mount:e,control:t,clickText:n,desktopStandIn:r}=await import(`./chunk-setup.js`);return{mount:e,control:t,clickText:n,desktopStandIn:r}},__vite__mapDeps([0,1]),import.meta.url);await n(`design-file-warnings`);

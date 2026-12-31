@@ -1,1 +1,0 @@
-export{vc as WidgetsPanel}from"../../../chunks/website.js";
