@@ -12,14 +12,16 @@ import (
 	"github.com/tdewolff/parse/v2/js"
 )
 
+const maxGraphModules = 256
+
 // Independent sources are stronger evidence than recorded screen links.
 // Follow only unambiguous relative script imports and known framework imports.
 // A cycle, re-export, missing module or exhausted budget gives no exemption.
 func independentSources(ctx context.Context, root string, req *link.ArchitectureProbe, head string, changes map[string]map[string]bool, touched, dependencies map[string]bool) []string {
-	if len(req.ImportDependencySources) == 0 || len(req.ImportDependencySources) > 1024 {
+	if len(req.ImportDependencySources) == 0 || len(req.ImportDependencySources) > maxGraphModules {
 		return nil
 	}
-	graph := sourceGraph{ctx: ctx, root: root, since: req.ImportSince, head: head, changes: changes, touched: touched, checked: map[string]bool{}, resolved: map[string]string{}}
+	graph := sourceGraph{ctx: ctx, root: root, since: req.ImportSince, head: head, changes: changes, touched: touched, parsed: map[string]bool{}, checked: map[string]bool{}, resolved: map[string]string{}}
 	var dependent []string
 	var independent []string
 	seen := map[string]bool{}
@@ -33,6 +35,11 @@ func independentSources(ctx context.Context, root string, req *link.Architecture
 		if !dependencies[file] && !touched[file] && graph.check(file, nil) {
 			independent = append(independent, file)
 			continue
+		}
+		// An uninspected parent could render both the changed component
+		// and a route already admitted above. Discard that partial answer.
+		if !dependencies[file] && !graph.parsed[file] {
+			return nil
 		}
 		// A framework can compose a route and its ancestor without an
 		// explicit import in the route. The parent may itself be recorded.
@@ -64,12 +71,12 @@ type sourceGraph struct {
 	edited            string
 	// Setup projects saved links only. It leaves interface work outstanding
 	// and can never authorize evidence reuse. Still reject known cycles.
-	projection       bool
-	visited          int
-	changes          map[string]map[string]bool
-	touched, checked map[string]bool
-	resolved         map[string]string
-	branches         []string
+	projection               bool
+	visited                  int
+	changes                  map[string]map[string]bool
+	touched, checked, parsed map[string]bool
+	resolved                 map[string]string
+	branches                 []string
 }
 
 func (g *sourceGraph) check(file string, names *js.ImportStmt) bool {
@@ -101,7 +108,7 @@ func (g *sourceGraph) check(file string, names *js.ImportStmt) bool {
 	if independent, seen := g.checked[file]; seen {
 		return independent || g.projection
 	}
-	if g.visited >= 64 || len(g.checked) >= 256 {
+	if g.visited >= 64 || len(g.checked) >= maxGraphModules {
 		return false
 	}
 	g.visited++
@@ -133,7 +140,10 @@ func (g *sourceGraph) check(file string, names *js.ImportStmt) bool {
 			scripts++
 		}
 	}
-	if scripts > 1 || scripts != 0 && refs.unknown {
+	if g.parsed != nil {
+		g.parsed[file] = true
+	}
+	if scripts > 1 || refs.unknown {
 		g.branches = append(g.branches, file)
 	}
 	if refs.unknown && !g.projection {

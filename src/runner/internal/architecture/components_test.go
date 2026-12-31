@@ -94,14 +94,12 @@ export function Avatar(){return <i/>}`)
 		"used.tsx":              `import {Composer as Icon} from "./ui"; export function Used(){return <Icon/>}`,
 		"routes/gallery.tsx":    `import {Safe} from "../safe.tsx"; export const Route=Safe`,
 		"routes/other.tsx":      `import {Used} from "../used"; export const Route=Used`,
-		"routes/dynamic.tsx":    `export async function Route(p:string){return import(p)}`,
 		"routes/alias.tsx":      `import {Route} from "@alias/screen"; export {Route}`,
 		"routes/star.tsx":       `import * as UI from "../ui"; export const Route=UI.Avatar`,
 		"routes/collision.tsx":  `import {Route} from "./dual"; export {Route}`,
 		"routes/dual.tsx":       `export function Route(){return 1}`,
 		"routes/dual.js":        `export function Route(){return 1}`,
 		"routes/escape.tsx":     `import {Route} from "../../foreign"; export {Route}`,
-		"routes/reexport.tsx":   `export {Composer as Route} from "../ui";`,
 		"routes/cycle.tsx":      `import "./cycle"; export function Route(){return "x"}`,
 		"routes/missing.tsx":    `import {Route} from "./missing-dep"; export {Route}`,
 		"routes/standalone.tsx": `import {h} from "preact"; export const Route=()=>h("i",{})`,
@@ -114,7 +112,7 @@ export function Avatar(){return <i/>}`)
 	req := &link.ArchitectureProbe{
 		ImportSince:             base,
 		ImportComponents:        []*link.ImportComponent{{SourcePath: "ui.tsx", Name: "Avatar"}, {SourcePath: "ui.tsx", Name: "Composer"}},
-		ImportDependencySources: []string{"safe.tsx", "used.tsx", "routes/gallery.tsx", "routes/other.tsx", "routes/dynamic.tsx", "routes/alias.tsx", "routes/star.tsx", "routes/missing.tsx", "routes/standalone.tsx", "routes/collision.tsx", "routes/escape.tsx", "routes/reexport.tsx", "routes/cycle.tsx"},
+		ImportDependencySources: []string{"safe.tsx", "used.tsx", "routes/gallery.tsx", "routes/other.tsx", "routes/alias.tsx", "routes/star.tsx", "routes/missing.tsx", "routes/standalone.tsx", "routes/collision.tsx", "routes/escape.tsx", "routes/cycle.tsx"},
 	}
 	got, err := probe(t.Context(), root, "", req, nil)
 	if err != nil || !slices.Equal(got.IndependentSources, []string{"safe.tsx", "routes/gallery.tsx", "routes/standalone.tsx"}) {
@@ -257,6 +255,16 @@ func TestIndependentSourcesBudgetIsPerGraph(t *testing.T) {
 	if err != nil || !slices.Equal(got.IndependentSources, sources) || len(got.UnchangedComponents) != 1 {
 		t.Fatalf("got %d independent sources and %d unchanged components, expected 70 and 1, error %v", len(got.GetIndependentSources()), len(got.GetUnchangedComponents()), err)
 	}
+	// A skipped parent at the end of a large inventory could wrap any
+	// previously inspected route. Do not expose a partial classification.
+	limited := &link.ArchitectureProbe{ImportSince: base, ImportComponents: req.ImportComponents, ImportDependencySources: slices.Clone(sources)}
+	for i := len(sources); i < maxGraphModules; i++ {
+		limited.ImportDependencySources = append(limited.ImportDependencySources, "more"+strconv.Itoa(i)+".tsx")
+	}
+	limited.ImportDependencySources = append(limited.ImportDependencySources, "main.tsx")
+	if result, err := probe(t.Context(), root, "", limited, nil); err != nil || len(result.GetIndependentSources()) != 0 {
+		t.Fatal("uninspected parent allowed route reuse", err)
+	}
 	writeFile(t, root, "button.css", ".button{padding:1px}")
 	commit("newer")
 	got, err = probe(t.Context(), root, "", req, nil)
@@ -277,6 +285,21 @@ func TestIndependentSourcesRejectImplicitWrappers(t *testing.T) {
 		}},
 		"directory module": {"ui/index.tsx", "", map[string]string{
 			"app/layout.tsx": `import * as kit from "../ui"; export const Layout=({tag})=> kit[tag]()`,
+		}},
+		"dynamic import": {"ui.tsx", "routes/dynamic.tsx", map[string]string{
+			"routes/dynamic.tsx": `export async function Route(p:string){return import(p)}`,
+		}},
+		"reexport": {"ui.tsx", "routes/reexport.tsx", map[string]string{
+			"routes/reexport.tsx": `export {Composer as Route} from "../ui";`,
+		}},
+		"two lazy imports": {"ui.tsx", "app/main.tsx", map[string]string{
+			"app/main.tsx": `import {lazy} from "react"; const Frame=lazy(()=>import("../ui").then(m=>({default:m.Composer}))); const Login=lazy(()=>import("./login").then(m=>({default:m.Login}))); export const Main=()=> <Frame><Login/></Frame>`,
+		}},
+		"unsupported parent": {"ui.tsx", "app/container.vue", map[string]string{
+			"app/container.vue": `<script>import {Composer} from "../ui"; import {Login} from "./login";</script>`,
+		}},
+		"unparsed parent": {"ui.tsx", "app/container.tsx", map[string]string{
+			"app/container.tsx": `export const Main = (`,
 		}},
 		"recorded main": {"ui.tsx", "app/main.tsx", map[string]string{
 			"app/main.tsx": `import {Composer} from "../ui"; import {Login} from "./login"; export const Main=()=> <Composer><Login/></Composer>`,
