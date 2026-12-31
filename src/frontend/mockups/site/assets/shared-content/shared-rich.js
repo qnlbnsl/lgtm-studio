@@ -1,1 +1,0 @@
-import{t as e}from"./chunk-content-demo.js";import{Rich as t}from"../shared/product/ui.js";e(`shared-rich`,t);

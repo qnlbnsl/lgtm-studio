@@ -13,13 +13,11 @@ The earlier prototypes and their review notes remain in Git history at `05f8f4f5
 | `DESIGN.md` | The design contract describes the colours, type, density and screen rules. |
 | `tokens.css` | The approved tokens define light and dark modes. |
 | `fonts/` | The links point to Inter and JetBrains Mono in `third_party/`. |
-| [`import-interface.fig`](import-interface.fig) | This is the registered drawing. Choose an area in the Pages list and a screen in the Layers list. Each section places that screen's states side by side. |
-| `lgtm.fig` | This is the earlier drawing. |
+| `lgtm.fig` | This is the drawing from before the first import. |
 | `builds/` | These notes and screenshots record design reviews. |
 
-For a smaller file, [export one copy per area](../third_party/open-pencil/README.md#opening-a-smaller-copy-of-an-import).
-The searchable index connects states in different files.
-Save shared changes in the registered drawing.
+The drawing of the first import was removed on 2026-12-31, because a new import of this repository replaces it.
+It remains in Git history at `7b7813dfc`, together with the sample pages and the repository guide of that import.
 
 ## Where the visual directions came from
 

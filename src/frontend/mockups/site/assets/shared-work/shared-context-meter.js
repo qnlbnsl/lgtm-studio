@@ -1,1 +1,0 @@
-import{i as e,n as t,o as n,t as r}from"./chunk-demo.js";import{Fragment as i,jsx as a}from"../shared/package-2.js";import{ContextMeter as o}from"../shared/product/ui.js";function s(){let t=e.state.agents[0];return a(i,{children:[[`pending`,void 0],[`normal`,32],[`warning`,92],[`target`,65]].map(([e,i])=>a(r,{name:e,children:a(o,{a:n(t,e,i)})}))})}t(`ContextMeter`,s,``);

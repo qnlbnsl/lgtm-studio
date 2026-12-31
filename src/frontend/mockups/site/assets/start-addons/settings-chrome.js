@@ -1,1 +1,0 @@
-import{t as e}from"./chunk-preload-helper.js";import{prepare as t}from"../shared/runtime.js";t(`light`,`/settings?section=chrome`);var{mount:n}=await e(async()=>{let{mount:e}=await import(`./chunk-start-addons.js`);return{mount:e}},[],import.meta.url);await n(`settings-chrome`,`default`);

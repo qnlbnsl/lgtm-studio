@@ -1,1 +1,0 @@
-export{Pm as AddonStateWord,Fm as ApprovalPlan,Im as KindIcon,Lm as NeedsWarning,Rm as addonAuthor,zm as addonByline,Bm as addonEffectiveState,Vm as addonStateWord,Hm as kindIconName,Um as kindLabel,Wm as manifestPermissionLines,Gm as permissionLines}from"../../chunks/website.js";

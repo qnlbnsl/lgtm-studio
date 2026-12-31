@@ -1,1 +1,0 @@
-import{t as e}from"./vendor.js";export default e();

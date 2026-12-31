@@ -41,11 +41,11 @@ func TestLiveEditorWithoutEngine(t *testing.T) {
 }
 
 func TestImportedLiveEditorOverOneAddress(t *testing.T) {
-	check := os.Getenv("LGTM_TEST_IMPORT_CHECK")
-	if check == "" || os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" {
-		t.Skip("requires both distributions and the import checker in the OpenPencil workspace")
+	check, source := os.Getenv("LGTM_TEST_IMPORT_CHECK"), os.Getenv("LGTM_TEST_IMPORT_FIG")
+	if check == "" || source == "" || os.Getenv("LGTM_TEST_WEBSITE_ROOT") == "" || os.Getenv("LGTM_TEST_EDITOR_ROOT") == "" {
+		t.Skip("requires both distributions, an imported drawing and the import checker in the OpenPencil workspace")
 	}
-	liveDrawing(t, "../../../../design/import-interface.fig", check)
+	liveDrawing(t, source, check)
 }
 
 func TestOversizedLiveEditorOverOneAddress(t *testing.T) {
