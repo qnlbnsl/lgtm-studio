@@ -76,6 +76,25 @@ test('Extras names the size of the selected work, and the save starts the import
   expect(studio.server.callsOf(WorkService.method.agreeEndResult)).toHaveLength(0);
 });
 
+test('the save opens the deliverables with the lead before the work starts', async ({ page, studio }) => {
+  studio.server.answer(RequestService.method.finishImportExtras, ({ extras }) => {
+    saveExtras(studio, false);
+    return { extras };
+  });
+  await open(page, studio, '/center/extras');
+  await shoot(page, 'after-1-extras');
+  await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
+  await expect(page.getByRole('complementary', { name: 'Import requirements', ...exact })).toBeVisible();
+  await expect(page.locator('.mc-talk')).toBeVisible();
+  await shoot(page, 'after-2-deliverables');
+  // The saved choices are closed.
+  await goTo(page, root + '/center/extras');
+  await expect(page.locator('.ex-foot')).toContainText('Import requirements saved');
+  await expect(page.locator('.ex-table input:enabled, .ex-table .ex-all:enabled, .ex-table .ex-set:enabled')).toHaveCount(0);
+  await shoot(page, 'after-3-extras-again');
+});
+
 test('the lead writes the requirements while nothing waits for the owner', async ({ page, studio }) => {
   saveExtras(studio, false);
   lead(studio, AgentState.WORKING);
