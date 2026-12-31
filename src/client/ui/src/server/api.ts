@@ -66,7 +66,7 @@ export interface Api {
   diagnostics: Client<typeof DiagnosticsService>;
   connections: Client<typeof ConnectionService>;
 }
-export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
+export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void; onBytes?: () => void }
 let current: ServerCandidate | null = null;
 
 export function selectServer(candidate: ServerCandidate | null): void { current = candidate; }
@@ -81,11 +81,24 @@ export function onServer(address: string, base = current?.url): string { return 
 /** Thrown when something answers at the address and it is not a server this website can use. */
 export class WrongServer extends Error {}
 
+/** Reports every piece of a streamed reply, so that a large message that is still arriving counts as a sign of life. */
+function reportBytes(reply: Response, heard: () => void): Response {
+  if (!reply.body || !reply.headers.get('content-type')?.startsWith('application/connect+')) return reply;
+  const body = reply.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(piece, output) { heard(); output.enqueue(piece); },
+  }));
+  return new Response(body, { status: reply.status, statusText: reply.statusText, headers: reply.headers });
+}
+
 /** Validates the server's discovery reply and returns the runners that received it. */
 export async function openServer(url: string): Promise<ServerCandidate> {
   // The session is a cookie of the server, so each call sends the server's cookies.
   // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
-  const sharing = sharingTransport(createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }));
+  let candidate: ServerCandidate | undefined;
+  const sharing = sharingTransport(createConnectTransport({
+    baseUrl: url,
+    fetch: async (input, init) => reportBytes(await fetch(input, { ...init, credentials: 'include' }), () => candidate?.onBytes?.()),
+  }));
   const base = sharing.transport;
   let watches = new AbortController();
   const reopenWatches = () => {
@@ -136,5 +149,5 @@ export async function openServer(url: string): Promise<ServerCandidate> {
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
   if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
   sharing.enable(offersSharedStreams(server.services));
-  return { url, clients, server, reopenWatches };
+  return candidate = { url, clients, server, reopenWatches };
 }

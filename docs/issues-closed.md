@@ -33178,6 +33178,17 @@ An agent that started before the correction keeps the old code until it starts a
 These rules apply in all four deployment modes.
 See `screenText` in `src/runner/internal/agents/output.go`.
 
+## 2944. The website never leaves its loading page on a slow connection
+
+Priority: P1. Area: website.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+The first load of the website carried about 9.5 megabytes.
+The website checks its connection when nothing arrives for 15 seconds, and it counted only a complete message as an arrival.
+A large message that took longer was therefore thrown away and requested again from its start, without end.
+Every piece of a streamed reply now counts, so only a connection that is really quiet starts again.
+These rules apply in all four deployment modes, and the desktop app needs a new build because it carries its own copy of the website.
+See `reportBytes` in `src/client/ui/src/server/api.ts`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

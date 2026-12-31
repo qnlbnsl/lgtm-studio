@@ -5145,3 +5145,13 @@ The runner handles the end of a process only after every earlier report, and thi
 The cause of that number of reports is corrected in issue 2940, so an ordinary agent leaves few of them.
 A stop should give up the remaining output after a short time.
 See `readKeeper` in `src/runner/internal/agents/keeper_client.go`.
+
+## 2945. The first load of the website is large and is not compressed
+
+Priority: P2. Area: server and website.
+Found on 2026-12-31 on a running installation. State: open.
+Every connection of the website receives about 9.5 megabytes before the first screen appears.
+The streams are sent without compression, although ordinary replies are compressed.
+The load also holds every agent of archived projects.
+On a slow connection a person waits a long time after every reconnect.
+The streams should be compressed, and the records of archived projects should load when a person opens them.
