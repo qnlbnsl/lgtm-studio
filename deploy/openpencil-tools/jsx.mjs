@@ -56,7 +56,9 @@ export function textBox(n, inLayout = false) {
 // sizes, so a row that a browser centres on half a pixel, or a badge after a word, would move.
 export function exactLayout(n) {
   const l = n.layout, kids = (n.children || []).filter(c => !c.absolute);
-  if (!l || !kids.length || kids.some(c => c.foreign)) return false;
+  // OpenPencil trims outer letter spacing before fitting a label. That can
+  // move the next sibling even when its captured position is an integer.
+  if (!l || !kids.length || kids.some(c => c.foreign || (c.t === 'text' && c.ls))) return false;
   const row = l.dir === 'row', size = c => {
     const text = c.t === 'text' && !c.trunc;
     const w = text ? Math.ceil(c.w - 0.02) : c.w, h = text ? Math.ceil(c.h - 0.02) : c.h;

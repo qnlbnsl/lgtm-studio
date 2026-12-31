@@ -55,10 +55,10 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
     });
     if (narrowText) {
       const { BUILTIN_IO_FORMATS, IORegistry } = await import('@open-pencil/core/io');
-      const { setInstanceOverride } = await import('@open-pencil/scene-graph/instances/overrides');
+      const { setLayerOverride } = await import('@open-pencil/scene-graph/instances');
       const label = labels.find(n => n.text === narrowText), parent = graph.getNode(label.parentId);
       graph.updateNode(label.id, { width: label.width - 1 });
-      if (parent.type === 'INSTANCE') setInstanceOverride(parent.instanceOverrides, parent.id, label.id, 'width', label.width);
+      if (parent.type === 'INSTANCE') setLayerOverride(graph, label, 'width', label.width);
       const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false });
       file = new File([data], 'document.fig');
     }
