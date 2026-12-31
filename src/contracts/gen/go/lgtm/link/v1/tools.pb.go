@@ -16685,8 +16685,11 @@ type ImportRemainder struct {
 	MissingStates []string `protobuf:"bytes,284,rep,name=missing_states,json=missingStates,proto3" json:"missing_states,omitempty"`
 	// The number of agreed states without a captured and checked state.
 	MissingStateCount uint32 `protobuf:"varint,285,opt,name=missing_state_count,json=missingStateCount,proto3" json:"missing_state_count,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Server-selected inventory keys whose checks survive this refresh at revision.
+	// An empty list grants no exceptions to the normal release of changed cells.
+	UnaffectedUiKeys []string `protobuf:"bytes,286,rep,name=unaffected_ui_keys,json=unaffectedUiKeys,proto3" json:"unaffected_ui_keys,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportRemainder) Reset() {
@@ -16787,6 +16790,13 @@ func (x *ImportRemainder) GetMissingStateCount() uint32 {
 		return x.MissingStateCount
 	}
 	return 0
+}
+
+func (x *ImportRemainder) GetUnaffectedUiKeys() []string {
+	if x != nil {
+		return x.UnaffectedUiKeys
+	}
+	return nil
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
@@ -18878,7 +18888,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\rImportSession\x12\x16\n" +
 	"\x06report\x18\x01 \x01(\tR\x06report\x12;\n" +
 	"\tremaining\x18\x02 \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\x12\x1a\n" +
-	"\barchived\x18\x03 \x01(\bR\barchived\"\xc2\x03\n" +
+	"\barchived\x18\x03 \x01(\bR\barchived\"\xf1\x03\n" +
 	"\x0fImportRemainder\x12\"\n" +
 	"\farchitecture\x18\x01 \x01(\bR\farchitecture\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12#\n" +
@@ -18889,7 +18899,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x0fmissing_screens\x18\x99\x02 \x03(\tR\x0emissingScreens\x121\n" +
 	"\x14missing_screen_count\x18\x9a\x02 \x01(\rR\x12missingScreenCount\x12&\n" +
 	"\x0emissing_states\x18\x9c\x02 \x03(\tR\rmissingStates\x12/\n" +
-	"\x13missing_state_count\x18\x9d\x02 \x01(\rR\x11missingStateCount\"(\n" +
+	"\x13missing_state_count\x18\x9d\x02 \x01(\rR\x11missingStateCount\x12-\n" +
+	"\x12unaffected_ui_keys\x18\x9e\x02 \x03(\tR\x10unaffectedUiKeys\"(\n" +
 	"\x12SaveHandoffRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"\x13\n" +
 	"\x11SaveHandoffResult\"-\n" +

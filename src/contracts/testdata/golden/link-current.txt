@@ -599,6 +599,7 @@ message lgtm.link.v1.ImportRemainder
   282 missing_screen_count uint32
   284 missing_states string repeated
   285 missing_state_count uint32
+  286 unaffected_ui_keys string repeated
 message lgtm.link.v1.SaveHandoffRequest
   1 text string
 message lgtm.link.v1.SaveHandoffResult

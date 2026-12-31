@@ -2937,6 +2937,9 @@ message ImportRemainder {
   repeated string missing_states = 284;
   // The number of agreed states without a captured and checked state.
   uint32 missing_state_count = 285;
+  // Server-selected inventory keys whose checks survive this refresh at revision.
+  // An empty list grants no exceptions to the normal release of changed cells.
+  repeated string unaffected_ui_keys = 286;
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
