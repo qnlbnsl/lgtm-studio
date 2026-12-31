@@ -36,6 +36,16 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 	}
 }
 
+func TestImportPreviewInstructions(t *testing.T) {
+	t.Parallel()
+	help := requireToolDefinition(t, "start_import_preview")["description"].(string)
+	for _, rule := range []string{"private preview", "new name after edits", "only to check status", "$PORT", "without installation steps"} {
+		if !strings.Contains(help, rule) {
+			t.Errorf("Missing guidance for an import preview: %q", rule)
+		}
+	}
+}
+
 func TestImportToolScopeAndResults(t *testing.T) {
 	t.Parallel()
 	importing := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true}))

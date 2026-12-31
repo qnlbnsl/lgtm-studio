@@ -157,10 +157,24 @@ func TestSandboxedPreviewServes(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "static"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, ComponentPath: "static", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+	port := freePort(t)
+	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, ComponentPath: "static", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatal(outcome)
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	// The sandbox must pass the replacement port to the shell and the
+	// process that actually listens must belong to this new launch.
+	second := importProduct(t, 1, port)
+	second.CheckoutPath = dir
+	// With existing packages only, pnpm must not start an implicit install.
+	second.Command = `test "$PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN" = false && test "$npm_config_verify_deps_before_run" = false && PREVIEW_LABEL=1 ` + command + ` --port "$PORT"`
+	if r.Run(second, got.emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal("could not start the second sandbox")
+	}
+	got.wait(t, second.PreviewId, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	if readImportProduct(t, r, second.PreviewId, 1) == port {
+		t.Fatal("sandbox reached the first preview")
+	}
 }
 
 func TestStopDuringPreviewSandboxCheck(t *testing.T) {

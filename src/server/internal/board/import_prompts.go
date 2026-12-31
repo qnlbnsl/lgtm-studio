@@ -14,15 +14,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
-// A worktree of a builder starts without installed packages. These texts say who runs a check that
-// needs them, so that no builder waits for its lead (issue 2715). The owner's preview permission
-// covers the installation, and the install scripts stay off as they do for a preview.
-const (
-	importOwnPackages = "Project packages: The preview permission covers only the packages of the paths under User interface now. If a check of a build task needs them, the builder installs exactly these once in its own worktree, in the folder of their lockfile, as one plain command with the lockfile frozen and install scripts turned off. " +
-		"In a workspace the command names each package folder: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --filter \"{./FOLDER}...\" --fail-if-no-match or npm ci --ignore-scripts --workspace=./FOLDER --include-workspace-root=false. For a single project without a workspace, use --ignore-workspace with pnpm or --workspaces=false with npm. Never install a whole workspace or the packages of another application. " +
-		"The builder then runs the check itself and names the command and its exit code in finish_task. Never link, copy or share installed packages between folders. If the check needs other packages, if the package manager cannot limit the installation to these packages, or if the installation is refused or fails, finish the task and name each check that did not run. No installation waits for the owner. A reviewer installs nothing and reads the recorded results. The team lead names these checks in the task and does not run them for a builder.\n"
-	importNoPackages = "Project packages: No builder or reviewer installs any. If a check needs missing packages, the builder finishes the task without it and names it in finish_task. The team lead runs the named checks once on the integrated work if its worktree has the packages, and otherwise reports them as not run. No builder waits for them.\n"
-)
+// The setup choice controls preparation by the runner. Builders check their own edits,
+// while a team preview can show an earlier revision until the task passes review.
+const importPrivatePreview = "Builders may use a private preview for a claimed build task in their writable checkout. Capture from the team preview. It is a shared reference until its revision is verified.\n"
 
 const importPictureLimits = "On every page, accept text one pixel higher or lower, slightly different shading at the edges of letters, icons and lines, slightly softer previews, complete lines, icons and dots one pixel off, and tiny differences at corners as known limits. Never excuse missing items, wrong text, wrong colour, wrong position or broken links."
 
@@ -52,18 +46,19 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 		return "", err
 	}
 	policy := "For [components:linked] and [components:standalone] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
-	packages := importNoPackages
 	switch setup {
 	case "prepare":
-		packages = importOwnPackages
-		policy = "Preview permission: Prepare when needed.\n" + policy
+		policy = "Preview permission: Prepare when needed. Only the runner may prepare packages for Now previews.\n" + importPrivatePreview + policy
 	case "manual":
-		policy = "Preview permission: Run with existing packages. The owner handles preparation.\n" + policy
+		policy = "Preview permission: Run with existing packages.\n" + importPrivatePreview + policy
 	case "skip":
 		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
+	default:
+		policy = "No preview permission. Defer launches and preparation.\n" + policy
 	}
-	policy += "When Studio reports a blocked frame in check_ui_item or frames.blocked, keep the state and check the rest. Studio records the blocked frame as a limitation. Continue without asking the owner. An empty frame without that browser evidence is a failure.\n"
-	policy = importPathBrief + limits + policy + packages
+	policy += "Never install project packages from the shell or share installations. Report missing checks.\n"
+	policy += "Only check_ui_item or frames.blocked proves a blocked frame. Keep the state, report the limitation and continue without asking the owner. An empty frame without this evidence fails.\n"
+	policy = importPathBrief + limits + policy
 	if detail == "" {
 		return policy, nil
 	}
@@ -116,7 +111,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		"- Test suites to run: " + list(extras.Suites) + "\n" +
 		"- Builders and reviewers of the whole import that work side by side: " + strconv.FormatUint(uint64(extras.Agents), 10) + "\n" +
 		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
-		"These limits win over the text of every requirement. Every other component, suite, product change, installation beyond the project packages named below, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
+		"These limits win over the text of every requirement. Every other component, suite, product change, installation outside runner preparation, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }
 
 // A fresh session has no earlier turns. Only Define can replay discovery.
@@ -169,7 +164,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			fmt.Fprintf(&b, "The baseline commit for this session is %s. It replaces the original commit for run_tests and defer_import_baseline.\n", baseline)
 		}
 		if setup != "" {
-			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
+			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and preparation by the runner, manual permits launch only, skip permits neither).\n", setup)
 		}
 		extras, err := importscope.DecodeExtras(raw)
 		if err != nil {
@@ -232,7 +227,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	if err := rows.Err(); err != nil || stage.PhaseID != "import" {
 		return b.String(), err
 	}
-	b.WriteString("Continue the approved assignments. Check list_workers before starting another team or review. Keep completed work intact.\n")
+	b.WriteString("Continue the approved assignments. Check list_workers before starting another team or review. Keep completed work intact. When a shared example is readable at an approved commit, use update_sprint to replace a queued sprint’s depends_on with its remaining writing prerequisites. Start ready teams now. Keep checks that need the host for later.\n")
 	items, err := ImportDeliverables(ctx, q, stage.ProjectID)
 	if err != nil {
 		return "", err

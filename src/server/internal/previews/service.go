@@ -184,6 +184,10 @@ func (s *Service) stopOnMachine(ctx context.Context, tx *store.Tx, r record) err
 	if _, err := s.options.Held(ctx, tx, r.machineID); err != nil {
 		return err
 	}
+	return s.enqueueStop(ctx, tx, r)
+}
+
+func (s *Service) enqueueStop(ctx context.Context, tx *store.Tx, r record) error {
 	_, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_StopPreview{StopPreview: &linkv1.StopPreviewCommand{PreviewId: r.id}},
 	}, commandLife)
@@ -292,7 +296,7 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 		return next, saved(tx, next)
 	}
 
-	current, err := readRecord(ctx, tx, msg.GetId(), true)
+	current, err := publicRecord(ctx, tx, msg.GetId(), true)
 	if err != nil {
 		return record{}, err
 	}
@@ -317,7 +321,7 @@ func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1
 	id := req.Msg.GetId()
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceRemovePreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			r, err := readRecord(ctx, tx, id, true)
+			r, err := publicRecord(ctx, tx, id, true)
 			if err != nil {
 				return nil, err
 			}
@@ -351,7 +355,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if ended {
 				return nil, errNoCheckout
 			}
-			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
+			r, err := publicRecord(ctx, tx, req.Msg.GetId(), true)
 			if err != nil {
 				return nil, err
 			}
@@ -418,7 +422,7 @@ func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	id := req.Msg.GetId()
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStopPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			r, err := readRecord(ctx, tx, id, true)
+			r, err := publicRecord(ctx, tx, id, true)
 			if err != nil {
 				return nil, err
 			}
@@ -442,7 +446,7 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 	var r record
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		r, err = readRecord(ctx, tx, id, false)
+		r, err = publicRecord(ctx, tx, id, false)
 		if err != nil {
 			return err
 		}
@@ -725,7 +729,7 @@ RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
 		return err
 	}
 	for _, r := range changed {
-		if _, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1 WHERE preview_id=$2`, int32(lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED), r.id); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE import_preview_launches SET failure_reason=$1 WHERE preview_id=$2 RETURNING builder_assignment IS NOT NULL`, int32(lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED), r.id).Scan(&r.private); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if err := saved(tx, r); err != nil {

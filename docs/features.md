@@ -38,6 +38,27 @@ They also describe how to check that an agent can finish the work it receives.
 
 ## Stabilize Studio after importing its repository
 
+- **Run independent import work as soon as its inputs are ready** (first web changes implemented, 2026-12-31).
+  A builder can prepare a screen while another team finishes the sample application.
+  Studio supplies the approved dependencies and a private preview of the builder's own changes.
+  A builder's check is private and cannot approve the work.
+  The [next web project for Studio](specs/2026-12-31-adaptive-imports.md) includes automatic dependency tracking and independent previews of the exact revision submitted for review.
+  The [December benchmark](research/2026-12-31-import-baseline.md) records the delays and the work completed during the import.
+
+- **Choose resource usage instead of an agent count** (agreed, 2026-12-31).
+  Each machine has a default that all projects share.
+  Each import can lower that setting.
+  Studio adjusts parallel work as the load changes and keeps enough room for review.
+  An information button explains the processor and memory targets of each level.
+  The Import Center should offer progress views that show what is ready, what is waiting and why.
+  The [progress alternatives](specs/2026-12-31-adaptive-imports.md#what-the-import-center-could-show) remain open for design.
+
+- **Choose a machine for each operation** (agreed, 2026-12-31).
+  The runner asks the server which approved machines can do the work.
+  A build and its native verification can need different machines.
+  Use one import workflow across platforms, starting with the browser.
+  Later platform support builds on [window sharing and control](#runner-display-capture-and-streaming).
+
 - **Refresh the affected parts of an import** (implemented, 2026-12-30). Studio checks which components and screens depend on a changed declaration.
   A screen can keep its drawing when a fresh capture matches.
   A single plain title that still fits can be redrawn in place.

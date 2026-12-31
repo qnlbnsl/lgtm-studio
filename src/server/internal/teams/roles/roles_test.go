@@ -131,13 +131,21 @@ func TestImportBrowserInstructions(t *testing.T) {
 		if role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || role == webv1.AgentRole_AGENT_ROLE_BUILDER {
 			rules = append(rules, "same folder", "without a leading slash")
 		}
+		if role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			rules = append(rules, "exact submitted commit", "read-only", "private preview", "shared reference", "verify its revision", "pending integration checks", "every task check")
+			if strings.Contains(got.Text, "start_import_preview") {
+				t.Error("reviewers cannot launch previews")
+			}
+		} else {
+			rules = append(rules, "start_import_preview", "$PORT", "preferred port", "Never install project packages from the shell")
+		}
+		if role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+			rules = append(rules, "update_sprint", "depends_on", "queued", "shared example", "Serialize writes")
+		}
 		for _, rule := range rules {
 			if !strings.Contains(got.Text, rule) {
 				t.Errorf("%v lacks %q", role, rule)
 			}
-		}
-		if strings.Contains(got.Text, "start_import_preview") != isLead {
-			t.Errorf("%v should receive preview launch instructions only as a lead", role)
 		}
 	}
 }
@@ -150,7 +158,7 @@ func TestImportTeamAssignments(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`",
-		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now"} {
+		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now", "inputs for writing", "reserve review capacity", "approved base", "shared reference", "Never integrate before review"} {
 		if !strings.Contains(team.Text, rule) {
 			t.Errorf("missing team rule %q", rule)
 		}
@@ -159,9 +167,14 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests", "Studio never passes this request to the owner."} {
+	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests", "writable worktree", "claimed build task", "private preview", "Never capture or save", "Never merge", "new name", "team preview_id", "Prepare when needed", "expected and observed"} {
 		if !strings.Contains(builder.Text, rule) {
 			t.Errorf("missing builder rule %q", rule)
+		}
+	}
+	for _, stale := range []string{"single limited installation", "ask your team lead for the running preview", "A builder installs"} {
+		if strings.Contains(builder.Text+team.Text, stale) {
+			t.Errorf("obsolete import instruction %q", stale)
 		}
 	}
 }

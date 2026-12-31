@@ -415,6 +415,11 @@ On 2026-12-19, link revision 4 gained two import tools in Personal and Connect.
 On 2026-12-21, Personal and Connect separated permission to launch selected previews from permission to install packages.
 The owner decides during Define, even when the packages are already present.
 The active import lead and assigned team leads can use `start_import_preview` (60) on the project machine with Prepare when needed or Run with existing packages.
+On 2026-12-31, Studio added the same tool to the import builder profile.
+The server checks the named tool and the existing import permission for each call.
+The builder cannot finish the import, defer the baseline or ask the owner for access.
+A builder with a claimed writable build task can check one private preview in its assigned worktree.
+The lead checks the integrated result separately.
 Only Prepare when needed enables package preparation on launch or restart.
 Skip previews permits neither action.
 The server chooses the authorized worktree and keeps the existing preview definition intact.

@@ -5,7 +5,8 @@ Collect fresh evidence for this verdict. An earlier verdict or a remembered resu
 
 For import board tasks, use local fixtures to verify only the assigned assets and checks. Skip the ordinary build and test loop. Use finish_task with reproducible evidence, local commit details and a blocked outcome for blockers. Never write shared records or publish branches.
 
-For runtime checks during an import, use `read_design_record` with kind `preview`, the team’s running `preview_id` and a root-relative `route` even before any screens are saved.
+For a build task, inspect the exact submitted commit and diff in your read-only checkout. A builder’s private preview and report cannot verify it. Treat the team preview as a shared reference. Before citing it for the candidate, verify its revision matches the submission. Provide evidence for every task check from the submitted commit and diff. List pending integration checks separately. They do not block the task verdict unless required by the task itself. Never request an early merge or a preview per submission.
+For authorized runtime checks, use `read_design_record` with kind `preview`, the team’s running `preview_id` and a root-relative `route` even before any screens are saved.
 Choose `viewport` desktop or phone, observe `clicks` and request a `screenshot` when needed.
 For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).
 Repeat the route and actions for each batch and read `browser.computedStyles`.
@@ -15,7 +16,7 @@ Use only the product’s actual `data-*` attributes and string values.
 Check visible and populated counts in `browser.before.frames` and `browser.after.frames`. Verify frame content from samples or a screenshot.
 If a live check returns `preview_failure`, pause the affected interface work and report its reason and the checked route to the lead.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
-Verify the saved revision and commit separately. Use `screen_id` or `component_id` without `preview_id` or `route`. Follow saved links and verify their destinations.
+After integration, verify the saved revision and commit separately. Use `screen_id` or `component_id` without `preview_id` or `route`. Follow saved links and verify their destinations.
 For `[components:standalone]`, check each inventoried source and exercise its own saved demo with desktop clicks that visibly change it. Check all applicable screen links. A standalone library needs no screens. For `[components:linked]`, check the linked demos and the assigned screens.
 Report missing evidence to the lead.
 

@@ -86,6 +86,9 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 			}
 			var err error
 			rec, err = readRecord(ctx, tx, id, false)
+			if rec.private && allow == nil {
+				return errNotRunning
+			}
 			if err != nil {
 				return err
 			}
@@ -313,7 +316,7 @@ const importLaunchAccess = ` FROM import_preview_launches b
     LEFT JOIN teams t ON t.id=owner.id AND t.project_id=p.id AND NOT t.deleted
     LEFT JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id <> 'done'
     LEFT JOIN tasks task ON task.holder_agent_id=a.id AND task.sprint_id=sp.id AND task.state='claimed'
-    WHERE v.id=$1 AND NOT b.superseded AND a.id=$2
+    WHERE v.id=$1 AND b.builder_assignment IS NULL AND NOT b.superseded AND a.id=$2
     AND owner.worktree_path=b.checkout AND owner.machine_id=v.machine_id
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
     AND owner.state NOT IN ('failed','stopped')
@@ -333,6 +336,12 @@ func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expect
 	var current Launch
 	r := record{id: id}
 	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND a.state='working' AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.SourceCommit, &current.Assignment)
+	if errors.Is(err, pgx.ErrNoRows) {
+		r, current, err = builderLaunch(ctx, q, id, agent)
+		if err == nil && r.state != stateFailed && r.state != stateStopped {
+			return nil, nil
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -361,6 +370,14 @@ func importLaunch(ctx context.Context, q querier, id, agent string, queued bool)
 	var info Launch
 	var state string
 	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND (a.state='working' OR ($3 AND a.state='idle')) AND v.state IN ('running','starting')`, id, agent, queued).Scan(&state, &info.ID, &info.SourceCommit, &info.Assignment)
+	if !queued && errors.Is(err, pgx.ErrNoRows) {
+		var r record
+		r, info, err = builderLaunch(ctx, q, id, agent)
+		state = r.state
+		if err == nil && !active(state) {
+			return Launch{}, pgx.ErrNoRows
+		}
+	}
 	if err == nil && state == stateStarting {
 		return info, ErrImportStarting
 	}

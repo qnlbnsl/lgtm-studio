@@ -91,18 +91,20 @@ type record struct {
 	startedAt   *time.Time
 	reason      lgtmv1.PreviewFailureReason
 	sprint      string
+	private     bool
 	foundScript *string // Only the first launch carries the offer. Never persisted.
 }
 
 const recordColumns = `v.id, coalesce(v.project_id, ''), coalesce(v.repository_id, ''), v.name, v.command, v.port,
     v.machine_id, v.state, v.error, v.started_at,
  coalesce((SELECT failure_reason FROM import_preview_launches WHERE preview_id=v.id AND NOT superseded),0),
- coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),'')`
+ coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),''),
+ EXISTS(SELECT 1 FROM import_preview_launches WHERE preview_id=v.id AND builder_assignment IS NOT NULL)`
 
 func scanRecord(row pgx.Row, extra ...any) (record, error) {
 	var r record
 	err := row.Scan(append([]any{&r.id, &r.place.projectID, &r.place.repositoryID, &r.name, &r.command, &r.port,
-		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint}, extra...)...)
+		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint, &r.private}, extra...)...)
 	return r, err
 }
 
@@ -127,6 +129,16 @@ func readRecord(ctx context.Context, q querier, id string, lock bool) (record, e
 	return r, err
 }
 
+func publicRecord(ctx context.Context, q querier, id string, lock bool) (record, error) {
+	r, err := readRecord(ctx, q, id, lock)
+	if err == nil && r.private {
+		return record{}, errNoPreview
+	}
+	return r, err
+}
+
+const publicOnly = ` AND NOT EXISTS (SELECT 1 FROM import_preview_launches b WHERE b.preview_id=v.id AND b.builder_assignment IS NOT NULL)`
+
 // listColumns adds the machine's name and the checkout's branch to a record.
 const listColumns = recordColumns + `,
     coalesce((SELECT coalesce(nullif(m.name, ''), m.host_name) FROM machines m WHERE m.id = v.machine_id), ''),
@@ -144,7 +156,7 @@ func orderedList(ctx context.Context, q querier, p place, order string) ([]*lgtm
 	if p.repositoryID != "" {
 		column, id = "repository_id", p.repositoryID
 	}
-	rows, err := q.Query(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.`+column+` = $1 ORDER BY `+order, id)
+	rows, err := q.Query(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.`+column+` = $1`+publicOnly+` ORDER BY `+order, id)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +173,7 @@ func orderedList(ctx context.Context, q querier, p place, order string) ([]*lgtm
 // readOne reads one preview as the website receives it.
 func readOne(ctx context.Context, q querier, id string) (*lgtmv1.Preview, error) {
 	var machineName, branch string
-	r, err := scanRecord(q.QueryRow(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.id = $1`, id), &machineName, &branch)
+	r, err := scanRecord(q.QueryRow(ctx, `SELECT `+listColumns+` FROM previews v WHERE v.id = $1`+publicOnly, id), &machineName, &branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoPreview
 	}
@@ -304,7 +316,7 @@ func setState(ctx context.Context, tx *store.Tx, r record, state, failure string
 	if state == stateStopped {
 		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED
 	}
-	if state == stateRunning {
+	if state == stateRunning && !r.private {
 		if err := supersedeFailed(ctx, tx, r); err != nil {
 			return err
 		}
@@ -323,6 +335,9 @@ func setState(ctx context.Context, tx *store.Tx, r record, state, failure string
 
 // saved records a changed preview in the feed.
 func saved(tx *store.Tx, r record) error {
+	if r.private {
+		return nil
+	}
 	return tx.Record(store.ChangeRef{Topic: topic, Scope: r.place.scope(), Key: r.id, Change: store.Saved})
 }
 

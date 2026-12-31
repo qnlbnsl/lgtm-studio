@@ -12,8 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// StartImportPreview takes the checkout and machine only from the working
-// lead's project. It cannot edit an existing owner-defined preview.
+// StartImportPreview derives the checkout and machine from the working
+// agent. It cannot edit an existing owner-defined preview.
 func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine string, req *link.CallToolRequest) (*link.CallToolResponse, error) {
 	refuse := func(message string) (*link.CallToolResponse, error) {
 		return &link.CallToolResponse{Result: &link.CallToolResponse_Refusal{Refusal: &link.ToolRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: message}}}, nil
@@ -29,20 +29,20 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if msg.Port < 1 || msg.Port > 65535 {
 		return refuse(errPort.Error())
 	}
-	var project, path, reason string
-	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''), CASE
+	var project, path, role, reason string
+	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''),a.role, CASE
  WHEN NOT (p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL) THEN 'Managed previews require an import started from repository setup.'
  WHEN (NOT p.archived AND NOT p.deleted AND p.import_status=1 AND NOT p.import_end_requested AND ps.phase_id IN ('define','import')) IS NOT TRUE THEN 'Preview launch requires an active import in Define or Import.'
  WHEN (a.state='working' AND p.machine_id=$2) IS NOT TRUE THEN 'Start a preview from a working session on the import machine.'
  WHEN (a.permission_level<>$3) IS NOT TRUE THEN 'A read-only agent cannot launch a preview. Ask the lead for its preview ID.'
- WHEN ((a.role='lead' AND p.lead_agent_id=a.id)
+ WHEN ((a.role='builder' AND ps.phase_id='import') OR (a.role='lead' AND p.lead_agent_id=a.id)
           OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
               AND EXISTS (SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
-                  WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done'))) IS NOT TRUE THEN 'Only the active import lead or a team lead with an unfinished deliverable can launch this preview.'
+                  WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done'))) IS NOT TRUE THEN 'Only the active import lead, an assigned team lead or a builder on a claimed build task can launch this preview.'
  ELSE '' END
  FROM projects p JOIN import_options o ON p.id=o.project_id JOIN project_stages ps ON p.id=ps.project_id
  JOIN agents a ON a.project_id=p.id WHERE a.id=$1 AND a.machine_id=$2 FOR UPDATE`,
-		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path, &reason)
+		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path, &role, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return refuse(denied)
 	}
@@ -61,6 +61,18 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	}
 	if !s.options.ImportSetup {
 		return refuse("Managed import previews are not configured.")
+	}
+	var sprint, assignment string
+	name := msg.Name
+	if role == "builder" {
+		sprint, assignment, err = builderAssignment(ctx, tx, req.AgentId)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse("A builder needs a claimed, writable import build task in its own worktree.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		name = builderName(req.AgentId, msg.Name)
 	}
 	// A status check still works when the machine has gone offline.
 	var blocked web.PreviewFailureReason
@@ -83,27 +95,36 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		}
 	}
 
-	// Only a unique, unfinished sprint can authorize a replacement team.
-	var sprint string
-	if err := tx.QueryRow(ctx, `SELECT CASE WHEN count(*)=1 THEN min(sp.id) ELSE '' END
+	if assignment != "" {
+		if blocked == web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT {
+			return refuse(denied)
+		}
+		existing, err := s.existingBuilder(ctx, tx, req.AgentId, name, assignment, msg)
+		if err != nil || existing != nil {
+			return existing, err
+		}
+	} else {
+		// Only a unique, unfinished sprint can authorize a replacement team.
+		if err := tx.QueryRow(ctx, `SELECT CASE WHEN count(*)=1 THEN min(sp.id) ELSE '' END
  FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
  WHERE t.id=$1 AND t.project_id=$2 AND NOT t.deleted AND sp.project_id=$2 AND sp.phase_id<>'done'`, req.AgentId, project).Scan(&sprint); err != nil {
-		return nil, err
+			return nil, err
+		}
 	}
-	r, err := scanRecord(tx.QueryRow(ctx, "SELECT "+recordColumns+" FROM previews v WHERE v.project_id=$1 AND v.name=$2 FOR UPDATE", project, msg.Name))
+	r, err := scanRecord(tx.QueryRow(ctx, "SELECT "+recordColumns+" FROM previews v WHERE v.project_id=$1 AND v.name=$2 FOR UPDATE", project, name))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		id, e := store.NewID()
 		if e != nil {
 			return nil, e
 		}
-		r = record{id: id, place: place{projectID: project}, name: msg.Name, command: msg.Command, port: int(msg.Port), machineID: machine}
+		r = record{id: id, place: place{projectID: project}, name: name, command: msg.Command, port: int(msg.Port), machineID: machine}
 		if err := insertRecord(ctx, tx, r); err != nil {
 			return nil, err
 		}
 	case err != nil:
 		return nil, err
-	case r.command != msg.Command || r.port != int(msg.Port) || r.machineID != machine:
+	case r.private != (assignment != "") || r.command != msg.Command || r.port != int(msg.Port) || r.machineID != machine:
 		return refuse(errNameTaken.Error())
 	default:
 		var own bool
@@ -165,11 +186,11 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit,component) VALUES ($1,$2,$3,$4,$5,$6,$7)
-          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source, msg.Component); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit,component,builder_assignment) VALUES ($1,$2,$3,$4,$5,$6,$7,nullif($8,''))
+          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source, msg.Component, assignment); err != nil {
 		return nil, err
 	}
-	r.sprint = sprint
+	r.sprint, r.private = sprint, assignment != ""
 	if blocked != 0 {
 		r.state, r.reason = stateFailed, blocked
 		r.error = failureSentence(blocked, r.port)

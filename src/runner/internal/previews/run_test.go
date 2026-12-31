@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 		serveProduct()
 		runtime.KeepAlive(data)
 		return
-	case "serve":
+	case "serve", "serve6", "dual":
 		serveProduct()
 		return
 	}
@@ -43,7 +43,11 @@ func TestMain(m *testing.M) {
 // serveProduct answers on 127.0.0.1 at $PORT. /echo returns what it received as JSON, /big returns
 // a long body, and every other path returns a page.
 func serveProduct() {
-	listener, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("PORT"))
+	host := "127.0.0.1"
+	if os.Getenv(productVariable) == "serve6" {
+		host = "::1"
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, os.Getenv("PORT")))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "listen:", err)
 		os.Exit(2)
@@ -59,12 +63,21 @@ func serveProduct() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"method": r.Method, "target": r.RequestURI, "host": r.Host, "body": string(body), "header": r.Header,
+			"label": os.Getenv("PREVIEW_LABEL"),
 		})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<html><script src=\"/app.js\"></script></html>")
 	})
+	if os.Getenv(productVariable) == "dual" {
+		second, err := net.Listen("tcp6", net.JoinHostPort("::1", os.Getenv("PORT")))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		go http.Serve(second, mux)
+	}
 	_ = http.Serve(listener, mux)
 }
 

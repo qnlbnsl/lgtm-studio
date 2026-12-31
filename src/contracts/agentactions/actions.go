@@ -59,7 +59,7 @@ var permissions = []Permission{
 	{OwnerAsk, "Ask the owner", []string{"ask_owner", "request_personal_file"}},
 	{DesignRead, "Read the design record", []string{"read_design_record"}},
 	{DesignWrite, "Change designs and mockups", []string{"record_mocks", "reply_on_mockup", "record_design", "openpencil", "record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow"}},
-	{ImportManage, "Finish the import of a repository", []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import"}},
+	{ImportManage, "Use the import tools assigned to this profile", []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import"}},
 	{BrowserUse, "Use the browser tab", []string{"browser_tab"}},
 	{MapRead, "Read the saved architecture map", []string{"map_find", "map_show", "map_path"}},
 	{MapPlan, "Write the architecture map", []string{
