@@ -37,6 +37,7 @@ func testLimits() Limits {
 		PollMin: 3 * time.Millisecond, PollMax: 15 * time.Millisecond, Tick: 20 * time.Millisecond,
 		Lease: 3 * time.Second, OfflineGrace: 120 * time.Millisecond, PlanningLimit: 20 * time.Second,
 		CallTimeout: 5 * time.Second, ProbeTTL: time.Hour,
+		Quiet: time.Minute, StopGrace: time.Minute,
 		// The tests of the dedicated agent describe large maps with it alone. shares_test.go splits them.
 		SplitAbove: 10_000,
 	}

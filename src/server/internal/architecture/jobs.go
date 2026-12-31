@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -336,6 +337,9 @@ func (s *Service) readCost(ctx context.Context, q querier, job *jobRow, repo rep
 	for _, share := range shares {
 		agents = append(append(agents, share.agentID), share.earlier...)
 	}
+	// An agent stands on every batch that it described.
+	slices.Sort(agents)
+	agents = slices.Compact(agents)
 	known := false
 	var tokens, micros int64
 	priced := true

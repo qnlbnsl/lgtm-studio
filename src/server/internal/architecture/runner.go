@@ -60,6 +60,9 @@ type driver struct {
 	cancel context.CancelFunc
 	// wake tells the driver that the job changed: a plan arrived or a turn of the agent ended.
 	wake chan struct{}
+	// present is since when this driver watches the job with its runner connected. Only the describing
+	// step uses it.
+	present time.Time
 }
 
 // drive starts the driver of a job that this process owns. A job that already has one keeps it.
