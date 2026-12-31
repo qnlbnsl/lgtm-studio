@@ -33120,6 +33120,19 @@ The update now reports each step through the last agent restart.
 Close hides the window while the update continues.
 Done appears when the update ends.
 
+## 2937. A repository cannot be removed while one of its agents waits without a process
+
+Priority: P2. Area: repositories.
+Found on 2026-12-31 on a paused import. State: closed on 2026-12-31.
+An agent that waits gives its process back and stays idle, and a pause leaves such an agent idle.
+The removal of a local repository was refused with "An agent of the repository has not stopped.", although no process ran.
+On 2026-12-31, the owner decided that the removal stops the agents itself.
+The removal now stops every agent of the projects of the repository, ends their pause and frees an unfinished import.
+It is still refused while a merge, a preview, a terminal, an action or a test run is open, and a refusal stops nothing.
+A machine that is away stops its agents when it connects again.
+These rules apply in all four deployment modes.
+See `removeLocalRepository` in `src/server/internal/projects/removal.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

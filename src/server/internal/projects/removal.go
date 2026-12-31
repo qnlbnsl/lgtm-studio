@@ -10,18 +10,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-var (
-	errLocalRepositoryAgentRunning = store.NewDomainError("An agent of the repository has not stopped.")
-	errLocalRepositoryChanged      = store.NewDomainError("The repository changed during removal.")
-)
+var errLocalRepositoryChanged = store.NewDomainError("The repository changed during removal.")
 
 const repositoryRemovalMachines = `
 SELECT machine_id FROM repository_folders WHERE repository_id = $1
 UNION SELECT machine_id FROM projects WHERE repository_id = $1
 UNION SELECT a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.repository_id = $1`
 
-// removeLocalRepository detaches all of the repository's folders. It locks their machines and
-// those of the projects and agents before the repository, as attachment and agent starts do.
+// removeLocalRepository stops the agents of the repository's projects and detaches all of its folders. It
+// locks their machines and those of the projects and agents before the repository, as attachment and
+// agent starts do. A refusal undoes the stops with the write.
 func (s *Service) removeLocalRepository(ctx context.Context, tx *store.Tx, id string) error {
 	rows, err := tx.Query(ctx, repositoryRemovalMachines+` ORDER BY machine_id`, id)
 	if err != nil {
@@ -36,6 +34,21 @@ func (s *Service) removeLocalRepository(ctx context.Context, tx *store.Tx, id st
 			return err
 		}
 	}
+	if s.agents != nil {
+		rows, err := tx.Query(ctx, `SELECT id FROM projects WHERE repository_id = $1 AND NOT archived AND NOT deleted ORDER BY id`, id)
+		if err != nil {
+			return err
+		}
+		live, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, project := range live {
+			if err := s.agents.StopProjectAgents(ctx, tx, project); err != nil {
+				return err
+			}
+		}
+	}
 	var tracked bool
 	err = tx.QueryRow(ctx, `SELECT tracked FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, id).Scan(&tracked)
 	switch {
@@ -47,21 +60,16 @@ func (s *Service) removeLocalRepository(ctx context.Context, tx *store.Tx, id st
 		return errLocalRepositoryChanged
 	}
 	// A folder or project on a machine outside the locked set may have been added while waiting.
-	var changed, attached, agentRunning bool
+	var changed, attached bool
 	var running string
 	if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM (`+repositoryRemovalMachines+`) AS m WHERE m.machine_id <> ALL($2::text[])),
        EXISTS (SELECT FROM repository_folders WHERE repository_id = $1),
-       EXISTS (SELECT FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.repository_id = $1
-           AND (a.state NOT IN ('failed', 'stopped') OR a.holds_folder)),
-       `+repositoryRunning, id, machineIDs).Scan(&changed, &attached, &agentRunning, &running); err != nil {
+       `+repositoryRunning, id, machineIDs).Scan(&changed, &attached, &running); err != nil {
 		return err
 	}
-	switch {
-	case changed:
+	if changed {
 		return errLocalRepositoryChanged
-	case agentRunning:
-		return errLocalRepositoryAgentRunning
 	}
 	if refusal, runs := repositoryRunningRefusals[running]; runs {
 		return refusal
@@ -91,6 +99,14 @@ WHERE checkout_folder_id IN (SELECT id FROM repository_folders WHERE repository_
 	archived, err := tx.Exec(ctx, `UPDATE projects SET archived = true, folder_id = '' WHERE repository_id = $1`, id)
 	if err != nil {
 		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM project_pauses WHERE project_id = ANY($1)`, projectIDs); err != nil {
+		return err
+	}
+	for _, project := range projectIDs {
+		if err := releaseImport(ctx, tx, project); err != nil {
+			return err
+		}
 	}
 	if archived.RowsAffected() > 0 {
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {

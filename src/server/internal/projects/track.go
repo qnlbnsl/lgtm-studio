@@ -354,7 +354,7 @@ func trackError(err error) error {
 	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasProject), errors.Is(err, errTrackSettingUp),
 		errors.Is(err, errTrackAgentChanged), errors.Is(err, errTrackPreviewRuns), errors.Is(err, errTrackTerminalOpen),
 		errors.Is(err, errTrackActionRunOpen), errors.Is(err, errTrackTestRunOpen),
-		errors.Is(err, errLocalRepositoryAgentRunning), errors.Is(err, errLocalRepositoryChanged), errors.Is(err, errProjectMergeOpen),
+		errors.Is(err, errLocalRepositoryChanged), errors.Is(err, errProjectMergeOpen),
 		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
 		errors.Is(err, errRepositoryNameReserved), errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
