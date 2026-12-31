@@ -40,7 +40,7 @@ export function ResourceUsage({ machine, project, draft }: Props) {
       {limited && <option value={current} disabled>{t('resources.limited', { level: machineBudget(machine) })}</option>}
       {choices.map(l => <option key={l.level} value={l.level}>{name(l)}</option>)}
     </select>
-    <SettingHelp label={t('resources.about')} symbol="i">
+    <SettingHelp label={t('resources.about')} icon="info">
       <span>{t('resources.explain', { machine: machine.name })}</span>
       {levels.map(l => <span key={l.level}>{t('resources.targets', { ...l, level: name(l) })}</span>)}
       <span>{t('resources.reserve')}</span>

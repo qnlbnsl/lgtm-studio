@@ -31,8 +31,8 @@ import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State,
 import { t as tx } from './texts';
 
 // Shared help for settings. A tap pins the explanation until dismissal.
-export interface SettingHelpProps { label: string; symbol?: 'i' | '?'; children?: ComponentChildren }
-export function SettingHelp({ label, symbol = '?', children }: SettingHelpProps) {
+export interface SettingHelpProps { label: string; icon?: 'circle-help' | 'info'; children?: ComponentChildren }
+export function SettingHelp({ label, icon = 'circle-help', children }: SettingHelpProps) {
   const [id] = useState(() => uid('setting-help'));
   const [pinned, setPinned] = useState(false), [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
   const root = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null);
@@ -48,7 +48,7 @@ export function SettingHelp({ label, symbol = '?', children }: SettingHelpProps)
   }, [open]);
   return <span class="setting-help" ref={root} onKeyDown={escape} onFocusCapture={() => { setFocused(true); setDismissed(false); }} onBlurCapture={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) setFocused(false); }} onMouseEnter={() => { setHovered(true); setDismissed(false); }} onMouseLeave={() => setHovered(false)}>
     <button ref={button} type="button" class="setting-help-button" aria-label={tx('ui.setting_help.about_label', { label })} aria-describedby={id} aria-expanded={open} onClick={() => { if (pinned) dismiss(); else { setPinned(true); setDismissed(false); } }}>
-      {symbol}
+      <Icon name={icon} size={15} />
     </button>
     <span class="setting-help-panel" hidden={!open}>
       <span id={id} role="tooltip" class="setting-help-text" hidden={!open}>{children}</span>
