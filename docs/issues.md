@@ -5151,7 +5151,7 @@ See `readKeeper` in `src/runner/internal/agents/keeper_client.go`.
 Priority: P3. Area: tests.
 Found on 2026-12-31. State: open.
 These tests errored on a shared machine in the full run and in a rerun with little load, on two versions that differ in unrelated code.
-They pass in the check on GitHub.
+The check of a pull request on GitHub runs only a fast part of the Go tests, so it does not show them.
 Some of them count messages, and a start that waits for a free place adds a message.
 A test should set its own resource budget instead of reading that of the machine.
 The tests are `TestDiscoveryReportOutlivesItsTurn`, `TestInteractiveWholeMode`, `TestLeadAnswersItsWaitingWorker`, `TestPartThreeAFinish`, `TestPartThreeAPosts`, `TestPartThreeBTeamLead`, `TestPartThreeCStuck`, `TestRecovery`, `TestServerLinkRevisionThreeFeedBudget`, `TestSprintNineRestart`, `TestSprintSevenNotices`, `TestSprintSevenTools`, `TestStageOnePermissions`, `TestSurvivalMachineRestart` and `TestWorkflowRevocationReachesEveryAgent`.
