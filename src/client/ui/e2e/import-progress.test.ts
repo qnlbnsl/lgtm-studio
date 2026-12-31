@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { buildProgress, type ProgressInput } from '../src/screens/import-center/progress-model';
 import { GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
 import { GetImportProgressResponseSchema } from '@lgtm/api/work';
+import { planRows } from '../src/screens/import-center/plan-rows';
 import { pollProgress, progressReader } from '../src/screens/import-center/progress-poll';
 import { SAMPLE_PROGRESS } from './support/import-progress-data';
 
@@ -164,6 +165,58 @@ test('unmapped screens and demos gain weight only after their owner is mapped', 
   expect(result.groups.find(g => g.id === 'unresolved')?.items.map(x => x.title)).toEqual(['settings', 'button']);
   const mapped = buildProgress({ ...input, parts: input.parts.map(p => ({ ...p, component: 'web' })) });
   expect(mapped.overall).toMatchObject({ done: 2, total: 3, workPct: 83 });
+});
+
+test('the agreed screens give a percentage that starts low and never falls while the teams list their work', () => {
+  const unknown = { count: 0, total: 0, totalKnown: false };
+  const m = (count: number) => ({ count, total: 1, totalKnown: true });
+  const agreed: Record<string, number> = { entry: 33, repository: 22, project: 34, dialogs: 0 };
+  const phases: Record<string, string> = { guide: 'execute', site: 'inventory', entry: 'queued', repository: 'queued', project: 'queued', dialogs: 'queued' };
+  const guide = { done: 0, total: 4 };
+  // Each listed assignment has its items, and the first ones of them passed every step.
+  const listed = new Map<string, { items: number; passed: number }>();
+  const ids = Object.keys(phases);
+  const input = (): ProgressInput => ({ ...empty,
+    cells: [{ component: 'src/client', kind: 'interface', timing: Timing.NOW }],
+    sprints: ids.map(id => ({ id, name: id, stage: '', phaseId: phases[id]!, ...(id === 'guide' && { counts: guide }) })),
+    reviews: ids.map((id, i) => ({ sprintId: id, number: i + 1, title: id, state: 'queued', teamId: '', reviewerId: '' })),
+    parts: ids.filter(id => id !== 'guide').flatMap(id => {
+      const own = listed.get(id);
+      if (!own) return [{ kind: 'interface' as const, sprintId: id, suite: '', directory: '', inventoryPending: true, agreedScreens: agreed[id] ?? 0, screensRecorded: unknown, screensVerified: unknown }];
+      return Array.from({ length: own.items }, (_, i) => ({ kind: 'interface' as const, sprintId: '', suite: '', component: 'src/client', directory: 'src/client', screenId: id + i,
+        screensBuilt: m(i < own.passed ? 1 : 0), screensRecorded: m(i < own.passed ? 1 : 0), screensVerified: m(i < own.passed ? 1 : 0) }));
+    }),
+    buildWork: [...listed.keys()].map(sprintId => ({ sprintId, component: 'src/client', tasks: { count: 0, total: 0, totalKnown: true } })) });
+  let last = 0;
+  const pct = () => {
+    const now = buildProgress(input());
+    expect(now.groups.some(g => g.id === 'unresolved')).toBe(false);
+    expect(now.overall!.pct).toBeGreaterThanOrEqual(last);
+    return last = now.overall!.pct!;
+  };
+  expect(pct()).toBe(0);
+  const built = () => planRows(input().sprints, input()).map(r => r.built);
+  expect(built().slice(2, 5)).toEqual([33, 22, 34].map(total => [{ unit: 'screens', done: 0, total }]));
+  guide.done = 4;
+  phases.site = 'execute';
+  listed.set('site', { items: 150, passed: 0 });
+  pct();
+  listed.set('site', { items: 150, passed: 150 });
+  // The first team is one of five, and its work is a small part of the whole.
+  expect(pct()).toBeLessThan(20);
+  for (const [id, items] of [['entry', 300], ['repository', 240], ['project', 310], ['dialogs', 180]] as const) {
+    phases[id] = 'execute';
+    listed.set(id, { items, passed: 0 });
+    pct();
+  }
+  for (const [id, own] of listed) { listed.set(id, { ...own, passed: own.items }); pct(); }
+  expect(last).toBeGreaterThan(95);
+  // A team that ended without a list is a problem again.
+  listed.delete('dialogs');
+  phases.dialogs = 'done';
+  const ended = buildProgress(input());
+  expect(ended.overall!.pct).toBeUndefined();
+  expect(ended.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'dialogs', reason: 'pending' });
 });
 
 test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {

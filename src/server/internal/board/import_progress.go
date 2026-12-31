@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -137,7 +138,7 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 			continue
 		}
 		if !known {
-			out.Parts = append(out.Parts, pendingScreens(sp.ID, false))
+			out.Parts = append(out.Parts, pendingScreens(sp.ID, checks, false))
 			clearTotals(out.ScreensRecorded, out.ScreensVerified)
 			empty = false
 			continue
@@ -170,9 +171,27 @@ func clearTotals(measures ...*webv1.ImportMeasure) {
 	}
 }
 
-func pendingScreens(sprint string, stale bool) *webv1.ImportProgressPart {
-	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE,
+func pendingScreens(sprint string, checks []*acceptance.Check, stale bool) *webv1.ImportProgressPart {
+	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE, AgreedScreens: screenTarget(checks),
 		InventoryPending: true, AcceptanceStale: stale, ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)}
+}
+
+// screenTarget returns the number of screens that a deliverable names. The text that Studio proposes says
+// one screen until the lead replaces it, so one is no number yet. A named screen counts itself.
+func screenTarget(checks []*acceptance.Check) uint32 {
+	var total, named uint32
+	for _, c := range checks {
+		if n, err := strconv.ParseUint(acceptance.Tag(c, "screens"), 10, 16); err == nil {
+			total += uint32(n)
+		}
+		if acceptance.Tag(c, "screen") != "" {
+			named++
+		}
+	}
+	if total == 1 {
+		total = 0
+	}
+	return max(total, named)
 }
 
 func measure(count, total int, known bool) *webv1.ImportMeasure {
@@ -393,7 +412,7 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		if !known && len(ids) == 0 {
-			out.Parts = append(out.Parts, pendingScreens(sp.id, stale))
+			out.Parts = append(out.Parts, pendingScreens(sp.id, checks, stale))
 		}
 		paths, err := inventoryScreenPaths(sp.inventory)
 		if err != nil {

@@ -332,6 +332,7 @@ message lgtm.v1.ImportProgressPart
   19 inventory_pending bool
   20 screens_built lgtm.v1.ImportMeasure
   21 components_built lgtm.v1.ImportMeasure
+  22 agreed_screens uint32
 message lgtm.v1.ImportBuildWork
   1 sprint_id string
   2 component string

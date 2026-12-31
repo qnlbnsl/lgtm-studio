@@ -2272,6 +2272,14 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: lgtm.v1.ImportMeasure components_built = 21;
    */
   componentsBuilt?: ImportMeasure | undefined;
+
+  /**
+   * While the inventory is pending, the number of screens that the deliverable agrees to. Zero when it
+   * names no number. The inventory replaces it.
+   *
+   * @generated from field: uint32 agreed_screens = 22;
+   */
+  agreedScreens: number;
 };
 
 /**

@@ -120,8 +120,28 @@ test('a pending inventory withholds the percentage in the Import step and projec
     await expect(overall).toContainText('The total work is still unknown.');
     await expect(share(page)).toHaveCount(0);
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Waiting for you');
-    await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
+    // The team has yet to list its work, and nobody has to resolve that.
+    await expect(step.getByRole('list', { name: 'Unresolved' })).not.toContainText('Sign-in');
     await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
+});
+
+test('the agreed screens stand as totals before any team lists its work', async ({ page, studio }) => {
+    const names: [string, string][] = [['guide', 'Repository guide'], ['kit', 'Sample site and components'], ['entry', 'Entry, first-run and global screens'],
+      ['repository', 'Repository and import screens'], ['project', 'Project screens'], ['dialogs', 'Dialogs and panels']];
+    const agreed: Record<string, number> = { entry: 33, repository: 22, project: 34 };
+    names.forEach(([id, name], i) => studio.server.save(WorkService.method.watchSprints, sprint(id, name, i < 2 ? 'execute' : 'queued', i < 2 ? SprintLane.IN_PROGRESS : SprintLane.PLANNED)));
+    measure(studio, { suites: [], cells: [{ component: 'src/client', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
+      names.slice(1).map(([sprintId]) => ({ capability: ImportPart.INTERFACE, sprintId, inventoryPending: true, agreedScreens: agreed[sprintId] ?? 0, screensRecorded: {}, screensVerified: {} })),
+      'queued', ...names);
+    const open = await openDiscovery(page, studio);
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    await expect(share(page)).toHaveText('0%');
+    await expect(step).not.toContainText('The total work is still unknown.');
+    await expect(step).not.toContainText('Unresolved');
+    for (const [id, name] of names) if (agreed[id]) await expect(cells(page, name).first()).toHaveText(`0/${agreed[id]} screens`);
+    for (const name of ['Sample site and components', 'Dialogs and panels']) await expect(cells(page, name)).toHaveText(['—', '—', '—', '—']);
+    if (process.env.LGTM_IMPORT_SCREENSHOTS) await page.screenshot({ path: process.env.LGTM_IMPORT_SCREENSHOTS + '/agreed-totals.png' });
 });
 
 test('the completed library counts 46 verified components with no screens', async ({ page, studio }) => {

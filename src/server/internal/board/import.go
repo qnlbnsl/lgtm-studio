@@ -50,6 +50,16 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 	return titles.FromText(goal)
 }
 
+// A requirement that the lead added often opens with a full sentence, and its first words name nothing.
+// Its assignment has a name that the lead chose. A proposal or a heading of its own comes first.
+func deliverableTitle(proposal []string, number int, goal, assignment string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(goal), "\n")
+	if assignment == "" || number <= len(proposal) || strings.Contains(first, ": ") {
+		return importTaskTitle(proposal, number, goal)
+	}
+	return assignment
+}
+
 // Keep Studio's verification target when the lead expands the draft in
 // prose. The owner can still agree to an explicit exclusion during Define.
 func registrationTargets(text string) []string {
@@ -630,7 +640,8 @@ func ImportDeliverables(ctx context.Context, q querier, project string) (map[uin
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT e.number,coalesce((SELECT w.text FROM end_result_wordings w
- WHERE w.project_id=e.project_id AND w.number=e.number ORDER BY w.revision LIMIT 1),e.text)
+ WHERE w.project_id=e.project_id AND w.number=e.number ORDER BY w.revision LIMIT 1),e.text),
+ coalesce((SELECT s.name FROM sprints s WHERE s.project_id=e.project_id AND s.number=e.number),'')
  FROM end_result_statements e
  WHERE e.project_id=$1 AND (NOT e.exclusion OR e.dropped_by_owner) ORDER BY e.number`, project)
 	if err != nil {
@@ -640,15 +651,15 @@ func ImportDeliverables(ctx context.Context, q querier, project string) (map[uin
 	items := map[uint32]*linkv1.ImportDeliverable{}
 	for rows.Next() {
 		var n int
-		var text, name string
-		if err := rows.Scan(&n, &text); err != nil {
+		var text, assignment, name string
+		if err := rows.Scan(&n, &text, &assignment); err != nil {
 			return nil, err
 		}
 		target := n
 		if original := items[uint32(amendmentTarget(text))]; original != nil {
 			target, name = int(original.Number), original.Title
 		} else {
-			name = importTaskTitle(proposal, n, text)
+			name = deliverableTitle(proposal, n, text, assignment)
 		}
 		items[uint32(n)] = &linkv1.ImportDeliverable{Statement: uint32(n), Number: uint32(target), Title: name}
 	}

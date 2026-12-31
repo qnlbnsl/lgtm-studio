@@ -5157,8 +5157,11 @@ type ImportProgressPart struct {
 	// For a saved Extras grid, the component state has a capture, or its component has a demo in the
 	// mockup record.
 	ComponentsBuilt *ImportMeasure `protobuf:"bytes,21,opt,name=components_built,json=componentsBuilt,proto3" json:"components_built,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// While the inventory is pending, the number of screens that the deliverable agrees to. Zero when it
+	// names no number. The inventory replaces it.
+	AgreedScreens uint32 `protobuf:"varint,22,opt,name=agreed_screens,json=agreedScreens,proto3" json:"agreed_screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportProgressPart) Reset() {
@@ -5336,6 +5339,13 @@ func (x *ImportProgressPart) GetComponentsBuilt() *ImportMeasure {
 		return x.ComponentsBuilt
 	}
 	return nil
+}
+
+func (x *ImportProgressPart) GetAgreedScreens() uint32 {
+	if x != nil {
+		return x.AgreedScreens
+	}
+	return 0
 }
 
 // ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
@@ -10058,7 +10068,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\rImportLeftOut\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
-	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xf7\t\n" +
+	"\x06answer\x18\x03 \x01(\tR\x06answer\"\x9e\n" +
+	"\n" +
 	"\x12ImportProgressPart\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
 	"\x05suite\x18\x02 \x01(\tR\x05suite\x12\x1c\n" +
@@ -10083,7 +10094,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x10suite_components\x18\x12 \x03(\tR\x0fsuiteComponents\x12+\n" +
 	"\x11inventory_pending\x18\x13 \x01(\bR\x10inventoryPending\x12;\n" +
 	"\rscreens_built\x18\x14 \x01(\v2\x16.lgtm.v1.ImportMeasureR\fscreensBuilt\x12A\n" +
-	"\x10components_built\x18\x15 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fcomponentsBuilt\"\xc1\x01\n" +
+	"\x10components_built\x18\x15 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fcomponentsBuilt\x12%\n" +
+	"\x0eagreed_screens\x18\x16 \x01(\rR\ragreedScreens\"\xc1\x01\n" +
 	"\fTestingStage\x12\x1d\n" +
 	"\x19TESTING_STAGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TESTING_STAGE_CONFIGURE\x10\x01\x12\x1a\n" +
