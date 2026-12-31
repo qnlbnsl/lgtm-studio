@@ -475,6 +475,16 @@ test('right-aligned headings keep their letter spacing', async () => {
   await matchesBrowser(await detail('columns'));
 });
 
+test('positive and negative letter spacing keep left, centred and right headings aligned', async () => {
+  await matchesBrowser(await detail('spaced-headings'));
+});
+
+test('a tightly spaced label does not move the next icon in a row', async () => {
+  const item = await detail('spaced-row');
+  assert.equal(item.capture.spec.layout.dir, 'row');
+  await matchesBrowser(item);
+});
+
 test('small icons keep a long arc, a rounded rectangle and a circle', async () => {
   const item = await detail('symbols');
   // The arc is just over two thirds of a turn, so the browser uses three curves.

@@ -30,8 +30,10 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     const lines = node.styleRuns.length ? [node.text] : node.text.split('\n');
     const height = node.lineHeight?.unit === 'PIXELS' ? node.lineHeight.value : node.lineHeight ?? node.height / lines.length;
     const { id, ...like } = node;
-    // Right alignment already takes the leading half of the letter spacing out of the line.
-    const leading = node.textAlignHorizontal === 'RIGHT' ? 0 : (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
+    // OpenPencil trims the outer letter spacing. Chromium keeps one trailing
+    // space in the line width, so alignment shifts the origin by this share.
+    const spacing = node.letterSpacing?.value ?? node.letterSpacing ?? 0;
+    const leading = node.textAlignHorizontal === 'RIGHT' ? spacing : node.textAlignHorizontal === 'CENTER' ? spacing / 2 : 0;
     // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
     // the letter would then go to another quarter of a pixel. Only a text after a space starts between two steps. The
     // capture says so with its place in the box, and the box itself and a text that the design tool puts in a row are on a step.

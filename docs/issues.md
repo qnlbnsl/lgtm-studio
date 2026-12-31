@@ -5072,14 +5072,16 @@ See `advanceInterfaceEvidence` in `src/server/internal/architecture/import_refre
 
 Priority: P1. Area: import fidelity.
 Found on 2026-12-30 in the local replay. State: open.
-The current comparison reported 3,447 regions across 511 of 1,026 states.
+Before the spacing correction, the comparison reported 3,447 regions across 511 of 1,026 states.
 The original review recorded 495 regions across 126 states.
 The counts describe different stages of review.
 All placements and link checks passed in the replay.
 The original and reorganized drawings produced identical images across 39 control states.
 These included the four states that triggered every comparison method.
 A local replay with OpenPencil 0.17.0-beta.2 reproduced the saved region count on all 1,026 states.
-OpenPencil 0.19.0 flagged another 330 screen states and 55 component states.
-Investigate the rendering changes across editor versions before applying historical decisions.
+OpenPencil 0.19.0 initially flagged another 330 screen states and 55 component states.
+Accounting for the change in outer letter spacing reduced the result to 685 regions on 135 states.
+No region now triggers all four methods.
+Compare the nine additional states and the changed regions on previously reviewed states before applying historical decisions.
 Keep new differences open for review.
 See the [control and limitations](../.plans/plans/import-script-reuse/evidence/results.md).

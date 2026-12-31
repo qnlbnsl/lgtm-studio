@@ -378,13 +378,13 @@ async function edit(graph,job,begin) {
     const fresh = graph.getNode(result.id);
     if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
         fresh.name!==importName(job)) throw Error('Missing new frame.');
-    const labels = [], copies = [], markers = new Map(), scaledWidths = new Map();
+    const labels = [], copies = [], markers = new Map(), capturedWidths = new Map();
     function collect(n,placed,s) {
       // A component inside a placed one has no measurements of its own.
       if (n.type==='INSTANCE' && !placed) copies.push(n);
       if (n.type==='TEXT') {
         labels.push(n.id);
-        if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
+        if (s?.t==='text' && (s.scale || s.ls)) capturedWidths.set(n.id,s.w);
       }
       if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(s)});
       if (images.length || gradients.length) markers.set(n.name,n.id);
@@ -414,10 +414,10 @@ async function edit(graph,job,begin) {
         if (fit.w>node.width) graph.updateNode(label,{x:fit.x,width:fit.w});
       }
       sizeAutoResizingText(graph,label);
-      // The browser measures at the original font size before scaling. Measuring
-      // at the smaller size loses a fraction of a pixel on every letter.
+      // The browser measures before scaling and keeps the trailing letter spacing.
+      // Preserve its measured width without taking auto-resize away from titles.
       if (node.textAutoResize==='WIDTH_AND_HEIGHT' && graph.getNode(node.parentId).layoutMode==='NONE') {
-        const width = scaledWidths.get(label) ?? (node.text.includes('\n') ? measure(node).pageWidth : null);
+        const width = capturedWidths.get(label) ?? (node.text.includes('\n') ? measure(node).pageWidth : null);
         if (width!=null) graph.updateNode(label,{width});
       }
     }
@@ -433,6 +433,13 @@ async function edit(graph,job,begin) {
         graph.updateNode(copy.id,{width,height});
       }
       if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
+      // OpenPencil spreads an inner shadow only on a filled box that clips. Keep overflow
+      // visible unless the box holds only plain labels clear of all four corners.
+      if (inner?.some(e=>e.spread) && !copy.clipsContent && copy.fills.some(f=>f.visible)) {
+        const inset = copy.independentCorners ? Math.max(copy.topLeftRadius,copy.topRightRadius,copy.bottomLeftRadius,copy.bottomRightRadius) : copy.cornerRadius;
+        if (graph.getChildren(copy.id).every(n => n.type==='TEXT' && !n.rotation && !n.effects.length && !n.strokes.length &&
+            Math.min(n.x,n.y,copy.width-n.x-n.width,copy.height-n.y-n.height)>=inset)) graph.updateNode(copy.id,{clipsContent:true});
+      }
     }
     const old = graph.getNode(id);
     const placed = importKey(old) && matchesImport(old,job.Key);

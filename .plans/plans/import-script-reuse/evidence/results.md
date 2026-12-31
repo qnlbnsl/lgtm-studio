@@ -2,7 +2,7 @@
 
 A change to one merge title left ten of eleven Git state checks reusable.
 The other state was the merge review dialog.
-A separate replay exposed an unresolved visual comparison discrepancy in the saved drawing.
+The [renderer correction](#the-spacing-correction-removed-376-extra-state-warnings) reduced the number of states flagged for visual review from 511 to 135.
 No paid import ran.
 These timings exclude agent work, queueing and human review.
 
@@ -95,6 +95,42 @@ Matching region counts alone does not establish identical pixels or verdicts.
 Issue 2931 tracks the investigation of the editor change.
 No comparison threshold or historical approval changed.
 The private saved captures are required to repeat this part of the replay.
+
+## The spacing correction removed 376 extra state warnings
+
+On 2026-12-30 the replay identified a change in how OpenPencil handles letter spacing.
+OpenPencil 0.19.0 trims the outer spacing from a line.
+Chromium counts the spacing after the last letter when it aligns the line.
+The import renderer now accounts for the difference at the left, centre and right of a box.
+The writer preserves measured text widths.
+It keeps fixed positions in rows where the editor could push a neighbouring layer aside.
+The regression test reproduced a three-pixel shift of a marker after a tightly spaced label.
+
+The test repeated the comparison against the same saved browser captures.
+One local renderer run stopped after 654 states.
+A second pass completed the remaining 372 states with three workers.
+The combined result contains each key once.
+All 1,026 states passed placement and interaction checks.
+
+| Saved work | States flagged before | States flagged after | Regions after |
+| --- | ---: | ---: | ---: |
+| Screen states | 432 | 111 | 447 |
+| Component states | 79 | 24 | 238 |
+| Total | 511 | 135 | 685 |
+
+No region triggered all four methods after the correction.
+The flagged set includes all 126 states in the original review.
+Eight additional states belong to connection, sign-in and record loading.
+The ninth is the repository pull request dialog.
+Some previously reviewed states also have different region counts.
+All new regions still require review.
+These numbers measure review work and cannot predict end-to-end import time.
+
+The sample suite separately exposed a missing inner shadow on a placed button.
+A filled instance with only inset labels can now clip its content so the editor draws the intended spread.
+The tests also use the current editor operation to narrow an instance label deliberately.
+A narrower label still has to fail its line check.
+The comparison thresholds remain unchanged.
 
 ## A clean recovery does not make old inputs current
 
