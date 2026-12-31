@@ -93,3 +93,24 @@ func TestPreviewListenerFamilies(t *testing.T) {
 		})
 	}
 }
+
+// A dual-stack wildcard listener can still answer over IPv4 when the machine
+// has no IPv6 loopback. Keep the fallback pinned to the owned socket.
+func TestImportWildcardLoopback(t *testing.T) {
+	t.Parallel()
+	wildcard := listener{host: "::1", id: "ours", socket: "socket:[1]", wildcard6: true}
+	ipv4 := listener{host: "127.0.0.1", id: "other", socket: "socket:[2]"}
+	only6 := listener{host: "::1", id: "other", socket: "socket:[3]"}
+	if !canDialImport([]listener{wildcard}, wildcard, ipv4.host) {
+		t.Fatal("no IPv4 fallback for an IPv6 wildcard")
+	}
+	if canDialImport([]listener{only6}, only6, ipv4.host) ||
+		canDialImport([]listener{wildcard, ipv4}, wildcard, ipv4.host) ||
+		canDialImport([]listener{only6}, wildcard, ipv4.host) ||
+		canDialImport([]listener{wildcard, {host: ipv4.host}}, wildcard, ipv4.host) {
+		t.Fatal("allowed a different socket to answer the fallback")
+	}
+	if !canDialImport([]listener{wildcard, ipv4}, wildcard, wildcard.host) {
+		t.Fatal("unrelated IPv4 listener blocked the native IPv6 address")
+	}
+}

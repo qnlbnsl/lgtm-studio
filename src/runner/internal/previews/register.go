@@ -13,7 +13,10 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-type listener struct{ host, id, socket string }
+type listener struct {
+	host, id, socket string
+	wildcard6        bool
+}
 
 var siteID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[a-f0-9]{4}-[a-f0-9]{12}$")
 

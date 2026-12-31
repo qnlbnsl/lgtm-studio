@@ -18,8 +18,8 @@ import (
 
 var errInspect = errors.New("The runner could not verify the local listening socket.")
 
-// Linux prints each address as native-endian 32-bit words. A wildcard
-// socket is reached only through the loopback of its own address family.
+// Linux prints each address as native-endian 32-bit words. Use the loopback
+// of the original address family first for wildcard sockets.
 func loopbackAddress(raw string) string {
 	ip, err := hex.DecodeString(raw)
 	if err != nil || len(ip) != net.IPv4len && len(ip) != net.IPv6len {
@@ -98,7 +98,7 @@ func localListeners(port uint32) ([]listener, error) {
 			if row[9] == "0" {
 				return nil, errInspect
 			}
-			found = append(found, listener{host: host, socket: "socket:[" + row[9] + "]", id: strconv.Itoa(int(port)) + " " + string(boot) + row[1] + " " + row[9]})
+			found = append(found, listener{host: host, wildcard6: raw == "00000000000000000000000000000000", socket: "socket:[" + row[9] + "]", id: strconv.Itoa(int(port)) + " " + string(boot) + row[1] + " " + row[9]})
 		}
 		if rows.Err() != nil {
 			return nil, errInspect
@@ -124,23 +124,42 @@ func (p *preview) probe(ctx context.Context) *endpoint {
 	// Check IPv4 last during discovery, then try it first. A different
 	// address on the same port cannot receive this connection.
 	for _, site := range slices.Backward(sites) {
-		if site.id == "" || !uniqueBinding(sites, site) || !p.ownsListener(site) {
+		if site.id == "" || !canDialImport(sites, site, site.host) || !p.ownsListener(site) {
 			continue
 		}
-		ep := probeSite(ctx, site.host, p.port, func() bool {
-			current, err := localListeners(p.port)
-			return err == nil && uniqueBinding(current, site)
-		})
-		if ep != nil {
-			return ep
+		hosts := []string{site.host}
+		if site.wildcard6 {
+			// A dual-stack wildcard socket may still serve IPv4 on a
+			// machine without IPv6 loopback.
+			hosts = append(hosts, "127.0.0.1")
+		}
+		for _, host := range hosts {
+			if host != site.host && !canDialImport(sites, site, host) {
+				continue
+			}
+			ep := probeSite(ctx, host, p.port, func() bool {
+				current, err := localListeners(p.port)
+				return err == nil && canDialImport(current, site, host)
+			})
+			if ep != nil {
+				return ep
+			}
 		}
 	}
 	return nil
 }
 
-func uniqueBinding(sites []listener, site listener) bool {
+// A fallback must still match the original socket on each dial. A
+// separate IPv4 binding, even from the same account, rules it out.
+func canDialImport(sites []listener, site listener, host string) bool {
+	if host != site.host && (!site.wildcard6 || host != "127.0.0.1") {
+		return false
+	}
 	found := false
 	for _, candidate := range sites {
+		if host != site.host && candidate.host == host {
+			return false
+		}
 		if candidate.host == site.host {
 			if found || candidate != site {
 				return false
