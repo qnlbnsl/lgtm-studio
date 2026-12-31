@@ -4112,3 +4112,13 @@ If the machine or account is temporarily unavailable, Studio keeps the work queu
 A post can wait for an offline machine to reconnect.
 The owner can send a message only when the machine is online.
 If the saved session cannot start, Studio shows the failure and retains the owner’s messages for the next start.
+
+## A private network for each preview
+
+State: **agreed** (2026-12-31), not started.
+Every team can start its website on the same port, and no team has to choose a free one.
+Studio gives each preview a network of its own and connects the viewer to the right one.
+On a Mac, which has no such networks, Studio chooses a free port and passes it to the program.
+A later step gives each preview a local name, so that one preview can reach another.
+See [the design](specs/2026-12-31-preview-networks.md), which lists the steps, the checks and the open questions.
+It resolves issue 2890 for the previews that Studio starts.
