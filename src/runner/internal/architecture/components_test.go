@@ -255,21 +255,30 @@ func TestIndependentSourcesBudgetIsPerGraph(t *testing.T) {
 	if err != nil || !slices.Equal(got.IndependentSources, sources) || len(got.UnchangedComponents) != 1 {
 		t.Fatalf("got %d independent sources and %d unchanged components, expected 70 and 1, error %v", len(got.GetIndependentSources()), len(got.GetUnchangedComponents()), err)
 	}
-	// A skipped parent at the end of a large inventory could wrap any
-	// previously inspected route. Do not expose a partial classification.
-	limited := &link.ArchitectureProbe{ImportSince: base, ImportComponents: req.ImportComponents, ImportDependencySources: slices.Clone(sources)}
-	for i := len(sources); i < maxGraphModules; i++ {
-		limited.ImportDependencySources = append(limited.ImportDependencySources, "more"+strconv.Itoa(i)+".tsx")
-	}
-	limited.ImportDependencySources = append(limited.ImportDependencySources, "main.tsx")
-	if result, err := probe(t.Context(), root, "", limited, nil); err != nil || len(result.GetIndependentSources()) != 0 {
-		t.Fatal("uninspected parent allowed route reuse", err)
-	}
 	writeFile(t, root, "button.css", ".button{padding:1px}")
 	commit("newer")
 	got, err = probe(t.Context(), root, "", req, nil)
 	if err != nil || len(got.AnalyzedPaths) > 0 {
 		t.Fatalf("changed stylesheet authorized reuse: %v %v", got, err)
+	}
+
+	// A short inventory can still exhaust the shared graph budget before
+	// the last parent is parsed. It could wrap an already admitted route.
+	roots := []string{"route0.tsx", "many0.tsx"}
+	for _, prefix := range []string{"second", "third", "fourth"} {
+		for i := range 65 {
+			writeFile(t, root, prefix+strconv.Itoa(i)+".tsx", `import "./`+prefix+strconv.Itoa(i+1)+`.tsx"`)
+		}
+		writeFile(t, root, prefix+"65.tsx", `export const Extra=1`)
+		roots = append(roots, prefix+"0.tsx")
+	}
+	writeFile(t, root, "main.tsx", `import {Composer} from "./ui"; import {Login} from "./route0"; export const Main=()=> <Composer><Login/></Composer>`)
+	req.ImportSince = commit("before")
+	head := commit("after")
+	req.ImportDependencySources = append(roots, "main.tsx")
+	// Call the graph directly so a slow machine cannot pass by timeout.
+	if got := independentSources(t.Context(), root, req, head, map[string]map[string]bool{"ui.tsx": {"Composer": true}}, map[string]bool{"ui.tsx": true}, nil); len(got) != 0 {
+		t.Fatalf("uninspected parent allowed route reuse: %v", got)
 	}
 }
 
