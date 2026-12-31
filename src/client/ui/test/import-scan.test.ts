@@ -86,7 +86,7 @@ it('counts only assigned results, keeps failed parts actionable and follows revi
   const review = () => root.querySelector<HTMLButtonElement>('.dc-next .ic-review');
   const tests = project.importDiscovery![1]!;
   show();
-  expect(root.textContent).toContain('1 of 2 done');
+  expect(root.textContent).toContain('1 of 3 done');
   expect(root.querySelectorAll('[role=progressbar]')).toHaveLength(1);
   expect(root.querySelector('[data-part=products]')?.textContent).toContain('Report ready');
   expect(root.querySelector('[data-part=tests] a')?.getAttribute('href')).toBe('#/p/p/conversation/worker');
@@ -94,13 +94,13 @@ it('counts only assigned results, keeps failed parts actionable and follows revi
   tests.state = 'failed';
   tests.detail = 'The explorer stopped.';
   show();
-  expect(root.textContent).toContain('1 of 2 done');
+  expect(root.textContent).toContain('1 of 3 done');
   expect(root.textContent).toContain(tests.detail);
   expect([...root.querySelectorAll('[data-part=tests] button')].map(b => b.textContent)).toEqual(['Restart', 'Skip']);
   tests.state = 'reported';
   project.importDiscoverySettled = true;
   show();
-  expect(root.textContent).toContain('2 of 2 done');
+  expect(root.textContent).toContain('3 of 3 done');
   expect(review()).toBeNull();
   expect(root.querySelector('.dc-next .primary')?.textContent).toBe('Choose products');
   project.importScopeReady = true;
@@ -151,7 +151,7 @@ it('measures descriptions while the assigned job has finished reading files', as
     filesDone: 500, filesTotal: 500, descriptionsDone: 21, descriptionsRequired: 300, activity: 'Private activity' };
   send(create(ArchitectureStateSchema, { repositoryId: 'r', job }));
   await vi.waitFor(() => expect(root.textContent).toContain('21 of 300'));
-  expect(root.textContent).toContain('0 of 1 done');
+  expect(root.textContent).toContain('0 of 2 done');
   expect(root.textContent).toContain('Describing important files and routes');
   expect(root.textContent).not.toMatch(/500|Private activity/);
   const bar = () => root.querySelector('[data-part=architecture] [role=progressbar]');
