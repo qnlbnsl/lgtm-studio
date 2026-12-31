@@ -62,6 +62,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
           ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
           importDiscoverySettled: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
+          importFinalized: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
           importDiscovery: [
             { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
             ...(id === 'live' ? [{ part: 'dependencies', state: 'working' }, { part: 'interface', state: 'reported' }, { part: 'tests', state: 'working' }] : []),
@@ -254,10 +255,10 @@ fixture('the live board follows the assignment through publication and a newer m
   await expect(part.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '21');
   await expect(part.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '300');
   const progress = page.getByRole('region', { name: 'Progress', exact: true });
-  await expect(progress).toContainText('2 of 5 done');
+  await expect(progress).toContainText('2 of 6 done');
   await expect(progress.getByRole('listitem')).toHaveText([
     'ProductsReport ready', 'Screens and designReport ready', 'DependenciesWorking', 'Test suitesWorking',
-    'Architecture21 of 300Describing important files and routes',
+    'Architecture21 of 300Describing important files and routes', 'FinalizeWaiting',
   ]);
   await expect(progress.getByRole('progressbar')).toHaveCount(2);
   await expect(page.locator('.dc-next')).not.toContainText('Basic import complete');

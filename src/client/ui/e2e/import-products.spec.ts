@@ -67,7 +67,7 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
     repositoryId: repo.id, checkout: { place: { case: 'folderId', value: project.folderId } },
   }, { headers: { 'Lgtm-Request-Key': 'import-products-scan' } });
   workspace.control.advance(20);
-  const importing = { ...project, importDiscoverySettled: true, importDiscovery: [{ part: 'architecture', state: 'mapped', jobId: job!.id }] };
+  const importing = { ...project, importDiscoverySettled: true, importFinalized: true, importDiscovery: [{ part: 'architecture', state: 'mapped', jobId: job!.id }] };
   const web = await serveWebsite(website);
   const own = new Set<unknown>([ProjectService.method.watchProjects, AgentService.method.watchAgents, RequestService.method.watchRequests, RequestService.method.answerRequest]);
   try {

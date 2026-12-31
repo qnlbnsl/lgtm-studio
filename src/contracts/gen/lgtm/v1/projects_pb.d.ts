@@ -867,6 +867,14 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
   importEndRequested: boolean;
 
   /**
+   * The last step of the discovery is done: after every part settled, the lead resolved the products
+   * and saved its draft, or ended its turn.
+   *
+   * @generated from field: bool import_finalized = 277;
+   */
+  importFinalized: boolean;
+
+  /**
    * The pause of the whole project. Absent while the project is not paused.
    *
    * @generated from field: lgtm.v1.AgentPause pause = 280;

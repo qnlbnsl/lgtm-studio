@@ -41,6 +41,9 @@ func (n *Notices) LeadChanged(ctx context.Context, tx *store.Tx, c agents.Worker
 	if err := discoveryNotStarted(ctx, tx, c); err != nil {
 		return err
 	}
+	if err := discoveryFinalized(ctx, tx, c); err != nil {
+		return err
+	}
 	if c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
 		return n.importBoard.ContinueImport(ctx, tx, c.WorkerID)
 	}

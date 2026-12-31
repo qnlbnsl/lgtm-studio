@@ -649,6 +649,9 @@ message Project {
   ProjectRun run = 102;
   // True while the owner has ended the current import and the lead owes a report.
   bool import_end_requested = 276;
+  // The last step of the discovery is done: after every part settled, the lead resolved the products
+  // and saved its draft, or ended its turn.
+  bool import_finalized = 277;
   // The pause of the whole project. Absent while the project is not paused.
   AgentPause pause = 280;
   // The one stall notice of the project, whose list of work changes in place. Absent while nothing

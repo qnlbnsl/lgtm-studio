@@ -82,6 +82,7 @@ ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
 ALTER TABLE projects ADD COLUMN import_session_number bigint DEFAULT 1;
 ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
+ALTER TABLE projects ADD COLUMN import_finalized boolean NOT NULL DEFAULT false;
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);

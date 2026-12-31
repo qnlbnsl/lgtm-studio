@@ -105,6 +105,7 @@ message lgtm.v1.Project
   101 workflow_id string
   102 run lgtm.v1.ProjectRun
   276 import_end_requested bool
+  277 import_finalized bool
   280 pause lgtm.v1.AgentPause
   281 stall lgtm.v1.ProjectStall
   282 waits lgtm.v1.WorkWait repeated

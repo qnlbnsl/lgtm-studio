@@ -285,6 +285,25 @@ func discoveryNotStarted(ctx context.Context, tx *store.Tx, change agents.Worker
 	return blockUnstarted(ctx, tx, lead, reason)
 }
 
+// discoveryFinalized ends the last step of the discovery with the turn of the lead, which can end after a
+// question about the products and without another draft.
+func discoveryFinalized(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
+	if change.Kind != agents.WorkerTurnEnded || change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT ||
+		change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
+		return nil
+	}
+	var project string
+	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages s ON s.project_id=p.id
+ WHERE p.lead_agent_id=$1 AND p.kind='import' AND NOT p.import_finalized AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived`, change.WorkerID).Scan(&project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return importscope.Finalize(ctx, tx, project)
+}
+
 // unstartedParts finds the import whose lead rests while explorers of the discovery have not started, and
 // nothing brings the lead back: no explorer works, and no start or message waits.
 func unstartedParts(ctx context.Context, q workflow.Querier, lead, lock string) (string, error) {

@@ -2160,6 +2160,9 @@ type Project struct {
 	Run *ProjectRun `protobuf:"bytes,102,opt,name=run,proto3" json:"run,omitempty"`
 	// True while the owner has ended the current import and the lead owes a report.
 	ImportEndRequested bool `protobuf:"varint,276,opt,name=import_end_requested,json=importEndRequested,proto3" json:"import_end_requested,omitempty"`
+	// The last step of the discovery is done: after every part settled, the lead resolved the products
+	// and saved its draft, or ended its turn.
+	ImportFinalized bool `protobuf:"varint,277,opt,name=import_finalized,json=importFinalized,proto3" json:"import_finalized,omitempty"`
 	// The pause of the whole project. Absent while the project is not paused.
 	Pause *AgentPause `protobuf:"bytes,280,opt,name=pause,proto3" json:"pause,omitempty"`
 	// The one stall notice of the project, whose list of work changes in place. Absent while nothing
@@ -2428,6 +2431,13 @@ func (x *Project) GetRun() *ProjectRun {
 func (x *Project) GetImportEndRequested() bool {
 	if x != nil {
 		return x.ImportEndRequested
+	}
+	return false
+}
+
+func (x *Project) GetImportFinalized() bool {
+	if x != nil {
+		return x.ImportFinalized
 	}
 	return false
 }
@@ -6768,7 +6778,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x96\r\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xc2\r\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -6806,6 +6816,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"workflowId\x12%\n" +
 	"\x03run\x18f \x01(\v2\x13.lgtm.v1.ProjectRunR\x03run\x121\n" +
 	"\x14import_end_requested\x18\x94\x02 \x01(\bR\x12importEndRequested\x12*\n" +
+	"\x10import_finalized\x18\x95\x02 \x01(\bR\x0fimportFinalized\x12*\n" +
 	"\x05pause\x18\x98\x02 \x01(\v2\x13.lgtm.v1.AgentPauseR\x05pause\x12,\n" +
 	"\x05stall\x18\x99\x02 \x01(\v2\x15.lgtm.v1.ProjectStallR\x05stall\x12(\n" +
 	"\x05waits\x18\x9a\x02 \x03(\v2\x11.lgtm.v1.WorkWaitR\x05waitsB\t\n" +

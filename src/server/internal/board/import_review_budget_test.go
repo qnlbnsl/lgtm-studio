@@ -85,6 +85,7 @@ func testLargeSubmission(t *testing.T, f *fixture) {
 		}
 		exec(`CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;

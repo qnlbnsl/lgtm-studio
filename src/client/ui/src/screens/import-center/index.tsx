@@ -75,6 +75,8 @@ export function reachedStep(s: State, project: Project): StepId {
   if (!project.importDiscoverySettled) return 'discover';
   const decision = productsDecision(s, project);
   if (decision === 'pending') return 'products';
+  // The lead still completes its draft.
+  if (!project.importFinalized) return 'discover';
   return decision === 'answered' || skipsProducts(s, project) ? 'extras' : 'discover';
 }
 
