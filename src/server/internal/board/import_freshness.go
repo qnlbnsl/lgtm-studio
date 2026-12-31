@@ -353,11 +353,12 @@ func scopeLeadComponents(ctx context.Context, q querier, project, sprint, starte
 		return nil
 	}
 	// A mockup association alone cannot prove absence. Require the saved
-	// route's source and dependency comparison, its current passing check,
-	// and the actual master placements in its capture.
+	// route's source and dependency comparison and its actual placements.
+	// Check results can change without changing the declaration. They
+	// independently gate delivery.
 	rows, err := q.Query(ctx, `SELECT i.route, CASE WHEN p.import_checked_commit<>''
  AND (i.source_commit=p.import_checked_commit OR i.verified_through=p.import_checked_commit)
- AND i.source_commit<>'' AND i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok AND i.valid_digest IS NOT NULL
+ AND i.source_commit<>''
  THEN i.capture END FROM ui_items i JOIN projects p ON p.id=i.inventory_project AND p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.item_key=ANY($2)`, project, routes)
 	if err != nil {

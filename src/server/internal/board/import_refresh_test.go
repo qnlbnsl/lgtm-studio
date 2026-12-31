@@ -300,6 +300,12 @@ func TestRefreshOfLeadComponentKeepsIndependentReview(t *testing.T) {
 				exec("UPDATE ui_items SET verified_through='',source_commit='next'")
 				acceptBoth()
 				check("")
+				// A check is a separate delivery requirement. Completing it
+				// must not rewrite an otherwise unchanged review declaration.
+				exec("UPDATE ui_items SET checked=false,valid_digest=NULL WHERE item_key='login'")
+				check("")
+				exec("UPDATE ui_items SET checked=true,valid_digest=$1 WHERE item_key='login'", make([]byte, 32))
+				check("")
 				exec("UPDATE projects SET import_checked_commit='map' WHERE id='p1'")
 				exec("UPDATE ui_items SET verified_through='map'")
 				check("")

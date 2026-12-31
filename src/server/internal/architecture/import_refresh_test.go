@@ -305,9 +305,9 @@ func testSelectiveImport(t *testing.T, ctx context.Context, tx *store.Tx, s *Ser
 			p.ChangedComponents = nil
 		}, nil},
 		{"complete", func(*link.ArchitectureProbeReply) {}, []string{"button", "login", "login-page"}},
-		{"readme beside component", func(p *link.ArchitectureProbeReply) {
+		{"markdown may be rendered by an unrelated route", func(p *link.ArchitectureProbeReply) {
 			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "README.md")
-		}, []string{"button", "login", "login-page"}},
+		}, nil},
 		{"backend beside component", func(p *link.ArchitectureProbeReply) {
 			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "api/main.go")
 		}, []string{"button", "login", "login-page"}},
@@ -454,7 +454,7 @@ func testUnrelatedImportCommits(t *testing.T, ctx context.Context, tx *store.Tx,
 		path, revision string
 		status         webv1.ImportStatus
 	}{
-		{"README.md", "notes", webv1.ImportStatus_IMPORT_STATUS_PARTIAL},
+		{"go.sum", "notes", webv1.ImportStatus_IMPORT_STATUS_PARTIAL},
 		{"api/main.go", "map", webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH},
 	} {
 		request := &link.ArchitectureProbe{ImportSince: w.Since}

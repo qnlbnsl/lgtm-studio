@@ -112,7 +112,7 @@ func classifiedComponents(request *link.ArchitectureProbe, probe *link.Architect
 // inside a selected cell still counts for every type of file.
 func interfaceInput(file string) bool {
 	switch strings.ToLower(path.Base(file)) {
-	case "readme.md", "go.mod", "go.sum", "go.work", "go.work.sum":
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
 		return false
 	}
 	return !strings.EqualFold(path.Ext(file), ".go")
