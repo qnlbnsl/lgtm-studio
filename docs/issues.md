@@ -5039,7 +5039,36 @@ A script with embedded text still requires another check for every state that lo
 A change to executable code can alter routing, accessible labels or clicks.
 See the [measurements](../.plans/plans/import-script-reuse/evidence/results.md).
 
-## 2928. A replay of the saved drawing flags more states than the original review recorded
+## 2928. A commit outside Studio to almost any file marks the whole interface for a refresh
+
+Priority: P2. Area: import speed.
+Found on 2026-12-30 in the review of the incremental import. State: open.
+After an import, a commit that changes only a document, a workflow file or a file of a backend that is not Go gives the runner no module to analyse.
+The comparison then treats the file as a possible shared input, and every interface part needs a refresh.
+Nothing is released until the owner resumes the import.
+Resuming then captures and reviews all screens again.
+A future comparison should leave out files that no screen can load.
+See `interfaceInput` in `src/server/internal/architecture/import_components.go`.
+
+## 2929. An open drawing reloads after every write of an import
+
+Priority: P2. Area: design editor.
+Found on 2026-12-30 in the review of the live drawing. State: open.
+An import writes the design file and does not draw through the shared drawing.
+Each write starts a new generation of the drawing, so an open editor closes and opens it again.
+No edit is lost, but the drawing is hard to use while an import adds screens.
+See `src/runner/internal/designroom/write.go`.
+
+## 2930. A refresh can keep the drawing of a screen that a Studio project changed
+
+Priority: P2. Area: import correctness.
+Found on 2026-12-30 by reading the code. State: open. It is not reproduced.
+A merge of a Studio project is known history, so the comparison leaves it out and moves the evidence of every screen forward.
+A later commit outside Studio in the same part then compares only from that point.
+The screen that the project changed can look independent and keep its earlier capture.
+See `advanceInterfaceEvidence` in `src/server/internal/architecture/import_refresh.go`.
+
+## 2931. A replay of the saved drawing flags more states than the original review recorded
 
 Priority: P1. Area: import fidelity.
 Found on 2026-12-30 in the local replay. State: open.
@@ -5049,6 +5078,8 @@ The counts describe different stages of review.
 All placements and link checks passed in the replay.
 The original and reorganized drawings produced identical images across 39 control states.
 These included the four states that triggered every comparison method.
-Reproduce the original rendering environment and compare the raw regions before applying historical decisions.
+A local replay with OpenPencil 0.17.0-beta.2 reproduced the saved region count on all 1,026 states.
+OpenPencil 0.19.0 flagged another 330 screen states and 55 component states.
+Investigate the rendering changes across editor versions before applying historical decisions.
 Keep new differences open for review.
 See the [control and limitations](../.plans/plans/import-script-reuse/evidence/results.md).

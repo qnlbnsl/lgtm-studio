@@ -15,6 +15,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -41,11 +42,25 @@ func importComponents(ctx context.Context, q querier, w importWatch, request *li
 			request.ImportComponents = append(request.ImportComponents, c)
 		}
 	}
-	if len(request.ImportComponents) > importlimits.Components || count > importlimits.Components+importlimits.Screens || proto.Size(request) > 512<<10 {
+	if len(request.ImportComponents) > importlimits.Components || count > importlimits.Components+importlimits.Screens || !fitsImportProbe(w.Path, request) {
 		request.ImportComponents = nil
 		request.ImportDependencySources = nil
 	}
+	// Without the complete history, count every commit as potentially external.
+	if !fitsImportProbe(w.Path, request) {
+		request.ImportTips = nil
+		if !fitsImportProbe(w.Path, request) {
+			return errBadReply
+		}
+	}
 	return rows.Err()
+}
+
+// Include the checkout path, the identifier assigned by the hub and all wrappers.
+func fitsImportProbe(checkout string, request *link.ArchitectureProbe) bool {
+	action := &link.ArchitectureCall{Action: &link.ArchitectureCall_Probe{Probe: request}}
+	call := &link.MachineCall{CallId: strings.Repeat("0", 36), CheckoutPath: checkout, Kind: &link.MachineCall_Architecture{Architecture: action}}
+	return proto.Size(&link.ServeResponse{Down: &link.ServeResponse_Call{Call: call}}) < linkrevision.MessageBytes
 }
 
 type component struct{ file, name string }

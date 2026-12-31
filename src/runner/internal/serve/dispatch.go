@@ -407,7 +407,13 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 		}
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_StageChatPromotion{StageChatPromotion: staged}}
 	case *linkv1.MachineCall_WriteFile:
-		written, err := opened.WriteFile(kind.WriteFile, text)
+		var written *linkv1.WriteFileReply
+		var err error
+		if kind.WriteFile.GetDesignFile() && s.opts.Designs != nil {
+			written, err = s.opts.Designs.WriteFile(ctx, opened, kind.WriteFile, text)
+		} else {
+			written, err = opened.WriteFile(kind.WriteFile, text)
+		}
 		if err != nil {
 			return failed(err)
 		}

@@ -77,7 +77,22 @@ A second control covered all four states that triggered every comparison method.
 They were the GitHub code screen during repository setup and the starting, ready and debug states of the Studio component.
 The two drawings again produced identical renders for all four states.
 The saved review had no recorded regions for those four states.
-Issue 2928 tracks the discrepancy with the original environment.
+
+## The earlier editor reproduced the original counts
+
+The cached OpenPencil 0.17.0-beta.2 renderer matched the source at `70585926a`.
+Using that editor with the original drawing reproduced the saved number of regions for every one of the 1,026 states.
+The comparison used the same browser captures and the same pixel checks as the current run.
+The historical replay yielded 495 regions on 102 screen states and 24 component states.
+No region triggered all four methods.
+All placements passed.
+The initial offline harness omitted the separator in the old layer names.
+A separate check with the original naming rule verified all 1,026 names and all 1,181 link destinations.
+
+OpenPencil 0.19.0 flagged the same 126 states and another 330 screen states and 55 component states.
+The controls point to the rendering environment as a source of additional review work.
+Matching region counts alone does not establish identical pixels or verdicts.
+Issue 2931 tracks the investigation of the editor change.
 No comparison threshold or historical approval changed.
 The private saved captures are required to repeat this part of the replay.
 

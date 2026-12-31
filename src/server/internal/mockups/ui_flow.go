@@ -237,7 +237,13 @@ func (s *Service) startFlows(key uiFile, q *uiQueue) {
 	}
 	go func() {
 		ctx := context.WithoutCancel(calls[0].ctx)
-		err := s.flowTurn(ctx, calls)
+		var err error
+		for range uiWriteAttempts {
+			err = s.flowTurn(ctx, calls)
+			if !errors.Is(err, errUIWriteChanged) {
+				break
+			}
+		}
 		for _, p := range calls {
 			if p.reply.GetRefusal() != nil && !p.receipted {
 				e := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return saveFlowReceipt(ctx, tx, p.req, p.reply) })
