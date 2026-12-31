@@ -193,7 +193,7 @@ FROM agents a WHERE a.id = $1`, agentID, linkv1.AgentTerminalState_AGENT_TERMINA
 // for meanwhile stays.
 func (s *Service) stopRefused(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentIdleClose) error {
 	intent, err := readStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
-	if err != nil || !intent.mayRefuse() {
+	if err != nil || !intent.finished() {
 		return err
 	}
 	if err := s.deleteStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId()); err != nil {

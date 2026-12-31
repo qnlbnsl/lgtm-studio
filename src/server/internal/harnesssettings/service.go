@@ -19,13 +19,14 @@ import (
 )
 
 type Options struct {
-	SetLocalKey func(context.Context, string, string, string) error
-	Store       *store.Store
-	Sessions    *auth.Sessions
-	Follower    *store.Follower
-	Shutdown    context.Context
-	Install     func(context.Context, *store.Tx, string, string, bool, string) (string, error)
-	Machines    interface {
+	SetLocalKey  func(context.Context, string, string, string) error
+	Store        *store.Store
+	Sessions     *auth.Sessions
+	Follower     *store.Follower
+	Shutdown     context.Context
+	CheckInstall func(context.Context, *store.Tx, string, string, bool) error
+	Install      func(context.Context, *store.Tx, string, string, string) (string, error)
+	Machines     interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
 	ImportDocuments ImportDocuments
@@ -44,6 +45,8 @@ var errInstallRefused = store.NewDomainError("Harness installation refused.")
 func changeError(err error) error {
 	var ce *connect.Error
 	switch {
+	case errors.Is(err, errNoUpdate), errors.Is(err, errNoRetry):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errInstallRefused):
 		return err
 	case err == nil:
@@ -108,7 +111,7 @@ func (s *Service) SetHarnessSettings(ctx context.Context, req *connect.Request[w
 }
 
 func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1.InstallHarnessRequest]) (*connect.Response[webv1.InstallHarnessResponse], error) {
-	if s.options.Install == nil {
+	if s.options.Install == nil || s.options.CheckInstall == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Harness installation is unavailable."))
 	}
 	if req.Msg.Harness == "opencode" && !localmodel.ValidURL(req.Msg.LocalModelUrl) || req.Msg.Harness != "opencode" && (req.Msg.LocalModelUrl != "" || req.Msg.LocalModelKey != "") {
@@ -126,7 +129,15 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 	err := s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure, req.Msg, response,
 		func(ctx context.Context, tx *store.Tx) error {
 			machine, harness := req.Msg.GetRunnerId(), req.Msg.GetHarness()
-			id, err := s.options.Install(ctx, tx, machine, harness, req.Msg.Update, req.Msg.LocalModelUrl)
+			if req.Msg.Update && harness != "opencode" {
+				refusal = connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness updates on all connected machines."))
+				return errInstallRefused
+			}
+			err := s.options.CheckInstall(ctx, tx, machine, harness, req.Msg.Update)
+			var id string
+			if err == nil {
+				id, err = s.options.Install(ctx, tx, machine, harness, req.Msg.LocalModelUrl)
+			}
 			if errors.As(err, &refusal) && refusal.Code() == connect.CodeFailedPrecondition {
 				return errInstallRefused
 			}

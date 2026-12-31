@@ -96,7 +96,7 @@ func TestInstallReceiptOutputAndSettlement(t *testing.T) {
 	})
 
 	queued := 0
-	service := New(Options{Store: db, Install: func(ctx context.Context, tx *store.Tx, machine, harness string, update bool, localURL string) (string, error) {
+	service := New(Options{Store: db, CheckInstall: func(context.Context, *store.Tx, string, string, bool) error { return nil }, Install: func(ctx context.Context, tx *store.Tx, machine, harness, localURL string) (string, error) {
 		queued++
 		_, err := tx.Exec(ctx, `
 INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at, sent_stream_id, dispatched)
@@ -118,6 +118,10 @@ VALUES ($1, $2, 'describe_harness', ''::bytea, clock_timestamp(), clock_timestam
 	update.Header().Set(store.RequestKeyHeader, "install-codex")
 	if _, err := service.InstallHarness(ctx, update); connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Fatalf("An update must not replay an earlier installation receipt: %v", err)
+	}
+	update.Header().Set(store.RequestKeyHeader, "update-codex")
+	if _, err := service.InstallHarness(ctx, update); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("InstallHarness accepted a single-machine Codex update. %v", err)
 	}
 	if queued != 1 {
 		t.Fatalf("The same request key queued %d installations.", queued)

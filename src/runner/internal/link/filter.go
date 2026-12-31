@@ -1010,8 +1010,14 @@ var harnessInstallOutputData = (&linkv1.HarnessInstallOutput{}).ProtoReflect().D
 // pieces saved before the current output limit, so replay can read them without losing their number.
 func validHarnessInstallOutput(output *linkv1.HarnessInstallOutput) bool {
 	size := len(output.GetOutput())
-	return output != nil && len(output.GetHarness()) <= harnessSlugLimit && agents.KnownHarness(output.GetHarness()) &&
-		size > 0 && size <= eventWireLimit
+	if output == nil || len(output.Harness) > harnessSlugLimit || !agents.KnownHarness(output.Harness) {
+		return false
+	}
+	if output.CommandId == "" {
+		return size > 0 && size <= eventWireLimit && output.Version == "" && output.DownloadPercent == nil && output.Downloaded == nil
+	}
+	return validCommandID(output.CommandId) && size == 0 && len(output.Version) <= 64 && output.GetDownloadPercent() <= 100 &&
+		(output.Version != "" || output.DownloadPercent != nil || output.Downloaded.IsValid())
 }
 
 // Limits of the reports of a sign-in attempt, from link revision 4 as amended on 2026-12-02.

@@ -28,7 +28,13 @@ func TestInstallOutputPassesTheFilter(t *testing.T) {
 	const pieceLimit = 32 << 10
 	filter := NewOutgoingFilter()
 	filter.AddSecrets(secret)
+	progress := piece("codex", nil)
+	progress.GetHarnessInstallOutput().CommandId = "bad011ab-2222-7111-8888-0123456789ab"
+	progress.GetHarnessInstallOutput().DownloadPercent = proto.Uint32(32)
+	invalidPercent := proto.CloneOf(progress)
+	invalidPercent.GetHarnessInstallOutput().DownloadPercent = proto.Uint32(101)
 	for _, valid := range []*linkv1.Event{
+		progress,
 		piece("codex", []byte("Codex\nVersion: 0.172.0\nInstalling the pinned parts.\n")),
 		piece("claude", bytes.Repeat([]byte("x"), pieceLimit)),
 	} {
@@ -41,6 +47,7 @@ func TestInstallOutputPassesTheFilter(t *testing.T) {
 	}
 	for name, invalid := range map[string]*linkv1.Event{
 		"empty":   piece("codex", nil),
+		"percent": invalidPercent,
 		"unknown": piece("unknown", []byte("Installed.\n")),
 	} {
 		if _, err := filter.filterReport(proto.CloneOf(invalid)); err == nil {

@@ -1132,6 +1132,13 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
    * @generated from field: bool may_refuse = 200;
    */
   mayRefuse: boolean;
+
+  /**
+   * A harness update also waits for a gap between tool calls.
+   *
+   * @generated from field: bool harness_update = 201;
+   */
+  harnessUpdate: boolean;
 };
 
 /**

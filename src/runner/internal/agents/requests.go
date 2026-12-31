@@ -37,6 +37,10 @@ type acpRequests struct {
 	// next is the number of the start's last reported request. The session serves one start.
 	next uint64
 	held map[uint64]*heldRequest
+	// An answer is still in flight after it leaves held and until the adapter receives it.
+	answering int
+	// A harness update waits for every open tool call in the turn.
+	running map[string]bool
 	// calls are the tool calls of the turn by identifier, and order is the order in which they
 	// began. A request names its call, whose kind the adapter often reports only there.
 	calls map[string]requestCall
@@ -107,17 +111,31 @@ func (q *acpRequests) beginTurn(turn requestTurn) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.turn = turn
-	q.calls, q.order = nil, nil
+	q.calls, q.order, q.running = nil, nil, nil
 }
 
 // observe remembers the kind, server and tool of a decoded tool frame. Only the session's reading
 // goroutine calls it.
 func (q *acpRequests) observe(f *toolFrame) {
-	if f.id == "" || f.kind == "" && f.server == "" && f.tool == "" {
+	if f.id == "" {
 		return
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	switch outputToolStatus(f.status) {
+	case linkv1.ToolStatus_TOOL_STATUS_COMPLETED, linkv1.ToolStatus_TOOL_STATUS_FAILED:
+		delete(q.running, f.id)
+	default:
+		if f.start || f.status == "pending" || f.status == "in_progress" {
+			if q.running == nil {
+				q.running = make(map[string]bool)
+			}
+			q.running[f.id] = true
+		}
+	}
+	if f.kind == "" && f.server == "" && f.tool == "" {
+		return
+	}
 	call, known := q.calls[f.id]
 	if f.kind != "" {
 		call.kind = f.kind
@@ -247,11 +265,17 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 	held := q.held[answer.GetRequest()]
 	if held != nil {
 		delete(q.held, held.number)
+		q.answering++
 	}
 	q.mu.Unlock()
 	if held == nil {
 		return false, nil
 	}
+	defer func() {
+		q.mu.Lock()
+		q.answering--
+		q.mu.Unlock()
+	}()
 	if held.question != nil {
 		return s.answerQuestion(ctx, held, answer)
 	}

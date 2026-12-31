@@ -768,6 +768,12 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 		describeCtx, cancel := context.WithTimeout(ctx, expiry.Sub(now))
 		if request.GetInstall() {
 			describeCtx = agents.WithInstallOutput(describeCtx, installOutput(describeCtx, request.GetHarness(), emit))
+			if request.Harness != "opencode" && emit != nil {
+				describeCtx = agents.WithInstallProgress(describeCtx, func(progress *linkv1.HarnessInstallOutput) {
+					progress.Harness, progress.CommandId = request.Harness, id
+					_, _ = emit(describeCtx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessInstallOutput{HarnessInstallOutput: progress}})
+				})
+			}
 		}
 		described, err := h.runner.describe(describeCtx, id, request)
 		cancel()
@@ -793,8 +799,10 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: described},
 			})
 			// A system executable can remain visible even when the Studio bundle failed.
-			// Publish the diagnostic but never settle a failed update as installed.
-			if request.GetInstall() && described.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING {
+			// Publish the diagnostic but never settle a failed update as installed. OpenCode can keep its
+			// bundle while the owner's model server is away.
+			if request.GetInstall() && (described.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING ||
+				request.Harness != "opencode" && described.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER) {
 				completion.outcome = outcomeFailed
 			}
 		}

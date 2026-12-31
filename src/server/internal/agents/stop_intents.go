@@ -16,6 +16,11 @@ var errStopCommandInstall = store.NewDomainError("The stop command could not be 
 // stopOwnerFinished attributes the stop of an agent whose work is over. Nobody asked for that stop, so the
 // runner may refuse it, and the stop of anybody else takes its place.
 const stopOwnerFinished = "finished"
+const stopOwnerUpdate = "harness_update"
+
+func (i *stopIntent) updating() bool {
+	return i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerUpdate
+}
 
 // stopRetry is how long an agent stays after its runner refused such a stop, before the server asks again.
 const stopRetry = time.Minute
@@ -28,8 +33,11 @@ type stopIntent struct {
 	keepCheckout     bool
 }
 
-// mayRefuse says whether the runner may refuse the stop.
 func (i *stopIntent) mayRefuse() bool {
+	return i.finished() || i.updating()
+}
+
+func (i *stopIntent) finished() bool {
 	return i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerFinished
 }
 
@@ -49,11 +57,10 @@ WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, 
 	return &intent, nil
 }
 
-// Stopping says whether a stop of this start was requested. The agent counts as live until its
-// machine reports the end, so whoever accepts work from an agent asks this too.
+// Stopping excludes an update because an in-flight tool must still be able to finish.
 func Stopping(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error) {
 	intent, err := readStopIntent(ctx, tx, machineID, agentID, startID)
-	return intent != nil, err
+	return intent != nil && !intent.updating(), err
 }
 
 // stopRequestTime reads the request time of a stop intent. The database clock owns
@@ -71,12 +78,14 @@ func stopRank(owner *string) int {
 	switch {
 	case owner == nil:
 		return 0
-	case *owner == stopOwnerFinished:
+	case *owner == stopOwnerUpdate:
 		return 1
-	case *owner == stopOwnerPaused:
+	case *owner == stopOwnerFinished:
 		return 2
-	default:
+	case *owner == stopOwnerPaused:
 		return 3
+	default:
+		return 4
 	}
 }
 

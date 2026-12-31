@@ -261,6 +261,15 @@ message HarnessInstallOutput {
   string harness = 1;
   // The output, at most 32,768 bytes in one event.
   bytes output = 2;
+  // Progress belongs to the exact installation attempt.
+  string command_id = 3;
+  // The runner reports the pinned version before it resolves the archives.
+  string version = 4;
+  // The share of all the archives, so it only grows within one attempt.
+  optional uint32 download_percent = 5;
+  // The pinned parts are ready for the model check. The time is when the newest of them came to this
+  // machine. An agent that started before it still runs older parts.
+  google.protobuf.Timestamp downloaded = 6;
 }
 
 // HarnessesFound lists each harness the machine looked for. The server counts the machine's

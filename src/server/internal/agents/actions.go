@@ -419,7 +419,7 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	owner := actionOwner
 	if lead.finished {
 		owner = stopOwnerFinished
-	} else if lead.paused && !intent.mayRefuse() {
+	} else if lead.paused && !intent.finished() {
 		owner = stopOwnerPaused
 	}
 	takesOver := intent != nil && intent.ownerRequestedBy != nil && stopRank(&owner) > stopRank(intent.ownerRequestedBy)

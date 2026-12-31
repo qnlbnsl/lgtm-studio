@@ -1255,7 +1255,16 @@ type HarnessInstallOutput struct {
 	// The harness slug.
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The output, at most 32,768 bytes in one event.
-	Output        []byte `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	Output []byte `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	// Progress belongs to the exact installation attempt.
+	CommandId string `protobuf:"bytes,3,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// The runner reports the pinned version before it resolves the archives.
+	Version string `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	// The share of all the archives, so it only grows within one attempt.
+	DownloadPercent *uint32 `protobuf:"varint,5,opt,name=download_percent,json=downloadPercent,proto3,oneof" json:"download_percent,omitempty"`
+	// The pinned parts are ready for the model check. The time is when the newest of them came to this
+	// machine. An agent that started before it still runs older parts.
+	Downloaded    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=downloaded,proto3" json:"downloaded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1300,6 +1309,34 @@ func (x *HarnessInstallOutput) GetHarness() string {
 func (x *HarnessInstallOutput) GetOutput() []byte {
 	if x != nil {
 		return x.Output
+	}
+	return nil
+}
+
+func (x *HarnessInstallOutput) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *HarnessInstallOutput) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *HarnessInstallOutput) GetDownloadPercent() uint32 {
+	if x != nil && x.DownloadPercent != nil {
+		return *x.DownloadPercent
+	}
+	return 0
+}
+
+func (x *HarnessInstallOutput) GetDownloaded() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Downloaded
 	}
 	return nil
 }
@@ -1722,10 +1759,18 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"memory_max\x18\x01 \x01(\x04R\tmemoryMax\x12\x1f\n" +
 	"\vmemory_high\x18\x02 \x01(\x04R\n" +
 	"memoryHigh\x12*\n" +
-	"\x11cpu_quota_percent\x18\x03 \x01(\rR\x0fcpuQuotaPercent\"H\n" +
+	"\x11cpu_quota_percent\x18\x03 \x01(\rR\x0fcpuQuotaPercent\"\x82\x02\n" +
 	"\x14HarnessInstallOutput\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x16\n" +
-	"\x06output\x18\x02 \x01(\fR\x06output\"E\n" +
+	"\x06output\x18\x02 \x01(\fR\x06output\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x03 \x01(\tR\tcommandId\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12.\n" +
+	"\x10download_percent\x18\x05 \x01(\rH\x00R\x0fdownloadPercent\x88\x01\x01\x12:\n" +
+	"\n" +
+	"downloaded\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"downloadedB\x13\n" +
+	"\x11_download_percent\"E\n" +
 	"\x0eHarnessesFound\x123\n" +
 	"\tharnesses\x18\x01 \x03(\v2\x15.lgtm.link.v1.HarnessR\tharnesses\"\x8c\x01\n" +
 	"\aHarness\x12\x12\n" +
@@ -1880,14 +1925,15 @@ var file_lgtm_link_v1_events_proto_depIdxs = []int32{
 	1,  // 41: lgtm.link.v1.Isolation.state:type_name -> lgtm.link.v1.IsolationState
 	6,  // 42: lgtm.link.v1.Isolation.limits:type_name -> lgtm.link.v1.IsolationLimits
 	1,  // 43: lgtm.link.v1.Isolation.private_network:type_name -> lgtm.link.v1.IsolationState
-	9,  // 44: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
-	11, // 45: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
-	49, // 46: lgtm.link.v1.RunnerDiagnostic.logs:type_name -> lgtm.v1.DiagnosticLog
-	47, // [47:47] is the sub-list for method output_type
-	47, // [47:47] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	13, // 44: lgtm.link.v1.HarnessInstallOutput.downloaded:type_name -> google.protobuf.Timestamp
+	9,  // 45: lgtm.link.v1.HarnessesFound.harnesses:type_name -> lgtm.link.v1.Harness
+	11, // 46: lgtm.link.v1.Heartbeat.diagnostic:type_name -> lgtm.link.v1.RunnerDiagnostic
+	49, // 47: lgtm.link.v1.RunnerDiagnostic.logs:type_name -> lgtm.v1.DiagnosticLog
+	48, // [48:48] is the sub-list for method output_type
+	48, // [48:48] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_events_proto_init() }
@@ -1945,6 +1991,7 @@ func file_lgtm_link_v1_events_proto_init() {
 	}
 	file_lgtm_link_v1_events_proto_msgTypes[2].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[3].OneofWrappers = []any{}
+	file_lgtm_link_v1_events_proto_msgTypes[5].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[7].OneofWrappers = []any{}
 	file_lgtm_link_v1_events_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}

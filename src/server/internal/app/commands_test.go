@@ -44,9 +44,9 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	appLinkAgentStarts(t, open, 3)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
-	update := connect.NewRequest(&webv1.InstallHarnessRequest{RunnerId: machine.ID, Harness: "claude", Update: true})
+	update := connect.NewRequest(&webv1.UpdateHarnessRequest{Harness: "claude"})
 	update.Header().Set(store.RequestKeyHeader, "update-missing-claude")
-	if _, err := settings.InstallHarness(t.Context(), update); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := settings.UpdateHarness(t.Context(), update); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Updating an absent harness returned %v.", err)
 	}
 	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {

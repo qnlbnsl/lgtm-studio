@@ -45,7 +45,10 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 	// Every report of the runner's recovery has applied before its inventory, so each agent that a
 	// restart of the machine or a new runner program ended is marked by now. The start gate opens
 	// in this write, and the marked agents resume in it.
-	return s.resumeMarkedAgents(ctx, tx, machineID)
+	if err := s.resumeMarkedAgents(ctx, tx, machineID); err != nil {
+		return err
+	}
+	return s.advanceHarnessRestarts(ctx, tx, machineID, "", true)
 }
 
 // reconcileAgentStarts settles the recorded starts of the machine against its fresh inventory. A

@@ -225,7 +225,14 @@ UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id
 	if err := saveThreadOutput(ctx, tx, agentID, turn, lastNumber, writer.lastOutputAt, kind, item); err != nil || kind != "tools" || toolPiece != nil {
 		return err
 	}
-	return s.outputWorked(ctx, tx, agentID, turn, item)
+	if err := s.outputWorked(ctx, tx, agentID, turn, item); err != nil {
+		return err
+	}
+	switch report.GetTool().GetStatus() {
+	case linkv1.ToolStatus_TOOL_STATUS_COMPLETED, linkv1.ToolStatus_TOOL_STATUS_FAILED:
+		return s.advanceHarnessRestarts(ctx, tx, machineID, agentID, false)
+	}
+	return nil
 }
 
 // nextItemNumber reserves the number after last, and refuses before the counter would wrap.

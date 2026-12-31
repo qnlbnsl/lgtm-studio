@@ -563,7 +563,7 @@ func (s *Service) stopForSignIn(ctx context.Context, tx *store.Tx, machine machi
 	if err != nil {
 		return err
 	}
-	if intent != nil && intent.ownerRequestedBy != nil && !intent.mayRefuse() {
+	if intent != nil && intent.ownerRequestedBy != nil && !intent.finished() {
 		return nil
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)
@@ -970,6 +970,11 @@ ORDER BY seq DESC`, machineID)
 // SettleDescription starts the agents whose automatic resume waited for a check of their sign-in.
 // A check reports its result before it settles, and one that expired or was lost has no result.
 func (s *Service) SettleDescription(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	if settlement.Command.GetDescribeHarness().GetInstall() && settlement.Outcome == link.OutcomeDone {
+		if err := s.beginHarnessRestarts(ctx, tx, settlement.MachineID, settlement.Command.Id); err != nil {
+			return err
+		}
+	}
 	if settlement.Command.GetDescribeHarness().GetSignInId() == "" {
 		return nil
 	}

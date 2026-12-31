@@ -5140,15 +5140,3 @@ The profile of the lead did not have the browser tab, so the server refused each
 The website repeated the request more than 1,200 times in 100 minutes.
 A refusal for a missing permission should end the attempts until the profile changes.
 See `listenForTabs` in `src/client/ui/src/server/browser.ts`.
-
-## 2935. The harness update says Installed while it still works, and its Cancel button cancels nothing
-
-Priority: P3. Area: harnesses.
-Found on 2026-12-31 on a running installation. State: open.
-The output shows "Installed." when the files are in place.
-The runner then starts the harness, reads its models and limits, and scans the machine again.
-The window shows Cancel until all of that is done, so a person can fear that the button removes the new version.
-The button only closes the window, and the update goes on.
-What must hold: the button says Close once the update runs, and the window names the step that is running.
-The window behaves in the same way in all four deployment modes.
-See `InstallHarnessDialog` in `src/client/ui/src/harnesses.tsx` and `installing` in `src/runner/internal/agents/describe.go`.
