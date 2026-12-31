@@ -170,9 +170,10 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await page.locator('.dc-next').getByRole('button', { name: 'Extras' }).click();
   await expect(page).toHaveURL(base + 'headless/center/extras');
   for (const id of ['finished', 'confirmed']) {
-    await page.goto(base + id + '/center/import');
-    await expect(page).toHaveURL(base + id + '/center/extras');
-    await expect(step(page, 'Import')).toBeDisabled();
+    // The saved choice opens the Import step, where the lead writes the deliverables.
+    await page.goto(base + id + '/center');
+    await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+    await page.goto(base + id + '/center/extras');
     await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Import requirements saved.' : 'The requirements are ready for approval.');
     // The expired request leaves only candidate names. The inventory confirms the guide independently.
     const items = page.locator('.ex-done li');

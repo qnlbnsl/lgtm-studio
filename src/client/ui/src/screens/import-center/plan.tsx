@@ -145,14 +145,14 @@ function Block({ title, list, icon, numbered = false }: { title: string; list: W
 }
 
 /** The share of all four steps, a row for each deliverable, and the work and the drawing side by side. */
-export function Plan({ s, project, input, overall, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; button: ComponentChildren }) {
+export function Plan({ s, project, input, overall, before, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; before?: string | undefined; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
   const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
   const left = running.length || next.length || last, right = drawing.now.length || drawing.waiting.length || drawing.last;
   return <>
-    {(overall || rows.length > 0 || button) && <div class="ip-card pl-card" role="group" aria-label={t('import_center.progress.overall.label')}>
+    {(overall || rows.length > 0 || before || button) && <div class="ip-card pl-card" role="group" aria-label={t('import_center.progress.overall.label')}>
       <header class="pl-head">
-        {overall?.pct !== undefined ? <><b class="pl-pct">{overall.pct}%</b><span class="muted">{t('import_plan.of_steps')}</span></>
+        {before ? <span class="muted" role="status">{before}</span> : overall?.pct !== undefined ? <><b class="pl-pct">{overall.pct}%</b><span class="muted">{t('import_plan.of_steps')}</span></>
           : <span class="muted">{t(overall?.basis === 'empty' ? 'import_center.progress.overall.empty' : 'import_center.progress.overall.none')}</span>}
         {button}
       </header>
