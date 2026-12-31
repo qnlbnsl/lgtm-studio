@@ -2984,13 +2984,11 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
   testDefinitionSha256: string;
 
   /**
-   * How many builders and reviewers of the import work at the same time, from 1 to the agent limit of the
-   * project's machine. Absent in FinishImportExtras for 4, or for the machine's limit when that is lower. A
-   * later decision about previews keeps the saved number.
+   * A lower resource budget for this import. Empty inherits the machine setting.
    *
-   * @generated from field: uint32 agents = 261;
+   * @generated from field: string resource_usage = 262;
    */
-  agents: number;
+  resourceUsage: string;
 };
 
 /**

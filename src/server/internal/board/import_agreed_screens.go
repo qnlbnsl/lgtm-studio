@@ -521,8 +521,8 @@ func (i interfaceItem) label() string {
 func interfaceItems(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]interfaceItem, error) {
 	const kind = web.ImportPart_IMPORT_PART_INTERFACE
 	rows, err := q.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,i.inventory_team,i.component_name,i.route,i.state,i.screen_ids,i.agreed_states,
- i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked,i.placement_ok AND i.interaction_ok AND i.visual_ok,i.design_path,i.valid_digest
- FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked,i.placement_ok AND i.interaction_ok AND i.visual_ok,i.design_path,i.current_digest
+ FROM ui_item_proofs i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY CASE WHEN i.route='' THEN 0 ELSE 1 END,i.cell,i.component_name,i.route,i.state`, project)
 	if err != nil {
 		return nil, err

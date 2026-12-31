@@ -25,6 +25,12 @@ func TestTaskModelClassificationPersistsAndAdvances(t *testing.T) {
 		})
 	}
 	before := read().Task
+	short := must(f, "status only", func(ctx context.Context, tx *store.Tx) (*linkv1.ReadTaskResult, error) {
+		return f.board.ReadTask(ctx, tx, lead, &linkv1.ReadTaskRequest{TaskId: id, StatusOnly: true})
+	})
+	if short.Brief != "" || short.DoneWhen != "" || !proto.Equal(short.Task, before) || before.LastEvent == 0 {
+		t.Fatalf("status lost the event or repeated the brief: %v", short)
+	}
 	website := f.task(id)
 	if website.WorkArea != spec.WorkArea || website.ComplexityReason != spec.ComplexityReason || len(website.RequiredCapabilities) != 1 || website.ClassificationRevision != 1 {
 		t.Fatalf("The website lost the saved task classification: %v", website)
@@ -35,6 +41,9 @@ func TestTaskModelClassificationPersistsAndAdvances(t *testing.T) {
 	must(f, "edit title", func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateTaskResult, error) {
 		return f.board.UpdateTask(ctx, tx, lead, &linkv1.UpdateTaskRequest{TaskId: id, Title: proto.String("Updated title")})
 	})
+	if read().Task.LastEvent <= before.LastEvent {
+		t.Fatal("edit did not advance status")
+	}
 	if read().Task.ClassificationRevision != 1 {
 		t.Fatal("title edit invalidated model classification")
 	}

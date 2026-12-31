@@ -4,6 +4,8 @@ import { studio } from './replay.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url));
 const files = new Map([
+  ['/disclosure', ['samples/disclosure.html', 'text/html; charset=utf-8']],
+  ['/scoped-chat.css', ['../../src/client/ui/src/css/scoped-chat.css', 'text/css']],
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],

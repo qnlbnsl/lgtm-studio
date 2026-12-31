@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { ThreadItemKind } from '@lgtm/api/agents';
 import type { Chat } from '@lgtm/api/chats';
-import type { ModelCapability, TeamModelProfile } from '@lgtm/api/model_defaults';
+import { ModelCapability, type TeamModelProfile } from '@lgtm/api/model_defaults';
 import { openThreadView } from '../../server/agent-thread';
 import { chatsOffered } from '../../server/chats';
 import { modelScope, useModelDefaults } from '../../server/model-defaults';
@@ -46,6 +46,7 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
   select: (p: TeamModelProfile) => void; close: () => void;
 }) {
   const [tags, setTags] = useState<ModelCapability[]>(p.capabilities);
+  const [imageInput, setImageInput] = useState(p.imageInput);
   const [windowSize, setWindowSize] = useState(p.contextWindow ? String(p.contextWindow) : '');
   const contextWindow = Number(windowSize);
   const invalid = !!windowSize && (!Number.isInteger(contextWindow) || contextWindow < 1024 || contextWindow > 10000000);
@@ -59,7 +60,8 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
   const title = p.label || p.modelId;
   const blocked = model.saving || sending || !!model.pending || !!model.edits.length || changed;
   const submit = async (capabilities: ModelCapability[]) => {
-    if (!blocked && await model.save(false, false, { ...p, vendor: vendor.trim(), contextWindow, capabilities })) close();
+    if (!blocked && await model.save(false, false, { ...p, vendor: vendor.trim(), contextWindow, capabilities,
+      imageInput: imageInput && capabilities.includes(ModelCapability.REVIEWS) })) close();
   };
   const suggest = () => {
     const last = chat && openThreadView(chat.agentId)?.items.findLast((i) => i.kind === ThreadItemKind.AGENT || i.kind === ThreadItemKind.USER);
@@ -108,6 +110,10 @@ function ReviewDialog({ s, profile: p, profiles, model, select, close }: {
         <div class="team-review-tags">{capabilities.map(([tag,, name]) => <label key={tag}>
           <input type="checkbox" checked={tags.includes(tag)} onChange={(e) => setTags(e.currentTarget.checked ? [...tags, tag] : tags.filter((t) => t !== tag))} /> {name}
         </label>)}</div>
+        {tags.includes(ModelCapability.REVIEWS) && <label>
+          <input type="checkbox" checked={imageInput} onChange={(e) => setImageInput(e.currentTarget.checked)} />
+          {' '}{t('models.team_review.review_dialog.image_input')}
+        </label>}
         {changed && <p role="alert">{t('models.team_review.review_dialog.the_model_changed_close_and_reopen')}</p>}
         {(model.pending || !!model.edits.length) && <p role="alert">{t('models.team_review.review_dialog.finish_the_pending_changes_in_models')}</p>}
         {model.error && <p role="alert">{model.error}</p>}

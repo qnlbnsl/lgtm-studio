@@ -1,3 +1,4 @@
+import { machineBudget, ResourceUsage } from './resource-usage';
 import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
@@ -219,10 +220,8 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           {''}
         </dd>
         {!!m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
-        <dt>{tx('service.machine_detail.agent_limit')}</dt>
-        <dd>
-          {settings.settingsOffered() ? <AgentLimit m={m} /> : <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</>}
-        </dd>
+        <dt>{tx('resources.label')}</dt>
+        <dd>{settings.settingsOffered() ? <ResourceUsage machine={m} /> : machineBudget(m)}</dd>
         {isolation && <MachineIsolationRows isolation={isolation} />}
       </dl>
       <MachineRolesDetail m={m} />
@@ -285,39 +284,6 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
     </div>
   </div>;
 }
-const MAX_AGENT_LIMIT = 8192;
-
-// Clearing the owner's override restores the machine's own limit.
-function AgentLimit({ m }: { m: Machine }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [scope] = useState(server.captureSession);
-  const send = async (limit: number) => {
-    if (busy || !scope?.isCurrent()) return;
-    setBusy(true);
-    try {
-      await settings.setAgentLimit(m.id, limit);
-      if (scope.isCurrent()) act.toast(limit ? tx('settings.machine.limit_set', { name: m.name, count: limit }) : tx('settings.machine.limit_cleared', { name: m.name }));
-    } catch (e) {
-      if (scope.isCurrent()) act.toast(settings.failure(e), 'error');
-    } finally {
-      if (scope.isCurrent()) { setBusy(false); setDraft(null); }
-    }
-  };
-  const commit = (text: string) => {
-    const limit = Number(text);
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_AGENT_LIMIT || limit === m.slots.limit) { setDraft(null); return; }
-    void send(limit);
-  };
-  return <span class="row" style="gap:6px;flex-wrap:wrap;min-width:0" aria-busy={busy}>
-    <input id={'lim-' + m.id} class="input num-field" type="number" inputmode="numeric" min={1} max={MAX_AGENT_LIMIT} disabled={busy}
-      aria-label={tx('settings.machine.limit_of', { name: m.name })} value={draft ?? String(m.slots.limit)}
-      onInput={(e) => setDraft(e.currentTarget.value)} onChange={(e) => commit(e.currentTarget.value)}
-      onKeyDown={(e) => { if (e.key === 'Escape') setDraft(null); }} />
-    <span class="muted">{tx('settings.machine.at_once')}</span>
-    <button type="button" class="btn sm ghost" disabled={busy} onClick={() => void send(0)}>{tx('settings.machine.use_own_limit')}</button>
-  </span>;
-}
 /** Shows why the server refused a change. */
 const said = (e: unknown) => act.toast(server.reason(e), 'error');
 export function machineAction(scope: server.SessionScope | null, call: (scope: server.SessionScope) => Promise<void>, done?: () => void): void {
@@ -372,8 +338,6 @@ export function Machines({ s }: ScreenProps) {
           </thead>
           <tbody>
             {s.machines.filter((m) => true).map((m) => { const k = 'machine:' + m.id; const open = !!s.expanded[k]; const off = m.status === 'offline';
-        const n = m.slots.used;
-        const full = n >= m.slots.limit;
         const removalBlocked = m.role === 'master';
         let lastSeen = '';
         if (Number.isFinite(m.lastSeen)) {
@@ -410,8 +374,8 @@ export function Machines({ s }: ScreenProps) {
             <td class="num" style="text-align:left">
               {/* A machine without the role "Agents" runs no agent. */}
               {!runsAgents(m) ? <span class="faint">—</span> : <>
-              <span class={cx(full && 'warn-text')}>{n}</span>
-              <span class="muted">{(" " + tx('service.machines.of_limit', { limit: m.slots.limit }))}</span>
+              {m.agentsRunning}
+              <span class="muted"> · {machineBudget(m)}</span>
               </>}
             </td>
             <td class="c-mid">{off || m.status === 'pairing' ? <span class="faint">—</span> : <Meter pct={m.cpu} />}</td>

@@ -152,6 +152,7 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 		{Id: ProfileArchitecture, Name: "Architecture agent", Purpose: "Writes and explains the architecture map", Label: "Builder", Prompt: roles.GlobalChatText, Tools: permissionTools(agentactions.MapPlan)},
 	}
 	for _, p := range list {
+		p.Prompt = importInstructions(p.Id, p.Prompt)
 		p.Permissions = append([]string{agentactions.RepositoryRead}, agentactions.Needs(p.Tools)...)
 		switch p.Id {
 		case "import-explorer", ProfileStarterChat, ProfileGlobalChat, ProfileArchitecture:

@@ -76,10 +76,7 @@ type Machine struct {
 	TestSlots     uint32
 	TestTools     []byte
 	TestMemoryCap *bool
-	// OwnerAgentLimit is the owner's agent limit of the machine, 1 to 8,192, or nil for the machine's
-	// own. When it is set, Facts carries it as the agent limit, so that every check of a full
-	// machine and the Machines page use it. Stage 2, part 9, sprint B.
-	OwnerAgentLimit *uint32
+	ResourceUsage string
 }
 
 // RepositoryRoot returns the saved root when the runner reported one.
@@ -114,68 +111,17 @@ func NewRegistry() *Registry { return &Registry{} }
 
 const machineColumns = `id, public_key, host_name, name, approval, state_revision, hosts_server,
 token_id, joined_at, approved_at, facts, harnesses, harnesses_scanned, last_seen_at, last_address,
-isolation, isolation_at, runs_agents, runs_tests, runs_previews, test_slots, test_tools, test_memory_cap, owner_agent_limit, ready_at`
+isolation, isolation_at, runs_agents, runs_tests, runs_previews, test_slots, test_tools, test_memory_cap, ready_at, resource_usage`
 
 func scanMachine(row pgx.Row) (Machine, error) {
 	var m Machine
-	var ownerLimit *int32
 	if err := row.Scan(&m.ID, &m.PublicKey, &m.HostName, &m.Name, &m.Approval, &m.StateRevision,
 		&m.HostsServer, &m.TokenID, &m.JoinedAt, &m.ApprovedAt, &m.Facts, &m.Harnesses,
 		&m.HarnessesScanned, &m.LastSeenAt, &m.LastAddress, &m.Isolation, &m.IsolationAt,
-		&m.RunsAgents, &m.RunsTests, &m.RunsPreviews, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &ownerLimit, &m.ReadyAt); err != nil {
+		&m.RunsAgents, &m.RunsTests, &m.RunsPreviews, &m.TestSlots, &m.TestTools, &m.TestMemoryCap, &m.ReadyAt, &m.ResourceUsage); err != nil {
 		return Machine{}, err
 	}
-	if ownerLimit != nil {
-		limit := uint32(*ownerLimit)
-		m.OwnerAgentLimit = &limit
-		m.Facts = withAgentLimit(m.Facts, limit)
-	}
 	return m, nil
-}
-
-// withAgentLimit returns the encoded facts with the owner's agent limit in place of the machine's.
-func withAgentLimit(encoded []byte, limit uint32) []byte {
-	var facts linkv1.Facts
-	if proto.Unmarshal(encoded, &facts) != nil {
-		return encoded
-	}
-	facts.AgentLimit = limit
-	data, err := proto.Marshal(&facts)
-	if err != nil {
-		return encoded
-	}
-	return data
-}
-
-// The bounds of the owner's agent limit of a machine. Stage 2, part 9, sprint B.
-const (
-	minOwnerAgentLimit = 1
-	maxOwnerAgentLimit = agentcapacity.Max
-)
-
-// ErrInvalidAgentLimit refuses an agent limit outside 1 to 8,192.
-var ErrInvalidAgentLimit = store.NewDomainError("The agent limit must be 1 to 8,192, or cleared.")
-
-// SetAgentLimit sets the owner's agent limit of a machine, or clears it with 0, raises the
-// revision of an approved machine when it changed, and reports whether it changed. The machine
-// receives the limit in its state. An agent above a lowered limit keeps running.
-func (r *Registry) SetAgentLimit(ctx context.Context, tx *store.Tx, id string, limit uint32) (bool, error) {
-	if limit != 0 && (limit < minOwnerAgentLimit || limit > maxOwnerAgentLimit) {
-		return false, ErrInvalidAgentLimit
-	}
-	var stored *int32
-	if limit != 0 {
-		value := int32(limit)
-		stored = &value
-	}
-	tag, err := tx.Exec(ctx, `
-UPDATE machines SET owner_agent_limit = $2,
-    state_revision = state_revision + CASE WHEN approval = 'approved' THEN 1 ELSE 0 END
-WHERE id = $1 AND owner_agent_limit IS DISTINCT FROM $2`, id, stored)
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err
-	}
-	return true, recordMachineChange(tx, id, store.Saved)
 }
 
 // CreateWaiting inserts a waiting machine at revision 1 and records the change.
@@ -465,8 +411,6 @@ func Standing(machine Machine) *linkv1.MachineState {
 		standing.RunsTests = machine.RunsTests
 		standing.RunsPreviews = machine.RunsPreviews
 		standing.TestSlots = machine.TestSlots
-		// The owner's agent limit, which the runner uses for new starts. Stage 2, part 9, sprint B.
-		standing.AgentLimit = machine.OwnerAgentLimit
 	}
 	return standing
 }

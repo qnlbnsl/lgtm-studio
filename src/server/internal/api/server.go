@@ -275,7 +275,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.RunnerServiceRecheckLocalAccountsProcedure:    true,
 	lgtmv1connect.RunnerServiceReconnectRunnerProcedure:         true,
 	lgtmv1connect.RunnerServiceRemoveRunnerProcedure:            true,
-	lgtmv1connect.RunnerServiceSetRunnerAgentLimitProcedure:     true,
+	lgtmv1connect.RunnerServiceSetResourceUsageProcedure:        true,
 	lgtmv1connect.RunnerServiceSetRunnerRolesProcedure:          true,
 
 	lgtmv1connect.ProjectServiceWatchRepositoriesProcedure:  true,
@@ -723,7 +723,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.RunnerServiceRecheckLocalAccountsProcedure,
 			lgtmv1connect.RunnerServiceReconnectRunnerProcedure,
 			lgtmv1connect.RunnerServiceRemoveRunnerProcedure,
-			lgtmv1connect.RunnerServiceSetRunnerAgentLimitProcedure,
+			lgtmv1connect.RunnerServiceSetResourceUsageProcedure,
 			lgtmv1connect.RunnerServiceSetRunnerRolesProcedure)
 	}
 	webDecoding := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {

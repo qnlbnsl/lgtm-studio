@@ -758,7 +758,7 @@ func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, age
 		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT sign_in_renewal"); err != nil {
 			return err
 		}
-		if errors.Is(refusal, errResumeNotReady) {
+		if errors.Is(refusal, errResumeNotReady) || errors.Is(refusal, errChatCapacity) {
 			return nil
 		}
 		if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agentID, refusal, mayCheck); err != nil || waits {

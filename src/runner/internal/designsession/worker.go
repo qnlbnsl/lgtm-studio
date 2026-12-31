@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 const maxResult = 48 << 10 // Same as OpenPencil's tool adapter.
@@ -66,7 +67,7 @@ func startWorker(command []string, key string) (*worker, error) {
 		_ = in.Close()
 		return nil, err
 	}
-	if err = cmd.Start(); err != nil {
+	if err = workload.Start(cmd); err != nil {
 		return nil, err
 	}
 	return &worker{

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"mime/multipart"
 	"net/http"
@@ -197,7 +198,14 @@ func drawingTools(picture []byte) http.HandlerFunc {
 // worker starts an agent of the import and reports it as running.
 func (i *wholeImport) worker(request *linkv1.StartWorkerRequest, worktree *string) *linkv1.Command {
 	i.t.Helper()
-	id := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: request}}).GetStartWorker().GetWorkerId()
+	start := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: request}}).GetStartWorker()
+	if start.GetQueuedStartId() != "" {
+		i.t.Fatalf("The worker is still queued: %s.", start.GetQueuedReason())
+	}
+	id := start.GetWorkerId()
+	if id == "" {
+		i.t.Fatalf("Missing worker id: %v", start)
+	}
 	command := i.next(func(c *linkv1.Command) bool { return c.GetStartAgent().GetAgentId() == id })
 	i.started(command, worktree)
 	return command
@@ -249,9 +257,9 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	i.read("SELECT goal FROM sprints WHERE id=$1", []any{sprint}, &goal)
 	// The answer starts the next turn of an idle lead, and a tool works only during a turn.
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		var turn uint64
-		i.read("SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", []any{i.lead.GetStartAgent().AgentId}, &turn)
-		if turn != 0 {
+		var working bool
+		i.read("SELECT state='working' AND active_turn IS NOT NULL FROM agents WHERE id=$1", []any{i.lead.GetStartAgent().AgentId}, &working)
+		if working {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -265,7 +273,7 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	if refusal.GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST || !strings.Contains(refusal.GetSentence(), "bytes") {
 		i.t.Fatalf("Expected an advice limit in bytes, got %v.", refusal)
 	}
-	request.Task = "Open the preview without clicks first."
+	request.Task = "Judge the submitted pictures."
 	start := i.worker(request, nil)
 	message := start.GetStartAgent().GetGoal()
 	progress, err := i.work.GetImportProgress(i.t.Context(), projectRequest(&webv1.GetImportProgressRequest{ProjectId: i.project}, i.key()))
@@ -284,21 +292,56 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	if !strings.Contains(message, "Required checks, assigned by Studio:") || strings.Count(message, request.Task) != 1 {
 		i.t.Fatal("The reviewer must receive Studio's checks and the lead's advice once.")
 	}
-	for _, screen := range screens {
-		request := &linkv1.ReadDesignRecordRequest{Kind: "preview"}
-		id, state, named := strings.Cut(screen, "/")
-		if component, demo := strings.CutPrefix(id, "demo:"); demo {
-			request.ComponentId = &component
-		} else {
-			request.ScreenId = &id
+	if !strings.Contains(message, "kind preview_review") {
+		i.t.Fatal("missing preview sweep instructions")
+	}
+	for _, bad := range []*linkv1.ReadDesignRecordRequest{
+		{Kind: "preview_review", PreviewId: new("live")},
+		{Kind: "preview_review", Cursor: new("other-assignment/4")},
+		{Kind: "preview_review", ScreenId: new("another-team")},
+	} {
+		if i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: bad}}).GetRefusal() == nil {
+			i.t.Fatal("accepted unassigned review options", bad)
 		}
-		if named {
-			request.State = &state
+	}
+	sweep := &linkv1.ReadDesignRecordRequest{Kind: "preview_review"}
+	var visited []string
+	for {
+		reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: sweep}})
+		record := reply.GetReadDesignRecord()
+		if record == nil || record.Revision == 0 || len(record.ScreenshotJpeg) == 0 {
+			i.t.Fatalf("missing submitted pictures: %s", reply)
 		}
-		reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: request}})
-		if refusal := reply.GetRefusal(); refusal != nil {
-			i.t.Fatalf("The reviewer cannot open %s: %s", screen, refusal.Sentence)
+		var results struct {
+			Commit string
+			Pages  []struct{ Target, State, Observation string }
 		}
+		if json.Unmarshal([]byte(record.Fragment), &results) != nil || results.Commit == "" || len(results.Pages) == 0 {
+			i.t.Fatal(record.Fragment)
+		}
+		for _, page := range results.Pages {
+			if page.Observation != "viewed" {
+				i.t.Fatal(record.Fragment)
+			}
+			id := strings.TrimPrefix(page.Target, "screen:")
+			if page.State != "" {
+				id += "/" + page.State
+			}
+			visited = append(visited, id)
+		}
+		if record.NextCursor == nil {
+			break
+		}
+		if len(visited) > len(screens) {
+			i.t.Fatal("sweep repeated a page")
+		}
+		sweep.Cursor = record.NextCursor
+	}
+	slices.Sort(visited)
+	want := slices.Clone(screens)
+	slices.Sort(want)
+	if !slices.Equal(visited, want) {
+		i.t.Fatal("unexpected review targets", visited, want)
 	}
 	type check struct {
 		ID       string `json:"id"`
@@ -327,8 +370,18 @@ func standInTools(t *testing.T) []byte {
 	tools := http.NewServeMux()
 	tools.Handle("POST /tool", drawingTools(picture))
 	tools.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	tools.HandleFunc("POST /inspect", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"before":{"elements":3,"text":"A page of the site."}}`))
+	var shot bytes.Buffer
+	sqliteCheck(t, jpeg.Encode(&shot, image.NewGray(image.Rect(0, 0, 20, 20)), nil))
+	tools.HandleFunc("POST /inspect", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			AuditLinks, Screenshot bool
+			Session                string
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || !req.AuditLinks || !req.Screenshot || req.Session != "" {
+			http.Error(w, "missing isolated review", 400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"before": map[string]any{"elements": 3, "text": "A page of the site."}, "screenshot": shot.Bytes(), "picture": map[string]any{"scale": 1, "height": 950, "viewport": 950}, "audit": map[string]any{"total": 0, "checked": 0, "changed": false}})
 	})
 	stand := httptest.NewServer(tools)
 	t.Cleanup(stand.Close)
@@ -605,6 +658,12 @@ func (i *wholeImport) threeTeams(firstLast, shared bool) {
 		return strings.Join(at, " ")
 	}
 
+	// Three team leads work in parallel with the lead and a reviewer.
+	// Model a fresh load sample before each burst of fixture starts.
+	capacity := func() {
+		i.write("UPDATE link_connections SET resource_window=8,worker_cores=16,load_at=clock_timestamp(),cpu_percent=10,memory_percent=20,disk_pressure_percent=0 WHERE machine_id=$1", i.machine.ID)
+	}
+	capacity()
 	var teams []*interfaceTeam
 	for n := range 3 {
 		team := &interfaceTeam{}
@@ -683,6 +742,7 @@ func (i *wholeImport) threeTeams(firstLast, shared bool) {
 				opened = append(opened, "demo:header")
 			}
 		}
+		capacity()
 		i.review(teams[n].sprint, teams[n].id, opened)
 		reviews++
 		var phase, answer string

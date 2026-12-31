@@ -148,17 +148,11 @@ func TestWorkflowTwoLeadsRaceForOnePlace(t *testing.T) {
 // reason says so. The start begins when the other run ends its helper.
 func TestWorkflowRunsShareAMachine(t *testing.T) {
 	t.Parallel()
-	f := newWorkflowsFixture(t)
+	f := newWorkflowsWithLimit(t, 3)
 	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "pair", Name: "Pair", AgentLimit: 5, Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{
 		ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts = []string{"helper"} }), ownPlace("helper", "starter", nil),
 	}})
-	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: 3})); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, sprintSixWait, "the machine's new limit", func() bool {
-		return waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit() == 3
-	})
 	f.plan7 = func(n int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
 		if strings.Contains(start.GetGoal(), "Your step is Do.") {
@@ -173,6 +167,7 @@ func TestWorkflowRunsShareAMachine(t *testing.T) {
 	twoStart, _ := f.startAgentOf(t, two.GetLeadAgentId())
 	f.release(t, oneStart, "go")
 	helper := partThreeAText(f.succeeded(t, oneStart, "helper"), "worker_id")
+	f.quietMachine(t)
 	f.release(t, twoStart, "go")
 	if reply := f.succeeded(t, twoStart, "helper"); !strings.Contains(partThreeAText(reply, "waits_because"), "The machine already runs") {
 		t.Fatalf("The start on the full machine answered %v, want a waiting start that names the machine.", reply)

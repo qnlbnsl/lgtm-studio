@@ -65,6 +65,9 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	if err != nil {
 		return err
 	}
+	if c.Kind == agents.WorkerStarted {
+		return workerStartNotice(ctx, tx, b, c, a)
+	}
 	if finished && a.Role == "reviewer" {
 		var assigned bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_reviews WHERE worker_id=$1)", a.ID).Scan(&assigned); err != nil {
@@ -105,7 +108,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 			if finished {
 				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "empty/"+a.ID, "Discovery returned no evidence. Recover assignment "+a.ID+".", linkv1.PostKind_POST_KIND_BLOCKED)
 			}
-		} else if a.Role == "explorer" {
+		} else if a.Role == "explorer" && c.RequestedStart == "" {
 			// Explorers only run numbered discovery assignments. A reported
 			// or superseded worker no longer owns the discovery result.
 			return nil
@@ -113,6 +116,11 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	}
 	if finished {
 		return nil
+	}
+	// A failure before the first turn must reach the caller even when a
+	// recovery sweep owns the task or an import review is assigned.
+	if c.Kind == agents.WorkerEnded && c.State == "failed" && c.RequestedStart != "" && c.OwnerStoppedStart == "" {
+		return workerStartNotice(ctx, tx, b, c, a)
 	}
 	var task, detail string
 	lead := c.LeadID
@@ -191,6 +199,22 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		key = "stall/" + key
 	}
 	return b.WorkerEvent(ctx, tx, a.ID, lead, task, key, reason+detail, linkv1.PostKind_POST_KIND_BLOCKED)
+}
+
+// The launch ID distinguishes successive starts of the same reviewer. The
+// board saves the event key and the decision to wake the caller together.
+func workerStartNotice(ctx context.Context, tx *store.Tx, b *board.Board, c agents.WorkerChange, a board.Agent) error {
+	key, kind := "worker-started/", linkv1.PostKind_POST_KIND_HANDOFF
+	text := a.Name + " started."
+	if c.Kind == agents.WorkerEnded {
+		key, kind = "worker-failed/", linkv1.PostKind_POST_KIND_BLOCKED
+		text = a.Name + " failed. " + FailureSentence(c.FailureReason)
+	}
+	text += " The worker_id is " + a.ID + "."
+	if c.QueuedStart != "" {
+		text += " The queued_start_id is " + c.QueuedStart + "."
+	}
+	return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", key+c.RequestedStart, text, kind)
 }
 
 // roleLabel names a worker's role in a notice.

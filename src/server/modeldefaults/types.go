@@ -106,6 +106,9 @@ type AdapterAlias struct {
 }
 
 type HarnessModel struct {
+	// ImageInput is audited for the harness and model together. A discovered
+	// model does not acquire it from a runtime advertisement.
+	ImageInput                     bool           `json:"image_input,omitempty"`
 	AdapterAliases                 []AdapterAlias `json:"adapter_aliases,omitempty"`
 	Harness                        string         `json:"harness"`
 	ModelID                        string         `json:"model_id"`

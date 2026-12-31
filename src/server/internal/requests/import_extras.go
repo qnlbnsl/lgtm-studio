@@ -9,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
-	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
@@ -78,8 +78,8 @@ func (s *Service) FinishImportExtras(ctx context.Context, req *connect.Request[w
 
 func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.FinishImportExtrasRequest) (*web.FinishImportExtrasResponse, error) {
 	id := msg.ProjectId
-	var machine, lead, raw, definition, testing string
-	if err := tx.QueryRow(ctx, `SELECT machine_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted`, id).Scan(&machine); err != nil {
+	var machine, target, lead, raw, definition, testing string
+	if err := tx.QueryRow(ctx, `SELECT machine_id,coalesce(new_agents_machine_id,machine_id) FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted`, id).Scan(&machine, &target); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNoRequest
 		}
@@ -89,11 +89,19 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if err != nil {
 		return nil, err
 	}
+	// New workers can run elsewhere. Lock the second machine without
+	// waiting, as worker placement does, then check the choice under lock.
+	if target != machine {
+		host, err = s.registry.TryLock(ctx, tx, target)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// importForm takes the same project lock before creating a serial question. The owner can decide
 	// about a refused interface also after the import ended without it.
 	err = tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews).Scan(&lead, &raw, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND coalesce(p.new_agents_machine_id,p.machine_id)=$4 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews, target).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -107,12 +115,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		if err != nil {
 			return nil, err
 		}
-		if err := importscope.ResolveAgents(ctx, tx, id, saved); err != nil {
-			return nil, err
-		}
 		e.Suites, e.TestDefinitionSha256 = saved.Suites, saved.TestDefinitionSha256
-		if msg.ReconsiderPreviews || e.Agents == 0 {
-			e.Agents = saved.Agents
+		if msg.ReconsiderPreviews {
+			e.ResourceUsage = saved.ResourceUsage
 		}
 		if msg.ReconsiderPreviews {
 			return result, s.reconsiderPreviews(ctx, tx, id, machine, lead, saved, e)
@@ -156,15 +161,8 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !matchesInventory(inventory, msg) {
 		return nil, errNotOffered
 	}
-	var facts link.Facts
-	if err := proto.Unmarshal(host.Facts, &facts); err != nil {
-		return nil, err
-	}
-	// A machine that takes no agent now can take some later.
-	if limit := max(facts.GetAgentLimit(), 1); e.Agents > limit {
+	if !machines.AllowsResourceUsage(host.ResourceUsage, e.ResourceUsage) {
 		return nil, errNotOffered
-	} else if e.Agents == 0 {
-		e.Agents = importscope.AgentsOf(&facts)
 	}
 	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
 	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {

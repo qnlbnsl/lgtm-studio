@@ -61,19 +61,19 @@ test('targeted updates offer only requested parts even with estimates or partial
   }
 });
 
-test('the time follows the number of agents, and ends at the longest extra and at one agent for each extra', () => {
+test('the time ranges from available parallel work to one extra at a time', () => {
   const pick = (...highs: number[]) => highs.map((high, i) => {
     const [component] = componentsOf([create(ArchitectureComponentSchema, { name: 'c' + i, tests: 1 })], []);
     return { component: component!, cap: 'tests' as const, estimate: { level: 1 as const, low: high / 2, high, count: 1 } };
   });
   const items = pick(100, 100, 60, 60, 40, 40);
-  // Four agents add three tenths of the work beside the longest extra.
-  expect(combine(items, 4)).toEqual({ low: 95, high: 190 });
+  // The upper end lets other projects take every concurrent place.
+  expect(combine(items, 4)).toEqual({ low: 95, high: 460 });
   expect(combine(items, 1)).toEqual({ low: 230, high: 460 });
-  expect(combine(items, 6)).toEqual({ low: 80, high: 160 });
-  // A seventh agent has no extra of its own.
+  expect(combine(items, 6)).toEqual({ low: 80, high: 460 });
+  // More capacity than selected items cannot make it faster.
   expect(combine(items, 40)).toEqual(combine(items, 6));
-  const times = [1, 2, 3, 4, 5, 6].map(agents => combine(items, agents)!.high);
+  const times = [1, 2, 3, 4, 5, 6].map(capacity => combine(items, capacity)!.low);
   expect(times).toEqual([...times].sort((a, b) => b - a));
   // The rounding never goes below the longest extra.
   expect(combine(pick(102, 2), 2)).toEqual({ low: 51, high: 105 });

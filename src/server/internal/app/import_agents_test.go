@@ -15,55 +15,43 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 )
 
-// The number of agents goes up to the limit of the machine. Without a number the import takes four, or as
-// many as the machine runs. The lead reads the number, and a later decision about the previews keeps it.
-func TestImportSavesItsNumberOfAgents(t *testing.T) {
+// Preview changes keep the import's lower budget and a machine can share
+// its default without allowing a higher level on one project.
+func TestImportResourceSelection(t *testing.T) {
 	t.Parallel()
 	const now, later = webv1.ImportExtraChoice_TIMING_NOW, webv1.ImportExtraChoice_TIMING_AS_YOU_GO
-	for _, c := range []struct{ limit, chosen, saved uint32 }{{limit: 3, saved: 3}, {limit: 6, chosen: 6, saved: 6}} {
-		t.Run(fmt.Sprintf("%d of %d", c.chosen, c.limit), func(t *testing.T) {
-			t.Parallel()
-			wholeServers(t, func(t *testing.T, w wholeServer) {
-				i := startWholeImport(t, w)
-				i.mapped()
-				i.products()
-				i.event(&linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Fixture", Cores: 8, AgentLimit: c.limit}}})
-				i.agents = max(c.limit, 1) + 1
-				if _, err := i.finishExtras(now, false); connect.CodeOf(err) == connect.CodeUnknown || err == nil {
-					t.Fatalf("A machine with room for %d agents took %d: %v", c.limit, i.agents, err)
-				}
-				i.agents = c.chosen
-				if saved := i.extras(now, false); saved.Agents != c.saved {
-					t.Fatalf("The import saved %d agents, want %d.", saved.Agents, c.saved)
-				}
-				i.agents = 0
-				i.extras(now, false)
-				i.ask(&linkv1.AskOwnerRequest{Question: "May Studio start the site?", ImportChoice: "environment"}, skipPreviews)
-				i.agents = 2
-				i.extras(later, true)
-				read := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadImportExtras{ReadImportExtras: &linkv1.ReadImportExtrasRequest{}}}).GetReadImportExtras()
-				if read.GetExtras().GetAgents() != c.saved {
-					t.Fatalf("The lead reads %v.", read)
-				}
-				// A selection without a number follows the machine too.
-				i.write("UPDATE projects SET import_extras='{}' WHERE id=$1", i.project)
-				read = i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadImportExtras{ReadImportExtras: &linkv1.ReadImportExtrasRequest{}}}).GetReadImportExtras()
-				if want := min(4, max(c.limit, 1)); read.GetExtras().GetAgents() != want {
-					t.Fatalf("Without a number the lead reads %d agents, want %d.", read.GetExtras().GetAgents(), want)
-				}
-			})
-		})
-	}
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		i := startWholeImport(t, w)
+		i.mapped()
+		i.products()
+		i.resourceUsage = "high"
+		if _, err := i.finishExtras(now, false); connect.CodeOf(err) == connect.CodeUnknown || err == nil {
+			t.Fatalf("accepted high above balanced: %v", err)
+		}
+		i.resourceUsage = "low"
+		if got := i.extras(now, false).ResourceUsage; got != "low" {
+			t.Fatal(got)
+		}
+		i.ask(&linkv1.AskOwnerRequest{Question: "May Studio start the site?", ImportChoice: "environment"}, skipPreviews)
+		i.resourceUsage = ""
+		i.extras(later, true)
+		read := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadImportExtras{ReadImportExtras: &linkv1.ReadImportExtrasRequest{}}}).GetReadImportExtras()
+		if read.GetExtras().GetResourceUsage() != "low" {
+			t.Fatalf("Lost import budget: %v", read)
+		}
+	})
 }
 
-// pages starts an import with a number of agents and an interface team, whose three pages are three build tasks.
-func (i *wholeImport) pages(agents uint32, more ...*linkv1.StatementSpec) (team *linkv1.Command, tasks []*linkv1.TaskRef) {
+// pages gives a machine a measured admission window and three ready tasks.
+func (i *wholeImport) pages(window uint32, more ...*linkv1.StatementSpec) (team *linkv1.Command, tasks []*linkv1.TaskRef) {
 	i.t.Helper()
-	i.agents = agents
+	i.event(&linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Fixture", Cores: window * 2, AgentLimit: 798}}})
+	i.write("UPDATE link_connections SET resource_window=$2,load_at=clock_timestamp(),cpu_percent=1,memory_percent=1 WHERE machine_id=$1", i.machine.ID, window)
 	i.write("UPDATE machines SET runs_agents=true,runs_previews=true WHERE id=$1", i.machine.ID)
 	i.mapped()
 	i.define(preparePreviews)
@@ -206,7 +194,7 @@ func TestImportKeepsThePlaceOfAReturnedTask(t *testing.T) {
 		if reviewer == nil {
 			t.Fatalf("The reviewer waits beside an idle builder: %s", reason)
 		}
-		if second, reason := i.begin(team, buildTask(tasks[1])); second != nil || !strings.Contains(reason, "as the owner chose") {
+		if second, reason := i.begin(team, buildTask(tasks[1])); second != nil || !strings.Contains(reason, "resource budget") {
 			t.Fatalf("The next builder began beside the reviewer: %s", reason)
 		}
 		i.submit(reviewer, review, reviewReturns)
@@ -234,7 +222,7 @@ func TestImportKeepsThePlaceOfAReturnedTask(t *testing.T) {
 		i.submit(first, tasks[0].TaskId, submitted)
 		second := i.arrives()
 		review, request = i.reviewOf(team, tasks[0].TaskId)
-		if early, reason := i.begin(team, request); early != nil || !strings.Contains(reason, "as the owner chose") {
+		if early, reason := i.begin(team, request); early != nil || !strings.Contains(reason, "resource budget") {
 			t.Fatalf("The second review began beside a builder: %s", reason)
 		}
 		// A person cancelled the turn of this builder, so nothing wakes it. Its place serves the review in the end.
@@ -321,10 +309,10 @@ func TestImportGivesTheLastPlaceAfterAHandoff(t *testing.T) {
 	})
 }
 
-// The owner lets two agents of the import work side by side on a machine with much more room. The Import
+// The machine has room for two more workers. The Import
 // lead and the team lead work without a place. Of three builders that start at the same moment the third
 // one waits, and it starts when another one has submitted its task. The team lead hears about it.
-func TestImportStartsAsManyAgentsAsChosen(t *testing.T) {
+func TestImportStartsWithinResourceWindow(t *testing.T) {
 	t.Parallel()
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
@@ -341,6 +329,9 @@ func TestImportStartsAsManyAgentsAsChosen(t *testing.T) {
 		held := map[string]*linkv1.TaskRef{}
 		for n, reply := range replies {
 			started := reply.GetStartWorker()
+			if started.GetState() != "waiting" {
+				t.Errorf("The runner has yet to acknowledge the worker. Got state %q.", started.GetState())
+			}
 			if id := started.GetWorkerId(); id != "" {
 				ids = append(ids, id)
 				held[id] = tasks[n]
@@ -352,7 +343,7 @@ func TestImportStartsAsManyAgentsAsChosen(t *testing.T) {
 		waiting := func() bool {
 			t.Helper()
 			i.read("SELECT state,reason FROM workflow_queued_starts WHERE id=$1", []any{queued}, &state, &reason)
-			return state == "waiting" && strings.Contains(reason, "side by side as the owner chose")
+			return state == "waiting" && strings.Contains(reason, "resource budget")
 		}
 		if len(ids) != 2 || !waiting() {
 			t.Fatalf("%d builders started, and the other start is %q: %s", len(ids), state, reason)
@@ -373,7 +364,15 @@ func TestImportStartsAsManyAgentsAsChosen(t *testing.T) {
 		if slices.Contains(ids, third.GetStartAgent().AgentId) {
 			t.Fatal("A running builder started again.")
 		}
+		var premature int
+		i.read("SELECT count(*) FROM posts WHERE event_key=$1", []any{"worker-started/" + third.Id}, &premature)
+		if premature != 0 {
+			t.Fatal("The lead heard about the start before the runner acknowledged it.")
+		}
 		i.started(third, proto.String("/work/"+third.Id))
+		// An acknowledgement replay after reconnect is the same launch.
+		start := third.GetStartAgent()
+		i.event(&linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{AgentId: start.AgentId, StartId: third.Id, RunId: i.machine.RunID, SessionId: "session-" + start.AgentId}}})
 		i.read("SELECT state,reason FROM workflow_queued_starts WHERE id=$1", []any{queued}, &state, &reason)
 		if state != "started" {
 			t.Fatalf("The waiting start is %q: %s", state, reason)
@@ -381,8 +380,11 @@ func TestImportStartsAsManyAgentsAsChosen(t *testing.T) {
 		for deadline := time.Now().Add(testtime.Wait(t, 20*time.Second)); ; time.Sleep(50 * time.Millisecond) {
 			i.rest(team)
 			var heard int
-			i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%The start that waited began.%'", []any{team.GetStartAgent().AgentId}, &heard)
-			if heard > 0 {
+			i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%started.%' AND text LIKE $2 AND text LIKE $3", []any{team.GetStartAgent().AgentId, "%" + queued + "%", "%" + start.AgentId + "%"}, &heard)
+			if heard > 1 {
+				t.Fatal("The lead got a duplicate wake.")
+			}
+			if heard == 1 {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -531,6 +533,81 @@ func TestImportBuildersCaptureSideBySide(t *testing.T) {
 		}
 		if refusal == nil || !strings.Contains(refusal.Sentence, "The owner must approve the work") || string(site.saved()) != before {
 			t.Fatalf("The ended import saved a capture: %v", refusal)
+		}
+	})
+}
+
+// A start that reaches the machine can fail before it ever opens a turn.
+// Replaying that report must neither lose nor repeat the one wake for the lead.
+func TestImportWaitsForWorkerRuntime(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		i := startWholeImport(t, w)
+		i.checkouts.site = &importSite{}
+		team, tasks := i.pages(1)
+		lead := team.GetStartAgent().AgentId
+		first := i.tool(team, buildTask(tasks[0])).GetStartWorker()
+		if first.GetWorkerId() == "" {
+			t.Fatalf("Missing first worker: %v", first)
+		}
+		command := i.start()
+		second := i.tool(team, buildTask(tasks[1])).GetStartWorker()
+		if second.GetQueuedStartId() == "" {
+			t.Fatalf("Missing queued start: %v", second)
+		}
+		cancelled := i.tool(team, buildTask(tasks[2])).GetStartWorker().GetQueuedStartId()
+		if cancelled == "" {
+			t.Fatal("Third builder did not queue.")
+		}
+		workflows := lgtmv1connect.NewWorkflowServiceClient(w.http, w.cfg.PublicURL)
+		key := i.key()
+		for range 2 {
+			_, err := workflows.CancelQueuedStart(t.Context(), projectRequest(&webv1.CancelQueuedStartRequest{Id: cancelled}, key))
+			sqliteCheck(t, err)
+		}
+		var notices int
+		i.read("SELECT (SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE $2)+(SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE $2)", []any{lead, "%" + cancelled + "%"}, &notices)
+		if notices != 1 {
+			t.Errorf("The owner cancellation sent %d notices.", notices)
+		}
+		i.started(command, proto.String("/work/"+command.Id))
+		i.read("SELECT count(*) FROM agent_worker_starts WHERE agent_id=$1", []any{first.GetWorkerId()}, &notices)
+		if notices != 0 {
+			t.Error("The acknowledged worker can still send a failed-start notice.")
+		}
+		i.submit(command, tasks[0].TaskId, linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED)
+		next := i.start()
+		worker := next.GetStartAgent().AgentId
+		i.quiet(team)
+		for range 2 {
+			i.event(&linkv1.Event{Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
+				AgentId: worker, StartId: next.Id, RunId: i.machine.RunID, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,
+			}}})
+		}
+		i.done(next)
+		i.read("SELECT count(*) FROM agent_worker_starts WHERE agent_id=$1", []any{worker}, &notices)
+		if notices != 0 {
+			t.Error("The failed worker can send another notice.")
+		}
+		var count int
+		i.read("SELECT count(*) FROM posts WHERE event_key=$1 AND text LIKE '%failed%' AND text LIKE '%folder is missing%' AND text LIKE $2 AND text LIKE $3",
+			[]any{"worker-failed/" + next.Id, "%" + second.GetQueuedStartId() + "%", "%" + worker + "%"}, &count)
+		if count != 1 {
+			t.Fatalf("Expected one failure with the waiting start, worker and reason. Got %d.", count)
+		}
+		i.read("SELECT count(*) FROM posts WHERE event_key=$1", []any{"worker-started/" + next.Id}, &count)
+		if count != 0 {
+			t.Fatal("A failed start reported success.")
+		}
+		for deadline := time.Now().Add(testtime.Wait(t, 15*time.Second)); ; time.Sleep(50 * time.Millisecond) {
+			i.rest(team)
+			i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%folder is missing%' AND text LIKE $2", []any{lead, "%" + worker + "%"}, &count)
+			if count == 1 {
+				break
+			}
+			if count > 1 || time.Now().After(deadline) {
+				t.Fatalf("Expected one failure wake, received %d.", count)
+			}
 		}
 	})
 }

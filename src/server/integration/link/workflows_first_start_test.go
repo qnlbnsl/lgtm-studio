@@ -13,16 +13,6 @@ import (
 
 const stepQueued = webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED
 
-func (f *workflowsFixture) limitAgents(t *testing.T, limit uint32) {
-	t.Helper()
-	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: limit})); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, sprintSixWait, "the machine's new limit", func() bool {
-		return waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit() == limit
-	})
-}
-
 func (f *workflowsFixture) waitAgent(t *testing.T, agentID string, state webv1.AgentState) *webv1.Agent {
 	t.Helper()
 	return f.log.wait(t, sprintSixWait, "the agent in the state "+state.String(), agentID, func(a *webv1.Agent) bool { return a.GetState() == state })
@@ -36,10 +26,9 @@ func TestWorkflowFirstStartWaitsForAPlace(t *testing.T) {
 	for name, withRepository := range map[string]bool{"repository": true, "no repository": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newWorkflowsFixture(t)
+			f := newWorkflowsWithLimit(t, 1)
 			f.saveProfile(t, 0, starterProfile("starter", "Work."))
 			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
-			f.limitAgents(t, 1)
 			f.stepTurns(map[string][]sprintSevenAction{"Do": {sevenWait("go"), returnResult("result", "Done."), sevenText("the end")}})
 			one := f.create(t, "one", "The first project", true)
 			first, _ := f.startAgentOf(t, one.GetLeadAgentId())
@@ -85,10 +74,9 @@ func TestWorkflowFirstStartWaitsForAPlace(t *testing.T) {
 // start.
 func TestRepositoryAgentWaitsForAPlace(t *testing.T) {
 	t.Parallel()
-	f := newWorkflowsFixture(t)
+	f := newWorkflowsWithLimit(t, 1)
 	f.saveProfile(t, 0, starterProfile("starter", "Work."))
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
-	f.limitAgents(t, 1)
 	f.stepTurns(nil)
 	one := f.create(t, "one", "The first project", true)
 	f.startAgentOf(t, one.GetLeadAgentId())
@@ -113,10 +101,9 @@ func TestRepositoryAgentWaitsForAPlace(t *testing.T) {
 // Each ends the waiting start. The step can then begin again, and the new agent has the same place.
 func TestWorkflowFirstStartIsCancelled(t *testing.T) {
 	t.Parallel()
-	f := newWorkflowsFixture(t)
+	f := newWorkflowsWithLimit(t, 1)
 	f.saveProfile(t, 0, starterProfile("starter", "Work."))
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
-	f.limitAgents(t, 1)
 	f.stepTurns(nil)
 	busy := f.create(t, "one", "The busy project", true)
 	f.startAgentOf(t, busy.GetLeadAgentId())

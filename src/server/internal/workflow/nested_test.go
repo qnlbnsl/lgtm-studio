@@ -1191,3 +1191,36 @@ func TestStopOfAnAgentCancelsWhatItAskedFor(t *testing.T) {
 		}
 	})
 }
+
+func TestRevokingWorkerProfileTellsWaitingLead(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		f.profile("granter", []string{"return_result", "run_tests"}, "repository.read", "repository.write", "result.return", "tests.run")
+		flow := builds("outer", 9, works("draft"))
+		flow.Agents = append(flow.Agents, &webv1.WorkflowAgent{Id: "tests", Profile: "granter", Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_TESTS, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND})
+		workflowtest.Save(t, db, flow)
+		f.open("outer")
+		var queued string
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			run, err := workflowtest.RunOf(ctx, tx, "project")
+			if err != nil {
+				return err
+			}
+			queued, _, err = f.service.Enqueue(ctx, tx, workflow.QueuedStart{RunID: run, MachineID: "desk", LeadID: "lead", Place: "tests", Work: "text:waiting", Reason: "Busy."})
+			return err
+		})
+		var notices []string
+		f.service.SendNotice = func(_ context.Context, _ *store.Tx, machine, lead, worker, text string) error {
+			if machine != "" || lead != "lead" || worker != lead {
+				t.Errorf("Wrong revocation recipient: %s %s %s", machine, lead, worker)
+			}
+			notices = append(notices, text)
+			return nil
+		}
+		f.decide(webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE, globalAgent("granter"), 1)
+		if len(notices) != 1 || !strings.Contains(notices[0], queued) || !strings.Contains(notices[0], "revoked") {
+			t.Fatalf("Missing cancellation reason: %v", notices)
+		}
+	})
+}

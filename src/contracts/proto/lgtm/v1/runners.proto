@@ -74,9 +74,8 @@ service RunnerService {
   rpc ReconnectRunner(ReconnectRunnerRequest) returns (ReconnectRunnerResponse);
   // RemoveRunner disconnects a runner and forgets it. It removes a runner that waits for approval in the same way.
   rpc RemoveRunner(RemoveRunnerRequest) returns (RemoveRunnerResponse);
-  // SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
-  // requires Lgtm-Request-Key. Stage 2, part 9.
-  rpc SetRunnerAgentLimit(SetRunnerAgentLimitRequest) returns (SetRunnerAgentLimitResponse);
+  // SetResourceUsage changes a machine budget or a lower cap for one active import.
+  rpc SetResourceUsage(SetResourceUsageRequest) returns (SetResourceUsageResponse);
   // SetRunnerRoles sets the runner roles and test slots. An empty selection
   // gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
   rpc SetRunnerRoles(SetRunnerRolesRequest) returns (SetRunnerRolesResponse);
@@ -129,8 +128,8 @@ message Runner {
   // Storing a command of a different kind after the failure leaves the entry visible.
   // Removing the machine clears its entries through the existing removed_id arm.
   repeated FailedRunnerRequest failed_requests = 20;
-  // True when the owner set agent_limit, false when the runner reported it. Stage 2, part 9.
-  bool agent_limit_by_owner = 21;
+  reserved 21;
+  reserved "agent_limit_by_owner";
   // True when the runner runs agents. Stage 2, part 11.
   bool runs_agents = 22;
   // True when the runner runs tests. Stage 2, part 11.
@@ -152,6 +151,14 @@ message Runner {
   // The first start of the runner. Set from its approval until it is ready for work for the first
   // time, and absent from then on. A runner with it is never online.
   RunnerStart start = 29;
+  // The shared budget for all imports on the machine.
+  string resource_usage = 121;
+  // The percentage of time tasks stalled on storage, where measured.
+  optional uint32 disk_pressure_percent = 122;
+  // The number of hardware threads reserved for system services.
+  uint32 reserved_threads = 123;
+  // Worker capacity after applying both CPU affinity and the guest quota.
+  uint32 worker_cores = 124;
 }
 
 // RunnerStart is the first start of an approved runner.
@@ -455,16 +462,16 @@ message RemoveRunnerRequest {
 
 message RemoveRunnerResponse {}
 
-// SetRunnerAgentLimitRequest sets the limit of agents of a runner. Stage 2, part 9.
-message SetRunnerAgentLimitRequest {
-  // The identifier of the runner.
+message SetResourceUsageRequest {
+  // The identifier of an approved machine.
   string id = 1;
-  // The limit, 1 to 8,192, or 0 to clear it.
-  uint32 limit = 2;
+  // low, balanced, high or maximum. An empty level inherits the machine default for a project.
+  string level = 2;
+  // Omit to set the machine budget. A project can only reduce that budget.
+  string project_id = 3;
 }
 
-// SetRunnerAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
-message SetRunnerAgentLimitResponse {}
+message SetResourceUsageResponse {}
 
 // SetRunnerRolesRequest sets the roles of a runner. Stage 2, part 11.
 message SetRunnerRolesRequest {

@@ -61,9 +61,9 @@ func interfaceResults(ctx context.Context, q querier, project string, states []d
 		return nil, nil
 	}
 	byKey := map[string]*stateResult{}
-	rows, err := q.Query(ctx, `SELECT i.item_key,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked AND i.valid_digest IS NOT NULL,
+	rows, err := q.Query(ctx, `SELECT i.item_key,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked AND i.current_digest IS NOT NULL,
  i.placement_ok,i.interaction_ok,i.visual_ok,i.placement_problem,i.blocked_frames,i.link_checks
- FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id WHERE p.id=$1 AND i.inventory_project=p.id`, project)
+ FROM ui_item_proofs i JOIN projects p ON p.repository_id=i.repository_id WHERE p.id=$1 AND i.inventory_project=p.id`, project)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,7 @@
 // The Extras step of the Import center: one choice of timing for each component and kind of extra, then Save.
 import { ImportPart, type ArchitectureComponent } from '@lgtm/api/checkouts';
+import { ImportStatus, ProjectService } from '@lgtm/api/projects';
+import { RunnerService } from '@lgtm/api/runners';
 import { RequestService } from '@lgtm/api/requests';
 import { expect, type Page } from '@playwright/test';
 import { checkImportLayout } from './support/import-layout';
@@ -40,6 +42,23 @@ async function expectImport(page: Page) {
 test.describe('Extras step', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop only.'); });
 
+  test('the machine for new agents sets the choices before and after saving Extras', async ({ page, studio }) => {
+    const id = 'importlgtm';
+    studio.server.change(RunnerService.method.watchRunners, 'studio', { resourceUsage: 'low' });
+    studio.server.change(RunnerService.method.watchRunners, 'buildbox', { resourceUsage: 'high' });
+    studio.server.change(ProjectService.method.watchProjects, id, { importStatus: ImportStatus.IN_PROGRESS, settings: { newAgentsRunnerId: 'buildbox' } });
+    await openExtras(page, studio);
+    const level = page.getByRole('combobox', { name: 'Resource usage for this import', ...exact });
+    await expect(level.locator('option')).toHaveText(['Use machine (High)', 'Low', 'Balanced']);
+    await level.selectOption('balanced');
+    await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
+    await expectImport(page);
+    await expect(level).toHaveValue('balanced');
+    await level.selectOption('low');
+    await expect.poll(() => studio.server.callsOf(RunnerService.method.setResourceUsage).length).toBe(1);
+    expect(studio.server.callsOf(RunnerService.method.setResourceUsage)[0].request).toMatchObject({ id: 'buildbox', projectId: id, level: 'low' });
+  });
+
   test('mixed choices and elapsed estimates fit a 1280 px laptop', async ({ page, studio }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await openExtras(page, studio);
@@ -62,7 +81,7 @@ test.describe('Extras step', () => {
       await expect(grid.getByRole('radio', { name: 'As you go for User interface of apps/web', ...exact })).toBeChecked();
       await expect(grid.getByRole('radio', { name: 'Skip for Tests of packages/ui', ...exact })).toBeChecked();
       await expect(grid.locator('.ex-time')).toHaveCount(6);
-      await expect(page.locator('.ex')).not.toContainText(/token|allowance|remaining|%/i);
+      await expect(page.locator('.ex')).not.toContainText(/token|allowance|remaining|%/i, { useInnerText: true });
       await expect(page.getByRole('button', { name: 'Save and start import', ...exact })).toBeEnabled();
   });
 
@@ -116,7 +135,6 @@ test.describe('Extras step', () => {
         await openExtras(page, studio);
         await page.getByRole('button', { name: skip ? 'Skip all extras' : 'As you go for every extra', ...exact }).click();
         await expect(row(page, 'Extras')).toHaveText(skip ? ['0', '0', '6'] : ['0', '6', '0']);
-        await expect(foot(page)).not.toContainText('Agents side by side');
         await expect(foot(page)).not.toContainText('Estimated time');
         await shoot(page, skip ? 'nothing-skip' : 'nothing-as-you-go');
         await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
@@ -128,7 +146,7 @@ test.describe('Extras step', () => {
   }
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`the summary follows the choices and the agents in ${scheme} mode`, async ({ page, studio }) => {
+    test(`the import budget follows choices through progress and pause in ${scheme} mode`, async ({ page, studio }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 1440, height: 900 });
       await openExtras(page, studio);
@@ -140,31 +158,30 @@ test.describe('Extras step', () => {
       await expect(foot(page).locator('.ex-cx')).toHaveCount(0);
       await expect(page.locator('.ex-side-body .ex-cx')).toHaveCount(1);
       await expect(page.locator('.ex-main')).not.toContainText('What drives it');
-      const agents = foot(page).locator('.wfb-stepper b'), time = foot(page).locator('.ex-summary-row > b');
-      const step = (name: string) => page.getByRole('button', { name: name + ' Agents side by side', ...exact });
-      await expect(agents).toHaveText('4');
+      const projects = ProjectService.method.watchProjects;
+      const projectId = 'importlgtm';
+      studio.server.change(projects, projectId, { importStatus: ImportStatus.IN_PROGRESS });
+      const level = page.getByRole('combobox', { name: 'Resource usage for this import', ...exact });
+      await expect(level.locator('option')).toHaveText(['Use machine (Balanced)', 'Low']);
       await shoot(page, `all-${scheme}`);
-      const four = await time.textContent();
-      for (const n of ['3', '2', '1']) { await step('Decrease').click(); await expect(agents).toHaveText(n); }
-      await expect(step('Decrease')).toBeDisabled();
-      expect(await time.textContent()).not.toBe(four);
-      // Six extras keep six agents busy, and a seventh saves no time.
-      for (let n = 2; n <= 6; n++) await step('Increase').click();
-      const six = await time.textContent();
-      await step('Increase').click();
-      await expect(agents).toHaveText('7');
-      await expect(time).toHaveText(six!);
+      await level.selectOption('low');
+      expect(studio.server.callsOf(RunnerService.method.setResourceUsage)).toHaveLength(0);
+      await expect(level).toHaveValue('low');
       await chooseMix(page);
       await expect(row(page, 'Extras')).toHaveText(['3', '1', '2']);
       await expect(row(page, 'Screens').nth(1)).toHaveText(/^[1-9]/);
       await shoot(page, `mixed-${scheme}`);
       await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
       await expectImport(page);
-      expect((studio.server.callsOf(RequestService.method.finishImportExtras).at(-1)!.request as { extras: { agents: number } }).extras.agents).toBe(7);
+      expect(studio.server.callsOf(RequestService.method.finishImportExtras).at(-1)!.request).toMatchObject({ extras: { resourceUsage: 'low' } });
+      await expect(level).toHaveValue('low');
+      studio.server.change(projects, projectId, { pause: { agents: 2 } });
+      await expect(page.locator('.ic-status')).toContainText(/paused/i);
+      await level.selectOption('');
+      await expect.poll(() => studio.server.callsOf(RunnerService.method.setResourceUsage).length).toBe(1);
+      expect(studio.server.callsOf(RunnerService.method.setResourceUsage)[0].request).toMatchObject({ id: 'studio', level: '', projectId });
       await page.locator('.ic-steps').getByRole('button', { name: /Extras/ }).click();
-      await expect(agents).toHaveText('7');
-      await expect(step('Decrease')).toBeDisabled();
-      await expect(step('Increase')).toBeDisabled();
+      await expect(level).toHaveValue('');
       await shoot(page, `saved-${scheme}`);
     });
   }
@@ -182,7 +199,11 @@ test.describe('Extras step', () => {
     // Nobody counted the screens.
     await expect(row(page, 'Screens').first()).toHaveText('—');
     await expect(foot(page)).toContainText('A time estimate is unavailable.');
-    await expect(foot(page).locator('.wfb-stepper b')).toHaveText('4');
+    await expect(foot(page).getByRole('combobox', { name: 'Resource usage for this import' })).toHaveValue('');
+    const info = foot(page).getByRole('button', { name: 'About resource usage' });
+    await info.focus();
+    await expect(page.getByRole('tooltip')).toBeInViewport({ ratio: 1 });
+    await info.press('Escape');
     await shoot(page, 'partial');
     allowedParts = [ImportPart.INTERFACE];
     await page.reload();

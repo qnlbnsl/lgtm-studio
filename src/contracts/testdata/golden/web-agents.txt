@@ -9,11 +9,13 @@ rpc lgtm.v1.AgentService.ListThreadItems lgtm.v1.ListThreadItemsRequest lgtm.v1.
 rpc lgtm.v1.AgentService.GetToolOutput lgtm.v1.GetToolOutputRequest lgtm.v1.GetToolOutputResponse
 rpc lgtm.v1.AgentService.SetAgentLevel lgtm.v1.SetAgentLevelRequest lgtm.v1.SetAgentLevelResponse
 message lgtm.v1.WatchAgentsRequest
+  1 changes_only bool
 message lgtm.v1.WatchAgentsResponse
   1 all lgtm.v1.AgentList oneof=change
   2 saved lgtm.v1.Agent oneof=change
   3 removed_id string oneof=change
   4 position lgtm.v1.FeedPosition
+  5 changed_fields string repeated
 message lgtm.v1.AgentList
   1 agents lgtm.v1.Agent repeated
 message lgtm.v1.Agent

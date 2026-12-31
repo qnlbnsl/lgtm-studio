@@ -1,0 +1,268 @@
+package mockups
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
+	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// Keys can recur in different imports. Only a master in this project's
+// inventory can block a screen. Screen-to-screen cycles are never edges.
+type uiDependency struct{ project, key string }
+
+type uiMaster struct {
+	team   string
+	passed bool
+}
+
+type uiCandidate struct {
+	uiList
+	ready, touched, held bool
+}
+
+func (l *uiList) applyOrder() {
+	if len(l.progress.Order) == 0 {
+		return
+	}
+	states := make([]agentactions.UIState, len(l.input.States))
+	for i, j := range l.progress.Order {
+		states[i] = l.input.States[j]
+	}
+	l.input.States = states
+}
+
+// Read all outstanding producers, including any backing off after a runner
+// disconnect. Otherwise a dependent screen would run and fail prematurely.
+func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
+	rows, err := tx.Query(ctx, "SELECT "+listColumns+","+uiListTouched+", ready_at<=clock_timestamp(), "+uiListHeld+`
+ FROM ui_lists l WHERE status='queued'
+ ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id`)
+	if err != nil {
+		return nil, err
+	}
+	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*uiCandidate, error) {
+		l := new(uiCandidate)
+		err := l.scan(row, &l.touched, &l.ready, &l.held)
+		l.ready = l.ready && !l.held
+		if err == nil {
+			l.applyOrder()
+		}
+		return l, err
+	})
+	if err != nil || len(candidates) == 0 {
+		return nil, err
+	}
+	var keys, projects, checks []string
+	for _, l := range candidates {
+		projects = append(projects, l.project)
+		for _, state := range l.input.States[l.done():] {
+			keys = append(keys, state.Key)
+			if state.Script == nil {
+				checks = append(checks, state.Key)
+			}
+		}
+	}
+	rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,inventory_team,checked AND placement_ok AND interaction_ok AND visual_ok FROM ui_items
+ WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND route='' AND source_commit<>''`, projects, keys)
+	if err != nil {
+		return nil, err
+	}
+	masters := map[uiDependency]uiMaster{}
+	for rows.Next() {
+		var dep uiDependency
+		var owner uiMaster
+		if err := rows.Scan(&dep.project, &dep.key, &owner.team, &owner.passed); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		masters[dep] = owner
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A check has no incoming script. Use the stored placements for pages
+	// being checked beside a queued master, without loading unrelated files.
+	saved := map[uiDependency]*pb.UiPageScript{}
+	if len(checks) > 0 && len(masters) > 0 {
+		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,coalesce(convert_from(capture,'UTF8')::json->>'script','null') FROM ui_items
+ WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND route<>'' AND capture IS NOT NULL`, projects, checks)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var dep uiDependency
+			var data string
+			var script *pb.UiPageScript
+			if err := rows.Scan(&dep.project, &dep.key, &data); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if json.Unmarshal([]byte(data), &script) == nil {
+				saved[dep] = script
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	var turn int64
+	if err := tx.QueryRow(ctx, "SELECT max(last_turn) FROM ui_lists").Scan(&turn); err != nil {
+		return nil, err
+	}
+	return chooseUIList(candidates, masters, saved, turn), nil
+}
+
+func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved map[uiDependency]*pb.UiPageScript, turn int64) *uiList {
+	script := func(project string, state agentactions.UIState) *pb.UiPageScript {
+		if state.Script != nil {
+			return state.Script
+		}
+		return saved[uiDependency{project, state.Key}]
+	}
+	// Count teams, not repeated placements of the same sidebar.
+	producers := map[uiDependency][]*uiCandidate{}
+	waiters := map[uiDependency]map[string]bool{}
+	for _, l := range queue {
+		if l.ready && (l.staged > 0 || l.done() == len(l.input.States)) {
+			return &l.uiList
+		}
+		for _, state := range l.input.States[l.done():] {
+			ref := uiDependency{l.project, state.Key}
+			if owner, ok := masters[ref]; ok {
+				if !(l.held && owner.passed) && (l.role == "lead" || l.role == "team_lead" && l.team == owner.team) {
+					producers[ref] = append(producers[ref], l)
+				}
+				continue
+			}
+			for _, instance := range script(l.project, state).GetInstances() {
+				dep := uiDependency{l.project, instance.GetKey()}
+				if waiters[dep] == nil {
+					waiters[dep] = map[string]bool{}
+				}
+				waiters[dep][l.team] = true
+			}
+		}
+	}
+	// Add a wait edge only when it leaves a path to a runnable producer.
+	// An older, partially consumed list cannot move its own masters ahead
+	// of a page. Two such lists can also be waiting on one another.
+	waits := map[*uiCandidate][]*uiCandidate{}
+	var reaches func(*uiCandidate, *uiCandidate, map[*uiCandidate]bool) bool
+	reaches = func(from, to *uiCandidate, seen map[*uiCandidate]bool) bool {
+		if from == to {
+			return true
+		}
+		if seen[from] {
+			return false
+		}
+		seen[from] = true
+		for _, dep := range waits[from] {
+			if reaches(dep, to, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	var next *uiList
+	best := -1
+	for _, candidate := range queue {
+		if !candidate.ready {
+			continue
+		}
+		l := &candidate.uiList
+		needed := func(key string) int {
+			ref := uiDependency{l.project, key}
+			if len(producers[ref]) == 0 {
+				return 0
+			}
+			return len(waiters[ref])
+		}
+		// Only untouched lists can be reordered. Freeze this permutation at
+		// first claim so every recovered cursor and child receipt stays valid.
+		if !candidate.touched && !l.progress.Started && l.done() == 0 {
+			order := make([]int, len(l.input.States))
+			for i := range order {
+				order[i] = i
+			}
+			slices.SortStableFunc(order, func(a, b int) int { return needed(l.input.States[b].Key) - needed(l.input.States[a].Key) })
+			if !slices.IsSorted(order) {
+				l.progress.Order = order
+				l.applyOrder()
+			}
+		}
+		priority := 0
+		for i, state := range l.input.States[l.done():] {
+			ref := uiDependency{l.project, state.Key}
+			if _, master := masters[ref]; master {
+				if count := needed(state.Key); count > 0 {
+					priority = max(priority, 1+count)
+				}
+				continue
+			}
+			placements := script(l.project, state).GetInstances()
+			// A later state in a mixed group must wait, even if the first
+			// page is independent. Never commit a refusal just for waiting.
+			blocked := slices.ContainsFunc(placements, func(in *pb.UiInstance) bool {
+				for _, producer := range producers[uiDependency{l.project, in.GetKey()}] {
+					if i > 0 {
+						return true
+					}
+					if !reaches(producer, candidate, map[*uiCandidate]bool{}) {
+						waits[candidate] = append(waits[candidate], producer)
+						return true
+					}
+				}
+				return false
+			})
+			if blocked {
+				if i == 0 {
+					priority = -1
+				} else {
+					l.boundary = i
+				}
+				break
+			}
+			if i == 0 && len(placements) > 0 {
+				priority = 1
+			}
+		}
+		if priority < 0 {
+			continue
+		}
+		// A regular round-robin turn every fourth group bounds the wait of
+		// teams that never produce a shared component.
+		if turn%4 == 3 {
+			return l
+		}
+		if priority > best {
+			best = priority
+			next = l
+		}
+	}
+	return next
+}
+
+// Reserving the first turn and cancelling the list compete for the same
+// row. A cancelled list never enters the browser, even after a restart.
+func (s *Service) claimUIList(ctx context.Context, l *uiList) (bool, error) {
+	if l.progress.Started {
+		return true, nil
+	}
+	l.progress.Started = true
+	progress, err := json.Marshal(l.progress)
+	if err != nil {
+		return false, err
+	}
+	var claimed bool
+	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE ui_lists SET progress=$2 WHERE id=$1 AND status='queued' AND call_id=$3 AND start_id=$4 AND progress=$5`, l.id, progress, l.call, l.start, l.original)
+		claimed = tag.RowsAffected() == 1
+		return err
+	})
+	return claimed, err
+}

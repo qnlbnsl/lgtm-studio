@@ -244,9 +244,9 @@ func TestSprintBToolSets(t *testing.T) {
 func TestSprintBStartWorkerResult(t *testing.T) {
 	t.Parallel()
 	result := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
-		WorkerId: "w-2", Name: "Reviewer 1", Harness: "claude", TaskLabel: proto.String("1.2"), SameVendor: true}}})
+		State: "started", WorkerId: "w-2", Name: "Reviewer 1", Harness: "claude", TaskLabel: proto.String("1.2"), SameVendor: true}}})
 	content, _ := result["content"].([]map[string]string)
-	want := `{"effort_id":"","harness":"claude","model_id":"","name":"Reviewer 1","same_vendor":true,"task_label":"1.2","worker_id":"w-2"}`
+	want := `{"effort_id":"","harness":"claude","model_id":"","name":"Reviewer 1","same_vendor":true,"state":"started","task_label":"1.2","worker_id":"w-2"}`
 	if result["isError"] != false || len(content) != 1 || content[0]["text"] != want {
 		t.Fatalf("the result reached the agent as %v, want %s", result, want)
 	}

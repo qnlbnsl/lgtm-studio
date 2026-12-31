@@ -546,6 +546,15 @@ func (s *Service) cancelWhere(ctx context.Context, tx *store.Tx, where, value, r
 	return nil
 }
 
+// A cancellation is a final answer for a caller still waiting for a
+// worker. An empty lockedMachine leaves delivery to the recipient's sweep.
+func (s *Service) cancelNotice(ctx context.Context, tx *store.Tx, w QueuedStart, lockedMachine, reason string) error {
+	if _, _, step := w.StepOf(); step || w.First() || s.SendNotice == nil {
+		return nil
+	}
+	return s.SendNotice(ctx, tx, lockedMachine, w.LeadID, w.LeadID, "The queued_start_id "+w.ID+" failed. "+reason)
+}
+
 // noteCancelled keeps the reason of a cancelled start at the step that asked for the agent. The step shows
 // it once its own agent ended. The start of a step and the first start of a project have the reason already.
 func (s *Service) noteCancelled(ctx context.Context, tx *store.Tx, w QueuedStart, reason string) error {
@@ -567,10 +576,14 @@ WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND state = 'working' AND re
 }
 
 // StartedNow ends the waiting start for work that a lead's own call began.
-func (s *Service) StartedNow(ctx context.Context, tx *store.Tx, runID, startWork, agentID string) error {
-	_, err := tx.Exec(ctx, "UPDATE workflow_queued_starts SET state = 'started', reason = '', agent_id = $3, ended_at = $4 WHERE run_id = $1 AND work = $2 AND state = 'waiting'",
-		runID, startWork, agentID, s.now())
-	return err
+func (s *Service) StartedNow(ctx context.Context, tx *store.Tx, runID, startWork, agentID string) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, "UPDATE workflow_queued_starts SET state = 'started', reason = '', agent_id = $3, ended_at = $4 WHERE run_id = $1 AND work = $2 AND state = 'waiting' RETURNING id",
+		runID, startWork, agentID, s.now()).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // words names the work of a waiting start for a person.

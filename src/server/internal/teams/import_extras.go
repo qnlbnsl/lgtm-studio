@@ -44,9 +44,6 @@ func readImportExtras(ctx context.Context, tx *store.Tx, machine string, req *li
 	if result.Extras, err = importscope.DecodeExtras(raw); err != nil {
 		return nil, err
 	}
-	if err = importscope.ResolveAgents(ctx, tx, project, result.Extras); err != nil {
-		return nil, err
-	}
 	response := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: result}}
 	// A bounded scan plus estimates and the saved cells can exceed one
 	// tool reply. Keep the path mapping before Finish and the decision after.

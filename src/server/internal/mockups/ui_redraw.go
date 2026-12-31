@@ -229,8 +229,8 @@ func (s *Service) planRedraw(ctx context.Context, j *uiJob, base []byte) error {
 	var data, saved []byte
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		return tx.QueryRow(ctx, `SELECT CASE WHEN prior_checked AND placement_ok AND interaction_ok AND visual_ok
- AND prior_digest=$3 AND prior_source_commit<>'' AND snapshot=$4 AND capture IS NULL THEN prior_capture END,
- CASE WHEN prior_checked THEN comparisons END FROM ui_items WHERE repository_id=$1 AND item_key=$2`, j.repo, j.Key, base, j.Snapshot).Scan(&data, &saved)
+ AND baseline_digest=$3 AND prior_source_commit<>'' AND snapshot=$4 AND capture IS NULL THEN prior_capture END,
+ CASE WHEN prior_checked THEN comparisons END FROM ui_item_proofs WHERE repository_id=$1 AND item_key=$2`, j.repo, j.Key, base, j.Snapshot).Scan(&data, &saved)
 	})
 	if err != nil || len(data) == 0 {
 		return err

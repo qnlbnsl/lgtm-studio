@@ -43,6 +43,7 @@ type ReviewAsk struct {
 	Complexity                   linkv1.WorkerComplexity
 	Capabilities                 []v1.ModelCapability
 	Commit                       string
+	ImageReview                  bool
 	Permission                   ReviewPermission
 }
 
@@ -68,6 +69,7 @@ func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk,
 	if err := tx.QueryRow(ctx, "SELECT coalesce(new_agents_machine_id, machine_id) FROM projects WHERE id = $1", ask.Project).Scan(&r.Request.TargetMachine); err != nil {
 		return ReviewPermission{}, err
 	}
+	r.Request.ImageReview = ask.ImageReview
 	r.Request.RunMode = "acp"
 	permission, err := s.permission(ctx, tx, r, work)
 	permission.Commit = ask.Commit

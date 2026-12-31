@@ -135,7 +135,12 @@ func newTestingFixture(t *testing.T) *testingFixture {
 }
 func newTestingFixtureWithReviewer(t *testing.T, reviewer bool) *testingFixture {
 	t.Helper()
-	nine := newSprintNineFixture(t, lifecycleOptions{})
+	return newTestingWithOptions(t, reviewer, lifecycleOptions{})
+}
+
+func newTestingWithOptions(t *testing.T, reviewer bool, options lifecycleOptions) *testingFixture {
+	t.Helper()
+	nine := newSprintNineFixture(t, options)
 	f := &testingFixture{sprintNineFixture: nine, plans: make(map[string][][]sprintNineAction)}
 	f.tests = lgtmv1connect.NewTestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	f.plan9 = f.scenario

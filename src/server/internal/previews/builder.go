@@ -48,6 +48,20 @@ func builderAssignment(ctx context.Context, q querier, agent string) (sprint, as
 	if err != nil {
 		return "", "", err
 	}
+	// Budget edits do not revoke an approved preview.
+	if selection != "" {
+		extras, err := importscope.DecodeExtras(selection)
+		if err != nil {
+			return "", "", err
+		}
+
+		extras.ResourceUsage = ""
+		canonical, err := json.Marshal(extras)
+		if err != nil {
+			return "", "", err
+		}
+		selection = string(canonical)
+	}
 	raw, _ := json.Marshal([]any{agent, project, machine, owner, start, branch, path, task, event, sprint, source, selection, policy})
 	return sprint, fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
@@ -103,6 +117,10 @@ func (s *Service) retireBuilder(ctx context.Context, tx *store.Tx, id, machine s
 	return true, err
 }
 
+func (s *Service) sweepImportPreviews(ctx context.Context) error {
+	return errors.Join(s.sweepBuilders(ctx), s.sweepTeams(ctx))
+}
+
 func (s *Service) sweepBuilders(ctx context.Context) error {
 	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT b.preview_id,v.machine_id,b.agent_id,b.builder_assignment,b.superseded
@@ -139,18 +157,28 @@ func (s *Service) sweepBuilders(ctx context.Context) error {
 	})
 }
 
-// RunBuilderSweep releases private preview processes when their claim ends.
-func (s *Service) RunBuilderSweep(ctx context.Context, report func(error)) {
+// RunImportSweep releases idle team previews and private previews whose claims ended.
+func (s *Service) RunImportSweep(ctx context.Context, report func(error)) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
+	// The browser renews a frame every two minutes. Allow one more minute
+	// for a background tab to recover a frame lost at server startup.
+	teamsAfter := time.Now().Add(3 * time.Minute)
+	if err := s.sweepBuilders(ctx); err != nil && ctx.Err() == nil && report != nil {
+		report(err)
+	}
 	for {
-		if err := s.sweepBuilders(ctx); err != nil && ctx.Err() == nil && report != nil {
-			report(err)
-		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			sweep := s.sweepImportPreviews
+			if now.Before(teamsAfter) {
+				sweep = s.sweepBuilders
+			}
+			if err := sweep(ctx); err != nil && ctx.Err() == nil && report != nil {
+				report(err)
+			}
 		}
 	}
 }

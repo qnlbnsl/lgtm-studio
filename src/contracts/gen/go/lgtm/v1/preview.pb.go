@@ -845,9 +845,12 @@ type OpenPreviewRequest struct {
 	// A new frame for the bare page in a tab of its own. An open socket keeps it, and a release only
 	// offers its port to the next viewer, because a browser also reports a live tab as closed after
 	// it visits an isolated page.
-	OwnTab        bool `protobuf:"varint,180,opt,name=own_tab,json=ownTab,proto3" json:"own_tab,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OwnTab bool `protobuf:"varint,180,opt,name=own_tab,json=ownTab,proto3" json:"own_tab,omitempty"`
+	// The desktop cannot observe when this tab closes. For team cleanup, only
+	// recent requests or an open socket count as activity after the tab opens.
+	ExternalBrowser bool `protobuf:"varint,181,opt,name=external_browser,json=externalBrowser,proto3" json:"external_browser,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *OpenPreviewRequest) Reset() {
@@ -897,6 +900,13 @@ func (x *OpenPreviewRequest) GetFrameId() string {
 func (x *OpenPreviewRequest) GetOwnTab() bool {
 	if x != nil {
 		return x.OwnTab
+	}
+	return false
+}
+
+func (x *OpenPreviewRequest) GetExternalBrowser() bool {
+	if x != nil {
+		return x.ExternalBrowser
 	}
 	return false
 }
@@ -1592,11 +1602,12 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x14StartPreviewResponse\"$\n" +
 	"\x12StopPreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
-	"\x13StopPreviewResponse\"Y\n" +
+	"\x13StopPreviewResponse\"\x85\x01\n" +
 	"\x12OpenPreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bframe_id\x18x \x01(\tR\aframeId\x12\x18\n" +
-	"\aown_tab\x18\xb4\x01 \x01(\bR\x06ownTab\"B\n" +
+	"\aown_tab\x18\xb4\x01 \x01(\bR\x06ownTab\x12*\n" +
+	"\x10external_browser\x18\xb5\x01 \x01(\bR\x0fexternalBrowser\"B\n" +
 	"\x13OpenPreviewResponse\x12+\n" +
 	"\x05frame\x18\x01 \x01(\v2\x15.lgtm.v1.PreviewFrameR\x05frame\"'\n" +
 	"\x15ReleasePreviewRequest\x12\x0e\n" +

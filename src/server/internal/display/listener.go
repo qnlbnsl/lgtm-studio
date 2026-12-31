@@ -150,7 +150,7 @@ func (l *Listener) pass(w http.ResponseWriter, r *http.Request, f *frame, now ti
 				f.mu.Lock()
 				f.sockets--
 				if f.ownTab {
-					f.deadline = l.options.Now().Add(l.options.PreviewIdle)
+					f.extendActivityLocked(l.options.Now().Add(l.options.PreviewIdle))
 				}
 				f.mu.Unlock()
 			}()

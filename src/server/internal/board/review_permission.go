@@ -156,6 +156,7 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 	if review.Sprint == "" {
 		return "", invalid("No import deliverable of this team waits for a review.")
 	}
+	ask.ImageReview = review.VisualSweep
 	ask.Sprint, ask.Statement, ask.Label = review.Sprint, review.Number, review.Label
 	return review.Work, nil
 }

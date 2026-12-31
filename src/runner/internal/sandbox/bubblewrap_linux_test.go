@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 func TestBubblewrapLoopbackOnly(t *testing.T) {
@@ -265,4 +267,26 @@ func TestJobRootLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkRootLast(t, cmd)
+}
+
+// A probe launches the same parent-bound process as a sandboxed job.
+// This substitute records the inherited affinity before doing any work.
+func TestSandboxProbeUsesJobLauncher(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "probe")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\ngrep '^Cpus_allowed_list:' /proc/self/status\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var expected bytes.Buffer
+	cmd := exec.Command(program)
+	cmd.Stdout = &expected
+	if err := workload.Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := runInSandbox(t.Context(), program, &Plan{Dir: "/"}, ProbeOptions{}, []string{"/unused"})
+	if err != nil || !bytes.Equal(got, expected.Bytes()) {
+		t.Fatalf("probe inherited %q (%v), expected job affinity %q", got, err, expected.Bytes())
+	}
 }

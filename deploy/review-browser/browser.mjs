@@ -207,7 +207,7 @@ async function mediaSample(page, frame) {
 
 // Inspect through Chromium so the saved page can keep its opaque sandbox.
 // Never include a frame address (which can contain a full document) in the proof.
-async function embeddedDocuments(root, frameDenied) {
+async function embeddedDocuments(root, frameDenied, documents) {
   let checked = 0
   const frames = { visible: 0, populated: 0, samples: [] }
   async function inspectChild(child) {
@@ -233,6 +233,7 @@ async function embeddedDocuments(root, frameDenied) {
     } finally {
       await element.dispose()
     }
+    documents?.push(child)
     const sample = await child.evaluate(() => {
       const body = document.body
       if (!body || !body.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
@@ -297,7 +298,7 @@ async function snapshot(frame) {
     })
     const describe = el => [
       el.localName, el.getAttribute('aria-label') || el.innerText || el.placeholder || el.id || el.type,
-      el.disabled ? 'disabled' : '', el.checked ? 'checked' : '',
+      el.disabled || el.closest('[aria-disabled=true],[inert]') ? 'disabled' : '', el.checked ? 'checked' : '',
       ...['expanded','pressed','selected'].filter(name => el.getAttribute('aria-' + name) === 'true'),
     ].filter(Boolean).join(' ').trim().slice(0, 80)
     const found = [...document.querySelectorAll('button,input,select,textarea,a,[role="button"],[role="tab"],summary')]
@@ -478,6 +479,14 @@ async function inspect(options, res) {
   const url = new URL(path, origin)
   if (url.origin !== origin || !url.pathname.startsWith(key)) return res.writeHead(400).end()
   const live = session !== undefined
+  const sweep = options.auditLinks === true
+  const offset = options.auditOffset ?? 0
+  const scroll = options.auditScroll ?? 0
+  const pane = options.auditPane ?? 0
+  if (![offset, scroll, pane].every(n => Number.isSafeInteger(n) && n >= 0)) return res.writeHead(400).end()
+  if (sweep && (live || screenshot !== true || clicks.length || properties || colorScheme || Object.keys(attributes).length)) {
+    return res.writeHead(400).end()
+  }
   if (live && (![agent, session].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))) return res.writeHead(400).end()
   const id = live ? agent : Symbol()
   if (!await reserve(id, agent ?? id, live, res)) return res.writeHead(429).end()
@@ -497,31 +506,41 @@ async function inspect(options, res) {
     if (res.destroyed) return
     // The queue holds a call for up to 15 seconds and the server gives up
     // after 34, so a slow destination may use the time in between.
-    timer = setTimeout(stop, 17000)
-    const arrivalLimit = Date.now() + 13500
+    timer = setTimeout(stop, sweep ? 90000 : 17000)
+    const arrivalLimit = Date.now() + (sweep ? 85000 : 13500)
     const { page } = tab
     page.once('crash', stop)
     let hotReloadBlocked = false, frameDenied = false
     const errors = new Set()
     const diagnostics = new Set()
     let autofocus = false, otherConsole = false, runtimeFailure = false
-    let loadFailure, blockedRequest
+    let loadFailure, blockedRequest, linkFailure, sweepStep = 0
+    const startedAt = new WeakMap()
+    const downloads = new WeakSet()
+    if (sweep) page.on('request', req => startedAt.set(req, sweepStep))
     // Chromium also emits requestfailed for requests denied by our own
     // sandbox. Only a request forwarded to the live app can fail its load.
     const forwarded = new WeakSet()
     function failedResource(req, status) {
+      if (linkFailure) {
+        linkFailure.message ??= req.resourceType() + (status ? ' HTTP ' + status : ' failed to load')
+        return
+      }
       if (live && !forwarded.has(req)) return
       const type = req.resourceType()
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
-    const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
+    const issue = text => {
+      if (linkFailure) linkFailure.message ??= text
+      else if (errors.size < 6) errors.add(text.slice(0, 140))
+    }
     // The reason for an incomplete snapshot must not drown in other errors.
     function keyIssue(text) {
       if (errors.size >= 6) errors.delete(errors.values().next().value)
       issue(text)
     }
     function runtimeIssue(text) {
-      runtimeFailure = true
+      if (!linkFailure) runtimeFailure = true
       issue(text)
     }
     // A second document or execution context could read the catalog
@@ -570,14 +589,21 @@ async function inspect(options, res) {
               }
             }
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
+            // Verify a download through the same restricted file handler.
+            // Chromium must not save, open or execute the response.
+            if (req.isNavigationRequest() && linkFailure?.download === dest.href) {
+              downloads.add(req)
+              linkFailure.status = response.status()
+              return route.fulfill({ status: 204, body: '' })
+            }
             if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
-            blockedRequest = true
+            if (!linkFailure) blockedRequest = true
             runtimeIssue('Blocked request outside the recorded preview')
             return route.abort()
           })
         } catch { return route.abort().catch(() => {}) }
       }
-      blockedRequest = true
+      if (!linkFailure) blockedRequest = true
       runtimeIssue('Blocked request outside the recorded preview')
       return route.abort()
     }
@@ -589,11 +615,16 @@ async function inspect(options, res) {
       }
     })
     page.on('requestfailed', req => {
+      if (downloads.has(req)) return
+      // Leaving a document cancels its unfinished fetches. A failure
+      // issued by the current page or its navigation still counts.
+      if (sweep && !req.isNavigationRequest() && startedAt.get(req) < sweepStep &&
+          req.failure()?.errorText === 'net::ERR_ABORTED') return
       // A saved page's content policy can refuse an external script or
       // stylesheet before Chromium asks the frame handler for it.
       if (!live && !forwarded.has(req) && ['script', 'stylesheet'].includes(req.resourceType())) {
         const dest = new URL(req.url())
-        if (dest.origin !== origin || !dest.pathname.startsWith(key)) blockedRequest = true
+        if (!linkFailure && (dest.origin !== origin || !dest.pathname.startsWith(key))) blockedRequest = true
       }
       failedResource(req, 0)
       issue(req.resourceType() + ' failed to load')
@@ -669,7 +700,10 @@ async function inspect(options, res) {
     const own = req => { try { return req.isNavigationRequest() && req.frame() === frame } catch { return false } }
     page.on('request', req => { if (own(req)) arrival = { req } })
     page.on('requestfailed', req => { if (arrival?.req === req) arrival.failed = true })
-    page.on('framenavigated', f => { if (f === frame && arrival) arrival.committed = true })
+    page.on('framenavigated', f => {
+      if (f === frame && arrival) arrival.committed = true
+      if (linkFailure?.owner === f && f.url() === linkFailure.target) linkFailure.reached = true
+    })
     async function arrived() {
       const until = Math.min(Date.now() + 10_000, arrivalLimit)
       const left = () => Math.max(1, until - Date.now())
@@ -757,6 +791,192 @@ async function inspect(options, res) {
       }
       before.media = media
     }
+    // Photograph the submitted state before following links. Reopen that
+    // same entry for every click, including after a broken destination.
+    let original, audit, picture
+    if (sweep && ready && !loadFailure) {
+      picture = await frame.evaluate(({ scroll, pane }) => {
+        const doc = document.scrollingElement
+        const areas = [doc]
+        for (const el of document.querySelectorAll('body *')) {
+          if (el === doc || el.clientHeight <= 0 || el.scrollHeight <= el.clientHeight + 1 ||
+              !['auto', 'scroll'].includes(getComputedStyle(el).overflowY) ||
+              !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+          areas.push(el)
+        }
+        const area = areas[pane]
+        if (!area) return null
+        if (pane) area.scrollIntoView({ block: 'center', behavior: 'instant' })
+        area.scrollTo({ top: scroll, behavior: 'instant' })
+        const viewport = pane ? area.clientHeight : innerHeight
+        return {
+          pane, scroll: Math.round(area.scrollTop), height: area.scrollHeight, viewport,
+          layout: JSON.stringify(areas.map(el => [el.tagName, el.id, el.clientHeight, el.scrollHeight])),
+          panes: areas.length,
+        }
+      }, { scroll, pane })
+      if (!picture) {
+        issue('The submitted scroll panel disappeared. Restart this review.')
+        picture = {}
+      } else {
+        picture.layout = createHash('sha256').update(picture.layout).digest('hex')
+        if (options.auditLayout && picture.layout !== options.auditLayout) issue('The submitted scroll layout changed. Restart this review.')
+        if (picture.viewport > size.height) issue('The scrolling panel is larger than the viewport. Inspect its contents separately.')
+      }
+      if (scroll || pane) await frame.waitForTimeout(150)
+      original = await capture(page)
+      picture.scale = original?.scale
+      if (!original || original.scale < 0.5) issue('A readable screenshot could not fit. This state remains unverified.')
+      if (picture.scroll + picture.viewport < picture.height - 1) {
+        picture.next = Math.floor(picture.scroll + picture.viewport * 0.9)
+        if (picture.next <= scroll) issue('The preview stopped scrolling before the bottom.')
+      } else if (pane + 1 < picture.panes) picture.nextPane = pane + 1
+    }
+    if (sweep && ready && !loadFailure && !picture?.next && !picture?.nextPane) {
+      async function linkList() {
+        const documents = [frame]
+        if (frame.childFrames().length) await embeddedDocuments(frame, frameDenied, documents)
+        const list = []
+        for (const owner of documents) {
+          const links = owner.locator(':is(a[href],area[href],[role=link]):visible:not([aria-disabled=true] *,[aria-disabled=true],[disabled],[inert],[inert] *)')
+          const labels = await links.evaluateAll(nodes => nodes.map(n => [
+            n.getAttribute('href'), n.baseURI, n.getAttribute('aria-label') || n.innerText?.slice(0, 80),
+          ]))
+          for (const [index, label] of labels.entries()) list.push({ owner, control: links.nth(index), label })
+        }
+        return list
+      }
+      const labels = list => JSON.stringify(list.map(link => link.label)).replaceAll(origin + key, '/')
+      let links = await linkList()
+      const initial = labels(links)
+      const controls = await frame.locator(':is(button,summary,[role=button]):visible:not([disabled],[aria-disabled=true],[inert] *)')
+        .evaluateAll(nodes => nodes.slice(0, 10).map(n => (n.getAttribute('aria-label') || n.innerText || n.localName).slice(0, 48)))
+      audit = { total: links.length, checked: 0, changed: false }
+      if (controls.length) audit.controls = controls
+      const manifest = createHash('sha256').update(initial).digest('hex')
+      if (offset && (offset >= links.length || manifest !== options.auditManifest)) {
+        issue('The submitted links changed during the sweep.')
+      } else for (let i = offset; i < audit.total; i++) {
+        // Leave time for a slow destination and for returning the partial
+        // inspection. The server continues only with an identical link list.
+        if (i > offset && (Date.now() > arrivalLimit - 40000 || i - offset >= 32)) {
+          audit.next = i
+          audit.manifest = manifest
+          break
+        }
+        const [href, base, name] = links[i].label
+        let target
+        try {
+          if (href !== null) target = new URL(href, base)
+        } catch {
+          issue('Link ' + (i + 1) + ' has an invalid address.')
+          continue
+        }
+        if (target && target.origin !== origin) {
+          audit.external = (audit.external ?? 0) + 1
+          if ((audit.addresses ??= []).length < 6) audit.addresses.push((target.host || target.protocol).slice(0, 80))
+          continue
+        }
+        if (target && !target.pathname.startsWith(key)) {
+          issue('Link ' + (i + 1) + ' ' + (name || '').slice(0, 32) + ' leaves the recorded preview. Use a relative path.')
+          continue
+        }
+        const destination = target?.pathname.slice(key.length) || href || 'control'
+        const label = 'Link ' + (i + 1) + ' ' + (name || '').slice(0, 32) + ' (' + destination.slice(0, 42) + ')'
+        linkFailure = {}
+        try {
+          if (i > offset) {
+            sweepStep++
+            arrival = undefined
+            lasting = 0
+            await frame.goto(url.href, { waitUntil: 'load', timeout: 5000 })
+            await frame.waitForTimeout(200)
+            if (!await settled(5000, true) || !await finishLoading(0)) throw Error()
+            links = await linkList()
+            if (initial !== labels(links)) {
+              issue('The submitted state changed while reopening.')
+              break
+            }
+          }
+          const { owner, control } = links[i]
+          await control.scrollIntoViewIfNeeded({ timeout: 1200 })
+          const hit = await control.evaluate(el => {
+            if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return
+            el.scrollIntoView({ block: 'center', behavior: 'instant' })
+            const box = el.getBoundingClientRect()
+            for (const rect of el.getClientRects()) {
+              for (const portion of [0.5, 0.15, 0.85]) {
+                const x = rect.left + rect.width * portion
+                const y = rect.top + rect.height / 2
+                const found = el.getRootNode().elementFromPoint(x, y)
+                if (found && el.contains(found)) {
+                  return { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop }
+                }
+              }
+            }
+          })
+          if (!hit) {
+            audit.covered = (audit.covered ?? 0) + 1
+            if ((audit.unavailable ??= []).length < 6) audit.unavailable.push(label)
+            continue
+          }
+          // New windows are forbidden by the sandbox. Keep their internal
+          // targets in this disposable frame and perform the real click.
+          const download = target && await control.evaluate(el => {
+            el.setAttribute('target', '_self')
+            const download = el.hasAttribute('download')
+            el.removeAttribute('download')
+            return download
+          })
+          if (download) linkFailure.download = target.href.split('#')[0]
+          const source = owner.url()
+          const scrolled = href === '#' && await owner.evaluate(() => scrollY > 0)
+          linkFailure.owner = owner
+          linkFailure.target = target?.href
+          sweepStep++
+          arrival = undefined
+          await control.click({ timeout: 1600, noWaitAfter: true, position: hit })
+          await frame.waitForTimeout(200)
+          if (download) {
+            const until = Date.now() + 10_000
+            while (!linkFailure.status && !linkFailure.message && Date.now() < until) await frame.waitForTimeout(50)
+            if (linkFailure.status === 200 && !linkFailure.message) {
+              audit.checked++
+              audit.downloads = (audit.downloads ?? 0) + 1
+            } else issue('Download failed' + (linkFailure.status ? ' HTTP ' + linkFailure.status : ''))
+            continue
+          }
+          const navigated = !!arrival
+          if (!await arrived() || !await settled(1600, true) || !await finishLoading(0)) {
+            issue('The destination did not render.')
+            continue
+          }
+          const view = await observe()
+          const changed = JSON.stringify({ ...before, media: undefined }) !== JSON.stringify(view)
+          const anchor = target?.hash && await owner.evaluate(hash =>
+            !!document.getElementById(hash) || document.getElementsByName(hash).length > 0, decodeURIComponent(target.hash.slice(1)))
+          const ordinary = target && href !== '#'
+          const self = ordinary && target.href === source && (navigated || target.hash)
+          const top = scrolled && await owner.evaluate(() => scrollY === 0)
+          const moved = ordinary && !target.hash && target.href !== source && navigated
+          if ((ordinary && owner.url() !== target.href && !linkFailure.reached) || (!changed && !self && !moved && !anchor && !top)) {
+            issue('The link did not open its destination.')
+            continue
+          }
+          if (!linkFailure.message) {
+            audit.checked++
+            if (changed) audit.changed = true
+          }
+        } catch {
+          issue('The link could not be activated or inspected.')
+        } finally {
+          const message = linkFailure.message
+          linkFailure = undefined
+          if (message) issue(label + ': ' + message)
+        }
+      }
+    }
+    let linkOnly = clicks.length > 0
     let completed = 0, incomplete = false
     let after
     const changes = []
@@ -767,6 +987,14 @@ async function inspect(options, res) {
         const control = frame.locator('css=' + click)
         // Ignore ambient animation when judging an otherwise dead control.
         const stable = media && !media.progressing && (await mediaSample(page, frame))?.pixels === media.pixels
+        if (completed === 0) {
+          // Once a link leaves the source, buttons at the destination
+          // cannot demonstrate a working interaction on that source.
+          linkOnly = await control.evaluate(el => {
+            const action = el.closest('button,summary,[role=button],a[href],area[href],[role=link]')
+            return !!action && !action.matches('button,summary,[role=button]')
+          }, null, { timeout: 1600 })
+        }
         const option = await control.evaluate(el => el.tagName === 'OPTION' ? el.index : null, null, { timeout: 1600 })
         if (option === null) await control.click({ timeout: 1600, noWaitAfter: true })
         else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
@@ -797,7 +1025,8 @@ async function inspect(options, res) {
     }
     // Bound the result even for multibyte content and hostile documents.
     if (frameDenied && !blocked.size) runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
-    const report = { before, completed, changes, after, errors: [...errors], loadFailure, blockedRequest }
+    const report = { before, completed, changes, after, audit, picture, errors: [...errors], loadFailure, blockedRequest }
+    if (linkOnly) report.linkOnly = true
     if (blocked.size) report.frames = { blocked: [...blocked] }
     if (runtimeFailure) report.runtimeFailure = true
     if (autofocus || otherConsole) {
@@ -823,6 +1052,9 @@ async function inspect(options, res) {
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')
     if (reportBytes(encode()) > 7400) {
       report.truncated = true
+      if (audit?.controls) audit.controls = audit.controls.slice(0, 3)
+      if (audit?.unavailable) audit.unavailable = audit.unavailable.slice(0, 2)
+      if (audit?.addresses) audit.addresses = audit.addresses.slice(0, 2)
       if (report.diagnostics) report.diagnostics = report.diagnostics.slice(0, 1).map(text => text.slice(0, 80))
       for (const view of [before, after].filter(Boolean)) {
         if (view.frames) delete view.frames.samples
@@ -850,7 +1082,7 @@ async function inspect(options, res) {
       report.errors.unshift(report.styleError)
     }
     if (screenshot === true) {
-      const picture = await capture(page)
+      const picture = sweep ? original : await capture(page)
       if (picture) {
         report.screenshot = picture.jpeg.toString('base64')
         if (picture.scale < 1) report.screenshotScale = picture.scale

@@ -23,7 +23,8 @@ export interface FailedMachineRequest {
 export interface Machine {
   id: Id; name: string; role: 'master' | 'worker' | string; status: 'online' | 'offline' | 'pairing' | string;
   failedRequests?: FailedMachineRequest[];
-  slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
+  agentsRunning: number; resourceUsage: string; diskPressure?: number; reservedThreads?: number; workerCores?: number;
+  address: string; workspace: string; os?: string;
   /** A missing timestamp in repository mode is represented by NaN. */
   lastSeen: Ms;
   connectedFor?: number; cpu?: number; mem?: number; cores?: number; ram?: number; version?: string;
@@ -79,11 +80,12 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
-  /** The choice for each cell of the Extras step, and how many agents of the import work side by side. */
-  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[]; agents?: number };
+  /** The choice for each cell of the Extras step. */
+  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[]; resourceUsage?: string };
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;
+  workerMachine?: Id;
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;

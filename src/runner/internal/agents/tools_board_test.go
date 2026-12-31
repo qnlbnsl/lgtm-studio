@@ -420,6 +420,7 @@ func TestBoardToolRequests(t *testing.T) {
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{SprintId: optional("s-1"),
 				States: []linkv1.TaskState{linkv1.TaskState_TASK_STATE_QUEUED, linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
 		{"list_tasks", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}},
+		{"read_task", `{"task_id":"t-1","status_only":true}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", StatusOnly: true}}}},
 		{"read_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1"}}}},
 		{"read_task", `{"task_id":"t-1","scope_after":0}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", ScopeAfter: proto.Uint32(0)}}}},
@@ -550,7 +551,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		if name == "capture_ui_page" || name == "check_ui_item" {
 			// The named OpenPencil operations share the list schema.
 			fields := schema["properties"].(map[string]any)
-			if len(fields) != 5 || fields["list_id"] == nil || fields["detail_key"] == nil || fields["offset"] == nil || fields["preview_id"] == nil {
+			if len(fields) != 9 || fields["cursor"] == nil || fields["cancel"] == nil || fields["list_queued"] == nil || fields["agent_id"] == nil || fields["list_id"] == nil || fields["detail_key"] == nil || fields["offset"] == nil || fields["preview_id"] == nil {
 				t.Fatal(name, fields)
 			}
 			states := fields["states"].(map[string]any)
@@ -589,8 +590,8 @@ func TestBoardToolResults(t *testing.T) {
 			Outcome:              linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
 			`{"accepted_test_failures":[{"base_commit":"base","base_run_id":"prior","os":"linux","run_id":"current","suite_key":"unit","tests":["TestExisting"]}],` +
 				`"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
-				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
-				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","sprint_id":"s-1","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
+				`"outcome":"handoff","sprint_label":"1","summary":"Half.","summary_cut":false,"task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
+				`"label":"1.1","last_event":0,"paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","sprint_id":"s-1","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
 			Scope: proto.String("E4 excluded by the owner."), NextScopeAfter: proto.Uint32(4)}}},
 			`{"next_scope_after":4,"scope":"E4 excluded by the owner."}`},
@@ -611,8 +612,8 @@ func TestBoardToolResults(t *testing.T) {
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
 			`{"more":false,"tasks":[]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
-			WorkerId: "w-1", Name: "Builder 1", Harness: "claude", TaskLabel: proto.String("1.1")}}},
-			`{"effort_id":"","harness":"claude","model_id":"","name":"Builder 1","task_label":"1.1","worker_id":"w-1"}`},
+			State: "started", WorkerId: "w-1", Name: "Builder 1", Harness: "claude", TaskLabel: proto.String("1.1")}}},
+			`{"effort_id":"","harness":"claude","model_id":"","name":"Builder 1","state":"started","task_label":"1.1","worker_id":"w-1"}`},
 	}
 	for _, tc := range cases {
 		result := toolResult(tc.response)

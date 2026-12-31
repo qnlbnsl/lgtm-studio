@@ -56,7 +56,10 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
       siblings.splice(siblings.indexOf(node.id), 1, ...rows);
       graph.updateNode(node.parentId, { childIds: siblings });
     }
-  } else if (boxes.has(node.type) && !node.rotation) {
+  } else if (boxes.has(node.type) && node.rotation) {
+    // Preserve the unsnapped centre when the parent moved to a whole pixel.
+    graph.updateNode(node.id, { x: x - painted.x, y: y - painted.y });
+  } else if (boxes.has(node.type)) {
     // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
     // step, so a box in a wrong place stays wrong. In a part that the page
     // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
@@ -185,7 +188,8 @@ function outlines(ck, canvas, renderer, fonts) {
   const own = renderer.renderText;
   renderer.renderText = function (target, node, fill) {
     const m = target.getTotalMatrix(), solid = !fill || fill.type === 'SOLID';
-    const text = target === canvas && solid && m[0] === 1 && m[4] === 1 && !m[1] && !m[3] && !node.styleRuns.length
+    const turned = Math.abs(m[0]) < 1e-6 && Math.abs(m[4]) < 1e-6 && Math.abs(m[1]) === 1 && m[1] === -m[3] && (!node.textDecoration || node.textDecoration === 'NONE');
+    const text = target === canvas && solid && (turned || m[0] === 1 && m[4] === 1 && !m[1] && !m[3]) && !node.styleRuns.length
       ? letters(ck, renderer, node) : null;
     if (!text?.glyphs.length || text.glyphs.some(g => !g.commands || g.emojiCodePoints)) return own.call(this, target, node, fill);
     const paint = renderer.fillPaint.copy(), [r, g, b, alpha] = paint.getColor();
@@ -197,7 +201,15 @@ function outlines(ck, canvas, renderer, fonts) {
     // The browser makes the width of a line a whole number of steps before it aligns the line to the
     // right or to the centre, so the line starts on a step as well.
     const first = text.glyphs[0].x + m[2], aside = node.textAlignHorizontal === 'LEFT' ? 0 : Math.floor(first * 64 + 0.01) / 64 - first;
-    const placed = text.glyphs.map(glyph => ({ ...glyph, x: Math.floor((glyph.x + m[2] + aside) * 4 + 0.5) / 4, y: (baselines.get(node.id) ?? Math.round(text.glyphs[0].y + m[5])) + Math.round(glyph.y - text.glyphs[0].y) }));
+    // For a quarter turn the local baseline runs vertically. Align it to a whole
+    // column and keep the quarter-pixel steps along that column.
+    const baseline = turned ? row(renderer, node, node.y, node.lineHeight?.value ?? node.lineHeight ?? node.height, fonts).baseline - Math.round(node.y)
+      : baselines.get(node.id) ?? Math.round(text.glyphs[0].y + m[5]);
+    const placed = text.glyphs.map(glyph => {
+      const line = baseline + Math.round(glyph.y - text.glyphs[0].y);
+      return turned ? { ...glyph, x: Math.round(m[2] + m[1] * line), y: Math.round((m[5] + m[3] * glyph.x) * 4) / 4 }
+        : { ...glyph, x: Math.round((glyph.x + m[2] + aside) * 4) / 4, y: line };
+    });
     const size = Math.max(...placed.map(p => p.fontSize)), xs = placed.map(p => p.x), ys = placed.map(p => p.y);
     const left = Math.floor(Math.min(...xs) - size), top = Math.floor(Math.min(...ys) - 2 * size);
     const width = Math.min(8192, Math.ceil(Math.max(...xs) + 2 * size) - left), height = Math.min(8192, Math.ceil(Math.max(...ys) + size) - top);
@@ -206,7 +218,10 @@ function outlines(ck, canvas, renderer, fonts) {
       const none = new ck.Path();
       for (const { x, y, commands } of placed) {
         const path = new ck.PathBuilder();
-        const at = (px, py) => [x + unit(px) - slant * unit(py), y + unit(py)];
+        const at = (px, py) => {
+          const v = unit(py), u = unit(px) - slant * v;
+          return turned ? [x + m[1] * v, y + m[3] * u] : [x + u, y + v];
+        };
         for (const c of commands) {
           if (c.type === 'M') path.moveTo(...at(c.x, c.y));
           else if (c.type === 'L') path.lineTo(...at(c.x, c.y));

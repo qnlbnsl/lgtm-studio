@@ -141,7 +141,7 @@ func supersedeFailed(ctx context.Context, tx *store.Tx, r record) error {
  WHERE NOT superseded AND preview_id IN (
  SELECT old.preview_id FROM import_preview_launches old
  JOIN previews v ON v.id=old.preview_id
- JOIN import_preview_launches replacement ON replacement.preview_id=$1
+ JOIN import_preview_launches replacement ON replacement.preview_id=$1 AND NOT replacement.superseded AND NOT replacement.owner_started
  WHERE old.builder_assignment IS NULL AND old.preview_id<>$1 AND v.project_id=$2
  AND (v.state IN ('failed','stopped')
       OR (v.state='running' AND old.failure_reason<>0 AND old.agent_id<>replacement.agent_id))

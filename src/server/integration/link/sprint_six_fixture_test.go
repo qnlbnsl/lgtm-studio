@@ -202,7 +202,10 @@ func newSprintSixFixture(t *testing.T, options lifecycleOptions) *sprintSixFixtu
 	}
 	f.id = join(t, f.page, f.opts, f.relay.address)
 	f.db = openObserver(t, f.server)
-	writeItemSevenSettings(t, f.opts.StateDir, f.root, 4)
+	if options.agentLimit == 0 {
+		options.agentLimit = 4
+	}
+	writeItemSevenSettings(t, f.opts.StateDir, f.root, options.agentLimit)
 	s.writeDescription(t, true)
 	f.tools = sprintSixTools(t, f.scripts, f.gate.callback)
 	if options.bufferBytes > 0 {

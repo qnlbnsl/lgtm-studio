@@ -135,11 +135,20 @@ func newImportTeam(t *testing.T) *importTeam {
 // builder starts the builder of a task.
 func (f *importTeam) builder(task string) *uiActor {
 	f.t.Helper()
+	f.quietMachine(f.t)
 	started := f.team.call("start_worker", uiArgs{"role": "builder", "task_id": task}).GetStartWorker()
-	if started.GetWorkerId() == "" {
+	id := started.GetWorkerId()
+	if queue := started.GetQueuedStartId(); id == "" && queue != "" {
+		f.quietMachine(f.t)
+		waitFor(f.t, 45*time.Second, "the queued builder to get a place", func() bool {
+			id = scalar[string](f.t, f.db, "SELECT coalesce(agent_id,'') FROM workflow_queued_starts WHERE id=$1", queue)
+			return id != ""
+		})
+	}
+	if id == "" {
 		f.t.Fatal("builder did not start", started)
 	}
-	return f.actor(started.WorkerId)
+	return f.actor(id)
 }
 
 // allowReview has the team lead ask the owner for a reviewer of the same vendor and returns the

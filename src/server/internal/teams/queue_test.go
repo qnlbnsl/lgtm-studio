@@ -42,7 +42,7 @@ VALUES ($1, 'p1', $2, 'Second', 'lead', 'claude', 'working')`, second, testMachi
 			t.Helper()
 			reply, err := f.call(t, boardCall(agent, call, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, Task: "Read the parser."}))
 			id := reply.GetStartWorker().GetQueuedStartId()
-			if err != nil || id == "" {
+			if err != nil || id == "" || reply.GetStartWorker().GetState() != "waiting" {
 				t.Fatalf("The start does not wait: %v, %v", reply, err)
 			}
 			return id

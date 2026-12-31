@@ -5111,27 +5111,6 @@ Compare the nine additional states and the changed regions on previously reviewe
 Keep new differences open for review.
 See the [control and limitations](../.plans/plans/import-script-reuse/evidence/results.md).
 
-## 2932. Every change of an agent sends its whole record to every open website
-
-Priority: P2. Area: website connection.
-Found on 2026-12-31 on a running installation. State: open.
-One open website received about 520 megabytes in 32 minutes while an import ran.
-The agents watch sends the whole record of an agent after each change, and a working agent changes many times a minute.
-The record holds the full task, which averaged 15 kilobytes for the open agents, and the model selection, which averaged 7 kilobytes.
-The machines watch also sends a record after each report of a machine.
-A slow connection then falls behind.
-See `WatchAgents` in `src/server/internal/agents/collection_watch.go`.
-
-## 2933. A lead is not told that a waiting worker failed to start
-
-Priority: P1. Area: imports without supervision.
-Found on 2026-12-31 during an import. State: open.
-A reviewer failed before its first turn with the reason that the repository folder changed.
-Its team lead had already ended its turn and believed that the review was running.
-The team lead found the failure after 15 minutes, only because it read its list of workers for another reason.
-A lead that does not look would wait without end.
-The cause of the changed folder is not known.
-
 ## 2934. An open conversation asks for the browser tab every three seconds after a refusal
 
 Priority: P3. Area: website connection.

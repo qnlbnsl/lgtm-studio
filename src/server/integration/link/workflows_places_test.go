@@ -172,9 +172,8 @@ func TestWorkflowPrivateLeadStartsItsHelpers(t *testing.T) {
 
 func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 	// The reviewer runs on another vendor than the builder.
-	base := newPartThreeBCodexFixture(t)
+	base := newPartThreeBCodexWithOptions(t, lifecycleOptions{agentLimit: 8})
 	f := &workflowsFixture{partThreeBFixture: base, flows: lgtmv1connect.NewWorkflowServiceClient(copyProjectHTTPClient(base.server.HTTPClient), base.server.URL)}
-	f.limitAgents(t, 8)
 	blind := starterProfile("blind", "Coordinate.")
 	blind.Permissions = []string{"repository.write", "agents.start", "result.return"}
 	f.saveProfile(t, 0, blind)
@@ -198,7 +197,7 @@ func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 		case n == 0:
 			turn = []sprintSevenAction{{Where: "where"}, start("team", "team_lead", map[string]any{}), sevenWait("end")}
 		case command.GetGoal() == "Task of team" && command.ResumeSessionId == nil:
-			turn = []sprintSevenAction{{Where: "where"}, start("private", "builder", map[string]any{}), start("builder", "builder", map[string]any{}),
+			turn = []sprintSevenAction{{Where: "where"}, sevenWait("team-ready"), start("private", "builder", map[string]any{}), start("builder", "builder", map[string]any{}),
 				start("guest", "builder", map[string]any{}), sevenWait("built"), sevenCall(sprintSevenCall{Tool: "start_worker", Result: "reviewer", ArgumentsFile: "review"}), sevenWait("end")}
 		}
 		config.Turns = [][]sprintSevenAction{turn}
@@ -212,6 +211,8 @@ func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 	shared := repository(f.where(t, leadStart, "where").Folder)
 	team := partThreeAText(f.succeeded(t, leadStart, "team"), "worker_id")
 	teamStart, _ := f.startAgentOf(t, team)
+	f.quietMachine(t)
+	f.release(t, teamStart, "team-ready")
 	agents := map[string]string{"team": team}
 	for _, name := range []string{"private", "builder"} {
 		agents[name] = partThreeAText(f.succeeded(t, teamStart, name), "worker_id")
@@ -237,6 +238,7 @@ func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 	}
 	f.writeArguments(t, teamStart, "review", sprintSevenStartArguments("reviewer", "Task of reviewer", map[string]any{"agent": "reviewer", "reviewed_subject_id": agents["builder"]}))
 	f.waitAgent(t, agents["builder"], webv1.AgentState_AGENT_STATE_WORKING)
+	f.quietMachine(t)
 	f.release(t, teamStart, "built")
 	agents["reviewer"] = partThreeAText(f.succeeded(t, teamStart, "reviewer"), "worker_id")
 	check("reviewer")
@@ -254,6 +256,7 @@ func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 		old, _ := f.startAgentOf(t, agents[name])
 		f.stopAgent(t, agents[name])
 		f.waitAgent(t, agents[name], webv1.AgentState_AGENT_STATE_STOPPED)
+		f.quietMachine(t)
 		waitFor(t, sprintSixWait, "the resume of the agent "+name, func() bool {
 			text := "Go on."
 			_, err := f.resume(t, agents[name], &text)

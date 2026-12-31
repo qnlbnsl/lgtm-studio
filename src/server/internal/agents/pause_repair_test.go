@@ -21,6 +21,12 @@ func TestPauseBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
 		w := f.builder(t)
+		var changes []WorkerChange
+		f.service.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, c WorkerChange) error {
+			changes = append(changes, c)
+			return nil
+		})
+		f.write(t, func(ctx context.Context, tx *store.Tx) error { return ExpectWorkerStart(ctx, tx, w, "queue") })
 		f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE id='build'", w.ID)
 		// The fixture normally simulates the first dispatch.
 		f.exec(t, "UPDATE model_policy_attempts SET state='prepared' WHERE resolution_id=$1", w.Resolution.Id)
@@ -50,6 +56,16 @@ func TestPauseBeforeDispatch(t *testing.T) {
 		f.resume(t, "")
 		if len(starts()) != 2 || f.shown(t, w.ID).State != v1.AgentState_AGENT_STATE_STARTING || read[string](t, f, "SELECT holder_agent_id FROM tasks WHERE id='build'") != w.ID {
 			t.Fatal("The undelivered start did not continue once with its task.")
+		}
+		start := read[string](t, f, "SELECT start_id FROM agents WHERE id=$1", w.ID)
+		if len(changes) != 0 || start == w.StartID {
+			t.Fatalf("The pause lost a pending start: %s, %v", start, changes)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStartFailed(ctx, tx, f.machine, &linkv1.AgentStartFailed{AgentId: w.ID, StartId: start, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED})
+		})
+		if len(changes) != 1 || changes[0].RequestedStart != start || changes[0].QueuedStart != "queue" || changes[0].FailureReason != "folder_changed" {
+			t.Fatalf("The resumed failure lost its caller: %v", changes)
 		}
 	})
 }
@@ -200,7 +216,8 @@ func TestPauseImportLimit(t *testing.T) {
 	t.Parallel()
 	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
 		_, b, team := f.team(t)
-		f.exec(t, "UPDATE projects SET kind='import',branch='topic',merge_target='main',import_request_id='import',import_extras=$2 WHERE id=$1", f.project, `{"agents":1}`)
+		f.exec(t, "UPDATE projects SET kind='import',branch='topic',merge_target='main',import_request_id='import',import_extras=$2 WHERE id=$1", f.project, `{"resourceUsage":"low"}`)
+		f.exec(t, "UPDATE link_connections SET resource_window=1 WHERE machine_id=$1", f.machine)
 		f.exec(t, `INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256)
 SELECT project_id,repository_id,'import',true,workflow_sha256 FROM sprints WHERE id='sprint'`)
 		f.asTeam(t, team)

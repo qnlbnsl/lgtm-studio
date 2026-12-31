@@ -247,7 +247,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES
  ($1,$2,$3,1,'screen:home','','desktop','reviewer-2',$4,$5,'viewed'),
  ($1,$2,$3,1,'screen:settings','','desktop','reviewer-2',$4,$5,'viewed'),
- ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:interactive')`, id, r.Submission, r.Scope[:], []byte("x"), []byte("a")); err != nil {
+ ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:interactive')`, id, r.Submission, r.Scope[:], []byte("x"), SweepAction()); err != nil {
 				return err
 			}
 			gap, _, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], []*acceptance.Check{check})
@@ -297,8 +297,11 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','open','viewed')`, id, r.Submission, r.Scope[:]); err != nil {
 				return err
 			}
-			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || gap != "" {
-				t.Fatal(gap, err)
+			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || !strings.Contains(gap, "preview_review") {
+				t.Fatal("a manual open satisfied the link sweep", gap, err)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_preview_observations SET action_sha256=$1 WHERE target='screen:home' AND outcome='viewed'", SweepAction()); err != nil {
+				return err
 			}
 			// The progress counts the screen that the check passes, not each observation row.
 			measured := &webv1.GetImportProgressResponse{}
@@ -324,7 +327,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','named','changed')`, id, r.Submission, initial[:]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x',$4,'changed')`, id, r.Submission, initial[:], SweepAction()); err != nil {
 				return err
 			}
 			for i, path := range []string{"home.html", "changed.html"} {
@@ -363,7 +366,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			ask := &modelpolicy.ReviewAsk{Lead: lead, Project: "p1", Subject: builder1,
 				WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}
 			work, err := b.askedWork(ctx, tx, ask)
-			if err != nil || work != r.Work || ask.Sprint != r.Sprint || ask.Label != r.Label {
+			if err != nil || work != r.Work || ask.Sprint != r.Sprint || ask.Label != r.Label || ask.ImageReview != r.VisualSweep {
 				t.Fatal("the outage changed the work covered by the owner's permission", err)
 			}
 		}
@@ -447,7 +450,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			pass := func(tx *store.Tx, r ImportReview) error {
 				for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
-					if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), SweepAction()); err != nil {
 						return err
 					}
 				}
@@ -548,7 +551,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		if scenario == "automatic" {
 			for _, target := range []string{"screen:home", "screen:settings"} {
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), SweepAction()); err != nil {
 					t.Fatal("observations", err)
 				}
 			}
@@ -592,7 +595,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), SweepAction()); err != nil {
 					return err
 				}
 				assertProgress(uint32(i+1), false)
@@ -660,7 +663,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				return err
 			}
 			for _, target := range []string{"screen:home", "screen:settings"} {
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x',$5,'changed')`, id, r.Submission, r.Scope[:], target, SweepAction()); err != nil {
 					return err
 				}
 			}
@@ -828,11 +831,15 @@ func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Boar
 		}
 	}
 	for i, outcome := range []string{"viewed", "changed", "changed"} {
+		action := SweepAction()
+		if i == 1 {
+			action = []byte("click")
+		}
 		target := "demo:home"
 		if i == 2 {
 			target = "demo:settings"
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte{byte('a' + i)}, outcome); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), action, outcome); err != nil {
 			return err
 		}
 		progress(uint32(i), false)

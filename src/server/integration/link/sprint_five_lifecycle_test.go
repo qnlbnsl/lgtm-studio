@@ -1602,6 +1602,7 @@ func lifecycleProcessAlive(pid int) bool {
 // observer, the real runner in process or as a subprocess, and the scripted agent.
 
 type lifecycleOptions struct {
+	agentLimit  uint32
 	process     bool
 	firstHolds  []string
 	bufferBytes int

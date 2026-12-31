@@ -476,3 +476,36 @@ func parallel(run func(*testing.T)) func(*testing.T) {
 		run(t)
 	}
 }
+
+// limitAgents changes only the capacity advertised to the server in this
+// disposable fixture. The runner continues to enforce its local ceiling.
+func (f *lifecycleFixture) limitAgents(t *testing.T, limit uint32) {
+	t.Helper()
+	raw := scalar[[]byte](t, f.db, "SELECT facts FROM machines WHERE id=$1", f.id)
+	var facts linkv1.Facts
+	if err := proto.Unmarshal(raw, &facts); err != nil {
+		t.Fatal(err)
+	}
+	facts.AgentLimit = limit
+	updated, err := proto.Marshal(&facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.Exec(t.Context(), "UPDATE machines SET facts=$2 WHERE id=$1", f.id, updated); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, sprintSixWait, "the runner's advertised capacity", func() bool {
+		return waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit() == limit
+	})
+}
+
+// quietMachine reports an available worker pool in this disposable
+// database. The fixture can exercise workflow limits independently of
+// contention with other tests on the host running the suite.
+func (f *lifecycleFixture) quietMachine(t *testing.T) {
+	t.Helper()
+	tag, err := f.db.Exec(t.Context(), "UPDATE link_connections SET cpu_percent=10,memory_percent=20,disk_pressure_percent=0,worker_cores=32,resource_window=32,load_at=clock_timestamp() WHERE machine_id=$1", f.id)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("Cannot set the test machine load (%v): %v", tag, err)
+	}
+}

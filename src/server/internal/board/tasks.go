@@ -91,6 +91,7 @@ type taskRow struct {
 	Holder                 *string
 	HolderName             string
 	HolderEnded            bool
+	LastEvent              uint32
 	Outcome                *int32
 	Summary                string
 	Commit                 *string
@@ -109,7 +110,7 @@ const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false),
-    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
+    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit,t.last_event_number
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -117,7 +118,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var kind, complexity int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
 		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &complexity, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
-		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview, &t.HeadCommit)
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview, &t.HeadCommit, &t.LastEvent)
 	t.Kind, t.Complexity = linkv1.TaskKind(kind), linkv1.WorkerComplexity(complexity)
 	return t, err
 }
@@ -155,7 +156,7 @@ func (t taskRow) summary() *linkv1.TaskSummary {
 	if paired == "" {
 		paired = derefTaskID(t.PairedBuildID)
 	}
-	return &linkv1.TaskSummary{
+	return &linkv1.TaskSummary{LastEvent: t.LastEvent,
 		ReadOnlyBoundary: t.ReadOnlyBoundary, WholeFlowReview: t.WholeFlowReview, WorkArea: t.WorkArea, ComplexityReason: t.ComplexityReason, RequiredCapabilities: caps, ClassificationRevision: t.ClassificationRevision, PairedAssignmentId: paired, ReviewedSubjectId: derefTaskID(t.SubjectID),
 		TaskId: t.ID, SprintId: t.SprintID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
 		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Complexity: t.Complexity,
@@ -776,6 +777,12 @@ func (b *Board) ReadTask(ctx context.Context, tx *store.Tx, callerID string, req
 	if !found {
 		return nil, errTaskUnknown
 	}
+	if req.StatusOnly {
+		if req.ScopeAfter != nil {
+			return nil, invalid("Choose either a status or a scope page.")
+		}
+		return taskStatus(task), nil
+	}
 	if req.ScopeAfter != nil {
 		if err := lockWording(ctx, tx, task.ProjectID); err != nil {
 			return nil, err
@@ -797,6 +804,18 @@ func (b *Board) ReadTask(ctx context.Context, tx *store.Tx, callerID string, req
 		return page, nil
 	}
 	return readTaskResult(ctx, tx, task)
+}
+
+// A follow-up status is intentionally small. Never present partial text as
+// a complete outcome or use it in the evidence path.
+func taskStatus(task taskRow) *linkv1.ReadTaskResult {
+	summary := cut(task.Summary, 512)
+	result := &linkv1.ReadTaskResult{Task: task.summary(), Commit: task.Commit, Summary: summary, SummaryCut: summary != task.Summary}
+	if task.Outcome != nil {
+		outcome := linkv1.TaskOutcome(*task.Outcome)
+		result.Outcome = &outcome
+	}
+	return result
 }
 
 func readTaskResult(ctx context.Context, q querier, task taskRow) (*linkv1.ReadTaskResult, error) {
