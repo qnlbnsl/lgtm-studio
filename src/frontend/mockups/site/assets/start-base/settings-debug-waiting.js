@@ -1,1 +1,0 @@
-import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`light`,`/settings?section=debug`);var{startWorkspace:r}=await e(async()=>{let{startWorkspace:e}=await import(`./chunk-start.js`);return{startWorkspace:e}},[],import.meta.url);await n(r({diagnostics:`waiting`}));

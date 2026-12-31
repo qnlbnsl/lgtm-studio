@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./app.js","../chunks/website.js","../chunks/rolldown-runtime.js","../chunks/vendor.js","../chunks/helpers.js"])))=>i.map(i=>d[i]);
-import"../chunks/website.js";import{t as e}from"../chunks/helpers.js";var{mount:t}=await e(async()=>{let{mount:e}=await import(`./app.js`);return{mount:e}},__vite__mapDeps([0,1,2,3,4]),import.meta.url);window.lgtm=t(document.getElementById(`app`));

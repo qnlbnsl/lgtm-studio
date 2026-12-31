@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./chunk-shared.js","./chunk-settings_pb.js"])))=>i.map(i=>d[i]);
-import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`dark`,`/home`);var{workspace:r}=await e(async()=>{let{workspace:e}=await import(`./chunk-shared.js`);return{workspace:e}},__vite__mapDeps([0,1]),import.meta.url);await n(r());

@@ -1,1 +1,0 @@
-export{ou as GoalText,uu as RequirementText,su as WordingDiff,cu as amendmentOf,lu as proposalSummary}from"../../chunks/website.js";

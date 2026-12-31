@@ -1,1 +1,0 @@
-export{mk as desktop,hk as desktopSite}from"../chunks/website.js";

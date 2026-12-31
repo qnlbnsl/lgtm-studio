@@ -1,1 +1,0 @@
-export{sn as cardHoldsPath}from"../../../chunks/website.js";
