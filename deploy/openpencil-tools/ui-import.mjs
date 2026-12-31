@@ -190,29 +190,43 @@ function linkContexts(graph,root,layers,linked,patch) {
   }
   for (const ids of [...layers.values(),...placements.values()]) {
     if (ids.length<2 || !ids.some(id=>Object.hasOwn(linked,id))) continue;
-    const groups = new Map();
+    const groups = new Map(), containsControl = new Set();
     for (const [index,id] of ids.entries()) {
-      const own = label(graph.getNode(id));
+      const node=graph.getNode(id), own=label(node);
+      for (let parent=node.parentId; parent!==root.id && !containsControl.has(parent); parent=graph.getNode(parent).parentId) {
+        containsControl.add(parent);
+      }
       if (!groups.has(own)) groups.set(own,[]);
       groups.get(own).push({index,id});
     }
     for (const [own,peers] of groups) {
       if (!peers.some(({id})=>Object.hasOwn(linked,id))) continue;
-      // A distinct label identifies Save among Save and Cancel. For
-      // identical controls find the largest subtree with just one copy.
+      // A button and its own text may have the same name and label.
+      // Keep their separate drawing indices, but count one control.
+      const controls=new Set(peers.map(p=>p.id));
+      for (const peer of peers) {
+        let control=graph.getNode(peer.id);
+        for (let parent=control.parentId; parent!==root.id; parent=graph.getNode(parent).parentId) {
+          if (controls.has(parent)) control=graph.getNode(parent);
+        }
+        peer.control=control;
+      }
+      const outer=peers.filter(p=>p.id===p.control.id);
       const counts = new Map(), rows = new Map(), flat = new Map();
-      if (peers.length>1) {
-        for (const {id} of peers) {
-          for (let n=graph.getNode(id); n.id!==root.id; n=graph.getNode(n.parentId)) {
+      if (outer.length>1) {
+        for (const {control} of outer) {
+          for (let n=control; n.id!==root.id; n=graph.getNode(n.parentId)) {
             counts.set(n.id,(counts.get(n.id) || 0)+1);
           }
         }
         for (const peer of peers) {
-          let row=graph.getNode(peer.id);
+          let row=peer.control;
           while (counts.get(row.parentId)===1) row=graph.getNode(row.parentId);
           peer.row=row;
-          const key=label(row);
-          rows.set(key,(rows.get(key) || 0)+1);
+          if (peer.id===peer.control.id) {
+            const key=label(row);
+            rows.set(key,(rows.get(key) || 0)+1);
+          }
         }
       }
       for (const {id,index,row} of peers) {
@@ -229,12 +243,15 @@ function linkContexts(graph,root,layers,linked,patch) {
               const siblings=graph.getChildren(row.parentId);
               const matches=n=>counts.has(n.id);
               const between=siblings.slice(siblings.findIndex(matches)+1,siblings.findLastIndex(matches));
-              flat.set(row.parentId,between.some(n=>!matches(n) && text(n).length));
+              // A complete sibling row with a different action is
+              // independent. Loose labels still widen the context.
+              const complete=n=>n.type===row.type && n.name===row.name && containsControl.has(n.id);
+              flat.set(row.parentId,between.some(n=>!matches(n) && !complete(n) && text(n).length));
             }
             scope=label(flat.get(row.parentId) ? graph.getNode(row.parentId) : row);
           }
         }
-        result.set(id,JSON.stringify([ids.length,index,own,peers.length,scope]));
+        result.set(id,JSON.stringify([ids.length,index,own,peers.length,outer.length,scope]));
       }
     }
   }

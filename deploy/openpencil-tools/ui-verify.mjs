@@ -289,9 +289,10 @@ export async function verifyImport(request) {
   // it belongs to changes. Both the button and row labels matter.
   for (const [name,layout] of [
     ['open','heading'],['Open'],['button'],['open','flat'],['button','flat'],['instance'],
-    ['button','columns'],['open','divider'],
+    ['button','columns'],['open','divider'],['open','mixed'],['Open','nested'],
   ]) {
-    const flat=layout==='flat', columns=layout==='columns' || layout==='divider', heading=layout==='heading';
+    const flat=layout==='flat', columns=layout==='columns' || layout==='divider';
+    const mixed=layout==='mixed', nested=layout==='nested', heading=layout==='heading' || mixed || nested;
     file=prior;
     const rows = structuredClone(next);
     rows.Capture.fonts=fonts;
@@ -300,9 +301,12 @@ export async function verifyImport(request) {
       rows.Masters=home.Masters;
       rows.Capture.script.instances=[{key:'button'},{key:'button'}];
     }
-    rows.Capture.spec.children=['Alpha','Beta'].flatMap((label,i)=>{
-      const open = {...frame,name:name==='button'?'button':'open',x:50,h:20,w:60,
-        children:[{...text,prop:undefined,name:'Open',text:'Open'}]};
+    const titles=mixed ? ['Alpha','Beta','Gamma'] : ['Alpha','Beta'];
+    const selected=titles.length-1, previous=titles[selected];
+    rows.Capture.spec.children=titles.flatMap((label,i)=>{
+      const action=mixed && i===1 ? 'View' : 'Open';
+      const open = {...frame,name:nested?'Open':name==='button'?'button':'open',x:50,h:20,w:60,
+        children:[{...text,prop:undefined,name:action,text:action}]};
       const actions = {...frame,name:'actions',w:190,h:20,children:[
         open,{...frame,name:'button',x:120,h:20,w:60,children:[{...text,prop:undefined,name:'Edit',text:'Edit'}]},
       ]};
@@ -318,7 +322,7 @@ export async function verifyImport(request) {
     }
     if (heading) spec.children.unshift({...text,prop:undefined,name:'Users',text:'Users',trunc:false});
     const table=await run(rows);
-    const number=name==='button' ? 3 : 2;
+    const number=name==='button' || mixed || nested ? 3 : 2;
     const id=placed ? table.instances[1].node_id : table.layers[name][number-1];
     const link=placed ? {instance_id:id} : {layer_name:name,layer_number:number};
     rows.Snapshot=(await run({...rows,Action:'flow',LayerCounts:placed ? {} : {[name]:table.layers[name].length},Targets:{home:source.node},
@@ -334,36 +338,42 @@ export async function verifyImport(request) {
     };
     for (const deferred of [false,true]) {
       const changed=structuredClone(rows);
-      title(changed,1).name=title(changed,1).text='Gamma';
-      changed.Redraw={Layer:repeatedRows.layers.Beta[0],Before:'Beta',Text:'Gamma',Name:'Gamma',Width:40,Room:50};
+      title(changed,selected).name=title(changed,selected).text='Other';
+      changed.Redraw={Layer:repeatedRows.layers[previous][0],Before:previous,Text:'Other',Name:'Other',Width:40,Room:50};
       if (deferred) { changed.Deferred=changed.Links; changed.Links={}; }
       await assert.rejects(run(changed), refusal);
       const swapped=structuredClone(rows);
       if (deferred) { swapped.Deferred=swapped.Links; swapped.Links={}; }
-      [title(swapped,0).text,title(swapped,1).text]=['Beta','Alpha'];
+      [title(swapped,0).text,title(swapped,selected).text]=[previous,'Alpha'];
       await assert.rejects(run(swapped), refusal);
     }
     if (flat || columns) continue;
     if (heading) {
       const rename=structuredClone(rows);
-      rename.Capture.spec.children[2].children[1].children[0].text='Close';
+      rename.Capture.spec.children[selected+1].children[1].children[0].text='Close';
       await assert.rejects(run(rename), refusal);
     }
-    // Titles outside Beta's row must leave the link and its target intact.
+    // The heading and a neighboring row may change independently,
+    // even with another action or a button named after its own text.
     const linkedFile=file;
-    for (const [before,after] of heading ? [['Users','Members'],['Alpha','Delta']] : [['Alpha','Delta']]) {
-      const adjacent=structuredClone(rows);
-      const label=before==='Users' ? adjacent.Capture.spec.children[0] : title(adjacent,0);
-      label.name=label.text=after;
-      if (heading) {
+    for (const before of heading ? ['Users',titles[selected-1]] : ['Alpha']) {
+      const after=before==='Users' ? 'Members' : 'Delta';
+      for (const deferred of mixed || nested ? [false,true] : [false]) {
+        const adjacent=structuredClone(rows);
+        const label=before==='Users' ? adjacent.Capture.spec.children[0] : title(adjacent,selected-1);
+        label.name=label.text=after;
+        if (deferred) { adjacent.Deferred=adjacent.Links; adjacent.Links={}; }
+        if (heading) {
+          file=linkedFile;
+          const full=structuredClone(adjacent);
+          await run(full);
+          assert.ok((await run({...full,Action:'check',Links:rows.Links,Deferred:{}})).interaction);
+        }
         file=linkedFile;
-        const full=structuredClone(adjacent);
-        await run(full);
-        assert.ok((await run({...full,Action:'check'})).interaction);
+        adjacent.Redraw={Layer:repeatedRows.layers[before][0],Before:before,Text:after,Name:after,Width:60,Room:100};
+        assert.ok((await run(adjacent)).redrawn);
+        if (mixed || nested) assert.ok((await run({...adjacent,Action:'check',Links:rows.Links,Deferred:{}})).interaction);
       }
-      file=linkedFile;
-      adjacent.Redraw={Layer:repeatedRows.layers[before][0],Before:before,Text:after,Name:after,Width:60,Room:100};
-      assert.ok((await run(adjacent)).redrawn);
     }
   }
   file=prior;
