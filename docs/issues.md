@@ -5037,3 +5037,32 @@ The independent browser review still needs evidence for each state that loaded t
 A future optimization needs to distinguish changes to text from changes to behaviour in the executed code.
 Preserve checks for wrapping, accessible labels, state changes and clicks.
 See `src/server/internal/board/import_reuse.go` and `src/server/internal/mockups/ui_redraw.go`.
+
+## 2928. A commit outside Studio to almost any file marks the whole interface for a refresh
+
+Priority: P2. Area: import speed.
+Found on 2026-12-30 in the review of the incremental import. State: open.
+After an import, a commit that changes only a document, a workflow file or a file of a backend that is not Go gives the runner no module to analyse.
+The comparison then treats the file as a possible shared input, and every interface part needs a refresh.
+Nothing is released until the owner resumes the import.
+Resuming then captures and reviews all screens again.
+A future comparison should leave out files that no screen can load.
+See `interfaceInput` in `src/server/internal/architecture/import_components.go`.
+
+## 2929. An open drawing reloads after every write of an import
+
+Priority: P2. Area: design editor.
+Found on 2026-12-30 in the review of the live drawing. State: open.
+An import writes the design file and does not draw through the shared drawing.
+Each write starts a new generation of the drawing, so an open editor closes and opens it again.
+No edit is lost, but the drawing is hard to use while an import adds screens.
+See `src/runner/internal/designroom/write.go`.
+
+## 2930. A refresh can keep the drawing of a screen that a Studio project changed
+
+Priority: P2. Area: import correctness.
+Found on 2026-12-30 by reading the code. State: open. It is not reproduced.
+A merge of a Studio project is known history, so the comparison leaves it out and moves the evidence of every screen forward.
+A later commit outside Studio in the same part then compares only from that point.
+The screen that the project changed can look independent and keep its earlier capture.
+See `advanceInterfaceEvidence` in `src/server/internal/architecture/import_refresh.go`.

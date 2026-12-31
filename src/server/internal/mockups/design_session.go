@@ -72,6 +72,9 @@ func (s *Service) prepareDesign(ctx context.Context, c caller, name string, in o
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
 			return nil, errDesignBusy
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED:
+			if request.Save {
+				return nil, errors.New("The drawing was replaced.")
+			}
 			return nil, errPencilChanged
 		case linkv1.CallErrorKind_CALL_ERROR_KIND_READ_ONLY:
 			return nil, errors.New("The design file is read-only.")

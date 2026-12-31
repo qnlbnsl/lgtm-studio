@@ -417,8 +417,8 @@ func (w waiter) run(req Request) (Result, error) {
 	if req.Call.GetStageChatPromotion() != nil {
 		limit = max(limit, PromotionReplyLimit)
 	}
-	if req.Call.GetPrepareDesign() != nil {
-		// Leave time for the runner to return its answer after a two-minute tool call.
+	if req.Call.GetPrepareDesign() != nil || w.c.designRoom && req.Call.GetWriteFile().GetDesignFile() {
+		// A guarded upload can wait for the same two-minute room export as Save.
 		limit = max(limit, 2*time.Minute+10*time.Second)
 	}
 	if exchange := req.Call.GetHttpExchange(); exchange.GetCapture() != nil || exchange.GetCompareUi() {

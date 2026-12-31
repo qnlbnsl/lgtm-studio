@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -23,7 +24,7 @@ import (
 const (
 	reportVersion    byte = 1
 	eventWireLimit        = 48 << 10
-	linkMessageLimit      = 64 << 10
+	linkMessageLimit      = linkrevision.MessageBytes
 	// A start can carry a 32 KiB repository file, an 8 KiB worktree path and 16 folder names.
 	startWithSkippedFoldersLimit = 60 << 10
 )

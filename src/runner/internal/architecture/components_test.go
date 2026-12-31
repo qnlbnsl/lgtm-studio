@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestImportProbeFollowsComponentReferences(t *testing.T) {
@@ -349,4 +351,39 @@ func TestIndependentSourcesRejectImplicitWrappers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImportReplyFrameLimit(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	writeFile(t, root, "ui.tsx", "export function Button(){return 1}")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-qm", "Start")
+	req := &link.ArchitectureProbe{ImportSince: strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD")), ImportComponents: []*link.ImportComponent{{SourcePath: "ui.tsx", Name: "Button"}}}
+	writeFile(t, root, "ui.tsx", "export function Button(){return 2}")
+	for i := range 360 {
+		writeFile(t, root, strings.Repeat("p", 190)+strconv.Itoa(i), "changed")
+	}
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-qm", "Many paths")
+	reply, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || !reply.GetImportCommitsTruncated() {
+		t.Fatal("oversize history was not marked incomplete", err)
+	}
+	check := func() {
+		answer := &link.ArchitectureCallReply{Result: &link.ArchitectureCallReply_Probe{Probe: reply}}
+		call := &link.CallReply{CallId: strings.Repeat("a", 36), Result: &link.CallReply_Architecture{Architecture: answer}}
+		if n := proto.Size(&link.ServeRequest{Up: &link.ServeRequest_Reply{Reply: call}}); n >= linkrevision.MessageBytes {
+			t.Fatal("oversized service message", n)
+		}
+	}
+	check()
+	// A complete history can fit while its detailed comparison does not.
+	reply.ImportCommitsTruncated = false
+	reply.ImportCommits = []*link.ArchitectureScanCommit{{Paths: []string{"ui.tsx", strings.Repeat("x", probeReplyBytes-80)}}}
+	probeComponents(t.Context(), root, req, reply)
+	if len(reply.AnalyzedPaths)+len(reply.ChangedComponents)+len(reply.UnchangedComponents)+len(reply.IndependentSources) != 0 {
+		t.Fatal("partial classification")
+	}
+	check()
 }

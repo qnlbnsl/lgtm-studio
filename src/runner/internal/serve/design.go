@@ -22,6 +22,7 @@ import (
 
 // DesignEditor holds the shared drawing. Preparation never publishes an edit.
 type DesignEditor interface {
+	WriteFile(context.Context, *checkout.Checkout, *linkv1.WriteFile, []byte) (*linkv1.WriteFileReply, error)
 	Prepare(context.Context, *checkout.Checkout, *linkv1.PrepareDesign) ([]byte, json.RawMessage, *designroom.Proposal, error)
 	Commit(context.Context, *checkout.Checkout, *linkv1.CommitDesign, *designroom.Proposal) error
 	Join(context.Context, *checkout.Checkout, *linkv1.JoinDesignRoom) (*designroom.Member, error)

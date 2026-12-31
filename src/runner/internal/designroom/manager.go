@@ -46,7 +46,7 @@ type Manager struct {
 	locator checkout.Locator
 	engine  *designsession.Manager
 	root    string
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	active  map[key]*drawing
 	life    context.Context
 	cancel  context.CancelFunc
@@ -66,6 +66,7 @@ type drawing struct {
 	closed                   bool
 	fileInfo                 *linkv1.FileInfo
 	wake                     chan struct{}
+	resume                   chan struct{}
 	waiters                  map[chan saveResult]uint64
 }
 
@@ -286,6 +287,7 @@ func (d *drawing) oversize(digest []byte) {
 }
 
 func (d *drawing) stop() {
+	d.releaseWrite()
 	d.completeSaves(errHelper)
 	for _, member := range d.members {
 		member.disconnect()
@@ -356,7 +358,17 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 		}
 		return base, result, &Proposal{FileBase: file.Info.Sha256, Data: doc}, nil
 	}
+	// Save carries no base digest. Remember which generation this actor
+	// worked on even after maintenance retires the room or the runner restarts.
+	binding := fmt.Sprintf("actor-%x", sha256.Sum256([]byte(req.Actor)))
+	previous, err := os.ReadFile(filepath.Join(d.log.dir, binding))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil, err
+	}
 	if req.Save {
+		if previous != nil && string(previous) != d.log.generation {
+			return nil, nil, nil, changed
+		}
 		digest, err := d.flush(ctx)
 		return digest, nil, nil, err
 	}
@@ -380,6 +392,11 @@ func (m *Manager) Prepare(ctx context.Context, opened *checkout.Checkout, req *l
 	if r.Error != "" {
 		return base, nil, nil, designsession.ToolError(r.Error)
 	}
+	if string(previous) != d.log.generation {
+		if err := state.WriteAtomic(d.log.dir, binding, []byte(d.log.generation)); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	if len(r.Proposal) == 0 {
 		if err := d.log.remember(base); err != nil {
 			d.stop()
@@ -401,7 +418,9 @@ func (m *Manager) Commit(ctx context.Context, opened *checkout.Checkout, req *li
 		_, err := opened.WriteFile(&linkv1.WriteFile{Path: d.Path, BaseSha256: proposal.FileBase, Size: uint64(len(proposal.Data)), DesignFile: true}, proposal.Data)
 		return err
 	}
-	if d.fileOnly != nil || d.log.generation != proposal.Generation {
+	// A commit can hold the server transaction needed by the retry.
+	// Refuse an old proposal instead of waiting for the replacement.
+	if d.resume != nil || d.fileOnly != nil || d.log.generation != proposal.Generation {
 		return changed
 	}
 	r, err := d.call(command{"op": "commit", "data": proposal.Data})

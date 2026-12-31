@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
@@ -171,7 +172,7 @@ const signInSecretReadMaxBytes = 512 << 10
 const bodyFraming = 1 << 10
 
 // linkReadLimit bounds ordinary Link messages. Only Open may carry a larger inventory.
-const linkReadLimit = 64 << 10
+const linkReadLimit = linkrevision.MessageBytes
 
 // fileWriteReadMaxBytes allows a save of 1 MiB of text and the other fields of its request.
 const fileWriteReadMaxBytes = 1<<20 + 4<<10

@@ -126,6 +126,9 @@ func (p *Member) Send(ctx context.Context, f *v1.DesignRoomFrame) error {
 	d := p.drawing
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.waitWrite(ctx); err != nil {
+		return err
+	}
 	if d.members[p.id] != p || ctx.Err() != nil {
 		return context.Canceled
 	}

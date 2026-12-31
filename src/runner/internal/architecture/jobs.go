@@ -15,10 +15,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 )
 
 // Limits of the jobs of one runner.
 const (
+	// Leave room for the call identifier, envelope and truncation flag.
+	probeReplyBytes = linkrevision.MessageBytes - 128
 	// MaxReadPart is the most bytes of one part of a result.
 	MaxReadPart = 1 << 20
 	// maxRememberedJobs is the most finished jobs whose status the runner keeps in memory.
@@ -163,7 +166,7 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 		size := proto.Size(reply)
 		for _, commit := range commits {
 			size += proto.Size(commit) + 5
-			if size > 512<<10 {
+			if size > probeReplyBytes {
 				reply.ImportCommitsTruncated = true
 				break
 			}
