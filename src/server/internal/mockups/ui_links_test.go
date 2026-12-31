@@ -173,3 +173,41 @@ func TestUIPreparedPageWithTwoAddresses(t *testing.T) {
 		t.Errorf("a shared option gave %v", names)
 	}
 }
+
+func TestUILinkStoredState(t *testing.T) {
+	live := uiCapture{Landed: "/terms", State: json.RawMessage(`[["BUTTON","terms-&-conditions",null,null,null,null,null,false,false]]`)}
+	data, err := json.Marshal(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved uiCapture
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if string(saved.State) == string(live.State) {
+		t.Fatal("missing escaped identifier")
+	}
+	s := New(Options{})
+	if ok, _, err := s.uiInteractions(t.Context(), &uiJob{Capture: saved}, live, nil); err != nil || !ok {
+		t.Error("stored controls failed the interaction check", err)
+	}
+	want := uiDestination{route: live.Landed, state: saved.State}
+	from := uiCapture{Landed: "/other", State: json.RawMessage(`[]`)}
+	if ok, _ := linkDestination(from, live, want, nil); !ok {
+		t.Error("destination failed on escaped identifier")
+	}
+	from.Landed = live.Landed
+	focused := live
+	focused.State = json.RawMessage(`[["BUTTON","terms-&-conditions",null,null,null,null,null,false,true]]`)
+	if ok, _ := linkDestination(from, focused, want, nil); !ok {
+		t.Error("same-route destination failed on escaped identifier")
+	}
+	if ok, _ := linkDestination(saved, focused, want, nil); ok {
+		t.Error("focus alone counted as navigation")
+	}
+	changed := live
+	changed.State = json.RawMessage(`[["BUTTON","terms-and-conditions",null,null,null,null,null,false,false]]`)
+	if ok, _, _ := s.uiInteractions(t.Context(), &uiJob{Capture: saved}, changed, nil); ok {
+		t.Error("different identifier passed")
+	}
+}

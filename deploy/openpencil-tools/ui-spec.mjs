@@ -232,6 +232,12 @@ export function snapshot(graph, root) {
   return layerHash(graph,root,false);
 }
 
+// Reopening materializes new glyphs for the changed text. The rest of
+// the saved screen must still match, including that layer's geometry.
+export function redrawSnapshot(graph,root,layer) {
+  return layerHash(graph,root,false,true,'',undefined,undefined,layer);
+}
+
 // Every value that proves that nobody edited the drawing. Screens saved before
 // 2026-12-28 kept the note about the default direction in theirs.
 export function snapshots(graph, root) {
@@ -295,7 +301,7 @@ function omitNewDefaults(props) {
 
 // The persistent edit guard must keep its original encoding. Only the
 // short-lived proof hashes binary fields directly, framed by type and size.
-function layerHash(graph,root,proof,deep=true,legacy='',organized,shared) {
+function layerHash(graph,root,proof,deep=true,legacy='',organized,shared,redrawn) {
   const hash = createHash('sha256');
   let fields = 0;
   function visit(node) {
@@ -306,6 +312,9 @@ function layerHash(graph,root,proof,deep=true,legacy='',organized,shared) {
     }
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
+    if (redrawn && node.id===redrawn) {
+      for (const field of Object.keys(props)) if (field.startsWith('derived')) delete props[field];
+    }
     if (!proof) omitNewDefaults(props);
     if (organized?.auto.has(node.id)) {
       props.pluginData=props.pluginData.filter(p=>p.pluginId!=='open-pencil' || p.key!=='textDirection' || p.value!=='AUTO');

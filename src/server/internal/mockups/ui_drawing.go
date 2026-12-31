@@ -68,6 +68,7 @@ type uiCapture struct {
 	Task string `json:"task,omitempty"`
 }
 type uiJob struct {
+	Redraw                                        *uiRedraw `json:",omitempty"`
 	repo                                          string
 	LayerCounts                                   map[string]int `json:",omitempty"`
 	Action, Key, Node, Snapshot, Name, Kind, Path string
@@ -91,8 +92,9 @@ type uiJob struct {
 	launch                                        previews.Launch
 }
 type uiDrawing struct {
-	Error     string
-	Unchanged []string
+	Reused, Redrawn bool
+	Error           string
+	Unchanged       []string
 	// The accepted snapshots of each other drawing that this one changed,
 	// and its new snapshot at the end.
 	Moved                map[string][]string
@@ -104,6 +106,9 @@ type uiDrawing struct {
 }
 
 func (d uiDrawing) validIdentity(j *uiJob) bool {
+	if d.Reused || d.Redrawn {
+		return j.Redraw != nil && !d.Preserved && !d.Recreated && d.Node == j.Node && d.Reused != d.Redrawn && d.Reused == (j.Redraw.Layer == "") && (!d.Reused || d.Snapshot == j.Snapshot)
+	}
 	if d.Recreated {
 		return j.Action == "capture" && j.Node != ""
 	}
@@ -818,6 +823,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 					}
 				}
 				work.Capture = *captured
+				if err = s.planRedraw(ctx, &work, base); err != nil {
+					return nil, err
+				}
 			}
 			input := work
 			input.Capture.Browser = nil
@@ -845,11 +853,11 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 				return s.finishUICheck(ctx, c, role, req, job, base, raw, checkOrigin{})
 			}
 
-			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(job) || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved {
+			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(&work) || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved && !drawing.Reused {
 				return toolRefusal(errMachineReply)
 			}
 
-			if !drawing.Preserved {
+			if !drawing.Preserved && !drawing.Reused {
 				if err = s.stageUIDrawing(ctx, c, role, req, job, &work, drawing, updated); err != nil {
 					return job.saveRefusal(err)
 				}
@@ -885,7 +893,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if e = swapUIIntent(ctx, tx, c.repositoryID, job.Key, work.pending, nil); e != nil {
 				return e
 			}
-			if drawing.Preserved {
+			if drawing.Preserved || drawing.Reused {
 				return nil
 			}
 			// A recovered write has no trusted pre-edit file in memory.
@@ -1267,6 +1275,13 @@ func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, bas
  OR item_key IN (SELECT f.screen_key FROM ui_flows f
  LEFT JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key AND d.design_path=$2
  WHERE f.repository_id=$1 AND (f.destination_key=ANY($5::text[]) OR d.node_id IS NULL OR NOT (d.node_id=ANY($4::text[])))))`, repo, j.Path, base, unchanged, changed); err != nil {
+		return err
+	}
+	// An earlier batch may have changed only other screens in the same
+	// file. A baseline never supplies a current pass or a link verdict.
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET prior_digest=$4 WHERE repository_id=$1 AND design_path=$2
+ AND prior_checked AND prior_digest=$3 AND capture IS NULL AND node_id=ANY($5::text[])
+ AND NOT (item_key=ANY($6::text[]))`, repo, j.Path, base, next, unchanged, changed); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$4 WHERE repository_id=$1 AND design_path=$2 AND valid_digest=$3", repo, j.Path, base, next)

@@ -131,7 +131,7 @@ func sameWithoutFocus(a, b json.RawMessage) bool {
 		return false
 	}
 	for i, row := range left {
-		if len(row) != 9 || len(right[i]) != 9 || !slices.EqualFunc(row[:8], right[i][:8], func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		if len(row) != 9 || len(right[i]) != 9 || !slices.EqualFunc(row[:8], right[i][:8], sameCaptureField) {
 			return false
 		}
 	}
@@ -143,14 +143,14 @@ func linkDestination(source, actual uiCapture, want uiDestination, prepared []st
 		return false, false
 	}
 	same := actual.Landed == source.Landed
-	if same && sameWithoutFocus(actual.State, source.State) {
+	if same && sameWithoutFocus(source.State, actual.State) {
 		return false, false
 	}
 	if actual.Landed == want.route {
 		if same {
-			return sameWithoutFocus(actual.State, want.state), false
+			return sameWithoutFocus(want.state, actual.State), false
 		}
-		return bytes.Equal(actual.State, want.state), false
+		return sameCaptureField(want.state, actual.State), false
 	}
 	if len(prepared) == 0 {
 		return false, false
@@ -205,7 +205,7 @@ func (c uiCapture) clickTargets(current map[string][]string) map[string]uiClick 
 }
 
 func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture, slots chan struct{}) (bool, []uiLinkCheck, error) {
-	if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
+	if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !sameCaptureField(j.Capture.State, live.State) {
 		return false, nil, nil
 	}
 	if len(j.destinations) == 0 {

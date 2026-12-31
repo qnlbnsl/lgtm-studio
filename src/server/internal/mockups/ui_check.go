@@ -50,6 +50,8 @@ func frameLimitation(numbers []int) string {
 }
 
 type uiComparison struct {
+	Strips  []byte `json:",omitempty"`
+	Browser [32]byte
 	Version string
 	Input   [32]byte
 	Regions []uiRegion
@@ -96,16 +98,31 @@ func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []by
 		if !uiPNG(design) {
 			return check, errMachineReply
 		}
-		pair := uiComparison{Input: comparisonInput(j, design)}
+		pair := uiComparison{Input: comparisonInput(j, design), Browser: sha256.Sum256(j.Capture.Browser)}
 		if index < len(prior) && prior[index].Version != "" && prior[index].Version == j.Capture.comparator && prior[index].Input == pair.Input {
 			pair = prior[index]
 		} else {
-			data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
-			if err != nil {
-				return check, err
+			var page, changed []byte
+			if j.Kind == "screen" && j.Capture.comparator != "" {
+				pixels := pair.renderedStrips(design)
+				if check.Placement && check.Interaction && len(prior) == 1 && len(check.Renders) == 1 && prior[0].Version == j.Capture.comparator {
+					page, changed = j.Redraw.crop(prior[0], pair, j.Capture.Browser, pixels)
+				}
 			}
-			if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &pair); err != nil {
-				return check, err
+			if page != nil {
+				if err := s.compareUIPixels(ctx, j, &pair, page, changed, json.RawMessage(`{"t":"frame"}`)); err != nil {
+					return check, err
+				}
+				// The reviewer needs original screen coordinates and layer names
+				// whenever the local comparison finds a discrepancy.
+				if pair.Version != j.Capture.comparator || len(pair.Regions) > 0 {
+					pair.Regions = nil
+				}
+			}
+			if pair.Regions == nil {
+				if err := s.compareUIPixels(ctx, j, &pair, j.Capture.Browser, design, j.Capture.Spec); err != nil {
+					return check, err
+				}
 			}
 		}
 		if pair.Regions == nil || len(pair.Regions) > 512 {
@@ -120,6 +137,14 @@ func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []by
 		}
 	}
 	return check, nil
+}
+
+func (s *Service) compareUIPixels(ctx context.Context, j *uiJob, pair *uiComparison, browser, design []byte, spec json.RawMessage) error {
+	data, err := json.Marshal(map[string]any{"browser": browser, "design": design, "spec": spec, "kind": j.Kind})
+	if err != nil {
+		return err
+	}
+	return s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, pair)
 }
 
 // A sentence of the editor can name layers of the page.
@@ -341,7 +366,11 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 		_, err = tx.Exec(ctx, "UPDATE ui_items SET visual_ok=false WHERE repository_id=$1 AND item_key=$2", repo, key)
 		return err
 	}
-	return refreshUIVisual(ctx, tx, repo, key)
+	if err := refreshUIVisual(ctx, tx, repo, key); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET prior_checked=false,prior_capture=NULL,prior_digest=NULL,prior_source_commit='' WHERE repository_id=$1 AND item_key=$2 AND prior_capture IS NOT NULL AND checked AND placement_ok AND interaction_ok AND visual_ok`, repo, key)
+	return err
 }
 
 func refreshUIVisual(ctx context.Context, tx *store.Tx, repo, key string) error {
@@ -530,6 +559,7 @@ func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
 }
 
 type checkOrigin struct {
+	redraw  *uiRedraw
 	publish func() error
 	locked  bool
 	list    string
@@ -574,8 +604,9 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
 			return toolRefusal(errMachineReply)
 		}
-		if bytes.Equal(live.Spec, j.Capture.Spec) && (replacement || bytes.Equal(live.Browser, j.Capture.Browser)) {
+		if sameCaptureField(j.Capture.Spec, live.Spec) && (replacement || bytes.Equal(live.Browser, j.Capture.Browser)) {
 			comparison.Capture.comparator = live.comparator
+			comparison.Redraw = origin.redraw
 		}
 	}
 	if replacement {
