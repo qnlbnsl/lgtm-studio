@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
@@ -161,17 +160,12 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		if err != nil {
 			break
 		}
-		if limit := state.AgentLimit; limit != nil && (*limit < 1 || *limit > agentcapacity.Max) {
-			break
-		}
 		return "set_state", &linkv1.Command{
 			Action: &linkv1.Command_SetState{SetState: &linkv1.SetState{
 				State: &linkv1.MachineState{
 					Approval: state.GetApproval(), Name: name, Revision: state.GetRevision(),
 					// The roles and test slots of stage 2, part 11.
 					RunsAgents: state.GetRunsAgents(), RunsTests: state.GetRunsTests(), RunsPreviews: state.GetRunsPreviews(), TestSlots: state.GetTestSlots(),
-					// The owner's agent limit of stage 2, part 9, sprint B.
-					AgentLimit: state.AgentLimit,
 				},
 			}},
 		}, nil

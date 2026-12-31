@@ -6,8 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // Exercise both worktrees through the tool sockets, real runner and review browser.
@@ -17,11 +15,6 @@ func TestUIImportBuilderPreviews(t *testing.T) {
 		t.Skip("Run bash deploy/test/ui-import.sh")
 	}
 	f := newImportTeam(t)
-	// The two leads stay active while both builders inspect their work.
-	restAChange(t, "allow concurrent builders", f.page.SetRunnerAgentLimit, &web.SetRunnerAgentLimitRequest{Id: f.id, Limit: 6})
-	waitFor(t, sprintSixWait, "the machine to admit both builders", func() bool {
-		return waitForClient(t, f.page, f.id, web.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit() == 6
-	})
 	first := f.builder(f.tasks[0])
 	second := f.builder(f.tasks[1])
 	if first.dir == second.dir || first.dir == f.team.dir || second.dir == f.team.dir {

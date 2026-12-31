@@ -3,6 +3,7 @@ package mockups
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"net/http"
@@ -76,8 +77,10 @@ type Options struct {
 type Service struct {
 	joins        sync.Map // join ID to *designJoin
 	previewLoads previewFailures
+	sweepKey     string
 	options      Options
 	importGit    settings.GitReader
+	uiStep       sync.Mutex
 	uiMu         sync.Mutex
 	drawing      []*drawingCall
 	lastDrawing  []drawingCall
@@ -94,7 +97,7 @@ func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service {
 	return &Service{
-		options: options, browserSlots: make(chan struct{}, 12),
+		sweepKey: rand.Text(), options: options, browserSlots: make(chan struct{}, 12),
 		// The pinned adapter accepts two requests. Only drawing jobs may
 		// use both, even when reads and font checks arrive together.
 		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),

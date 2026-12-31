@@ -71,6 +71,26 @@ WHERE machine_id = $1 AND (holds_folder OR
 		}
 	}
 
+	// The bulk update leaves start_id intact. Complete each outstanding
+	// request once, including those whose caller runs on another machine.
+	pending, err := tx.Query(ctx, `SELECT a.id,a.last_turn FROM agents a JOIN agent_worker_starts s
+ ON s.agent_id=a.id AND s.start_id=a.start_id WHERE a.machine_id=$1 ORDER BY a.id`, machineID)
+	if err != nil {
+		return err
+	}
+	type lostStart struct {
+		ID   string
+		Turn int64
+	}
+	lost, err := pgx.CollectRows(pending, pgx.RowToStructByPos[lostStart])
+	if err != nil {
+		return err
+	}
+	for _, w := range lost {
+		if err := s.workerChanged(ctx, tx, w.ID, WorkerChange{Kind: WorkerEnded, State: "failed", FailureReason: "machine_removed", Turn: w.Turn}); err != nil {
+			return err
+		}
+	}
 	choices, err := tx.Exec(ctx, "DELETE FROM harness_choices WHERE machine_id = $1", machineID)
 	if err != nil {
 		return err

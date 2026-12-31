@@ -350,3 +350,20 @@ func TestFinishedTeam(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkerCrashAfterAcknowledgement(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		worker := f.builder(t)
+		var changes []WorkerChange
+		f.service.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, c WorkerChange) error {
+			changes = append(changes, c)
+			return nil
+		})
+		f.write(t, func(ctx context.Context, tx *store.Tx) error { return ExpectWorkerStart(ctx, tx, worker, "queue") })
+		f.end(t, f.started(t, worker), linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED)
+		if len(changes) != 2 || changes[0].Kind != WorkerStarted || changes[0].RequestedStart != worker.StartID || changes[1].Kind != WorkerEnded || changes[1].RequestedStart != "" {
+			t.Fatalf("Crash reported as a second start result: %v", changes)
+		}
+	})
+}

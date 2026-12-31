@@ -269,6 +269,9 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 			return err
 		}
 	}
+	if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerStarted}); err != nil {
+		return err
+	}
 	// A lead that was starting or resumed receives the notices about its workers that waited.
 	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
 }
@@ -358,36 +361,59 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			retryResolution = ""
 		}
 	}
-	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
+	releaseCtx := ctx
+	pending := WorkerChange{WorkerID: report.AgentId}
+	if retryResolution != "" {
+		// An account refusal is only final after trying the next eligible
+		// account. Keep the board post pending inside this transaction.
+		releaseCtx = context.WithValue(ctx, retryStartKey{}, &pending)
+	}
+	if err := s.applyLeadRelease(releaseCtx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
 		return err
 	}
 	if retryResolution != "" {
-		if source, _, err := pendingRestore(ctx, tx, report.AgentId); err != nil || source != "" {
+		if err := s.retryStart(ctx, tx, machineID, report, retryResolution); err != nil {
 			return err
 		}
-		r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
-		if errors.Is(err, modelpolicy.ErrAssignment) {
-			return nil
+		if pending.Kind == WorkerEnded {
+			// A continued session has no outstanding request, but reporting
+			// a replaced attempt would still interrupt the assignment.
+			var same bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND start_id=$2)", report.AgentId, report.StartId).Scan(&same); err != nil || !same {
+				return err
+			}
+			return s.notifyWorkerChange(ctx, tx, pending)
 		}
-		if err != nil {
-			return err
-		}
-		if r.Selection == nil {
-			return nil
-		}
-		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
-			// The replacement could not start. End its reservation without
-			// rolling back the machine's report or the original slot release.
-			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
-			return err
-		}
-		return err
+		return nil
 	}
 	if report.GetAdapterRefusal() != "" && reason != "account_changed" && reason != "signed_out" {
 		return s.describeHarnessAgain(ctx, tx, machineID, report.AgentId)
 	}
 	return nil
+}
+
+func (s *Service) retryStart(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartFailed, retryResolution string) error {
+	if source, _, err := pendingRestore(ctx, tx, report.AgentId); err != nil || source != "" {
+		return err
+	}
+	r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
+	if errors.Is(err, modelpolicy.ErrAssignment) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.Selection == nil {
+		return nil
+	}
+	_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
+	if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
+		// The replacement could not start. End its reservation without
+		// rolling back the machine's report or the original slot release.
+		_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
+		return err
+	}
+	return err
 }
 
 // describeHarnessAgain asks the machine to describe the agent's harness again after a local

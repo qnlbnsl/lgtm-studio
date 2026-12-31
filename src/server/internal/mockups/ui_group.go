@@ -133,6 +133,9 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 	if capture {
 		limit = captureLimit
 	}
+	if l.boundary > 0 {
+		limit = min(limit, l.boundary)
+	}
 	if l.progress.Limit > 0 {
 		limit = min(limit, l.progress.Limit)
 	}

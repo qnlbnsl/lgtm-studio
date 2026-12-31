@@ -1,7 +1,9 @@
 package board
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"slices"
@@ -206,9 +208,16 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	return r.gap, r.repair, err
 }
 
+// ReviewTarget identifies one registered page of the submitted review.
+type ReviewTarget struct {
+	Target, State, Viewport, Entry string
+	Completed                      bool
+}
+
 // Each result records which assigned screens and component demos have all
 // the browser observations required by this review.
 type browserResult struct {
+	targets     []ReviewTarget
 	pass        previewPass
 	reused      []string
 	remaining   []string
@@ -346,24 +355,28 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 	if collect {
 		inputColumn = "input_files"
 	}
-	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome,`+inputColumn+`,revision,styled FROM import_preview_observations
+	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome,`+inputColumn+`,revision,styled,action_sha256 FROM import_preview_observations
  WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND revision IN (`+strings.Join(revList, ",")+`)`, sprint, submission, scope)
 	if err != nil {
 		return none, err
 	}
 	defer rows.Close()
+	swept := map[previewKey]bool{}
+	latestSweep := map[previewKey]int{}
+	var fatalGap string
 	seen := map[previewKey]bool{}
 	failed := map[previewKey]bool{}
 	needsImage := map[previewKey]bool{}
 	interactive := map[previewKey]bool{}
+	navigated := map[previewKey]bool{}
 	changed := map[previewKey]bool{}
 	blocked := map[previewKey][]string{}
 	for rows.Next() {
 		var k previewKey
 		var outcome string
-		var rawInputs []byte
+		var rawInputs, action []byte
 		var origin, styled int
-		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome, &rawInputs, &origin, &styled); err != nil {
+		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome, &rawInputs, &origin, &styled, &action); err != nil {
 			return none, err
 		}
 		if id, ok := strings.CutPrefix(k.target, "screen:"); ok {
@@ -396,17 +409,24 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 			blocked[k] = append(blocked[k], strings.Split(numbers, ",")...)
 			outcome = action
 		}
+		if styled == 0 && bytes.Equal(action, SweepAction()) && origin > latestSweep[k] {
+			latestSweep[k] = origin
+			swept[k] = outcome == "viewed" || outcome == "interactive" || outcome == "changed"
+		}
 		switch outcome {
 		case "runtime-failure":
-			return browserResult{gap: "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", repair: true}, nil
+			fatalGap = "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview."
 		case "needs-image":
 			needsImage[k] = true
 		case "strict-console":
-			return browserResult{gap: "The approved clean-console check failed for " + k.target + " (" + k.viewport + "). Review the diagnostic and the agreed scope.", repair: true}, nil
+			fatalGap = "The approved clean-console check failed for " + k.target + " (" + k.viewport + "). Review the diagnostic and the agreed scope."
 		case "failed":
 			failed[k] = true
+		case "navigated":
+			navigated[k] = navigated[k] || styled == 0
+			seen[k] = true
 		case "changed":
-			changed[k] = true
+			changed[k] = changed[k] || styled == 0
 			seen[k] = true
 		case "viewed":
 			seen[k] = true
@@ -418,6 +438,7 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 	if err := rows.Err(); err != nil {
 		return none, err
 	}
+	var targets []ReviewTarget
 	var gaps []string
 	var limitations []string
 	check := func(k previewKey, action bool, entry string) {
@@ -443,13 +464,17 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 				}
 			}
 		}
+		targets = append(targets, ReviewTarget{k.target, k.state, k.viewport, entry, swept[k]})
 		if !seen[k] && failed[k] {
 			gaps = append(gaps, "reopen "+label+" without clicks, then exercise only enabled controls")
 		} else if !seen[k] && needsImage[k] {
 			gaps = append(gaps, "request a screenshot and verify the scene for "+label)
-		} else if !seen[k] {
-			gaps = append(gaps, "open "+label)
-		} else if (action || interactive[k]) && !changed[k] {
+		} else if !swept[k] {
+			gaps = append(gaps, "open "+label+" with preview_review")
+			// A deliberate manual navigation can demonstrate a click on a
+			// page with only links. Never transfer a destination button's
+			// result to a source with controls, or to a component demo.
+		} else if !changed[k] && (interactive[k] || action && (!navigated[k] || demos[k.target])) {
 			gaps = append(gaps, "show a working interaction on "+label)
 		} else if numbers := blocked[k]; len(numbers) > 0 {
 			slices.Sort(numbers)
@@ -481,8 +506,61 @@ func reviewObservations(ctx context.Context, q querier, project, sprint string, 
 			components[demo.Id] = len(gaps) == before
 		}
 	}
-	if len(gaps) == 0 {
-		return browserResult{reused: reused, pass: pass, screens: checked, components: components, limitations: limitations, commit: m.Commit}, nil
+	if fatalGap != "" {
+		return browserResult{gap: fatalGap, repair: true, targets: targets}, nil
 	}
-	return browserResult{remaining: gaps, reused: reused, pass: pass, screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
+	if len(gaps) == 0 {
+		return browserResult{targets: targets, reused: reused, pass: pass, screens: checked, components: components, limitations: limitations, commit: m.Commit}, nil
+	}
+	return browserResult{targets: targets, remaining: gaps, reused: reused, pass: pass, screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview_review for the sweep and kind preview for additional interactions. Next, %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
+}
+
+// SweepAction distinguishes scripted checks from all manual actions, which
+// are hashes of JSON arrays of clicks or style options.
+func SweepAction() []byte {
+	sum := sha256.Sum256([]byte("preview_review/v1"))
+	return sum[:]
+}
+
+// ReviewTargets binds the browser to the submission the reviewer was given.
+// A new registration with a different assignment requires a fresh review.
+func ReviewTargets(ctx context.Context, q querier, project, worker string, revision uint32) ([]ReviewTarget, string, int64, error) {
+	var sprint, goal string
+	var scope []byte
+	var turn int64
+	var submission int
+	err := q.QueryRow(ctx, `SELECT s.id,s.goal,r.submission,r.scope_sha256,a.active_turn FROM import_reviews r
+ JOIN sprints s ON s.id=r.sprint_id JOIN projects p ON p.id=s.project_id
+ JOIN agents a ON a.id=r.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
+ WHERE a.id=$1 AND a.role='reviewer' AND a.state='working' AND a.active_turn IS NOT NULL
+ AND s.phase_id='verify' AND p.id=$2 AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived
+ AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')`, worker, project).Scan(&sprint, &goal, &submission, &scope, &turn)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	checks := acceptance.Checks("sprint/"+sprint, goal, "")
+	exclusions, err := importExclusions(ctx, q, project)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	current, err := importSnapshot(ctx, q, project, sprint, checks, exclusions)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if !bytes.Equal(scope, current[:]) {
+		return nil, "", 0, pgx.ErrNoRows
+	}
+	result, err := browserCheck(ctx, q, project, sprint, submission, scope, checks)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	// A failure may revoke previously reusable pages. Bind cursors to the
+	// ordered targets as well as the exact submitted record.
+	h := sha256.New()
+	fmt.Fprintf(h, "%s/%s/%d/%x/%d", worker, sprint, submission, scope, revision)
+	for _, page := range result.targets {
+		fmt.Fprintf(h, "%q/%q/%q/%q", page.Target, page.State, page.Viewport, page.Entry)
+	}
+	token := h.Sum(nil)
+	return result.targets, fmt.Sprintf("%x", token[:16]), turn, nil
 }

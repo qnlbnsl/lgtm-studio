@@ -147,7 +147,7 @@ func testBuilderPreview(t *testing.T, f *fixture) {
 	})
 	sweep := func() {
 		t.Helper()
-		if err := f.service.sweepBuilders(t.Context()); err != nil {
+		if err := f.service.sweepImportPreviews(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

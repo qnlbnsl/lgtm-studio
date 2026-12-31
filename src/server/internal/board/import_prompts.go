@@ -102,14 +102,11 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		return text
 	}
 	extras := choice.Extras()
-	if err := importscope.ResolveAgents(ctx, q, project, extras); err != nil {
-		return "", err
-	}
 	return "Limits of this import, saved by the owner:\n" +
 		"- User interface now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_INTERFACE)) + "\n" +
 		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
 		"- Test suites to run: " + list(extras.Suites) + "\n" +
-		"- Builders and reviewers of the whole import that work side by side: " + strconv.FormatUint(uint64(extras.Agents), 10) + "\n" +
+		"- Studio admits workers as resources become available. Queue independent tasks together. Wait for started or failed notices for waiting workers.\n" +
 		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
 		"These limits win over the text of every requirement. Every other component, suite, product change, installation outside runner preparation, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }

@@ -782,7 +782,21 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 	})
 	name, port = "Recovered", 3102
 	recovered := start("team").GetPreviewId()
+	opened, err := f.service.OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: next}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.observe(desk, recovered, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	// The old failure is superseded. No stop was sent for its running site.
+	if _, err := f.service.OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: next, FrameId: opened.Msg.Frame.Id})); err != nil {
+		t.Fatal("failure replacement closed the existing viewer", err)
+	}
+	again, err := f.service.OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: next}))
+	if err != nil {
+		t.Fatal("failed to open a still running site", err)
+	}
+	f.display.Release(again.Msg.Frame.Id)
+	f.display.Release(opened.Msg.Frame.Id)
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		if failure, err := ImportFailure(ctx, tx, "p1"); err != nil || failure != nil {
 			t.Fatal("former team's page failure blocked a healthy replacement", failure, err)

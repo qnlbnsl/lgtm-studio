@@ -1,6 +1,7 @@
 // A tab that shows the bare page of a preview. The page belongs to the site, so it cannot renew its
 // own frame. The window of Studio that opened it does, until the tab is gone.
 import { Code, ConnectError } from '@connectrpc/connect';
+import { toast } from '../actions';
 import { t } from '../texts';
 import { openPreview, releasePreview, type PreviewFrame, type SessionScope } from './sync';
 
@@ -34,7 +35,8 @@ export async function openPreviewTab(scope: SessionScope, id: string): Promise<v
 
 function follow(scope: SessionScope, id: string, frame: string, tab: Window | null): void {
   let renewed = Date.now();
-  const stop = () => window.clearInterval(timer);
+  let stopped = false;
+  const stop = () => { stopped = true; window.clearInterval(timer); };
   const release = () => { stop(); void releasePreview(scope, frame); };
   // A hidden window of Studio runs this about once a minute, which is well inside the lease.
   const timer = window.setInterval(() => {
@@ -44,7 +46,20 @@ function follow(scope: SessionScope, id: string, frame: string, tab: Window | nu
     if (tab?.closed) { release(); return; }
     if (Date.now() - renewed < RENEW) return;
     renewed = Date.now();
-    openPreview(scope, id, frame).catch((e) => { if (ConnectError.from(e).code === Code.NotFound) stop(); });
+    openPreview(scope, id, frame).catch(async (error) => {
+      if (stopped || !scope.isCurrent() || ConnectError.from(error).code !== Code.NotFound) return;
+      // A server restart loses the frame. Keep this viewer counted without
+      // navigating an external tab that may now hold unsaved work.
+      try {
+        const replacement = await openPreview(scope, id, '', true);
+        if (stopped || tab?.closed) return releasePreview(scope, replacement.id);
+        frame = replacement.id;
+        toast(t('browser.browser_page.lost_tab'));
+      } catch (e) {
+        const code = ConnectError.from(e).code;
+        if (code === Code.NotFound || code === Code.FailedPrecondition) stop();
+      }
+    });
   }, 1000);
   if (tab) return;
   outside.get(id)?.();

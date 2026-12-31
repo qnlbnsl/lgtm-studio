@@ -227,6 +227,11 @@ func (r *reporter) heartbeat(approved bool) *linkv1.Heartbeat {
 	if load.MemoryPercent <= 100 {
 		beat.MemoryPercent = proto.Uint32(load.MemoryPercent)
 	}
+	if load.DiskPressurePercent != nil && *load.DiskPressurePercent <= 100 {
+		beat.DiskPressurePercent = proto.Uint32(*load.DiskPressurePercent)
+	}
+	beat.ReservedThreads = load.ReservedThreads
+	beat.WorkerCores = load.WorkerCores
 	return beat
 }
 

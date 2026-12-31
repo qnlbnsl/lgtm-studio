@@ -23,10 +23,13 @@ type Facts struct {
 	RunnerVersion string
 }
 
-// Load is the pressure on the machine, as two whole percentages from 0 to 100.
+// Load is the pressure on the machine, including an optional disk pressure measurement.
 type Load struct {
-	CPUPercent    uint32
-	MemoryPercent uint32
+	CPUPercent          uint32
+	MemoryPercent       uint32
+	DiskPressurePercent *uint32
+	ReservedThreads     uint32
+	WorkerCores         uint32
 }
 
 func machineFacts(system, runnerVersion string, memoryBytes uint64) (Facts, error) {

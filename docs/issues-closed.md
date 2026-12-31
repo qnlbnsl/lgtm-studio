@@ -33078,6 +33078,33 @@ The server now sends the display name separately in `src/server/internal/mockups
 The drawing uses that name for presence in `deploy/openpencil-tools/room.mjs`.
 The authenticated identifier still guards the proposal.
 
+## 2932. Every change of an agent sends its whole record to every open website
+
+Priority: P2. Area: website connection.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+One open website received about 520 megabytes in 32 minutes while an import ran.
+The agents watch sends the whole record of an agent after each change, and a working agent changes many times a minute.
+The record holds the full task, which averaged 15 kilobytes for the open agents, and the model selection, which averaged 7 kilobytes.
+The machines watch also sends a record after each report of a machine.
+A slow connection then falls behind.
+See `WatchAgents` in `src/server/internal/agents/collection_watch.go`.
+The website now asks for changed fields after a complete snapshot.
+A new connection starts with its own baseline.
+The server publishes machine presence on heartbeats instead of once for each fragment of terminal output.
+
+## 2933. A lead is not told that a waiting worker failed to start
+
+Priority: P1. Area: imports without supervision.
+Found on 2026-12-31 during an import. State: closed on 2026-12-31.
+A reviewer failed before its first turn with the reason that the repository folder changed.
+Its team lead had already ended its turn and believed that the review was running.
+The team lead found the failure after 15 minutes, only because it read its list of workers for another reason.
+A lead that does not look would wait without end.
+The cause of the changed folder is not known.
+The tool reports the start state.
+Studio saves an outstanding start until a runner confirms it or the request fails.
+The team lead receives a notice once, including after a retry or pause.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

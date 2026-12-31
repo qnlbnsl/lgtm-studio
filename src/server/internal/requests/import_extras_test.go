@@ -79,7 +79,7 @@ func TestFinishImportExtrasRollsBackAndRepeats(t *testing.T) {
 		}
 		return delivery
 	})
-	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{Agents: 1}}
+	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{ResourceUsage: "low"}}
 	finish := func() error {
 		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			got, err := f.service.finishExtras(ctx, tx, msg)
@@ -355,7 +355,7 @@ func TestTargetedExtrasFinish(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `
 CREATE TABLE projects(id text, machine_id text, lead_agent_id text, kind text, deleted boolean, archived boolean,
- import_start_commit text, import_extras_inventory text, import_extras text, repository_id text,import_status integer,import_end_requested boolean);
+ import_start_commit text, import_extras_inventory text, import_extras text, repository_id text,import_status integer,import_end_requested boolean,new_agents_machine_id text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text,testing text,test_definition text,prior_definition text,setup_policy text NOT NULL DEFAULT '');
 CREATE TABLE test_definitions(repository_id text,definition text,sha256 blob);
@@ -368,7 +368,7 @@ INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','product
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO projects VALUES('p',$1,'lead','import',false,false,'head',
- '{"head":"head","components":[{"name":"web","tests":2,"screens":1}]}','','repo',1,false)`, machine.ID); err != nil {
+ '{"head":"head","components":[{"name":"web","tests":2,"screens":1}]}','','repo',1,false,NULL)`, machine.ID); err != nil {
 			return err
 		}
 		const tests, ui = web.ImportPart_IMPORT_PART_TESTS, web.ImportPart_IMPORT_PART_INTERFACE
@@ -419,7 +419,7 @@ INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','product
 		// A second import combines all three timings and pins only the Now suite.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO projects SELECT 'mix',machine_id,lead_agent_id,kind,deleted,archived,import_start_commit,
- '{"head":"head","components":[{"name":"web","tests":2,"screens":1},{"name":"api","tests":1},{"name":"kit","tests":2}]}','',repository_id,import_status,import_end_requested FROM projects WHERE id='p';
+ '{"head":"head","components":[{"name":"web","tests":2,"screens":1},{"name":"api","tests":1},{"name":"kit","tests":2}]}','',repository_id,import_status,import_end_requested,new_agents_machine_id FROM projects WHERE id='p';
 INSERT INTO project_stages VALUES('mix','define');
 INSERT INTO import_discovery(project_id,part,single_product) VALUES('mix','products',true);
 INSERT INTO import_options VALUES('mix','','','{"suites":[

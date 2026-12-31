@@ -1929,6 +1929,13 @@ export declare type TeamModelProfile = Message<"lgtm.v1.TeamModelProfile"> & {
    * @generated from field: string adapter_version = 10;
    */
   adapterVersion: string;
+
+  /**
+   * The owner verified that this model accepts screenshots through the harness.
+   *
+   * @generated from field: bool image_input = 161;
+   */
+  imageInput: boolean;
 };
 
 /**

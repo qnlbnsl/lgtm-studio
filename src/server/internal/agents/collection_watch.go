@@ -112,20 +112,62 @@ const choiceCollectionSelect = `SELECT hc.id, hc.machine_id, hc.harness, hc.resu
 var errAgentWatchStopping = errors.New("The server is stopping.")
 
 // WatchAgents streams the full lead collection and its committed changes.
-func (s *Service) WatchAgents(ctx context.Context, _ *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
+func (s *Service) WatchAgents(ctx context.Context, req *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
 	source := agentCollectionSource("agents", agentCollectionSelect+" ORDER BY a.id", agentCollectionSelect+" WHERE a.id = $1", scanAgentCollectionRecord, s.loadAgentContinuation)
+	// This baseline belongs to the stream. A reconnect, refresh or removal
+	// cannot inherit a partial record from another client or subscription.
+	var known map[string]*webv1.Agent
 	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.Agent]) error {
 		response := &webv1.WatchAgentsResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
 		switch {
 		case message.Snapshot != nil:
+			if req.Msg.ChangesOnly {
+				known = make(map[string]*webv1.Agent, len(message.Snapshot.Records))
+				for _, agent := range message.Snapshot.Records {
+					known[agent.Id] = agent
+				}
+			}
 			response.Change = &webv1.WatchAgentsResponse_All{All: &webv1.AgentList{Agents: message.Snapshot.Records}}
 		case message.Saved != nil:
-			response.Change = &webv1.WatchAgentsResponse_Saved{Saved: *message.Saved}
+			saved := *message.Saved
+			if known != nil {
+				full := saved
+				saved, response.ChangedFields = agentDelta(known[full.Id], full)
+				known[full.Id] = full
+			}
+			response.Change = &webv1.WatchAgentsResponse_Saved{Saved: saved}
 		default:
+			delete(known, message.RemovedKey)
 			response.Change = &webv1.WatchAgentsResponse_RemovedId{RemovedId: message.RemovedKey}
 		}
 		return stream.Send(response)
 	})
+}
+
+// agentDelta replaces top-level fields as units. Presence matters even for
+// zero-valued optional fields. A no-op still advances the feed position.
+func agentDelta(before, after *webv1.Agent) (*webv1.Agent, []string) {
+	if before == nil {
+		return after, nil
+	}
+	out := &webv1.Agent{Id: after.Id}
+	a, b, d := before.ProtoReflect(), after.ProtoReflect(), out.ProtoReflect()
+	fields := b.Descriptor().Fields()
+	var names []string
+	for i := 0; i < fields.Len(); i++ {
+		f := fields.Get(i)
+		if a.Has(f) == b.Has(f) && (!a.Has(f) || a.Get(f).Equal(b.Get(f))) {
+			continue
+		}
+		names = append(names, f.JSONName())
+		if b.Has(f) {
+			d.Set(f, b.Get(f))
+		}
+	}
+	if len(names) == 0 {
+		names = []string{"id"}
+	}
+	return out, names
 }
 
 // WatchHarnessChoices streams visible machine and harness pairs and their committed changes.

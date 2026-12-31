@@ -362,6 +362,12 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return s.recordUIInventory(ctx, tx, work, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
+		if r := tool.ReadDesignRecord; r.GetKind() == "preview_review" {
+			if role != "reviewer" || caller.kind != "import" || !proto.Equal(r, &linkv1.ReadDesignRecordRequest{Kind: "preview_review", Cursor: r.Cursor}) {
+				return toolRefusal(errInvalid)
+			}
+			return s.reviewSweep(ctx, tx, caller, r.GetCursor())
+		}
 		if tool.ReadDesignRecord.GetKind() == "preview" {
 			if !validBrowserOptions(tool.ReadDesignRecord) {
 				for i, property := range tool.ReadDesignRecord.StyleProperties {

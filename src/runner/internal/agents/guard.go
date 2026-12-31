@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 func startGuard(ctx context.Context, spec guardSpec) (*guardProcess, error) {
@@ -164,7 +165,13 @@ func startGuardHelper(ctx context.Context, helper string, handoff guardHandoff, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	// Restrict the guard leader once. The supervisor remains responsive
+	// and every adapter and sandbox child inherits the leader's mask.
+	start := (*exec.Cmd).Start
+	if handoff.Leader {
+		start = workload.Start
+	}
+	if err := start(cmd); err != nil {
 		return nil, fmt.Errorf("%w: execute the helper: %v", errGuardStart, err)
 	}
 	closeGuardFiles(reader)

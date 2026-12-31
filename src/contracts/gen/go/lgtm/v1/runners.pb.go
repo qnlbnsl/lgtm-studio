@@ -342,8 +342,6 @@ type Runner struct {
 	// Storing a command of a different kind after the failure leaves the entry visible.
 	// Removing the machine clears its entries through the existing removed_id arm.
 	FailedRequests []*FailedRunnerRequest `protobuf:"bytes,20,rep,name=failed_requests,json=failedRequests,proto3" json:"failed_requests,omitempty"`
-	// True when the owner set agent_limit, false when the runner reported it. Stage 2, part 9.
-	AgentLimitByOwner bool `protobuf:"varint,21,opt,name=agent_limit_by_owner,json=agentLimitByOwner,proto3" json:"agent_limit_by_owner,omitempty"`
 	// True when the runner runs agents. Stage 2, part 11.
 	RunsAgents bool `protobuf:"varint,22,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the runner runs tests. Stage 2, part 11.
@@ -364,7 +362,15 @@ type Runner struct {
 	Isolation *RunnerIsolation `protobuf:"bytes,28,opt,name=isolation,proto3,oneof" json:"isolation,omitempty"`
 	// The first start of the runner. Set from its approval until it is ready for work for the first
 	// time, and absent from then on. A runner with it is never online.
-	Start         *RunnerStart `protobuf:"bytes,29,opt,name=start,proto3" json:"start,omitempty"`
+	Start *RunnerStart `protobuf:"bytes,29,opt,name=start,proto3" json:"start,omitempty"`
+	// The shared budget for all imports on the machine.
+	ResourceUsage string `protobuf:"bytes,121,opt,name=resource_usage,json=resourceUsage,proto3" json:"resource_usage,omitempty"`
+	// The percentage of time tasks stalled on storage, where measured.
+	DiskPressurePercent *uint32 `protobuf:"varint,122,opt,name=disk_pressure_percent,json=diskPressurePercent,proto3,oneof" json:"disk_pressure_percent,omitempty"`
+	// The number of hardware threads reserved for system services.
+	ReservedThreads uint32 `protobuf:"varint,123,opt,name=reserved_threads,json=reservedThreads,proto3" json:"reserved_threads,omitempty"`
+	// Worker capacity after applying both CPU affinity and the guest quota.
+	WorkerCores   uint32 `protobuf:"varint,124,opt,name=worker_cores,json=workerCores,proto3" json:"worker_cores,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -532,13 +538,6 @@ func (x *Runner) GetFailedRequests() []*FailedRunnerRequest {
 	return nil
 }
 
-func (x *Runner) GetAgentLimitByOwner() bool {
-	if x != nil {
-		return x.AgentLimitByOwner
-	}
-	return false
-}
-
 func (x *Runner) GetRunsAgents() bool {
 	if x != nil {
 		return x.RunsAgents
@@ -600,6 +599,34 @@ func (x *Runner) GetStart() *RunnerStart {
 		return x.Start
 	}
 	return nil
+}
+
+func (x *Runner) GetResourceUsage() string {
+	if x != nil {
+		return x.ResourceUsage
+	}
+	return ""
+}
+
+func (x *Runner) GetDiskPressurePercent() uint32 {
+	if x != nil && x.DiskPressurePercent != nil {
+		return *x.DiskPressurePercent
+	}
+	return 0
+}
+
+func (x *Runner) GetReservedThreads() uint32 {
+	if x != nil {
+		return x.ReservedThreads
+	}
+	return 0
+}
+
+func (x *Runner) GetWorkerCores() uint32 {
+	if x != nil {
+		return x.WorkerCores
+	}
+	return 0
 }
 
 // RunnerStart is the first start of an approved runner.
@@ -2633,31 +2660,32 @@ func (*RemoveRunnerResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{37}
 }
 
-// SetRunnerAgentLimitRequest sets the limit of agents of a runner. Stage 2, part 9.
-type SetRunnerAgentLimitRequest struct {
+type SetResourceUsageRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier of the runner.
+	// The identifier of an approved machine.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The limit, 1 to 8,192, or 0 to clear it.
-	Limit         uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// low, balanced, high or maximum. An empty level inherits the machine default for a project.
+	Level string `protobuf:"bytes,2,opt,name=level,proto3" json:"level,omitempty"`
+	// Omit to set the machine budget. A project can only reduce that budget.
+	ProjectId     string `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *SetRunnerAgentLimitRequest) Reset() {
-	*x = SetRunnerAgentLimitRequest{}
+func (x *SetResourceUsageRequest) Reset() {
+	*x = SetResourceUsageRequest{}
 	mi := &file_lgtm_v1_runners_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *SetRunnerAgentLimitRequest) String() string {
+func (x *SetResourceUsageRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*SetRunnerAgentLimitRequest) ProtoMessage() {}
+func (*SetResourceUsageRequest) ProtoMessage() {}
 
-func (x *SetRunnerAgentLimitRequest) ProtoReflect() protoreflect.Message {
+func (x *SetResourceUsageRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_runners_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2669,46 +2697,52 @@ func (x *SetRunnerAgentLimitRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use SetRunnerAgentLimitRequest.ProtoReflect.Descriptor instead.
-func (*SetRunnerAgentLimitRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use SetResourceUsageRequest.ProtoReflect.Descriptor instead.
+func (*SetResourceUsageRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{38}
 }
 
-func (x *SetRunnerAgentLimitRequest) GetId() string {
+func (x *SetResourceUsageRequest) GetId() string {
 	if x != nil {
 		return x.Id
 	}
 	return ""
 }
 
-func (x *SetRunnerAgentLimitRequest) GetLimit() uint32 {
+func (x *SetResourceUsageRequest) GetLevel() string {
 	if x != nil {
-		return x.Limit
+		return x.Level
 	}
-	return 0
+	return ""
 }
 
-// SetRunnerAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
-type SetRunnerAgentLimitResponse struct {
+func (x *SetResourceUsageRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+type SetResourceUsageResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *SetRunnerAgentLimitResponse) Reset() {
-	*x = SetRunnerAgentLimitResponse{}
+func (x *SetResourceUsageResponse) Reset() {
+	*x = SetResourceUsageResponse{}
 	mi := &file_lgtm_v1_runners_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *SetRunnerAgentLimitResponse) String() string {
+func (x *SetResourceUsageResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*SetRunnerAgentLimitResponse) ProtoMessage() {}
+func (*SetResourceUsageResponse) ProtoMessage() {}
 
-func (x *SetRunnerAgentLimitResponse) ProtoReflect() protoreflect.Message {
+func (x *SetResourceUsageResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_runners_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2720,8 +2754,8 @@ func (x *SetRunnerAgentLimitResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use SetRunnerAgentLimitResponse.ProtoReflect.Descriptor instead.
-func (*SetRunnerAgentLimitResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use SetResourceUsageResponse.ProtoReflect.Descriptor instead.
+func (*SetResourceUsageResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{39}
 }
 
@@ -2848,7 +2882,7 @@ var File_lgtm_v1_runners_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/runners.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xe1\t\n" +
+	"\x15lgtm/v1/runners.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\x94\v\n" +
 	"\x06Runner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12*\n" +
@@ -2871,8 +2905,7 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x11harnesses_scanned\x18\x10 \x01(\bR\x10harnessesScanned\x127\n" +
 	"\tharnesses\x18\x11 \x03(\v2\x19.lgtm.v1.InstalledHarnessR\tharnesses\x12\x19\n" +
 	"\btoken_id\x18\x12 \x01(\tR\atokenId\x12E\n" +
-	"\x0ffailed_requests\x18\x14 \x03(\v2\x1c.lgtm.v1.FailedRunnerRequestR\x0efailedRequests\x12/\n" +
-	"\x14agent_limit_by_owner\x18\x15 \x01(\bR\x11agentLimitByOwner\x12\x1f\n" +
+	"\x0ffailed_requests\x18\x14 \x03(\v2\x1c.lgtm.v1.FailedRunnerRequestR\x0efailedRequests\x12\x1f\n" +
 	"\vruns_agents\x18\x16 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
@@ -2885,13 +2918,18 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"test_tools\x18\x1a \x03(\v2\x19.lgtm.v1.InstalledHarnessR\ttestTools\x12+\n" +
 	"\x0ftest_memory_cap\x18\x1b \x01(\bH\x03R\rtestMemoryCap\x88\x01\x01\x12;\n" +
 	"\tisolation\x18\x1c \x01(\v2\x18.lgtm.v1.RunnerIsolationH\x04R\tisolation\x88\x01\x01\x12*\n" +
-	"\x05start\x18\x1d \x01(\v2\x14.lgtm.v1.RunnerStartR\x05startB\x0e\n" +
+	"\x05start\x18\x1d \x01(\v2\x14.lgtm.v1.RunnerStartR\x05start\x12%\n" +
+	"\x0eresource_usage\x18y \x01(\tR\rresourceUsage\x127\n" +
+	"\x15disk_pressure_percent\x18z \x01(\rH\x05R\x13diskPressurePercent\x88\x01\x01\x12)\n" +
+	"\x10reserved_threads\x18{ \x01(\rR\x0freservedThreads\x12!\n" +
+	"\fworker_cores\x18| \x01(\rR\vworkerCoresB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
 	"\x0f_memory_percentB\a\n" +
 	"\x05_archB\x12\n" +
 	"\x10_test_memory_capB\f\n" +
 	"\n" +
-	"_isolationJ\x04\b\x13\x10\x14R\x1cevent_history_needs_recovery\"g\n" +
+	"_isolationB\x18\n" +
+	"\x16_disk_pressure_percentJ\x04\b\x13\x10\x14J\x04\b\x15\x10\x16R\x1cevent_history_needs_recoveryR\x14agent_limit_by_owner\"g\n" +
 	"\vRunnerStart\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x12;\n" +
 	"\vapproved_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -3025,11 +3063,13 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x17ReconnectRunnerResponse\"%\n" +
 	"\x13RemoveRunnerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x16\n" +
-	"\x14RemoveRunnerResponse\"B\n" +
-	"\x1aSetRunnerAgentLimitRequest\x12\x0e\n" +
+	"\x14RemoveRunnerResponse\"^\n" +
+	"\x17SetResourceUsageRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\rR\x05limit\"\x1d\n" +
-	"\x1bSetRunnerAgentLimitResponse\"\xab\x01\n" +
+	"\x05level\x18\x02 \x01(\tR\x05level\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\"\x1a\n" +
+	"\x18SetResourceUsageResponse\"\xab\x01\n" +
 	"\x15SetRunnerRolesRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vruns_agents\x18\x02 \x01(\bR\n" +
@@ -3062,7 +3102,7 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x15RunnerInvitationState\x12'\n" +
 	"#RUNNER_INVITATION_STATE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cRUNNER_INVITATION_STATE_OPEN\x10\x01\x12$\n" +
-	" RUNNER_INVITATION_STATE_CANCELED\x10\x022\xb9\f\n" +
+	" RUNNER_INVITATION_STATE_CANCELED\x10\x022\xb0\f\n" +
 	"\rRunnerService\x12M\n" +
 	"\fWatchRunners\x12\x1c.lgtm.v1.WatchRunnersRequest\x1a\x1d.lgtm.v1.WatchRunnersResponse0\x01\x12`\n" +
 	"\x13GetRunnerEnrollment\x12#.lgtm.v1.GetRunnerEnrollmentRequest\x1a$.lgtm.v1.GetRunnerEnrollmentResponse\x12T\n" +
@@ -3078,8 +3118,8 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x13ScanRunnerHarnesses\x12#.lgtm.v1.ScanRunnerHarnessesRequest\x1a$.lgtm.v1.ScanRunnerHarnessesResponse\x12c\n" +
 	"\x14RecheckLocalAccounts\x12$.lgtm.v1.RecheckLocalAccountsRequest\x1a%.lgtm.v1.RecheckLocalAccountsResponse\x12T\n" +
 	"\x0fReconnectRunner\x12\x1f.lgtm.v1.ReconnectRunnerRequest\x1a .lgtm.v1.ReconnectRunnerResponse\x12K\n" +
-	"\fRemoveRunner\x12\x1c.lgtm.v1.RemoveRunnerRequest\x1a\x1d.lgtm.v1.RemoveRunnerResponse\x12`\n" +
-	"\x13SetRunnerAgentLimit\x12#.lgtm.v1.SetRunnerAgentLimitRequest\x1a$.lgtm.v1.SetRunnerAgentLimitResponse\x12Q\n" +
+	"\fRemoveRunner\x12\x1c.lgtm.v1.RemoveRunnerRequest\x1a\x1d.lgtm.v1.RemoveRunnerResponse\x12W\n" +
+	"\x10SetResourceUsage\x12 .lgtm.v1.SetResourceUsageRequest\x1a!.lgtm.v1.SetResourceUsageResponse\x12Q\n" +
 	"\x0eSetRunnerRoles\x12\x1e.lgtm.v1.SetRunnerRolesRequest\x1a\x1f.lgtm.v1.SetRunnerRolesResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
@@ -3140,8 +3180,8 @@ var file_lgtm_v1_runners_proto_goTypes = []any{
 	(*ReconnectRunnerResponse)(nil),         // 40: lgtm.v1.ReconnectRunnerResponse
 	(*RemoveRunnerRequest)(nil),             // 41: lgtm.v1.RemoveRunnerRequest
 	(*RemoveRunnerResponse)(nil),            // 42: lgtm.v1.RemoveRunnerResponse
-	(*SetRunnerAgentLimitRequest)(nil),      // 43: lgtm.v1.SetRunnerAgentLimitRequest
-	(*SetRunnerAgentLimitResponse)(nil),     // 44: lgtm.v1.SetRunnerAgentLimitResponse
+	(*SetResourceUsageRequest)(nil),         // 43: lgtm.v1.SetResourceUsageRequest
+	(*SetResourceUsageResponse)(nil),        // 44: lgtm.v1.SetResourceUsageResponse
 	(*SetRunnerRolesRequest)(nil),           // 45: lgtm.v1.SetRunnerRolesRequest
 	(*SetRunnerRolesResponse)(nil),          // 46: lgtm.v1.SetRunnerRolesResponse
 	(*timestamppb.Timestamp)(nil),           // 47: google.protobuf.Timestamp
@@ -3191,7 +3231,7 @@ var file_lgtm_v1_runners_proto_depIdxs = []int32{
 	37, // 40: lgtm.v1.RunnerService.RecheckLocalAccounts:input_type -> lgtm.v1.RecheckLocalAccountsRequest
 	39, // 41: lgtm.v1.RunnerService.ReconnectRunner:input_type -> lgtm.v1.ReconnectRunnerRequest
 	41, // 42: lgtm.v1.RunnerService.RemoveRunner:input_type -> lgtm.v1.RemoveRunnerRequest
-	43, // 43: lgtm.v1.RunnerService.SetRunnerAgentLimit:input_type -> lgtm.v1.SetRunnerAgentLimitRequest
+	43, // 43: lgtm.v1.RunnerService.SetResourceUsage:input_type -> lgtm.v1.SetResourceUsageRequest
 	45, // 44: lgtm.v1.RunnerService.SetRunnerRoles:input_type -> lgtm.v1.SetRunnerRolesRequest
 	12, // 45: lgtm.v1.RunnerService.WatchRunners:output_type -> lgtm.v1.WatchRunnersResponse
 	24, // 46: lgtm.v1.RunnerService.GetRunnerEnrollment:output_type -> lgtm.v1.GetRunnerEnrollmentResponse
@@ -3208,7 +3248,7 @@ var file_lgtm_v1_runners_proto_depIdxs = []int32{
 	38, // 57: lgtm.v1.RunnerService.RecheckLocalAccounts:output_type -> lgtm.v1.RecheckLocalAccountsResponse
 	40, // 58: lgtm.v1.RunnerService.ReconnectRunner:output_type -> lgtm.v1.ReconnectRunnerResponse
 	42, // 59: lgtm.v1.RunnerService.RemoveRunner:output_type -> lgtm.v1.RemoveRunnerResponse
-	44, // 60: lgtm.v1.RunnerService.SetRunnerAgentLimit:output_type -> lgtm.v1.SetRunnerAgentLimitResponse
+	44, // 60: lgtm.v1.RunnerService.SetResourceUsage:output_type -> lgtm.v1.SetResourceUsageResponse
 	46, // 61: lgtm.v1.RunnerService.SetRunnerRoles:output_type -> lgtm.v1.SetRunnerRolesResponse
 	45, // [45:62] is the sub-list for method output_type
 	28, // [28:45] is the sub-list for method input_type

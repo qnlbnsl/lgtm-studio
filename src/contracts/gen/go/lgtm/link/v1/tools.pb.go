@@ -5157,7 +5157,7 @@ func (x *StartWorkerRequest) GetAgent() string {
 	return ""
 }
 
-// StartWorkerResult names the worker that the server stored and is starting.
+// StartWorkerResult describes the state of an accepted worker request.
 type StartWorkerResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the worker.
@@ -5186,7 +5186,10 @@ type StartWorkerResult struct {
 	// worker by itself when a place is free.
 	QueuedStartId string `protobuf:"bytes,100,opt,name=queued_start_id,json=queuedStartId,proto3" json:"queued_start_id,omitempty"`
 	// Why the start waits.
-	QueuedReason  string `protobuf:"bytes,101,opt,name=queued_reason,json=queuedReason,proto3" json:"queued_reason,omitempty"`
+	QueuedReason string `protobuf:"bytes,101,opt,name=queued_reason,json=queuedReason,proto3" json:"queued_reason,omitempty"`
+	// A start is "waiting" until the runner confirms it. A continuing worker is "started".
+	// The tool renders a refusal as "failed" with its reason.
+	State         string `protobuf:"bytes,102,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5294,6 +5297,13 @@ func (x *StartWorkerResult) GetQueuedStartId() string {
 func (x *StartWorkerResult) GetQueuedReason() string {
 	if x != nil {
 		return x.QueuedReason
+	}
+	return ""
+}
+
+func (x *StartWorkerResult) GetState() string {
+	if x != nil {
+		return x.State
 	}
 	return ""
 }
@@ -8019,7 +8029,9 @@ type TaskSummary struct {
 	// A high-effort review of the completed flow across its actual authors.
 	WholeFlowReview bool `protobuf:"varint,18,opt,name=whole_flow_review,json=wholeFlowReview,proto3" json:"whole_flow_review,omitempty"`
 	// The identifier of the task's sprint, which add_tasks and update_sprint take.
-	SprintId      string `protobuf:"bytes,19,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	SprintId string `protobuf:"bytes,19,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// Changes whenever the board records a new task event.
+	LastEvent     uint32 `protobuf:"varint,20,opt,name=last_event,json=lastEvent,proto3" json:"last_event,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8180,13 +8192,22 @@ func (x *TaskSummary) GetSprintId() string {
 	return ""
 }
 
+func (x *TaskSummary) GetLastEvent() uint32 {
+	if x != nil {
+		return x.LastEvent
+	}
+	return 0
+}
+
 // ReadTaskRequest names one task of the caller's project.
 type ReadTaskRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the task.
 	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	// If present, return only the scope page following this statement. Begin at zero.
-	ScopeAfter    *uint32 `protobuf:"varint,2,opt,name=scope_after,json=scopeAfter,proto3,oneof" json:"scope_after,omitempty"`
+	ScopeAfter *uint32 `protobuf:"varint,2,opt,name=scope_after,json=scopeAfter,proto3,oneof" json:"scope_after,omitempty"`
+	// Send only the status, holder, commit and a short result for follow-up reads.
+	StatusOnly    bool `protobuf:"varint,3,opt,name=status_only,json=statusOnly,proto3" json:"status_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8235,6 +8256,13 @@ func (x *ReadTaskRequest) GetScopeAfter() uint32 {
 	return 0
 }
 
+func (x *ReadTaskRequest) GetStatusOnly() bool {
+	if x != nil {
+		return x.StatusOnly
+	}
+	return false
+}
+
 // ReadTaskResult is the whole task.
 type ReadTaskResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -8266,8 +8294,10 @@ type ReadTaskResult struct {
 	NextScopeAfter *uint32 `protobuf:"varint,13,opt,name=next_scope_after,json=nextScopeAfter,proto3,oneof" json:"next_scope_after,omitempty"`
 	// Studio's comparison of this task with its starting commit.
 	AcceptedTestFailures []*v1.AcceptedTestFailure `protobuf:"bytes,14,rep,name=accepted_test_failures,json=acceptedTestFailures,proto3" json:"accepted_test_failures,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// True if the summary was shortened for a status read.
+	SummaryCut    bool `protobuf:"varint,15,opt,name=summary_cut,json=summaryCut,proto3" json:"summary_cut,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadTaskResult) Reset() {
@@ -8396,6 +8426,13 @@ func (x *ReadTaskResult) GetAcceptedTestFailures() []*v1.AcceptedTestFailure {
 		return x.AcceptedTestFailures
 	}
 	return nil
+}
+
+func (x *ReadTaskResult) GetSummaryCut() bool {
+	if x != nil {
+		return x.SummaryCut
+	}
+	return false
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -17873,7 +17910,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\b_task_idB\f\n" +
 	"\n" +
 	"_sprint_idB\x16\n" +
-	"\x14_user_model_grant_id\"\xa4\x03\n" +
+	"\x14_user_model_grant_id\"\xba\x03\n" +
 	"\x11StartWorkerResult\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -17887,7 +17924,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"sameVendor\x12C\n" +
 	"\x10model_resolution\x18\t \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12&\n" +
 	"\x0fqueued_start_id\x18d \x01(\tR\rqueuedStartId\x12#\n" +
-	"\rqueued_reason\x18e \x01(\tR\fqueuedReasonB\t\n" +
+	"\rqueued_reason\x18e \x01(\tR\fqueuedReason\x12\x14\n" +
+	"\x05state\x18f \x01(\tR\x05stateB\t\n" +
 	"\a_branchB\r\n" +
 	"\v_task_label\"\x8e\x01\n" +
 	"\x14MessageWorkerRequest\x12\x1b\n" +
@@ -18146,7 +18184,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"_sprint_id\"V\n" +
 	"\x0fListTasksResult\x12/\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x19.lgtm.link.v1.TaskSummaryR\x05tasks\x12\x12\n" +
-	"\x04more\x18\x02 \x01(\bR\x04more\"\xc3\x06\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xe2\x06\n" +
 	"\vTaskSummary\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
@@ -18169,14 +18207,18 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectId\x12,\n" +
 	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
 	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReview\x12\x1b\n" +
-	"\tsprint_id\x18\x13 \x01(\tR\bsprintIdB\x12\n" +
+	"\tsprint_id\x18\x13 \x01(\tR\bsprintId\x12\x1d\n" +
+	"\n" +
+	"last_event\x18\x14 \x01(\rR\tlastEventB\x12\n" +
 	"\x10_holder_agent_idJ\x04\b\t\x10\n" +
-	"R\x06points\"`\n" +
+	"R\x06points\"\x81\x01\n" +
 	"\x0fReadTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\vscope_after\x18\x02 \x01(\rH\x00R\n" +
-	"scopeAfter\x88\x01\x01B\x0e\n" +
-	"\f_scope_after\"\x82\x05\n" +
+	"scopeAfter\x88\x01\x01\x12\x1f\n" +
+	"\vstatus_only\x18\x03 \x01(\bR\n" +
+	"statusOnlyB\x0e\n" +
+	"\f_scope_after\"\xa3\x05\n" +
 	"\x0eReadTaskResult\x12-\n" +
 	"\x04task\x18\x01 \x01(\v2\x19.lgtm.link.v1.TaskSummaryR\x04task\x12!\n" +
 	"\fsprint_label\x18\x02 \x01(\tR\vsprintLabel\x12\x14\n" +
@@ -18193,7 +18235,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\fhandoff_note\x18\v \x01(\tR\vhandoffNote\x12\x19\n" +
 	"\x05scope\x18\f \x01(\tH\x03R\x05scope\x88\x01\x01\x12-\n" +
 	"\x10next_scope_after\x18\r \x01(\rH\x04R\x0enextScopeAfter\x88\x01\x01\x12R\n" +
-	"\x16accepted_test_failures\x18\x0e \x03(\v2\x1c.lgtm.v1.AcceptedTestFailureR\x14acceptedTestFailuresB\x0f\n" +
+	"\x16accepted_test_failures\x18\x0e \x03(\v2\x1c.lgtm.v1.AcceptedTestFailureR\x14acceptedTestFailures\x12\x1f\n" +
+	"\vsummary_cut\x18\x0f \x01(\bR\n" +
+	"summaryCutB\x0f\n" +
 	"\r_plan_sectionB\n" +
 	"\n" +
 	"\b_outcomeB\t\n" +

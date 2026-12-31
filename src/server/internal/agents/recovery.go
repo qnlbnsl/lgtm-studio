@@ -819,6 +819,11 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 					r.Tried |= replaced
 					return save(tellTeam)
 				}
+				// The savepoint restored the claim. Keep the same due
+				// step and budget until a replacement can actually run.
+				if errors.Is(err, errChatCapacity) {
+					return nil
+				}
 				if !failsAlone(ctx, err) {
 					return err
 				}

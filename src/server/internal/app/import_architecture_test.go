@@ -704,6 +704,8 @@ func TestImportDiscoverySettlesItsExplorers(t *testing.T) {
 		reaches("tests", "pending", "")
 
 		// While an explorer works, the parts that the lead has not started stay open for it.
+		// The fixture leaves both replaced processes alive. Report room for the third.
+		r.write("UPDATE link_connections SET resource_window=8,worker_cores=16,load_at=clock_timestamp(),cpu_percent=10,memory_percent=20,disk_pressure_percent=0 WHERE machine_id=$1", r.machine.ID)
 		third := explore("tests")
 		rests()
 		sqliteCheck(t, teams.SettleDiscovery(t.Context(), r.db))

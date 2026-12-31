@@ -269,7 +269,7 @@ func crashCandidates(at string, enabled bool) string {
         SELECT FROM agent_waiting_messages w JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
         WHERE w.agent_id = a.id AND NOT (` + ownersOwnMessage + `))`
 	if enabled {
-		condition += " OR " + recentCrash(at)
+		condition += " OR a.crash_capacity_start=a.start_id OR " + recentCrash(at)
 	}
 	return `a.state = 'failed' AND a.failure_reason = 'process_ended' AND NOT a.holds_folder
     AND a.resume_mark IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND ` + undecidedStart + " AND (" + condition + ")"
@@ -739,7 +739,8 @@ func (s *Service) watchCrashes(ctx context.Context, tx *store.Tx, machineID stri
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.start_id, a.failure_before_start AND `+restartedStart+`,
     `+recentRestarts("$2::timestamptz")+`, `+recentCrash("$2::timestamptz")+`,
-    a.session_id IS NOT NULL AND NOT a.owner_harness_default, a.last_turn
+    a.session_id IS NOT NULL AND NOT a.owner_harness_default, a.last_turn,
+    a.crash_capacity_start IS NOT DISTINCT FROM a.start_id
 FROM agents a
 WHERE a.machine_id = $1 AND `+crashCandidates("$2::timestamptz", enabled)+`
 ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
@@ -747,12 +748,13 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		return err
 	}
 	type crashed struct {
-		ID, StartID   string
-		RestartFailed bool
-		Recent        int64
-		InWindow      bool
-		SavedSession  bool
-		LastTurn      int64
+		ID, StartID        string
+		RestartFailed      bool
+		Recent             int64
+		InWindow           bool
+		SavedSession       bool
+		LastTurn           int64
+		WaitingForCapacity bool
 	}
 	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[crashed])
 	if err != nil {
@@ -793,6 +795,14 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 			}
 		}
 		if !canRestart {
+			// The original crash was already reported. Explain once why
+			// an automatic attempt delayed by capacity no longer waits.
+			if enabled && agent.WaitingForCapacity {
+				if _, err := tx.Exec(ctx, "UPDATE agents SET crash_capacity_start=NULL WHERE id=$1", agent.ID); err != nil {
+					return err
+				}
+				return s.noteNotStarted(ctx, tx, agent.ID, agent.LastTurn, &WorkerRefusal{Sentence: "The restart window closed while the agent was waiting for machine capacity. Resume it manually."})
+			}
 			return nil
 		}
 		var resumed *string
@@ -815,6 +825,16 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 					return err
 				}
 				resumed = &start
+			case errors.Is(err, errChatCapacity):
+				// A different role might still fit, so keep sweeping.
+				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
+					return err
+				}
+				if agent.WaitingForCapacity {
+					return nil
+				}
+				_, err := tx.Exec(ctx, "UPDATE agents SET crash_capacity_start=start_id WHERE id=$1", agent.ID)
+				return err
 			case errors.Is(err, errResumeNotReady):
 				// Defer further starts, but still settle expired and exhausted queues.
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {

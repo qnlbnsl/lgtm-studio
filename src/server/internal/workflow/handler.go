@@ -1202,7 +1202,11 @@ func (w *Workflows) CancelQueuedStart(ctx context.Context, req *connect.Request[
 		if !waits {
 			return nil, refuse(connect.CodeNotFound, "The start does not wait.")
 		}
-		return nil, s.EndWaiting(ctx, tx, q, "cancelled", "The owner cancelled the start.", "")
+		const reason = "The owner cancelled the start."
+		if err := s.EndWaiting(ctx, tx, q, "cancelled", reason, ""); err != nil {
+			return nil, err
+		}
+		return nil, s.cancelNotice(ctx, tx, q, q.MachineID, reason)
 	})
 	if err != nil {
 		return nil, err

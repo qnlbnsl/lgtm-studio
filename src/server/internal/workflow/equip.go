@@ -52,12 +52,25 @@ func Equip(ctx context.Context, q RowsQuerier, start *linkv1.StartAgent, sprintI
 		permission, _ := agentactions.Of(tool)
 		return permission == agentactions.MapRead
 	})
-	prompt := a.Profile.GetPrompt()
+	prompt := a.launchPrompt()
 	// A resume, and a project that got another workflow, know the step from the prompt.
 	if step := Step(a.run.workflow, a.StepID); step != nil && !a.ended() {
 		prompt += stepHeading(step)
 	}
 	return prompt, nil
+}
+
+// Paused built-in imports keep their assignments, tools, grants and step.
+// Refresh the operating instructions for the changed Studio tools on resume.
+// A saved owner or repository profile always retains its pinned instructions.
+func (a *Assignment) launchPrompt() string {
+	if a.profileScope == "shipped" && a.run.scope == "shipped" && a.run.workflowID == RepositoryImport {
+		switch id := a.Profile.GetId(); id {
+		case "import-lead", "import-team-lead", "import-builder", "import-reviewer":
+			return shippedProfile(id).GetPrompt()
+		}
+	}
+	return a.Profile.GetPrompt()
 }
 
 // stepHeading names a step after a profile's prompt. ProfileProblems and stepProblems bound both, so

@@ -22,6 +22,12 @@ export declare const file_lgtm_v1_agents: GenFile;
  * @generated from message lgtm.v1.WatchAgentsRequest
  */
 export declare type WatchAgentsRequest = Message<"lgtm.v1.WatchAgentsRequest"> & {
+  /**
+   * Accept partial saved records after a complete snapshot.
+   *
+   * @generated from field: bool changes_only = 1;
+   */
+  changesOnly: boolean;
 };
 
 /**
@@ -71,6 +77,14 @@ export declare type WatchAgentsResponse = Message<"lgtm.v1.WatchAgentsResponse">
    * @generated from field: lgtm.v1.FeedPosition position = 4;
    */
   position?: FeedPosition | undefined;
+
+  /**
+   * JSON names to replace in a saved record, including fields cleared to their defaults.
+   * Absent for new agents, complete replacements, removals and snapshots.
+   *
+   * @generated from field: repeated string changed_fields = 5;
+   */
+  changedFields: string[];
 };
 
 /**

@@ -191,6 +191,11 @@ func TestTeamModelApproval(t *testing.T) {
 	p := proto.CloneOf(before.TeamModels[0])
 	p.Vendor = "example"
 	p.Capabilities = []v1.ModelCapability{v1.ModelCapability_MODEL_CAPABILITY_WRITES_TESTS}
+	p.ImageInput = true
+	if err := update("images-without-review", before, p); err == nil {
+		t.Fatal("a writer was approved for screenshot reviews")
+	}
+	p.Capabilities = append(p.Capabilities, v1.ModelCapability_MODEL_CAPABILITY_REVIEWS)
 	bogus := proto.CloneOf(p)
 	bogus.ModelId = "invented"
 	if err := update("bogus", before, bogus); err == nil {
@@ -235,6 +240,15 @@ func TestTeamModelApproval(t *testing.T) {
 	}
 	if !allowed || !denied || len(after.TeamModels) != 1 {
 		t.Fatal("permissions did not survive restart")
+	}
+	imageApproved := false
+	for _, h := range s.catalog().HarnessModels {
+		if h.ModelID == id && h.Harness == p.Harness {
+			imageApproved = h.ImageInput
+		}
+	}
+	if !after.TeamModels[0].ImageInput || !imageApproved {
+		t.Fatal("the owner's screenshot review approval did not survive restart")
 	}
 	save(t, s, "assign", projectScope(), &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_WorkOverride{WorkOverride: &v1.ModelWorkOverride{
 		Key: key, Ladder: &v1.ModelLadder{Rungs: []*v1.ModelLadderRung{{RungId: "owner-selection", Selection: approved}}},

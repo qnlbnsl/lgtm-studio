@@ -389,7 +389,7 @@ workspaceTest('current machine is absent until its replacement snapshot', async 
   await expect.poll(() => summary(page)).toMatchObject({ connection: 'live', machine: RunnerState.OFFLINE });
 });
 
-workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
+workspaceTest('machine usage counts unreleased leads', async ({ page, rig }) => {
   const { first } = rig;
   await page.goto(rig.web + '#/machines');
   await connectAndSignIn(page, first.origin);
@@ -405,11 +405,11 @@ workspaceTest('machine slots count unreleased leads', async ({ page, rig }) => {
   await live(page).waitFor();
   await show(page, '/machines');
   const row = page.getByRole('row').filter({ has: page.getByText(worker.name, exact) });
-  await expect(row.getByRole('cell', { name: '4 of 7', ...exact })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '4 · Balanced', ...exact })).toBeVisible();
   const machines = first.watches.machines.attempts.length;
 
   first.watches.agents.attempts[0]!.send({ change: { case: 'saved', value: { ...held, holdsFolder: false } } });
-  await expect(row.getByRole('cell', { name: '3 of 7', ...exact })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '3 · Balanced', ...exact })).toBeVisible();
   expect(first.watches.machines.attempts.length).toBe(machines);
   await row.getByRole('button', { name: 'Show details for ' + worker.name, ...exact }).click();
   const expanded = row.locator('+ tr');

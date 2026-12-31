@@ -6,6 +6,7 @@ import (
 )
 
 var sqliteExpressions = sqlitePatterns(
+	"convert_from(capture,'UTF8')::json->>'script'", "json_extract(cast(capture as text),'$.script')",
 	// The token cleanup path needs to distinguish a new account from a
 	// replacement. Update first, then let changes() report whether the
 	// insert created a row. The caller holds the writer for all three.

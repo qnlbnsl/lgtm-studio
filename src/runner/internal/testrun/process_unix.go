@@ -6,11 +6,13 @@ import (
 	"os/exec"
 	"runtime"
 	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 func startProcess(cmd *exec.Cmd, _ bool) (func(), func() uint64, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	if err := workload.Start(cmd); err != nil {
 		return nil, nil, err
 	}
 	group := cmd.Process.Pid

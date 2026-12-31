@@ -21,10 +21,11 @@ var (
 )
 
 type State struct {
-	store     *store.Store
-	registry  *machines.Registry
-	hub       *Hub
-	afterLock func(context.Context, string)
+	store         *store.Store
+	registry      *machines.Registry
+	hub           *Hub
+	afterLock     func(context.Context, string)
+	activeWorkers func(context.Context, *store.Tx, string) (uint32, error)
 
 	failedRequestLifetime time.Duration
 
@@ -38,6 +39,11 @@ type State struct {
 	lifecycleHooks []PartHooks
 	// sealed freezes registration after the startup check of the owner set.
 	sealed bool
+}
+
+// SetActiveWorkers supplies the count used to pace new starts.
+func (s *State) SetActiveWorkers(count func(context.Context, *store.Tx, string) (uint32, error)) {
+	s.activeWorkers = count
 }
 
 // SetCommandPolicy installs the last policy check under the machine lock before transport.
@@ -129,7 +135,7 @@ VALUES ($1, $2, $3, $4, $4, $5, $6)
 ON CONFLICT (machine_id) DO UPDATE SET
     stream_id = EXCLUDED.stream_id, generation = EXCLUDED.generation,
     connected_at = EXCLUDED.connected_at, last_heard_at = EXCLUDED.last_heard_at,
-    address = EXCLUDED.address, cpu_percent = NULL, memory_percent = NULL, load_at = NULL,
+    address = EXCLUDED.address, cpu_percent = NULL, memory_percent = NULL, load_at = NULL, disk_pressure_percent=NULL, reserved_threads=0, worker_cores=0, resource_window=2,
     facts_received = false, harnesses_received = false,
     fresh_report_after = EXCLUDED.fresh_report_after,
     agent_starts_received = false, repository_root_received = false`,
@@ -227,12 +233,25 @@ func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *l
 	var approved bool
 	err := s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		approved = machine.Approval == machines.ApprovalApproved
-		if hb == nil || hb.GetCpuPercent() > 100 || hb.GetMemoryPercent() > 100 {
+		if hb == nil || hb.GetCpuPercent() > 100 || hb.GetMemoryPercent() > 100 || hb.GetDiskPressurePercent() > 100 || hb.GetReservedThreads() > 65536 || hb.GetWorkerCores() > 65536 {
 			return ErrInvalidMessage
 		}
+		pressure := machines.Pressure{CPU: hb.CpuPercent, Memory: hb.MemoryPercent, Disk: hb.DiskPressurePercent}
+		var active uint32
+		if s.activeWorkers != nil && hb.CpuPercent != nil && hb.MemoryPercent != nil {
+			count, err := s.activeWorkers(ctx, tx, machineID)
+			if err != nil {
+				return err
+			}
+			active = count
+			if err := tx.QueryRow(ctx, "SELECT resource_window FROM link_connections WHERE machine_id=$1", machineID).Scan(&pressure.Window); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `
-UPDATE link_connections SET cpu_percent = $2, memory_percent = $3, last_heard_at = clock_timestamp(), load_at = $4
-WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now())
+UPDATE link_connections SET cpu_percent = $2, memory_percent = $3, last_heard_at = clock_timestamp(), load_at = $4,
+ disk_pressure_percent=$5, reserved_threads=$6, resource_window=$7, worker_cores=$8
+WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now(), hb.DiskPressurePercent, hb.ReservedThreads, pressure.Next(machine.ResourceUsage, active), hb.WorkerCores)
 		if err != nil {
 			return err
 		}
@@ -308,7 +327,7 @@ func (s *State) Presence(ctx context.Context, q machines.Querier, ids []string) 
 	}
 	rows, err := q.Query(ctx, `
 SELECT m.machine_id, COALESCE(c.stream_id, ''), COALESCE(c.generation, 0),
-       c.connected_at, c.last_heard_at, COALESCE(c.address, ''), c.cpu_percent, c.memory_percent, c.load_at,
+       c.connected_at, c.last_heard_at, COALESCE(c.address, ''), c.cpu_percent, c.memory_percent, c.load_at,c.disk_pressure_percent,COALESCE(c.reserved_threads,0),COALESCE(c.worker_cores,0),
        COALESCE(c.facts_received, false), COALESCE(c.harnesses_received, false)
 FROM link_machines m
 LEFT JOIN link_connections c ON c.machine_id = m.machine_id
@@ -323,7 +342,7 @@ WHERE m.machine_id = ANY($1)`, ids)
 		var p machines.Presence
 		var connectedAt, lastHeardAt *time.Time
 		if err := rows.Scan(&id, &p.StreamID, &p.Generation, &connectedAt, &lastHeardAt, &p.Address,
-			&p.CPUPercent, &p.MemoryPercent, &p.LoadAt, &p.FactsReceived, &p.HarnessesReceived); err != nil {
+			&p.CPUPercent, &p.MemoryPercent, &p.LoadAt, &p.DiskPressurePercent, &p.ReservedThreads, &p.WorkerCores, &p.FactsReceived, &p.HarnessesReceived); err != nil {
 			return nil, err
 		}
 		if p.StreamID != "" {

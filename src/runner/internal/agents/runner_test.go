@@ -1464,7 +1464,7 @@ func TestAgentCapacityAbove64(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.stop()
-	if got := r.startLimit(); got != 126 {
+	if got := r.opts.Limit; got != 126 {
 		t.Fatalf("start limit = %d, want 126", got)
 	}
 }

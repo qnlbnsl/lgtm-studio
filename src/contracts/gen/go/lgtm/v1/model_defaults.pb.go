@@ -3849,8 +3849,10 @@ type TeamModelProfile struct {
 	CanonicalModel string            `protobuf:"bytes,8,opt,name=canonical_model,json=canonicalModel,proto3" json:"canonical_model,omitempty"`
 	Available      bool              `protobuf:"varint,9,opt,name=available,proto3" json:"available,omitempty"`
 	AdapterVersion string            `protobuf:"bytes,10,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The owner verified that this model accepts screenshots through the harness.
+	ImageInput    bool `protobuf:"varint,161,opt,name=image_input,json=imageInput,proto3" json:"image_input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TeamModelProfile) Reset() {
@@ -3958,6 +3960,13 @@ func (x *TeamModelProfile) GetAdapterVersion() string {
 		return x.AdapterVersion
 	}
 	return ""
+}
+
+func (x *TeamModelProfile) GetImageInput() bool {
+	if x != nil {
+		return x.ImageInput
+	}
+	return false
 }
 
 // AdvertisedModelName labels a policy ID using a matching verified account.
@@ -4908,7 +4917,7 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	" \x03(\v2\x1c.lgtm.v1.AdvertisedModelNameR\n" +
 	"modelNames\x12:\n" +
 	"\vteam_models\x18\v \x03(\v2\x19.lgtm.v1.TeamModelProfileR\n" +
-	"teamModels\"\x81\x03\n" +
+	"teamModels\"\xa3\x03\n" +
 	"\x10TeamModelProfile\x12&\n" +
 	"\x0econtext_window\x18\xa0\x01 \x01(\rR\rcontextWindow\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +
@@ -4921,7 +4930,9 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x0fcanonical_model\x18\b \x01(\tR\x0ecanonicalModel\x12\x1c\n" +
 	"\tavailable\x18\t \x01(\bR\tavailable\x12'\n" +
 	"\x0fadapter_version\x18\n" +
-	" \x01(\tR\x0eadapterVersion\"`\n" +
+	" \x01(\tR\x0eadapterVersion\x12 \n" +
+	"\vimage_input\x18\xa1\x01 \x01(\bR\n" +
+	"imageInput\"`\n" +
 	"\x13AdvertisedModelName\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12\x14\n" +

@@ -15,7 +15,6 @@ import (
 	"slices"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -223,9 +222,6 @@ type Runner struct {
 	hooks nativeHooks
 	// signInAttempts holds the sign-in attempts that run (signin_terminal.go).
 	signInAttempts signInAttempts
-	// agentLimit is the owner's limit of agents for this machine from its standing, or zero for
-	// the machine's own limit, Options.Limit (generate.go, SetAgentLimit).
-	agentLimit atomic.Uint32
 	// natives holds the leads of interactive starts by start, which admission reads without
 	// Runner.mu (interactive_session.go).
 	natives sync.Map
@@ -642,7 +638,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 			}
 		}
 	}
-	l.held = l.held && count < r.startLimit()
+	l.held = l.held && count < r.opts.Limit
 	l.worktree = l.held && request.WorktreeBranch != nil && r.opts.keeperCheckout == nil
 	l.record.Worktree, l.record.SharedClaimAgent = l.worktree, request.GetSharedClaimAgentId()
 	r.leads[id] = l

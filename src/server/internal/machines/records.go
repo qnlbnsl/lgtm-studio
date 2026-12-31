@@ -307,7 +307,7 @@ func recordError(err error) error {
 	case ErrNotWaiting, errInvitationEnded, errInvitationJoined, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
 		errHoldsAgentWork:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:
+	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots, errResourceLevel:
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case ErrInvalidAddress, ErrNoCertificatePin, errConfirmAddress:
 		return connect.NewError(connect.CodeFailedPrecondition, err)

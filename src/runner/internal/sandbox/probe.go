@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 // ProbeRole is the role of the runner program that runs the checks inside the sandbox (rule 31).
@@ -433,7 +435,7 @@ func runInSandbox(ctx context.Context, program string, plan *Plan, opts ProbeOpt
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = time.Second
-	if err := cmd.Start(); err != nil {
+	if err := workload.Start(cmd); err != nil {
 		return nil, err
 	}
 	joined := plan.JoinNetwork()

@@ -369,7 +369,7 @@ func TestUICheckValidity(t *testing.T) {
 					return err
 				}
 				var key string
-				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_items WHERE checked AND valid_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
+				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_item_proofs WHERE checked AND current_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
 					t.Fatalf("lost check or final digest changed %q %v", key, err)
 				}
 				var n int
@@ -392,7 +392,7 @@ func TestUICheckValidity(t *testing.T) {
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE valid_digest IS NOT NULL OR checked").Scan(&n); err != nil || n != 1 {
 					t.Fatalf("retained %d unfinished checks %v", n, err)
 				}
-				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_items WHERE NOT checked AND valid_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
+				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_item_proofs WHERE NOT checked AND current_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
 					t.Fatalf("lost the rendered digest of a running check %q %v", key, err)
 				}
 				// A new capture can change a destination's recorded state while

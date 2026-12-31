@@ -1109,7 +1109,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,checked=false,valid_digest=NULL,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,checked=false,valid_digest=NULL,prior_digest=NULL,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1278,27 +1278,43 @@ func invalidateDependents(ctx context.Context, tx *store.Tx, repo string, master
 // the rendered file (checked_digest). Lose the chain if the editor cannot
 // vouch for the page and its masters, or the save touched a click target.
 func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, base, next []byte, unchanged []string, otherKeys ...string) error {
-	if len(base) == 0 || len(unchanged) == 0 {
-		_, err := tx.Exec(ctx, "UPDATE ui_items SET checked=false,valid_digest=NULL WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL)", repo, j.Path)
+	if len(base) == 0 || len(next) == 0 || len(unchanged) == 0 {
+		_, err := tx.Exec(ctx, `UPDATE ui_items SET checked=false,valid_digest=NULL,prior_digest=NULL
+ WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL OR prior_digest IS NOT NULL)`, repo, j.Path)
 		return err
 	}
 	changed := append([]string{j.Key}, otherKeys...)
+	// Resolve both kinds of proof against the old head before advancing
+	// it. A missed save breaks the chain even if a later save returns
+	// to a previously seen digest.
 	if _, err := tx.Exec(ctx, `UPDATE ui_items SET checked=false,valid_digest=NULL
+ WHERE repository_id=$1 AND item_key IN (SELECT item_key FROM ui_item_proofs
  WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL)
- AND (valid_digest IS DISTINCT FROM $3 OR NOT (node_id=ANY($4::text[])) OR item_key=ANY($5::text[])
+ AND (current_digest IS DISTINCT FROM $3 OR NOT (node_id=ANY($4::text[])) OR item_key=ANY($5::text[])
  OR item_key IN (SELECT f.screen_key FROM ui_flows f
  LEFT JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key AND d.design_path=$2
- WHERE f.repository_id=$1 AND (f.destination_key=ANY($5::text[]) OR d.node_id IS NULL OR NOT (d.node_id=ANY($4::text[])))))`, repo, j.Path, base, unchanged, changed); err != nil {
+ WHERE f.repository_id=$1 AND (f.destination_key=ANY($5::text[]) OR d.node_id IS NULL OR NOT (d.node_id=ANY($4::text[]))))))`, repo, j.Path, base, unchanged, changed); err != nil {
 		return err
 	}
-	// An earlier batch may have changed only other screens in the same
-	// file. A baseline never supplies a current pass or a link verdict.
-	if _, err := tx.Exec(ctx, `UPDATE ui_items SET prior_digest=$4 WHERE repository_id=$1 AND design_path=$2
- AND prior_checked AND prior_digest=$3 AND capture IS NULL AND node_id=ANY($5::text[])
- AND NOT (item_key=ANY($6::text[]))`, repo, j.Path, base, next, unchanged, changed); err != nil {
+	// A baseline only proves the page and its masters. Link verdicts
+	// are always checked again during a redraw.
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET prior_digest=NULL
+ WHERE repository_id=$1 AND item_key IN (SELECT item_key FROM ui_item_proofs
+ WHERE repository_id=$1 AND design_path=$2 AND prior_digest IS NOT NULL
+ AND (baseline_digest IS DISTINCT FROM $3 OR NOT prior_checked OR capture IS NOT NULL
+ OR NOT (node_id=ANY($4::text[])) OR item_key=ANY($5::text[])))`, repo, j.Path, base, unchanged, changed); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$4 WHERE repository_id=$1 AND design_path=$2 AND valid_digest=$3", repo, j.Path, base, next)
+	// Only newly proven checks need to join the head. All unchanged
+	// followers retain their stored markers and their rendered digest.
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET
+ valid_digest=CASE WHEN valid_digest=$3 THEN $4 ELSE valid_digest END,
+ prior_digest=CASE WHEN prior_digest=$3 THEN $4 ELSE prior_digest END
+ WHERE repository_id=$1 AND design_path=$2 AND (valid_digest=$3 OR prior_digest=$3)`, repo, j.Path, base, []byte{}); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO ui_drawing_heads (repository_id,design_path,digest) VALUES ($1,$2,$3)
+ ON CONFLICT (repository_id,design_path) DO UPDATE SET digest=excluded.digest`, repo, j.Path, next)
 	return err
 }
 

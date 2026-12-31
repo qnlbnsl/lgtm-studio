@@ -278,21 +278,6 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	} else if paused {
 		return 0, projects.ErrPaused
 	}
-	if lead.failureReason == pausedReason {
-		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
-			return 0, err
-		}
-		if importWorker && pooledRole(role) {
-			if full, err := importFull(ctx, tx, lead.projectID); err != nil {
-				return 0, err
-			} else if full {
-				return 0, errChatCapacity
-			}
-		}
-		if err := releasePauseHold(ctx, tx, agentID); err != nil {
-			return 0, err
-		}
-	}
 	// A restart can arrive after the owner reopened Define or a worker
 	// released its task. Recheck the assignment before issuing a new start.
 	if importWorker && chatID == "" {
@@ -307,6 +292,23 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		if !allowed {
 			return 0, errResumeImportWork
+		}
+	}
+	// Model failover and handoff replace a launch in place. New, recovered
+	// and idle processes take a place under the same machine lock as starts.
+	if chatID == "" && !handoff && req.modelRetry == nil && managedWorker(role) {
+		if reason, err := workerBudget(ctx, tx, lead.projectID, machineID, role, agentID); err != nil {
+			return 0, err
+		} else if reason != "" {
+			return 0, errChatCapacity
+		}
+	}
+	if lead.failureReason == pausedReason {
+		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
+			return 0, err
+		}
+		if err := releasePauseHold(ctx, tx, agentID); err != nil {
+			return 0, err
 		}
 	}
 	if lead.holdsFolder {
@@ -920,7 +922,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	// session forgets the old one. A start without a turn keeps the agent's turns as they are.
 	var turn, revision int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_id = NULL,
+UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_id = NULL, crash_capacity_start=NULL,
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
@@ -944,6 +946,13 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 		int64(start.OpeningTurn), req.idle).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
+	}
+	// An unconfirmed worker keeps its original caller and queue identity
+	// through a pause, a runner restart or a replacement account.
+	if savedStart != "" {
+		if _, err := tx.Exec(ctx, "UPDATE agent_worker_starts SET start_id=$3 WHERE agent_id=$1 AND start_id=$2", agentID, savedStart, startID); err != nil {
+			return 0, err
+		}
 	}
 	if resolution != nil {
 		if _, err = tx.Exec(ctx, "UPDATE agents SET harness=$2 WHERE id=$1", agentID, resolution.Selection.Harness); err != nil {
@@ -1071,7 +1080,7 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
-		case agent.Paused && (errors.Is(err, errChatCapacity) || errors.Is(err, projects.ErrPaused)):
+		case errors.Is(err, errChatCapacity) || agent.Paused && errors.Is(err, projects.ErrPaused):
 			// The sweep retries marked agents when room opens, also after a restart.
 			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
 				return err

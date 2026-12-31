@@ -320,11 +320,13 @@ message lgtm.link.v1.TaskSummary
   17 read_only_boundary bool
   18 whole_flow_review bool
   19 sprint_id string
+  20 last_event uint32
   reserved 9-9
   reserved points
 message lgtm.link.v1.ReadTaskRequest
   1 task_id string
   2 scope_after uint32 optional
+  3 status_only bool
 message lgtm.link.v1.ReadTaskResult
   1 task lgtm.link.v1.TaskSummary
   2 sprint_label string
@@ -340,6 +342,7 @@ message lgtm.link.v1.ReadTaskResult
   12 scope string optional
   13 next_scope_after uint32 optional
   14 accepted_test_failures lgtm.v1.AcceptedTestFailure repeated
+  15 summary_cut bool
 message lgtm.link.v1.ClaimTaskRequest
   1 task_id string optional
 message lgtm.link.v1.ClaimTaskResult

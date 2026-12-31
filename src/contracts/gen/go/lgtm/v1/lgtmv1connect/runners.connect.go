@@ -83,9 +83,9 @@ const (
 	// RunnerServiceRemoveRunnerProcedure is the fully-qualified name of the RunnerService's
 	// RemoveRunner RPC.
 	RunnerServiceRemoveRunnerProcedure = "/lgtm.v1.RunnerService/RemoveRunner"
-	// RunnerServiceSetRunnerAgentLimitProcedure is the fully-qualified name of the RunnerService's
-	// SetRunnerAgentLimit RPC.
-	RunnerServiceSetRunnerAgentLimitProcedure = "/lgtm.v1.RunnerService/SetRunnerAgentLimit"
+	// RunnerServiceSetResourceUsageProcedure is the fully-qualified name of the RunnerService's
+	// SetResourceUsage RPC.
+	RunnerServiceSetResourceUsageProcedure = "/lgtm.v1.RunnerService/SetResourceUsage"
 	// RunnerServiceSetRunnerRolesProcedure is the fully-qualified name of the RunnerService's
 	// SetRunnerRoles RPC.
 	RunnerServiceSetRunnerRolesProcedure = "/lgtm.v1.RunnerService/SetRunnerRoles"
@@ -153,9 +153,8 @@ type RunnerServiceClient interface {
 	ReconnectRunner(context.Context, *connect.Request[v1.ReconnectRunnerRequest]) (*connect.Response[v1.ReconnectRunnerResponse], error)
 	// RemoveRunner disconnects a runner and forgets it. It removes a runner that waits for approval in the same way.
 	RemoveRunner(context.Context, *connect.Request[v1.RemoveRunnerRequest]) (*connect.Response[v1.RemoveRunnerResponse], error)
-	// SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
-	// requires Lgtm-Request-Key. Stage 2, part 9.
-	SetRunnerAgentLimit(context.Context, *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error)
+	// SetResourceUsage changes a machine budget or a lower cap for one active import.
+	SetResourceUsage(context.Context, *connect.Request[v1.SetResourceUsageRequest]) (*connect.Response[v1.SetResourceUsageResponse], error)
 	// SetRunnerRoles sets the runner roles and test slots. An empty selection
 	// gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
 	SetRunnerRoles(context.Context, *connect.Request[v1.SetRunnerRolesRequest]) (*connect.Response[v1.SetRunnerRolesResponse], error)
@@ -262,10 +261,10 @@ func NewRunnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(runnerServiceMethods.ByName("RemoveRunner")),
 			connect.WithClientOptions(opts...),
 		),
-		setRunnerAgentLimit: connect.NewClient[v1.SetRunnerAgentLimitRequest, v1.SetRunnerAgentLimitResponse](
+		setResourceUsage: connect.NewClient[v1.SetResourceUsageRequest, v1.SetResourceUsageResponse](
 			httpClient,
-			baseURL+RunnerServiceSetRunnerAgentLimitProcedure,
-			connect.WithSchema(runnerServiceMethods.ByName("SetRunnerAgentLimit")),
+			baseURL+RunnerServiceSetResourceUsageProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("SetResourceUsage")),
 			connect.WithClientOptions(opts...),
 		),
 		setRunnerRoles: connect.NewClient[v1.SetRunnerRolesRequest, v1.SetRunnerRolesResponse](
@@ -294,7 +293,7 @@ type runnerServiceClient struct {
 	recheckLocalAccounts    *connect.Client[v1.RecheckLocalAccountsRequest, v1.RecheckLocalAccountsResponse]
 	reconnectRunner         *connect.Client[v1.ReconnectRunnerRequest, v1.ReconnectRunnerResponse]
 	removeRunner            *connect.Client[v1.RemoveRunnerRequest, v1.RemoveRunnerResponse]
-	setRunnerAgentLimit     *connect.Client[v1.SetRunnerAgentLimitRequest, v1.SetRunnerAgentLimitResponse]
+	setResourceUsage        *connect.Client[v1.SetResourceUsageRequest, v1.SetResourceUsageResponse]
 	setRunnerRoles          *connect.Client[v1.SetRunnerRolesRequest, v1.SetRunnerRolesResponse]
 }
 
@@ -373,9 +372,9 @@ func (c *runnerServiceClient) RemoveRunner(ctx context.Context, req *connect.Req
 	return c.removeRunner.CallUnary(ctx, req)
 }
 
-// SetRunnerAgentLimit calls lgtm.v1.RunnerService.SetRunnerAgentLimit.
-func (c *runnerServiceClient) SetRunnerAgentLimit(ctx context.Context, req *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error) {
-	return c.setRunnerAgentLimit.CallUnary(ctx, req)
+// SetResourceUsage calls lgtm.v1.RunnerService.SetResourceUsage.
+func (c *runnerServiceClient) SetResourceUsage(ctx context.Context, req *connect.Request[v1.SetResourceUsageRequest]) (*connect.Response[v1.SetResourceUsageResponse], error) {
+	return c.setResourceUsage.CallUnary(ctx, req)
 }
 
 // SetRunnerRoles calls lgtm.v1.RunnerService.SetRunnerRoles.
@@ -445,9 +444,8 @@ type RunnerServiceHandler interface {
 	ReconnectRunner(context.Context, *connect.Request[v1.ReconnectRunnerRequest]) (*connect.Response[v1.ReconnectRunnerResponse], error)
 	// RemoveRunner disconnects a runner and forgets it. It removes a runner that waits for approval in the same way.
 	RemoveRunner(context.Context, *connect.Request[v1.RemoveRunnerRequest]) (*connect.Response[v1.RemoveRunnerResponse], error)
-	// SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
-	// requires Lgtm-Request-Key. Stage 2, part 9.
-	SetRunnerAgentLimit(context.Context, *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error)
+	// SetResourceUsage changes a machine budget or a lower cap for one active import.
+	SetResourceUsage(context.Context, *connect.Request[v1.SetResourceUsageRequest]) (*connect.Response[v1.SetResourceUsageResponse], error)
 	// SetRunnerRoles sets the runner roles and test slots. An empty selection
 	// gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
 	SetRunnerRoles(context.Context, *connect.Request[v1.SetRunnerRolesRequest]) (*connect.Response[v1.SetRunnerRolesResponse], error)
@@ -550,10 +548,10 @@ func NewRunnerServiceHandler(svc RunnerServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(runnerServiceMethods.ByName("RemoveRunner")),
 		connect.WithHandlerOptions(opts...),
 	)
-	runnerServiceSetRunnerAgentLimitHandler := connect.NewUnaryHandler(
-		RunnerServiceSetRunnerAgentLimitProcedure,
-		svc.SetRunnerAgentLimit,
-		connect.WithSchema(runnerServiceMethods.ByName("SetRunnerAgentLimit")),
+	runnerServiceSetResourceUsageHandler := connect.NewUnaryHandler(
+		RunnerServiceSetResourceUsageProcedure,
+		svc.SetResourceUsage,
+		connect.WithSchema(runnerServiceMethods.ByName("SetResourceUsage")),
 		connect.WithHandlerOptions(opts...),
 	)
 	runnerServiceSetRunnerRolesHandler := connect.NewUnaryHandler(
@@ -594,8 +592,8 @@ func NewRunnerServiceHandler(svc RunnerServiceHandler, opts ...connect.HandlerOp
 			runnerServiceReconnectRunnerHandler.ServeHTTP(w, r)
 		case RunnerServiceRemoveRunnerProcedure:
 			runnerServiceRemoveRunnerHandler.ServeHTTP(w, r)
-		case RunnerServiceSetRunnerAgentLimitProcedure:
-			runnerServiceSetRunnerAgentLimitHandler.ServeHTTP(w, r)
+		case RunnerServiceSetResourceUsageProcedure:
+			runnerServiceSetResourceUsageHandler.ServeHTTP(w, r)
 		case RunnerServiceSetRunnerRolesProcedure:
 			runnerServiceSetRunnerRolesHandler.ServeHTTP(w, r)
 		default:
@@ -667,8 +665,8 @@ func (UnimplementedRunnerServiceHandler) RemoveRunner(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.RemoveRunner is not implemented"))
 }
 
-func (UnimplementedRunnerServiceHandler) SetRunnerAgentLimit(context.Context, *connect.Request[v1.SetRunnerAgentLimitRequest]) (*connect.Response[v1.SetRunnerAgentLimitResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.SetRunnerAgentLimit is not implemented"))
+func (UnimplementedRunnerServiceHandler) SetResourceUsage(context.Context, *connect.Request[v1.SetResourceUsageRequest]) (*connect.Response[v1.SetResourceUsageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.SetResourceUsage is not implemented"))
 }
 
 func (UnimplementedRunnerServiceHandler) SetRunnerRoles(context.Context, *connect.Request[v1.SetRunnerRolesRequest]) (*connect.Response[v1.SetRunnerRolesResponse], error) {

@@ -203,9 +203,6 @@ func (h *commandHandler) applyState(state *linkv1.MachineState) {
 			// including in the welcome after reconnecting.
 			h.tests.StopAll()
 		}
-		if h.runner.agentLimit != nil {
-			h.runner.agentLimit(h.state.AgentLimit)
-		}
 	case state.GetRevision() == h.state.GetRevision() && !proto.Equal(state, h.state):
 		h.warnStateConflict()
 	}

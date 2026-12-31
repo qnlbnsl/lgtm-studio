@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 func startGit(cmd *exec.Cmd) (func(), error) {
@@ -16,5 +18,5 @@ func startGit(cmd *exec.Cmd) (func(), error) {
 		}
 		return nil
 	}
-	return func() {}, cmd.Start()
+	return func() {}, workload.Start(cmd)
 }

@@ -8,9 +8,11 @@ import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { useEffect, useState } from 'preact/hooks';
 import { go, href, Icon, swap } from '../../lib';
+import { machineOf } from '../../data';
+import { ResourceUsage } from '../resource-usage';
 import { confirm } from '../../actions';
 import { endImport, projectStage, stageLoaded, workBusy, workOffered } from '../../server/work-records';
-import { useRun } from '../../server/workflows';
+import { useRun, WorkflowRunState, type WorkflowRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
@@ -170,19 +172,22 @@ export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>
   return <>{t(step === 'discover' ? 'import_center.progress.state.found' : statusText[ImportStatus.IN_PROGRESS])}</>;
 }
 
-/** The state of an import that has not stopped. A lead that waits for its start says what it waits for. */
+// A queued start belongs to the workflow that requested it, including child runs.
+function waitingStarts(run?: WorkflowRun): string[] {
+  if (!run || run.state !== WorkflowRunState.OPEN) return [];
+  return [...run.queue.map(q => q.reason), ...run.steps.flatMap(step => waitingStarts(step.run))];
+}
+
 function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   const [scope] = useState(captureSession);
-  const starts = s.agents.find((a) => a.id === project.lead)?.state === 'starting';
-  const { run } = useRun(starts ? scope : null, project.id);
-  const waits = starts && run?.queue[0]?.reason;
-  const active = !project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS;
-  const wait = active && !project.archived ? importWait(s, project) : undefined;
-  if (wait) return <div class="ic-status" role="status">
-    <a class="ic-wait" href={href(wait.to)}>{t(waitText[wait.for])}{wait.step && ' · ' + t(STEP_NAMES[wait.step])}</a>
-  </div>;
+  const active = !project.archived && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS);
+  const { run } = useRun(active ? scope : null, project.id);
+  const starts = active ? waitingStarts(run) : [];
+  const wait = active ? importWait(s, project) : undefined;
   return <div class="ic-status" role="status">
-    {waits ? t('import_center.status.waits') + ' · ' + waits : t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+    {wait ? <a class="ic-wait" href={href(wait.to)}>{t(waitText[wait.for])}{wait.step && ' · ' + t(STEP_NAMES[wait.step])}</a>
+      : !starts.length && t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+    {starts.length > 0 && <div>{[t('import_center.status.waits', { count: starts.length }), ...new Set(starts.filter(Boolean))].join(' · ')}</div>}
   </div>;
 }
 
@@ -211,12 +216,15 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const refused = useRefusedCells(s, project);
   const props: StepProps = { s, project, next };
+  const machine = machineOf(s, project.workerMachine ?? project.machine);
   return <div class="ic" data-main>
     <div class="ic-header">
       {project.importEndRequested ? <div class="ic-status" role="status">{t('import_center.status.ending')}</div>
         : project.pause ? <div class="ic-status" role="status">{t('import_center.status.paused')}</div>
         : leadEnded(s, project) ? <ImportStopped s={s} project={project} />
         : <ImportState s={s} project={project} />}
+      {machine && project.importExtras && !project.importEndRequested && project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&
+        (shown === 'extras' || shown === 'import' || project.pause) && <ResourceUsage key={project.id} machine={machine} project={project} />}
       {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&
         <button type="button" class="btn sm" disabled={workBusy('project:' + project.id) || projectStage(project.id)?.phaseId === 'publishing'}
           onClick={() => void confirmEnd(project.id)}>{t('import_center.end.action')}</button>}

@@ -79,8 +79,16 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 				t.Errorf("%s: position must be of type lgtm.v1.FeedPosition, it is %s", name, f.Message().FullName())
 			}
 		}
-		if reply.Fields().Len() != 4 {
-			t.Errorf("%s: the reply must have exactly four fields, it has %d", name, reply.Fields().Len())
+		count := 4
+		if name == "lgtm.v1.AgentService.WatchAgents" {
+			count++
+			f := reply.Fields().ByNumber(5)
+			if f == nil || !f.IsList() || f.Name() != "changed_fields" || f.Kind() != protoreflect.StringKind {
+				t.Error("WatchAgents must identify the fields of a partial replacement.")
+			}
+		}
+		if reply.Fields().Len() != count {
+			t.Errorf("%s: expected %d fields, got %d", name, count, reply.Fields().Len())
 		}
 		all, saved := reply.Fields().ByName("all"), reply.Fields().ByName("saved")
 		if all != nil && saved != nil && all.Message() != nil && saved.Message() != nil {

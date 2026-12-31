@@ -158,3 +158,19 @@ func removalProjectsRefreshDouble(ctx context.Context, tx *store.Tx, machine str
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: "refresh", Change: store.Saved})
 }
+
+func TestRemovalDuringWorkerStart(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		worker := f.builder(t)
+		var changes []WorkerChange
+		f.service.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, c WorkerChange) error { changes = append(changes, c); return nil })
+		f.write(t, func(ctx context.Context, tx *store.Tx) error { return ExpectWorkerStart(ctx, tx, worker, "queue") })
+		for range 2 {
+			f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.service.RemoveMachine(ctx, tx, f.machine) })
+		}
+		if len(changes) != 1 || changes[0].Kind != WorkerEnded || changes[0].RequestedStart != worker.StartID || changes[0].FailureReason != "machine_removed" {
+			t.Fatalf("Wrong removal notice: %v", changes)
+		}
+	})
+}

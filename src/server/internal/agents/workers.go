@@ -18,7 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -143,6 +143,7 @@ type WorkerStart struct {
 	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
+	ImageReview                                                     bool
 	// ReviewWork is the version of the reviewed work of a start with a grant, from the Board.
 	ReviewWork           string
 	ReadOnlyBoundary     bool
@@ -628,6 +629,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		}
 		r.Request.ProjectID = lead.projectID
 		r.Request.TargetMachine = machineID
+		r.Request.ImageReview = request.ImageReview
 		r.Request.RunMode = "acp"
 		if request.Harness != "" || request.ModelID != nil || request.EffortID != nil || len(request.FallbackHarnesses) > 0 {
 			if request.UserModelGrantID == "" {
@@ -779,22 +781,19 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			wait = full
 		}
 	}
-	if caller != nil && importing {
-		full := false
-		reason := importAgentsFull
-		// An idle reviewer that takes the next task works again, so it waits for a place as a new one does.
-		if pooledRole(roleText) {
-			if full, err = importFull(ctx, tx, lead.projectID); err != nil {
+	if caller != nil {
+		reason, err := workerBudget(ctx, tx, lead.projectID, machineID, roleText, "")
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if reason == "" && importing && request.Role != webv1.AgentRole_AGENT_ROLE_REVIEWER && held < facts.GetAgentLimit() && held+1 >= facts.GetAgentLimit() {
+			if builds, err := importBuilds(ctx, tx, machineID); err != nil {
 				return StartedWorker{}, err
+			} else if builds {
+				reason = importReviewerPlace
 			}
 		}
-		if !full && request.Role != webv1.AgentRole_AGENT_ROLE_REVIEWER && held < facts.GetAgentLimit() && held+1 >= facts.GetAgentLimit() {
-			reason = importReviewerPlace
-			if full, err = importBuilds(ctx, tx, machineID); err != nil {
-				return StartedWorker{}, err
-			}
-		}
-		if full {
+		if reason != "" {
 			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: reason}
 		}
 	}
@@ -1494,6 +1493,15 @@ func validWorkerBranch(branch string) bool {
 	return true
 }
 
+// ExpectWorkerStart binds the launch to its request before the runner can
+// receive the command. A later independent resume has a different start ID.
+func ExpectWorkerStart(ctx context.Context, tx *store.Tx, worker StartedWorker, queued string) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO agent_worker_starts (agent_id, start_id, queued_start_id) VALUES ($1,$2,$3)
+ON CONFLICT (agent_id) DO UPDATE SET start_id = excluded.start_id, queued_start_id = excluded.queued_start_id`, worker.ID, worker.StartID, queued)
+	return err
+}
+
 // WorkerChangeKind is the kind of a change of a worker that its lead hears of.
 type WorkerChangeKind int
 
@@ -1505,6 +1513,8 @@ const (
 	// WorkerStalled is a working worker that stored no output for the stall's time in its turn.
 	// The Agents part's sweep reports it.
 	WorkerStalled
+	// WorkerStarted is the first confirmation of a requested worker's runtime.
+	WorkerStarted
 )
 
 // WorkerChange is one change of a worker, passed to the registered function in the write that
@@ -1516,6 +1526,8 @@ type WorkerChange struct {
 	MachineID string
 	// WorkerID is the worker, and LeadID is the lead that started it.
 	WorkerID, LeadID string
+	// RequestedStart and QueuedStart identify the start_worker call, if any.
+	RequestedStart, QueuedStart string
 	// Turn is the turn that ended or stalled, or the worker's last turn when it ended.
 	Turn int64
 	// Outcome is how the turn ended, for WorkerTurnEnded.
@@ -1558,6 +1570,17 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 	if change.Kind == WorkerEnded && resumesByItself {
 		return nil
 	}
+	if change.Kind == WorkerStarted || change.Kind == WorkerEnded && leadID != nil {
+		err := tx.QueryRow(ctx, `SELECT s.start_id, s.queued_start_id
+FROM agent_worker_starts s JOIN agents a ON a.id=s.agent_id AND a.start_id=s.start_id
+WHERE a.id=$1`, agentID).Scan(&change.RequestedStart, &change.QueuedStart)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if change.Kind == WorkerStarted && change.RequestedStart == "" {
+			return nil
+		}
+	}
 	if s.RecordSessionReport != nil && (change.Kind == WorkerTurnEnded || change.State == "failed") {
 		if err := s.RecordSessionReport(ctx, tx, agentID, change.Outcome, change.FailureReason); err != nil {
 			return err
@@ -1571,6 +1594,24 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 		return nil
 	}
 	change.WorkerID, change.LeadID = agentID, *leadID
+	if pending, _ := ctx.Value(retryStartKey{}).(*WorkerChange); pending != nil && pending.WorkerID == agentID && change.Kind == WorkerEnded {
+		*pending = change
+		return nil
+	}
+	return s.notifyWorkerChange(ctx, tx, change)
+}
+
+type retryStartKey struct{}
+
+// Consume the request and post its result together. If the same write
+// replaced a failed attempt, its successor now owns this notification.
+func (s *Service) notifyWorkerChange(ctx context.Context, tx *store.Tx, change WorkerChange) error {
+	if change.RequestedStart != "" {
+		tag, err := tx.Exec(ctx, "DELETE FROM agent_worker_starts WHERE agent_id=$1 AND start_id=$2", change.WorkerID, change.RequestedStart)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+	}
 	return s.workerChanges(ctx, tx, change)
 }
 
@@ -1986,37 +2027,9 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 }
 
 const (
-	importAgentsFull    = "The import already runs as many builders and reviewers side by side as the owner chose."
+	importAgentsFull    = "The shared resource budget is full. Studio retries when capacity returns."
 	importReviewerPlace = "The last free place on the machine is kept for the reviewer of a builder that is there."
 )
-
-// importFull reports whether an import runs as many agents as the owner chose for it. The leads wait for these
-// agents, so a lead that took a place could leave none for the work. The caller holds the lock of the
-// project's machine, so two starts cannot take the same place.
-//
-// An idle agent whose task is with it keeps its place, because a review that asks for changes or a reminder
-// wakes it without asking for one. After a minute without a sign of it, it no longer counts, so an agent
-// that waits for a person or for its account cannot hold up the others until the recovery asks the owner. One that stopped or failed never counts.
-func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
-	// The stage is common to all runners. Serialize the count with new
-	// starts and resumes without upgrading the project's shared pause lock.
-	if _, err := tx.Exec(ctx, "SELECT project_id FROM project_stages WHERE project_id=$1 FOR UPDATE", projectID); err != nil {
-		return false, err
-	}
-	extras, err := projects.ImportExtras(ctx, tx, projectID)
-	if err != nil || extras == nil {
-		return false, err
-	}
-	if err := importscope.ResolveAgents(ctx, tx, projectID, extras); err != nil {
-		return false, err
-	}
-	var working uint32
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM agents a WHERE a.project_id = $1 AND a.role IN ('builder', 'test_writer', 'reviewer')
- AND (a.state IN ('starting', 'working') OR a.state = 'idle' AND EXISTS (SELECT 1 FROM tasks t JOIN task_events e ON e.task_id = t.id
-    WHERE t.holder_agent_id = a.id AND t.state = 'claimed'
-    AND (e.at > statement_timestamp() - interval '1 minute' OR a.last_output_at > statement_timestamp() - interval '1 minute')))`, projectID).Scan(&working)
-	return working >= extras.Agents, err
-}
 
 // importBuilds reports whether a builder of an import has a place on the machine and holds a task. It keeps the
 // place while the task is in review, so its reviewer needs one more. If builders and team leads took every place, each of

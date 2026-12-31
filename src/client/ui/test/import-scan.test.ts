@@ -2,6 +2,9 @@ import { create, fromJson } from '@bufbuild/protobuf';
 import { ArchitectureBoardSchema, ArchitectureJobStage, ArchitectureJobState, ArchitectureStateSchema, type ArchitectureState } from '@lgtm/api/architecture';
 import { ArchitectureComponentSchema, ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import { WorkflowRunSchema, WorkflowRunState } from '@lgtm/api/workflows';
+import * as workflows from '../src/server/workflows';
+import { ImportCenter, importNavigation } from '../src/screens/import-center';
 import { FinishImportExtrasResponseSchema, GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
 import * as settings from '../src/server/settings';
 import { h, render } from 'preact';
@@ -223,7 +226,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
     inventory: { components: [{ name: 'web', tests: 2, screens: 3 }, { name: 'api', tests: 1 }] },
   }));
   const finish = vi.spyOn(settings, 'finishImportExtras').mockResolvedValue(create(FinishImportExtrasResponseSchema, {
-    extras: { cells, suites: ['web'], agents: 4 },
+    extras: { cells, suites: ['web'] },
   }));
   const show = () => render(h(ExtrasStep, { s, project, settled: false, next: () => {} }), root);
   show();
@@ -243,7 +246,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   expect(root.querySelector('[aria-label="Now for web"]')?.getAttribute('aria-pressed')).toBe('mixed');
   expect(root.querySelectorAll('table input:checked')).toHaveLength(3);
   await click('.ex-foot .primary');
-  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [], agents: 4 }, 'shown', false);
+  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [], resourceUsage: '' }, 'shown', false);
   project.importExtras = { cells, suites: ['web'] };
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
@@ -261,4 +264,17 @@ it('offers the cells that the server expects and starts every one at Now', () =>
   const both = componentsOf([create(ArchitectureComponentSchema, { name: 'web', tests: 1, screens: 1 })], []);
   const saved = [{ component: 'web', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO }];
   expect(rowsOf(both, CAPS, saved).map(row => row.timing)).toEqual([Timing.AS_YOU_GO, Timing.SKIP]);
+});
+
+it('shows waiting workers and their reasons after the lead has started', () => {
+  const s = store.state = emptyState() as State;
+  const project = { id: 'p', name: 'Import', repo: 'r', lead: 'lead', kind: 'import', importDiscovery: [] } as Project;
+  const run = create(WorkflowRunSchema, { state: WorkflowRunState.OPEN, queue: [{ reason: 'Storage is busy.' }],
+    steps: [{ run: { state: WorkflowRunState.OPEN, queue: [{ reason: 'Waiting for memory.' }, { reason: 'Storage is busy.' }] } }] });
+  vi.spyOn(workflows, 'useRun').mockReturnValue({ run, ready: true });
+  render(h(ImportCenter, { s, project, navigation: importNavigation(s, project, 'discover') }), root);
+  const status = root.querySelector('.ic-status')?.textContent;
+  expect(status).toContain('3 starts waiting');
+  expect(status).toContain('Waiting for memory.');
+  expect(status?.match(/Storage is busy/g)).toHaveLength(1);
 });

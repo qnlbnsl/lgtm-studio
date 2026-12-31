@@ -148,3 +148,16 @@ func TestUIFlowPagesSize(t *testing.T) {
 	}
 
 }
+
+func TestUIQueueControl(t *testing.T) {
+	for _, raw := range []string{`{"list_id":"again","cancel":true,"agent_id":"team"}`, `{"list_queued":true,"cursor":"queue-10"}`} {
+		if req, why := toolRequest("capture_ui_page", []byte(raw)); why != "" || req.GetOpenpencil() == nil {
+			t.Fatal(raw, why)
+		}
+	}
+	for _, raw := range []string{`{"list_queued":true,"offset":10}`, `{"cancel":true}`, `{"list_queued":true,"cancel":true,"list_id":"work"}`, `{"list_id":"work","agent_id":"team"}`, `{"cancel":true,"list_id":"work","states":[{"key":"k"}]}`, `{"cancel":true,"list_id":"work","preview_id":"x"}`} {
+		if _, why := toolRequest("check_ui_item", []byte(raw)); why == "" {
+			t.Fatal("ambiguous queue request", raw)
+		}
+	}
+}

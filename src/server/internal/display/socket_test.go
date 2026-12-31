@@ -245,3 +245,44 @@ func TestReturningTabIsNotReclaimed(t *testing.T) {
 		})
 	}
 }
+
+// A desktop can renew a frame indefinitely without knowing whether the owner
+// still has the tab. Only activity in that tab should hold a team's process.
+func TestExternalBrowserActivity(t *testing.T) {
+	t.Parallel()
+	c := &clock{now: time.Now()}
+	l := newListener(t, 2, c)
+	for _, external := range []bool{false, true} {
+		f, err := l.Open(t.Context(), Spec{Kind: KindPreview, OwnTab: true, ExternalBrowser: external, Owner: "site", Handler: echoHandler()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.add(8 * time.Minute)
+		if !l.HasPreview("site") {
+			t.Fatal("did not count a recently opened frame")
+		}
+		if _, ok := l.RenewPreview(t.Context(), f.ID, "site"); !ok {
+			t.Fatal("could not renew the frame")
+		}
+		c.add(3 * time.Minute)
+		l.sweep()
+		if _, ok := l.Owner(f.ID); !ok || l.HasPreview("site") != !external {
+			t.Fatal("renewal should keep the port but only count a known viewer", external)
+		}
+		resp, err := http.Get(f.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if !l.HasPreview("site") {
+			t.Fatal("did not count a request in the tab")
+		}
+		ws := dialFrame(t, f)
+		c.add(time.Hour)
+		if !l.HasPreview("site") {
+			t.Error("did not count a live socket")
+		}
+		ws.Close()
+		l.Release(f.ID)
+	}
+}

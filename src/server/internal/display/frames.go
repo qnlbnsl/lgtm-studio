@@ -109,6 +109,8 @@ type Spec struct {
 	Kind     Kind
 	// OwnTab marks a preview that fills a browser tab outside Studio.
 	OwnTab bool
+	// The desktop cannot observe when a tab in an external browser closes.
+	ExternalBrowser bool
 	// Owner is what the frame shows, such as a preview's identifier. EndOwner ends every frame of
 	// one owner.
 	Owner string
@@ -180,7 +182,9 @@ type frame struct {
 
 	mu       sync.Mutex
 	deadline time.Time
-	sockets  int
+	// For an external tab, only real requests and sockets extend this time.
+	externalActiveUntil time.Time
+	sockets             int
 	// released offers the port of an own tab to the next viewer. A request, a
 	// socket or a renewal takes it back.
 	released bool
@@ -277,6 +281,9 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath, onPages: onPages,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
+	if spec.OwnTab && spec.ExternalBrowser {
+		f.externalActiveUntil = f.deadline
+	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -554,6 +561,26 @@ func (l *Listener) Release(id string) bool {
 	return l.end(f)
 }
 
+// HasPreview reports whether a viewer still needs a team's process.
+// A desktop heartbeat keeps the port, even after the external tab closed.
+func (l *Listener) HasPreview(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.options.Now()
+	for _, f := range l.frames {
+		if f.kind != KindPreview || f.owner != id {
+			continue
+		}
+		f.mu.Lock()
+		active := !f.ended && (f.externalActiveUntil.IsZero() || f.sockets != 0 || now.Before(f.externalActiveUntil))
+		f.mu.Unlock()
+		if active {
+			return true
+		}
+	}
+	return false
+}
+
 // EndOwner ends every frame of one owner, such as a preview that stopped.
 func (l *Listener) EndOwner(owner string) {
 	l.endMatching(func(f *frame) bool { return f.owner == owner })
@@ -686,8 +713,16 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 		return
 	}
 	f.mu.Lock()
-	f.deadline, f.released = now.Add(idle), false
+	f.extendActivityLocked(now.Add(idle))
+	f.released = false
 	f.mu.Unlock()
+}
+
+func (f *frame) extendActivityLocked(until time.Time) {
+	f.deadline = until
+	if !f.externalActiveUntil.IsZero() {
+		f.externalActiveUntil = until
+	}
 }
 
 // pageSandbox gives a recorded page an opaque origin, also in a tab of its own.

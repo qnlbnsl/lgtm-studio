@@ -1173,9 +1173,6 @@ type MachineState struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// 1 for the first standing of a machine id. It grows with each change, and it never wraps.
 	Revision uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The limit of agents that the owner set, 1 to 8,192. Absent when the owner set none, and then the
-	// machine's own limit applies. Stage 2, part 9.
-	AgentLimit *uint32 `protobuf:"varint,4,opt,name=agent_limit,json=agentLimit,proto3,oneof" json:"agent_limit,omitempty"`
 	// True when the machine runs agents. Stage 2, part 11.
 	RunsAgents bool `protobuf:"varint,5,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the machine runs tests. Stage 2, part 11.
@@ -1235,13 +1232,6 @@ func (x *MachineState) GetName() string {
 func (x *MachineState) GetRevision() uint64 {
 	if x != nil {
 		return x.Revision
-	}
-	return 0
-}
-
-func (x *MachineState) GetAgentLimit() uint32 {
-	if x != nil && x.AgentLimit != nil {
-		return *x.AgentLimit
 	}
 	return 0
 }
@@ -1344,21 +1334,18 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\rScanHarnesses\"\t\n" +
 	"\aRestart\"<\n" +
 	"\bSetState\x120\n" +
-	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"\xac\x02\n" +
+	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"\x89\x02\n" +
 	"\fMachineState\x122\n" +
 	"\bapproval\x18\x01 \x01(\x0e2\x16.lgtm.link.v1.ApprovalR\bapproval\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
-	"\brevision\x18\x03 \x01(\x04R\brevision\x12$\n" +
-	"\vagent_limit\x18\x04 \x01(\rH\x00R\n" +
-	"agentLimit\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\x04R\brevision\x12\x1f\n" +
 	"\vruns_agents\x18\x05 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
 	"runs_tests\x18\x06 \x01(\bR\trunsTests\x12#\n" +
 	"\rruns_previews\x18x \x01(\bR\frunsPreviews\x12\x1d\n" +
 	"\n" +
-	"test_slots\x18\a \x01(\rR\ttestSlotsB\x0e\n" +
-	"\f_agent_limit*\xc6\x01\n" +
+	"test_slots\x18\a \x01(\rR\ttestSlotsJ\x04\b\x04\x10\x05R\vagent_limit*\xc6\x01\n" +
 	"\x0eCommandOutcome\x12\x1f\n" +
 	"\x1bCOMMAND_OUTCOME_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14COMMAND_OUTCOME_DONE\x10\x01\x12\x1a\n" +
@@ -1534,7 +1521,6 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_ListChildren)(nil),
 		(*Command_MakeSigningKey)(nil),
 	}
-	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

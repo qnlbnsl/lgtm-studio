@@ -42,8 +42,8 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 			owners[cell.Component] = true
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.valid_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
- i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.current_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
+ i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_item_proofs i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY i.cell,i.item_key`, project)
 	if err != nil {
 		return err

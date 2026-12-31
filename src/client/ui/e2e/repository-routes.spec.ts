@@ -15,7 +15,7 @@ type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 
 const worker = create(RunnerSchema, {
   id: 'routes-worker', name: 'Route fixture worker', state: RunnerState.ONLINE, hostsServer: false,
-  workspace: '/checkouts', os: 'Linux', version: '0.42.7-fixture', agentLimit: 13, cores: 6, memoryGigabytes: 24,
+  workspace: '/checkouts', os: 'Linux', version: '0.42.7-fixture', resourceUsage: 'high', cores: 6, memoryGigabytes: 24,
 });
 const scannedWorker = create(RunnerSchema, {
   ...worker, harnessesScanned: true, harnesses: [create(InstalledHarnessSchema, { harness: 'codex', version: '7.8.9-fixture' })],
@@ -160,7 +160,7 @@ function storedFacts(page: Page) {
   return page.evaluate(() => {
     const s = window.lgtm.store.state;
     return {
-      machines: s.machines.map(({ id, slots, harnesses }) => ({ id, limit: slots.limit, harnesses })),
+      machines: s.machines.map(({ id, resourceUsage, harnesses }) => ({ id, resourceUsage, harnesses })),
       joining: s.joining.length, repositories: s.repos.map(({ id }) => id),
       projects: s.projects.length, teams: s.teams.length, agents: s.agents.length, requests: s.requests.length,
       subscriptions: s.subscriptions.length, notifications: s.notifications.length,
@@ -378,8 +378,8 @@ routeTest('watched machine detail follows the watches', async ({ page, rig }) =>
   await expect(details.getByText(worker.workspace, exact)).toBeVisible();
   await expect.soft(details.getByText(worker.version, exact)).toBeVisible(tries);
   await expect.soft(details.getByText(/older than the service|up to date|latest version/i)).toHaveCount(0, tries);
-  const limit = details.locator('dd').filter({ hasText: /\b13\b/ });
-  await expect.soft(limit).toBeVisible(tries);
+  const level = details.getByText('High', exact);
+  await expect.soft(level).toBeVisible(tries);
   await expect.soft(details.locator('dd input, dd select, dd textarea, dd [contenteditable="true"]')).toHaveCount(0, tries);
   await expect(details.getByRole('button', { name: 'Add repository', ...exact })).toBeEnabled();
 

@@ -21,6 +21,7 @@ function frameProps(n, inLayout, rasterOk) {
   if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
   p.push(`w={${num(n.w)}} h={${num(n.h)}}`);
+  if (n.rotate) p.push(`rotate={${num(n.rotate)}}`);
   if (n.bg && !n.imageSrc) p.push(`bg=${q(n.bg)}`);
   if (n.border) {
     const { w, color } = n.border;

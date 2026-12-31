@@ -290,7 +290,7 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.idle_release = $2 AND a.st
 		_, err := s.setupRenewed(ctx, tx, agentID)
 		return err
 	})
-	if err == nil || errors.Is(err, errResumeNotReady) {
+	if err == nil || errors.Is(err, errResumeNotReady) || errors.Is(err, errChatCapacity) {
 		return nil
 	}
 	if !failsAlone(ctx, err) {

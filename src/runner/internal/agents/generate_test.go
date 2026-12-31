@@ -12,8 +12,7 @@ import (
 )
 
 // Tests of the runner's part of sprint B of the design of 2026-12-02 about the rest of the website
-// (s2-rest-B-C): the identity in an agent's environment, Claude Code's credit setting, the agent
-// limit of the machine's standing, and GenerateText.
+// (s2-rest-B-C): the identity in an agent's environment, Claude Code's credit setting and GenerateText.
 
 func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
 	// Serial. This case changes the process environment.
@@ -79,28 +78,6 @@ func TestClaudeCreditSettingInTheSession(t *testing.T) {
 	}
 	if _, ok := settingsOf(acpSessionSetup{})["attribution"]; ok {
 		t.Fatal("a start without removal turned the credits off")
-	}
-}
-
-func TestAgentLimitOfTheStanding(t *testing.T) {
-	t.Parallel()
-	r := &Runner{opts: Options{Limit: 126}}
-	one, zero, high := uint32(1), uint32(0), uint32(8193)
-	expanded := uint32(8192)
-	r.SetAgentLimit(&expanded)
-	if r.startLimit() != 8192 {
-		t.Fatalf("limit = %d after the owner raised it to 8192", r.startLimit())
-	}
-	r.SetAgentLimit(&one)
-	if r.startLimit() != 1 {
-		t.Fatalf("limit = %d after the owner set 1", r.startLimit())
-	}
-	for _, cleared := range []*uint32{nil, &zero, &high} {
-		r.SetAgentLimit(&one)
-		r.SetAgentLimit(cleared)
-		if r.startLimit() != 126 {
-			t.Fatalf("limit = %d after the owner's limit was cleared, want the machine's own", r.startLimit())
-		}
 	}
 }
 

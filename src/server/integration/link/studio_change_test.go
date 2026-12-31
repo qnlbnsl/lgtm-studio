@@ -37,7 +37,7 @@ func TestStudioChangeWithALeadOnItsHarnessDefault(t *testing.T) {
 func playStudioChange(t *testing.T, harnessDefault bool) {
 	t.Helper()
 	const goal = "Repair the long phase name that the workflow diagram cuts off"
-	f := newTestingFixtureWithReviewer(t, true)
+	f := newTestingWithOptions(t, true, lifecycleOptions{agentLimit: 8})
 	board := &partThreeCFixture{&partThreeBFixture{partThreeAFixture: &partThreeAFixture{
 		sprintSevenFixture: f.sprintSevenFixture,
 		work:               lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL),
@@ -102,10 +102,6 @@ func playStudioChange(t *testing.T, harnessDefault bool) {
 	}
 	definition := f.commitSuites(t, f.suiteOf("site", map[string][]testingStep{"diagram": {{Print: "The names fit."}}}, nil))
 	f.waitChoice(t)
-	// A machine with fewer places queues a start until an earlier worker has ended.
-	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: 8})); err != nil {
-		t.Fatal(err)
-	}
 	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	builderLevel := linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
 	if harnessDefault {

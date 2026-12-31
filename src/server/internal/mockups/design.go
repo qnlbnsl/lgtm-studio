@@ -148,11 +148,24 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, work designWor
 		return nil, err
 	}
 	if len(paths) > 0 {
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET design_path=$2 WHERE repository_id=$1 AND design_path<>'' AND design_path<>$2", c.repositoryID, req.File); err != nil {
+		if err := remapUIChecks(ctx, tx, c.repositoryID, req.File, *digest); err != nil {
 			return nil, err
 		}
 	}
 	return saveDesign(ctx, tx, c, req, *digest, false)
+}
+
+// Materialize proofs against the old path before changing it. A moved
+// item must not inherit a different drawing's head at the new path.
+func remapUIChecks(ctx context.Context, tx *store.Tx, repo, file string, digest []byte) error {
+	_, err := tx.Exec(ctx, `UPDATE ui_items AS i SET design_path=$2,
+ checked=p.checked AND (p.valid_digest IS NULL OR p.current_digest IS NOT DISTINCT FROM $3),
+ valid_digest=CASE WHEN p.current_digest=$3 THEN p.current_digest END,
+ prior_digest=CASE WHEN p.baseline_digest=$3 THEN p.baseline_digest END
+ FROM ui_item_proofs p
+ WHERE i.repository_id=$1 AND p.repository_id=i.repository_id AND i.item_key=p.item_key
+ AND p.design_path<>'' AND p.design_path<>$2`, repo, file, digest)
+	return err
 }
 
 // The caller has locked the repository and validated the committed paths.

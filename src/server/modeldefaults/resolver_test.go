@@ -832,3 +832,21 @@ func TestOpenCodeUsesTheSameFallbackOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestPictureReviewRequiresImageInput(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{Reviewer, Any, Low})
+	req.AuthorVendors = []string{"openai"}
+	req.ReviewedSubjectID = "subject"
+	req.ImageReview = true
+	got := resolve(t, l, req)
+	if got.Selection == nil || got.Selection.Rung.Harness != "claude" {
+		t.Fatalf("missing independent picture reviewer: %v", got)
+	}
+	for i := range l.HarnessModels {
+		l.HarnessModels[i].ImageInput = false
+	}
+	if got := resolve(t, l, req); got.Selection != nil || !hasReason(got, "missing_capability") {
+		t.Fatal("allowed text-only reviewer", got)
+	}
+}

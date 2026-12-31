@@ -628,3 +628,40 @@ test('redrawing a title keeps its saved layer, skips identical writes and protec
   assert.equal(manual.drawing.preserved,true);
   assert.equal(manual.drawing.layers[after.name],undefined);
 });
+
+test('a rotated disclosure preserves its editable glyph and the direction of the open folder', async () => {
+  const items = await pool(['light', 'dark'], 2, component => captureSample({ component, state: 'default', script: { route: '/disclosure', selector: '#' + component } }));
+  for (const [i, item] of items.entries()) {
+    const arrows = all(item.capture.spec).filter(n => n.name === 'pseudo::after');
+    assert.deepEqual(arrows.map(n => n.rotate ?? 0), i ? [-90] : [0, 90]);
+    assert.ok(arrows.every(n => n.children[0].text === '›' && n.w < n.h));
+  }
+  const bad = structuredClone(items[1]);
+  bad.spec = structuredClone(bad.capture.spec);
+  delete layer(bad.spec, 'pseudo::after').rotate;
+  const [light, dark, sideways] = await replay([...items, bad], { jobs: 3 });
+  for (const row of [light, dark]) assert.ok(row.pass, row.error || row.problem || row.regions.map(r => r.element).join(', '));
+  assert.equal(sideways.placement, false);
+  assert.match(sideways.problem, /rotation/);
+  assert.ok(sideways.regions.length > 0);
+});
+
+test('placed disclosures can open or close independently of their master', async () => {
+  const items = await pool([true, false], 2, open => {
+    const selector = expanded => '#light details' + (expanded ? '[open]' : ':not([open])') + ' summary';
+    return captureSample({ component: 'list', state: open ? 'open' : 'closed',
+      masters: { summary: { route: '/disclosure', selector: selector(!open), defaults: [{ property: 'Label', value: open ? 'Closed' : 'Open' }] } },
+      script: { route: '/disclosure', selector: '#light', instances: [{ key: 'summary', selector: selector(open), overrides: [{ property: 'Label', value: open ? 'Open' : 'Closed' }] }] } });
+  });
+  for (const row of await replay(items, { jobs: 2 })) assert.ok(row.pass, row.error || row.problem || row.regions.map(r => r.element).join(', '));
+});
+
+test('rotated labels leave picture glyphs and non-uniform scaling in browser coordinates', async () => {
+  const html = '<!doctype html><meta charset="utf-8"><style>body{padding:80px}span{display:block;transform:rotate(90deg);width:46px;font-size:24px;margin:50px}</style>' +
+    '<span>A🚀</span><span style="scale:1.5 1">Turn</span>';
+  const { spec } = await studio({ capture: { route: '/' } }, () => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64'),
+  }));
+  assert.ok(spec.picture.pictures.some(p => p.name === '🚀'));
+  assert.deepEqual(all(spec).filter(n => n.rotate).map(n => n.name), []);
+});

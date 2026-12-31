@@ -55,6 +55,9 @@ func (p *Part) StartForLead(ctx context.Context, tx *store.Tx, service *agents.S
 		return "", ownerRefusal(refusal.GetSentence())
 	}
 	started := reply.GetStartWorker()
+	if started.GetState() == "waiting" {
+		return "", nil
+	}
 	return "", service.SendNotice(ctx, tx, machineID, leadID, leadID, "The owner started "+started.GetName()+" for stalled work, with the worker_id "+started.GetWorkerId()+".")
 }
 

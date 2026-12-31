@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chat folders</title>
+<link rel="stylesheet" href="/scoped-chat.css">
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  body { margin: 16px; font: 14px/20px Inter; color: #142039; background: white; }
+  .chat-list { width: 284px; --space-2: 8px; --space-3: 12px; --color-line: #bbb; --color-sidebar: #f7f8fa; }
+  #dark { font: 22px/30px Inter; color: white; --color-sidebar: #182637; }
+  #dark details[open] > summary::after { transform: none; rotate: -90deg; }
+</style>
+<div class="chat-list" id="light">
+  <details><summary>Closed</summary></details>
+  <details open><summary>Open</summary></details>
+</div>
+<div class="chat-list" id="dark">
+  <details open><summary>Previous</summary></details>
+</div>

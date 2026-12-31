@@ -257,6 +257,7 @@ message lgtm.link.v1.StartWorkerResult
   9 model_resolution lgtm.v1.ModelResolution
   100 queued_start_id string
   101 queued_reason string
+  102 state string
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string

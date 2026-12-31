@@ -30,13 +30,13 @@ func frameNumbers(numbers []int) string {
 // page text, credentials, user-entered values or the frame capability.
 func previewOutcome(report []byte, clicks int, goal string, screenshot bool) string {
 	var v struct {
-		Before, After                                json.RawMessage
-		Frames                                       struct{ Blocked []int }
-		Completed                                    int
-		Changes                                      []bool
-		Errors                                       []string
-		ConsoleError, RuntimeFailure, BlockedRequest bool
-		LoadFailure                                  *struct{ Status int }
+		Before, After                                          json.RawMessage
+		Frames                                                 struct{ Blocked []int }
+		Completed                                              int
+		Changes                                                []bool
+		Errors                                                 []string
+		ConsoleError, RuntimeFailure, BlockedRequest, LinkOnly bool
+		LoadFailure                                            *struct{ Status int }
 	}
 	if json.Unmarshal(report, &v) != nil {
 		return "failed"
@@ -115,7 +115,7 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 	}
 	if clicks == 0 {
 		for _, control := range view.Controls {
-			if !strings.HasSuffix(control, " disabled") && (strings.HasPrefix(control, "button ") || strings.HasPrefix(control, "summary ") || strings.HasPrefix(control, "a ")) {
+			if !strings.HasSuffix(control, " disabled") && (strings.HasPrefix(control, "button ") || strings.HasPrefix(control, "summary ")) {
 				return result("interactive")
 			}
 		}
@@ -136,6 +136,9 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		}
 	} else if clicks != 1 || bytes.Equal(v.Before, v.After) {
 		return result("unchanged")
+	}
+	if v.LinkOnly {
+		return result("navigated")
 	}
 	return result("changed")
 }
@@ -184,6 +187,15 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			actions, _ = json.Marshal([]any{req.Clicks, req.ColorScheme, req.StyleSelector, req.StyleProperties, req.StyleAttributes})
 		}
 		ah, oh := sha256.Sum256(actions), sha256.Sum256(report)
+		if req.GetKind() == "preview_review" {
+			var piece sweepReport
+			_ = json.Unmarshal(report, &piece)
+			if piece.more() && imagePresent && len(piece.Errors) == 0 {
+				ah = sha256.Sum256([]byte("sweep-piece/" + req.GetCursor()))
+			} else {
+				copy(ah[:], board.SweepAction())
+			}
+		}
 		var prior []byte
 		if err := tx.QueryRow(ctx, `SELECT sp.goal,o.input_files FROM sprints sp JOIN import_reviews r ON r.sprint_id=sp.id
  LEFT JOIN import_preview_observations o ON o.sprint_id=r.sprint_id AND o.submission=r.submission AND o.scope_sha256=r.scope_sha256
@@ -192,6 +204,14 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			return err
 		}
 		outcome = previewOutcome(report, len(req.Clicks), goal, imagePresent)
+		if req.GetKind() == "preview_review" {
+			outcome = sweepOutcome(report, imagePresent, outcome, req.GetCursor())
+		}
+		if current && (strings.HasSuffix(outcome, "viewed") || strings.HasSuffix(outcome, "interactive") || strings.HasSuffix(outcome, "navigated") || strings.HasSuffix(outcome, ":changed") || outcome == "changed") {
+			if _, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=0 WHERE worker_id=$1 AND sprint_id=$2 AND browser_blocked<>0", key.agent, id); err != nil {
+				return err
+			}
+		}
 		// A peer can register an unrelated screen before this call
 		// returns. Save failures against the inspected revision, since
 		// the board can still use its observations for an identical

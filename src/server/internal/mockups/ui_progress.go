@@ -92,7 +92,10 @@ func (s *Service) DrawingProgress(ctx context.Context, tx *store.ReadTx, project
 		}
 		// Skip scripts, checks and evidence. Only keys and counts leave the server.
 		var request struct{ States []struct{ Key string } }
-		var result struct{ Passed, Failed []json.RawMessage }
+		var result struct {
+			Passed, Failed []json.RawMessage
+			Order          []int
+		}
 		if err := json.Unmarshal(input, &request); err != nil {
 			return nil, err
 		}
@@ -102,7 +105,11 @@ func (s *Service) DrawingProgress(ctx context.Context, tx *store.ReadTx, project
 		row.Total = uint32(len(request.States))
 		row.Done = uint32(len(result.Passed) + len(result.Failed))
 		if row.Total > 0 {
-			row.Key = request.States[min(row.Done, row.Total-1)].Key
+			i := int(min(row.Done, row.Total-1))
+			if len(result.Order) == len(request.States) {
+				i = result.Order[i]
+			}
+			row.Key = request.States[i].Key
 		}
 		if row.State == "finished" {
 			if at.After(finished) {

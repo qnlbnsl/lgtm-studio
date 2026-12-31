@@ -48,7 +48,12 @@ type sprintEightFixture struct {
 // the server holds a signed-in description of Codex.
 func newSprintEightFixture(t *testing.T) *sprintEightFixture {
 	t.Helper()
-	f := &sprintEightFixture{sprintSevenFixture: newSprintSevenFixture(t, lifecycleOptions{})}
+	return newSprintEightWithOptions(t, lifecycleOptions{})
+}
+
+func newSprintEightWithOptions(t *testing.T, opts lifecycleOptions) *sprintEightFixture {
+	t.Helper()
+	f := &sprintEightFixture{sprintSevenFixture: newSprintSevenFixture(t, opts)}
 	life := f.sprintSixFixture.lifecycleFixture
 	life.mu.Lock()
 	life.scenario = f.scenario

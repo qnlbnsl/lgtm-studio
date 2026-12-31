@@ -75,18 +75,18 @@ function current(): Held | undefined {
 const unanswered = (error: unknown) => !(error instanceof ConnectError) || error.code === Code.DeadlineExceeded || error.code === Code.Unavailable
   || (error.code === Code.Unknown && error.cause instanceof TypeError);
 
-async function change<T>(intent: string, call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
+async function change<T>(intent: string | undefined, call: (scope: SessionScope, options: CallOptions) => Promise<T>): Promise<T> {
   const scope = captureSession();
   if (!scope) throw new ConnectError(t('server.sync.reason.the_server_did_not_answer'), Code.Unauthenticated);
-  const key = keys.get(intent) ?? requestKey();
-  keys.set(intent, key);
+  const key = (intent && keys.get(intent)) || requestKey();
+  if (intent) keys.set(intent, key);
   try {
     const reply = await call(scope, actionOptions(scope, key, scope.signal));
-    keys.delete(intent);
+    if (intent) keys.delete(intent);
     return reply;
   } catch (error) {
     expireSession(scope, error);
-    if (!unanswered(error)) keys.delete(intent);
+    if (intent && !unanswered(error)) keys.delete(intent);
     throw error;
   }
 }
@@ -177,10 +177,12 @@ export function publicAddressProblem(value: string): string | null {
   return null;
 }
 
-// ---- a machine's agent limit -------------------------------------------------------------
-/** Sets a machine's agent limit, 1 to 8,192, or clears it with 0. */
-export async function setAgentLimit(runnerId: string, limit: number): Promise<void> {
-  await change(`limit:${runnerId}:${limit}`, (scope, options) => scope.clients.runners.setRunnerAgentLimit({ id: runnerId, limit }, options));
+/** Sets a shared machine budget or a lower target for one import. */
+export async function setResourceUsage(id: string, level: string, projectId?: string): Promise<void> {
+  // Each selection is a new absolute setting. Replaying a lost receipt
+  // could leave a different level selected in the meantime.
+  await change(undefined, (scope, options) =>
+    scope.clients.runners.setResourceUsage({ id, level, projectId }, options));
 }
 
 // ---- a project ---------------------------------------------------------------------------

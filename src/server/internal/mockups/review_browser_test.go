@@ -296,11 +296,61 @@ func TestBrowserRetriesLostReadsWithoutReplayingClicks(t *testing.T) {
 		}))
 		listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
 		s := New(Options{Display: listener, ReviewBrowserURL: browser.URL})
-		_, err := s.inspectFrame(t.Context(), target{}, http.NotFoundHandler(), "demo", &linkv1.ReadDesignRecordRequest{Clicks: tc.clicks})
+		req := &linkv1.ReadDesignRecordRequest{Clicks: tc.clicks}
+		if tc.code == 502 {
+			req.Kind = "preview_review"
+			req.Screenshot = true
+		}
+		_, err := s.inspectFrame(t.Context(), target{}, http.NotFoundHandler(), "demo", req)
 		listener.Close()
 		browser.Close()
 		if (err == nil) != (tc.calls == 2) || int(calls.Load()) != tc.calls {
 			t.Fatalf("%d got %d requests, %v", tc.code, calls.Load(), err)
 		}
+	}
+}
+
+// Run against the isolated review browser in the same fixture as TestReviewBrowser.
+func TestSubmittedBrowserSweep(t *testing.T) {
+	address := reviewBrowserAddress(t)
+	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	listener := display.New(display.Options{Ports: []int{0}, BindHost: bind})
+	defer listener.Close()
+	svc := New(Options{Display: listener, ReviewBrowserURL: address})
+	const root = "design/mockups/screens/"
+	inputs := &previewInputs{entry: root + "cart.html", commit: strings.Repeat("b", 40)}
+	var suffix string
+	inputs.page, suffix = mockPage(inputs.entry, func(_ context.Context, file string) ([]byte, error) {
+		data := map[string]string{
+			inputs.entry:           `<body data-state="open" data-state-how="controls"><script>setTimeout(()=>{document.body.innerHTML='<a href="shipping.html">Shipping</a> <a href="help.html">Help</a>';document.body.dataset.stateReady='true'},350)</script></body>`,
+			root + "shipping.html": "<h1>Delivery address</h1>",
+			root + "help.html":     "<h1>Help contents</h1>",
+		}[file]
+		if data == "" {
+			return nil, errNotFound
+		}
+		inputs.add(file, []byte(data))
+		return []byte(data), nil
+	})
+	raw, err := svc.inspectFrame(t.Context(), target{}, inputs, suffix, &linkv1.ReadDesignRecordRequest{Kind: "preview_review", Screenshot: true, Viewport: new("phone")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, picture, err := splitImage(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sweepPicture(picture); err != nil {
+		t.Fatal(err)
+	}
+	if got := sweepOutcome(report, true, previewOutcome(report, 0, "", true), ""); got != "viewed" || !strings.Contains(string(report), `"checked":2`) {
+		t.Fatal(got, string(report))
+	}
+	var files map[string]string
+	if json.Unmarshal(inputs.snapshot(), &files) != nil || files[inputs.entry] == "" || files[root+"shipping.html"] == "" || files[root+"help.html"] == "" {
+		t.Fatal("sweep did not retain the inputs for every link", string(inputs.snapshot()))
 	}
 }

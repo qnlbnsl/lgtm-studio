@@ -11,11 +11,12 @@ import (
 
 // Presence describes the saved connection, its liveness and recent failed requests.
 type Presence struct {
-	StreamID                  string
-	Generation                int64
-	ConnectedAt, LastHeardAt  time.Time
-	Address                   string
-	CPUPercent, MemoryPercent *uint32
+	StreamID                                       string
+	Generation                                     int64
+	ConnectedAt, LastHeardAt                       time.Time
+	Address                                        string
+	CPUPercent, MemoryPercent, DiskPressurePercent *uint32
+	ReservedThreads, WorkerCores                   uint32
 	// LoadAt is when the machine reported that load.
 	LoadAt                           *time.Time
 	FactsReceived, HarnessesReceived bool

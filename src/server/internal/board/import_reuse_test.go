@@ -43,7 +43,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		a, b := strings.Repeat("1", 40), strings.Repeat("2", 40)
 		scope := make([]byte, 32)
 		observe := func(sub, rev int, state, outcome string, inputs map[string]string) {
-			exec("INSERT INTO import_preview_observations VALUES ($1,$2,$3,$4,'screen:cart',$5,'desktop','reviewer',$8,$8,$6,$7,0)", id, sub, scope, rev, state, outcome, data(inputs), []byte("x"))
+			exec("INSERT INTO import_preview_observations VALUES ($1,$2,$3,$4,'screen:cart',$5,'desktop','reviewer',$8,$8,$6,$7,0)", id, sub, scope, rev, state, outcome, data(inputs), SweepAction())
 		}
 		observe(2, 1, "", "changed", map[string]string{"cart.html": a, "computed.js": a, "shared.js": a})
 		observe(2, 1, "open", "viewed", map[string]string{"open.html": a, "shared.js": a})
@@ -61,6 +61,25 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		if r := get(2); r.gap != "" || len(r.pass.Items) != 2 || r.pass.Items[0].Revision != 1 {
 			t.Fatalf("peer addition lost observed proof: %+v", r)
 		}
+		// A deliberately followed link is proof of navigation on a link-only
+		// screen. It cannot stand in for Save on an interactive screen.
+		nav := acceptance.Checks("sprint/"+id, "- [screen:cart] Click the link.", "")
+		observe(1, 2, "", "viewed", nil)
+		observe(1, 2, "open", "viewed", nil)
+		exec("INSERT INTO import_preview_observations VALUES ($1,1,$2,2,'screen:cart','','desktop','reviewer',$3,$3,'navigated',NULL,0)", id, scope, []byte("link"))
+		if gap, _, err := browserGap(ctx, tx, "p1", id, 1, scope, nav); err != nil || gap != "" {
+			t.Fatal("a link-only screen required a button", gap, err)
+		}
+		exec("UPDATE import_preview_observations SET outcome='interactive' WHERE submission=1 AND state_name='' AND outcome='viewed'")
+		if gap, _, err := browserGap(ctx, tx, "p1", id, 1, scope, nav); err != nil || gap == "" {
+			t.Fatal("a link satisfied a source button", gap, err)
+		}
+		exec("DELETE FROM import_preview_observations WHERE submission=1")
+		observe(2, 2, "", "failed", nil)
+		if r := get(2); r.gap == "" || r.targets[0].Completed || !r.targets[1].Completed {
+			t.Fatal("a prior check hid a failed sweep on the new registration")
+		}
+		exec("DELETE FROM import_preview_observations WHERE revision=2")
 		exec("INSERT INTO import_preview_observations VALUES ($1,2,$2,1,'screen:cart','','desktop','reviewer',$3,$3,'runtime-failure',NULL,0)", id, scope, []byte("late"))
 		if r := get(2); !r.repair || r.gap == "" {
 			t.Fatal("a peer addition hid the late runtime failure", r.gap)

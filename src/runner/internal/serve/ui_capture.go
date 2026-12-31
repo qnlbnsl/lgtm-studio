@@ -15,6 +15,7 @@ import (
 	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 	capture "github.com/qnlbnsl/lgtm-studio/tools/ui-capture"
 )
 
@@ -267,7 +268,7 @@ func startUIProcess() (*uiProcess, error) {
 	out, output := io.Pipe()
 	cmd.Stdout = output
 	prepareCapture(cmd)
-	if err = cmd.Start(); err != nil {
+	if err = workload.Start(cmd); err != nil {
 		return nil, errUINode
 	}
 	ended := make(chan struct{})

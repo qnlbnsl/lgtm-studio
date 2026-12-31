@@ -53,6 +53,7 @@ type Request struct {
 	// ImportPlanning keeps lead coordination requirements while inheriting
 	// the planning team's high-complexity order.
 	ImportPlanning bool `json:",omitempty"`
+	ImageReview    bool `json:",omitempty"`
 	Key            Key
 	ProjectID      string
 	RepositoryID   string
@@ -280,6 +281,9 @@ func (l *List) hardCheck(req Request, r Rung) string {
 		}
 	}
 	if req.Key.Kind == Reviewer {
+		if req.ImageReview && !h.ImageInput {
+			return "missing_capability"
+		}
 		if len(req.AuthorVendors) == 0 {
 			return "unknown_identity"
 		}

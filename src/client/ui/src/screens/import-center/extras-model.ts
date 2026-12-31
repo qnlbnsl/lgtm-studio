@@ -95,24 +95,22 @@ export function sizeOf(items: Pick<Item, 'component' | 'cap'>[], cap: Cap): { co
   };
 }
 
-/** How many agents work side by side when the owner chose no number, as the server decides it. */
-export const DEFAULT_AGENTS = 4;
-
 /**
- * The elapsed time of a selection. Agents share the work beside the longest extra, and a fifth is added for the hand-over
- * between them. More agents than extras make it no faster. The result is rounded to five minutes.
+ * Use the available capacity for the shorter estimate. For the longer one,
+ * other projects may leave room for only one extra at a time. Allow a fifth
+ * for handovers and round to five minutes without shortening the longest item.
  */
-export function combine(items: Item[], agents: number): { low: number; high: number } | null {
+export function combine(items: Item[], capacity: number): { low: number; high: number } | null {
   const estimates = items.flatMap(i => i.estimate ? [i.estimate] : []);
   if (!items.length || estimates.length !== items.length) return null;
   if (estimates.length === 1) return { low: estimates[0]!.low, high: estimates[0]!.high };
-  const share = 1.2 / Math.min(agents, items.length);
-  const elapsed = (values: number[]) => {
+  const elapsed = (values: number[], places: number) => {
+    const share = 1.2 / Math.min(places, items.length);
     const longest = Math.max(...values);
     return Math.max(longest, Math.round((longest + share * (values.reduce((a, b) => a + b, 0) - longest)) / 5) * 5);
   };
-  const low = Math.max(1, elapsed(estimates.map(e => e.low)));
-  return { low, high: Math.max(low + 1, elapsed(estimates.map(e => e.high))) };
+  const low = Math.max(1, elapsed(estimates.map(e => e.low), capacity));
+  return { low, high: Math.max(low + 1, elapsed(estimates.map(e => e.high), 1)) };
 }
 
 /** A time as the mockups write it: minutes up to an hour and a half, hours with one decimal above. */

@@ -152,10 +152,11 @@ func codexLaunchConfig(tools *acpToolServer, globalChat bool) string {
 	// can select another version, and version 2 overrides agents.enabled.
 	features := map[string]bool{"multi_agent": false, "multi_agent_v2": false, "multi_agent_v2_dynamic_tools": false}
 	config := map[string]any{
-		"agents":                map[string]bool{"enabled": false},
-		"features":              features,
-		"notify":                []string{},
-		"project_doc_max_bytes": 0,
+		"agents":                      map[string]bool{"enabled": false},
+		"features":                    features,
+		"notify":                      []string{},
+		"project_doc_max_bytes":       0,
+		"check_for_update_on_startup": false,
 	}
 	if globalChat {
 		features["shell_tool"], features["unified_exec"] = false, false
