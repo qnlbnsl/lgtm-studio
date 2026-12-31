@@ -35,6 +35,19 @@ func ReadDiscovery(ctx context.Context, q rowReader, project string) (d Discover
 	return d, err
 }
 
+// Finalize records that the lead finished the last step of the discovery. It changes nothing before every
+// part is settled and the products are resolved, so an earlier draft or turn of the lead does not count.
+func Finalize(ctx context.Context, tx *store.Tx, project string) error {
+	tag, err := tx.Exec(ctx, `UPDATE projects SET import_finalized=true WHERE id=$1 AND NOT import_finalized
+ AND NOT EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=$1 AND NOT `+settled+`)
+ AND (EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND part='products' AND single_product)
+  OR EXISTS(SELECT 1 FROM import_choices WHERE project_id=$1 AND kind='products'))`, project)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
 // Readiness is shared by the project snapshot, the lead's final draft and owner approval.
 // Only the latest request for each choice counts. A cancelled question needs a replacement.
 type Readiness struct {

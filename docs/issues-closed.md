@@ -33133,6 +33133,18 @@ A machine that is away stops its agents when it connects again.
 These rules apply in all four deployment modes.
 See `removeLocalRepository` in `src/server/internal/projects/removal.go`.
 
+## 2938. Discover shows a finished import while the import lead still works
+
+Priority: P2. Area: import.
+Found on 2026-12-31 on a real import. State: closed on 2026-12-31.
+Every part of Discover said that it was done, and the page said "Basic import complete", while the lead still recorded the products and its draft.
+On 2026-12-31, the owner decided that this work is a step of its own, named Finalize, and that the last tool call of the lead completes it.
+Finalize is the last row of the progress in Discover. It waits for the other parts, works while the lead works, and is done when the lead saves its draft after the products are resolved.
+The end of the turn of the lead completes it too, and so does a question to the owner about the products.
+Extras opens after Finalize. Another try of a part repeats Finalize.
+These rules apply in all four deployment modes.
+See `Finalize` in `src/server/internal/importscope/readiness.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

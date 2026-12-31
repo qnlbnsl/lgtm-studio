@@ -131,6 +131,10 @@ func (s *Service) retryExplorer(ctx context.Context, tx *store.Tx, project strin
 	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail=$3,waived=false,waived_commit='' WHERE project_id=$1 AND part=$2", project, p.name, waits); err != nil {
 		return err
 	}
+	// The lead reviews the new result, so the last step of the discovery repeats.
+	if _, err := tx.Exec(ctx, "UPDATE projects SET import_finalized=false WHERE id=$1", project); err != nil {
+		return err
+	}
 	return s.tellImportDecision(ctx, tx, project, p, true)
 }
 
@@ -157,6 +161,10 @@ func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, repository, 
 		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail='',waived=false,waived_commit='' WHERE project_id=$1 AND part='architecture'", project); err != nil {
+		return err
+	}
+	// The lead reviews the new result, so the last step of the discovery repeats.
+	if _, err := tx.Exec(ctx, "UPDATE projects SET import_finalized=false WHERE id=$1", project); err != nil {
 		return err
 	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {

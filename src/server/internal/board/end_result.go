@@ -264,6 +264,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10)`,
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_scope_ready=$2 WHERE id=$1", p.ID, req.ImportScopeReady); err != nil {
 			return nil, err
 		}
+		if err := importscope.Finalize(ctx, tx, p.ID); err != nil {
+			return nil, err
+		}
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: p.ID, Change: store.Saved}); err != nil {
 			return nil, err
 		}

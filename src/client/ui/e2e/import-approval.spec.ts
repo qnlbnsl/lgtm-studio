@@ -233,7 +233,7 @@ test('a question of the lead leads from the header to Questions', async ({ page,
 
 test('every other decision of the owner has its place in the header', async ({ page, studio }) => {
   const discovery = (state: string) => ['products', 'architecture'].map(part => ({ part, state: part === 'products' ? 'reported' : state }));
-  studio.server.change(ProjectService.method.watchProjects, id, { importDiscoverySettled: false, importDiscovery: discovery('partial') });
+  studio.server.change(ProjectService.method.watchProjects, id, { importDiscoverySettled: false, importFinalized: false, importDiscovery: discovery('partial') });
   await open(page, studio, '/center');
   await expect(status(page).getByRole('link', { name: 'Waiting for your decision · Discover', ...exact })).toHaveAttribute('href', `#${root}/center/discover`);
   await expect(tree(page)).toHaveText('Waiting for you');
@@ -243,7 +243,7 @@ test('every other decision of the owner has its place in the header', async ({ p
   await expect(tree(page)).toHaveText('Discovering');
 
   // A proposal waits, and then a review that spent its rounds.
-  studio.server.change(ProjectService.method.watchProjects, id, { importDiscoverySettled: true, importDiscovery: discovery('mapped') });
+  studio.server.change(ProjectService.method.watchProjects, id, { importDiscoverySettled: true, importFinalized: true, importDiscovery: discovery('mapped') });
   saveExtras(studio, true);
   const proposal = { number: 6, text: 'Add a search to the guide.', proposed: true, pending: true };
   stage(studio, 'define', { ...written, statements: [...statements, proposal], approvalReasons: ['Statement 6 is a proposal.'] });

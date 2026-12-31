@@ -58,6 +58,9 @@ const STATE_TEXTS = {
   interrupted: 'import_center.discover.state.interrupted', partial: 'import_center.discover.state.partial',
   failed: 'import_center.discover.state.failed', blocked: 'import_center.discover.state.blocked',
 } as const;
+const FINALIZE_TEXTS = {
+  pending: 'import_center.discover.state.pending', working: 'import_center.discover.state.working', done: 'import_center.discover.state.done',
+} as const;
 const partName = (part: string): string => part in PART_TEXTS ? t(PART_TEXTS[part as keyof typeof PART_TEXTS]) : part;
 function stateName({ part, state }: Part): string {
   if (part !== 'architecture' && state === 'partial') return t('import_center.discover.report_partial');
@@ -114,6 +117,17 @@ function DiscoveryPart({ project, part, path, job, decides }: {
   </li>;
 }
 
+/** The lead's own last step, after every part has its result: it resolves the products and completes its draft. */
+function Finalize({ project, state }: { project: Project; state: 'pending' | 'working' | 'done' }) {
+  const paused = state === 'working' && fullyPaused(project);
+  const working = state === 'working' && !paused;
+  return <li class={cx('dc-part', state === 'done' && 'done')} data-part="finalize" data-state={state}>
+    <Icon name={state === 'done' ? 'circle-check' : paused ? 'pause' : working ? 'loader-circle' : 'clock'} size={14} class={working ? 'auth-spin' : undefined} />
+    <a href={href(`/p/${project.id}/conversation/${project.lead}`)}>{t('import_center.discover.part.finalize')}</a>
+    <span class="dc-state num">{paused ? t('pause.word') : t(FINALIZE_TEXTS[state])}</span>
+  </li>;
+}
+
 export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: StepProps & { nextStep?: StepId; settled: boolean; skipped: boolean }) {
   const parts: Part[] = [...(project.importDiscovery ?? [])].sort((a, b) => DISCOVERY_PARTS.indexOf(a.part) - DISCOVERY_PARTS.indexOf(b.part));
   const architecture = parts.find(p => p.part === 'architecture');
@@ -129,13 +143,17 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   // The part keeps the reason that the server stored. A job that just ended precedes it.
   const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
   const paused = fullyPaused(project);
-  const running = !settled && !stopped && discoveryRunning(project) && !incomplete;
+  // A question about the products hands the import to the owner, so it ends the step too.
+  const finalize = settled || project.importFinalized || nextStep ? 'done' : project.importDiscoverySettled && !stopped ? 'working' : 'pending';
+  const running = !settled && !stopped && (discoveryRunning(project) || finalize === 'working') && !incomplete;
   const machineRecord = machineOf(s, project.machine);
   // The server ends each part that stalls or never starts, so every part comes to the owner or to its result.
   const held = parts.some(p => !hasResult(p) && !p.waived);
-  const done = parts.filter(hasResult).length;
+  const done = parts.filter(hasResult).length + (finalize === 'done' ? 1 : 0);
+  const total = parts.length + 1;
   const mapped = map.available && !held && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
+    : finalize === 'working' ? 'import_center.discover.done'
     : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
     : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
   const machine = machineRecord?.name ?? project.machine;
@@ -156,16 +174,17 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     <aside class="dc-panel">
       <section class="dc-sec" aria-label={t('import_center.discover.progress')}>
         <h3>{t('import_center.discover.progress')}
-          {parts.length > 0 && <span class="dc-end num">{t('import_center.discover.done_count', { done, total: parts.length })}</span>}
+          {parts.length > 0 && <span class="dc-end num">{t('import_center.discover.done_count', { done, total })}</span>}
         </h3>
         {parts.length ? <>
-          <ProgressBar label={t('import_center.discover.progress')} done={done} total={parts.length} />
+          <ProgressBar label={t('import_center.discover.progress')} done={done} total={total} />
           <ul class="dc-parts">
             {parts.map(part => {
               const path = part === architecture ? map.path() : part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : '';
               return <DiscoveryPart key={part.part} project={project} part={part} path={path}
                 job={part === architecture ? job : undefined} decides={decides(part)} />;
             })}
+            <Finalize project={project} state={finalize} />
           </ul>
         </> : <p class="muted">{t('import_center.discover.nothing')}</p>}
       </section>

@@ -2215,6 +2215,8 @@
   "import_center.discover.part.interface": "Screens and design",
   "import_center.discover.part.tests": "Test suites",
   "import_center.discover.part.architecture": "Architecture",
+  "import_center.discover.part.finalize": "Finalize",
+  "import_center.discover.state.done": "Done",
   "import_center.discover.state.pending": "Waiting",
   "import_center.discover.state.working": "Working",
   "import_center.discover.state.reported": "Report ready",

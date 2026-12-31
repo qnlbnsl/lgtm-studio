@@ -42,7 +42,7 @@ for (const width of [1440, 900]) wizard(`each part that ended without a result i
   ];
   const save = (next: Part[]) => {
     parts = next;
-    server.change(ProjectService.method.watchProjects, id, { importDiscovery: parts, importDiscoverySettled: parts.every(settledPart) });
+    server.change(ProjectService.method.watchProjects, id, { importDiscovery: parts, importDiscoverySettled: parts.every(settledPart), importFinalized: parts.every(settledPart) });
   };
   save(parts);
   server.set(ArchitectureService.method.watchArchitecture, []);
@@ -58,8 +58,8 @@ for (const width of [1440, 900]) wizard(`each part that ended without a result i
   const part = (name: string) => page.locator(`.dc-panel [data-part="${name}"]`);
   const progress = page.getByRole('region', { name: 'Progress', exact: true });
   await expect(open).toHaveCount(3);
-  await expect(progress.getByRole('listitem')).toHaveCount(5);
-  await expect(progress).toContainText('1 of 5 done');
+  await expect(progress.getByRole('listitem')).toHaveCount(6);
+  await expect(progress).toContainText('1 of 6 done');
   await expect(part('tests').getByRole('link')).toHaveAttribute('href', '#/p/importbilling/conversation/importbilling-s3');
   await expect(part('dependencies')).toContainText('Working');
   await expect(part('dependencies').getByRole('button')).toHaveCount(0);
@@ -177,4 +177,28 @@ for (const width of [1440, 900]) wizard(`the products checklist takes none and o
   await step(page, 'Products').click();
   await expect(page.getByText('None of these products belongs to the import.')).toBeVisible();
   await shoot(page, `products-none-chosen-${width}`);
+});
+
+wizard('Finalize keeps Discover open until the lead completes its draft', async ({ page, studio }) => {
+  const { server } = studio;
+  const parts = ['products', 'dependencies', 'interface', 'tests'].map((part, i) => ({ part, state: 'reported', workerId: 'importbilling-s' + (i + 1), singleProduct: part === 'products' }));
+  server.change(ProjectService.method.watchProjects, id, { importDiscoverySettled: true, importFinalized: false,
+    importDiscovery: [...parts, { part: 'architecture', state: 'mapped', jobId: 'job-importbilling' }] });
+  await openStudio(page, studio);
+  await goTo(page, `/p/${id}/center`);
+  const progress = page.getByRole('region', { name: 'Progress', exact: true });
+  const finalize = page.locator('.dc-panel [data-part="finalize"]');
+  await expect(progress).toContainText('5 of 6 done');
+  await expect(finalize).toContainText('Working');
+  await expect(finalize.getByRole('link')).toHaveAttribute('href', '#/p/importbilling/conversation/importbilling-lead');
+  await expect(page.getByRole('heading', { name: 'billing-api is mapped', exact: true })).toBeVisible();
+  await expect(page.getByText('Basic import complete')).toHaveCount(0);
+  await expect(step(page, 'Extras')).toBeDisabled();
+  await shoot(page, 'discover-finalize');
+
+  server.change(ProjectService.method.watchProjects, id, { importFinalized: true });
+  await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+  await step(page, 'Discover').click();
+  await expect(progress).toContainText('6 of 6 done');
+  await expect(finalize).toContainText('Done');
 });
