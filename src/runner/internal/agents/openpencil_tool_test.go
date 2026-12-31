@@ -39,3 +39,27 @@ func TestRecordDesignExplainsExistingArchiveImport(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenPencilSave(t *testing.T) {
+	t.Parallel()
+	schema, err := json.Marshal(requireToolDefinition(t, "openpencil"))
+	if err != nil || !strings.Contains(string(schema), `"save"`) || !strings.Contains(string(schema), "before committing") {
+		t.Fatal(string(schema), err)
+	}
+	req, why := toolRequest("openpencil", json.RawMessage(`{"operation":"save"}`))
+	if why != "" || req.GetOpenpencil().GetOperation() != "save" {
+		t.Fatal(req, why)
+	}
+	for _, saved := range []bool{false, true} {
+		answer := &linkv1.OpenPencilResult{Saved: saved, Sha256: "digest"}
+		if !saved {
+			answer.ResultJson = "{}"
+		}
+		result := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: answer}})
+		content := result["content"].([]map[string]string)
+		var reply map[string]any
+		if json.Unmarshal([]byte(content[0]["text"]), &reply) != nil || reply["saved"] != saved || reply["sha256"] != "digest" || (reply["result"] == nil) != saved {
+			t.Fatal(result)
+		}
+	}
+}

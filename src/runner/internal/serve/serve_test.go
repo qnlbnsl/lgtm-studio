@@ -88,6 +88,10 @@ func start(t *testing.T) (*fakeStream, string) {
 }
 
 func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
+	return startConfigured(t, opts, nil)
+}
+
+func startConfigured(t *testing.T, opts Options, configure func(*Options)) (*fakeStream, string) {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -116,6 +120,9 @@ func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
 
 	opts.Locator.Workspace = workspace
 	opts.Idle = 5 * time.Second
+	if configure != nil {
+		configure(&opts)
+	}
 	server := New(opts)
 	stream := newFakeStream()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -128,8 +135,9 @@ func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
 		cancel()
 		<-done
 	})
-	if stream.next(t).GetOpen() == nil {
-		t.Fatal("the first frame is not ServeOpen")
+	open := stream.next(t).GetOpen()
+	if open == nil || open.DesignRoom != (opts.Designs != nil) || open.DesignSession != (opts.Designs != nil) {
+		t.Fatalf("unexpected ServeOpen %v", open)
 	}
 	stream.down <- &linkv1.ServeResponse{Down: &linkv1.ServeResponse_Ready{Ready: &linkv1.ServeReady{}}}
 	return stream, worktree

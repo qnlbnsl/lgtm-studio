@@ -78,3 +78,9 @@ export function frameDesignFile(url: URL, response: Response, origin: string): D
     }
   }
 }
+
+// The tab and the save actions share the editor state as their key.
+export const liveDrawings = new WeakMap<object, {
+  status: { value: string }
+  pending: { value: boolean }
+}>()

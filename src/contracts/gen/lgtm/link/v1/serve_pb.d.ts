@@ -4237,11 +4237,28 @@ export declare type PrepareDesign = Message<"lgtm.link.v1.PrepareDesign"> & {
   argumentsJson: string;
 
   /**
-   * Empty for reads. Changes require the 32-byte digest of the file the agent inspected.
+   * Empty for reads. Changes require a 32-byte digest that an earlier reply gave: the version of
+   * the drawing that the agent inspected. Any version of the drawing's present generation is good.
    *
    * @generated from field: bytes base_sha256 = 5;
    */
   baseSha256: Uint8Array;
+
+  /**
+   * The agent's name as people see it, at most 128 bytes. It marks the agent's place in the drawing.
+   *
+   * @generated from field: string actor_name = 6;
+   */
+  actorName: string;
+
+  /**
+   * True to write the design file now. The runner answers once the file on disk holds every edit
+   * that was accepted before the call. The reply carries the digest of that file and no result.
+   * The tool, the arguments and the base digest are empty.
+   *
+   * @generated from field: bool save = 7;
+   */
+  save: boolean;
 };
 
 /**

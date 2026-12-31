@@ -23,15 +23,26 @@ var designToken = regexp.MustCompile("^[0-9a-f]{32}$")
 
 // A nil output with no error lets the existing adapter handle an unsupported tool.
 // Never replay a refused or uncertain execution through the other editor.
-func (s *Service) prepareDesign(ctx context.Context, p place, name string, in openPencilInput, base string) (*pencilOutput, error) {
+func (s *Service) prepareDesign(ctx context.Context, c caller, name string, in openPencilInput, base string) (*pencilOutput, error) {
+	p := c.place
 	runner, ok := s.options.Machines.(interface{ SupportsDesignSession(string) bool })
 	if !ok || !runner.SupportsDesignSession(p.machine) {
 		return nil, nil
 	}
 	request := &linkv1.PrepareDesign{
-		Path: name, Actor: p.agent, Tool: in.Tool, ArgumentsJson: string(in.Arguments),
+		Path: name, Actor: p.agent, ActorName: c.actorName, Save: in.Operation == "save", Tool: in.Tool, ArgumentsJson: string(in.Arguments),
 	}
-	if in.CanSave {
+	if len(request.ActorName) > 128 {
+		request.ActorName = request.ActorName[:128]
+		for !utf8.ValidString(request.ActorName) {
+			request.ActorName = request.ActorName[:len(request.ActorName)-1]
+		}
+	}
+	if request.Save {
+		if !in.CanSave {
+			return nil, errInvalid
+		}
+	} else if in.CanSave {
 		digest, err := hex.DecodeString(base)
 		if err != nil || len(digest) != sha256.Size {
 			return nil, errInvalid
@@ -71,6 +82,12 @@ func (s *Service) prepareDesign(ctx context.Context, p place, name string, in op
 	prepared := result.Reply.GetPrepareDesign()
 	if len(prepared.GetBaseSha256()) != sha256.Size {
 		return nil, errMachineReply
+	}
+	if request.Save {
+		if prepared.ResultJson != "" || prepared.ToolError != "" || prepared.Token != "" || len(prepared.UpdatedSha256) > 0 {
+			return nil, errMachineReply
+		}
+		return &pencilOutput{answer: &linkv1.OpenPencilResult{Saved: true, Sha256: hex.EncodeToString(prepared.BaseSha256)}}, nil
 	}
 	if in.CanSave && !bytes.Equal(prepared.BaseSha256, request.BaseSha256) {
 		return nil, errPencilChanged
@@ -116,6 +133,12 @@ func (s *Service) commitDesign(ctx context.Context, p place, id string, out *pen
 	if connect.CodeOf(err) == connect.CodeResourceExhausted || (err == nil && result.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY) {
 		out.commit = proposal
 		return nil, http.StatusTooManyRequests
+	}
+	if failure := result.Reply.GetError(); err == nil && result.EndError == nil && failure.GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+		detail := failure.Detail
+		if len(detail) <= 256 && utf8.ValidString(detail) && !strings.ContainsAny(detail, "\x00\r\n") && strings.HasPrefix(detail, "Layer ") && strings.HasSuffix(detail, " or its page was removed.") {
+			out.removedLayer = errors.New(detail)
+		}
 	}
 	return designSaveResult(result, err, result.Reply.GetCommitDesign().GetSha256(), proposal.UpdatedSha256)
 }

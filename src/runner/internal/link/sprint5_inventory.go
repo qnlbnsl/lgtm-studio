@@ -185,6 +185,9 @@ func (r *runnerRun) emitRunner(ctx context.Context, event *linkv1.Event) (uint64
 		return 0, ctx.Err()
 	}
 	number, err := r.tryRunnerReport(ctx, event)
+	if ended := event.GetAgentEnded(); number != 0 && ended != nil && r.opts.OnAgentEnded != nil {
+		r.opts.OnAgentEnded(ended.GetAgentId())
+	}
 	if errors.Is(err, ErrCredentialScreening) && event.GetThreadOutput() == nil {
 		// The worker keeps its unnumbered evidence and retries on the space broadcast.
 		return 0, nil

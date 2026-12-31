@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
+import { DesignRoomService } from '@lgtm/api/design_room';
 import { MockupService, type DesignFile, type DesignFlow, type MockupFrame, type MockupState } from '@lgtm/api/mockups';
 import { t } from '../texts';
 import { actionOptions, actionReplayWindow, requestKey } from './agent-actions';
+import { relayDrawing } from './design-room';
 import { offers } from './api';
 import { displayAnswers, relayFrame } from './display';
 import { captureSession, expireSession, reason, type SessionScope } from './sync';
@@ -59,10 +61,15 @@ function useRecord<T>(id: string, enabled: boolean, watch: RecordWatch<T>) {
           if (!answered && !signal.aborted) throw new Error(t('server.sync.reason.the_server_did_not_answer'));
         } catch (e) {
           if (signal.aborted || expireSession(scope, e)) return;
-          setState((old) => ({
-            ...(old?.id === id && old.scope === scope && old.watch === watch ? old : {}),
-            ...identity, error: reason(e),
-          }));
+          const { code, cause, rawMessage } = ConnectError.from(e);
+          const offline = code === Code.Unavailable || code === Code.DeadlineExceeded ||
+            (code === Code.Unknown && (cause instanceof TypeError || /^network error$/i.test(rawMessage)));
+          setState((old) => {
+            const previous = old?.id === id && old.scope === scope && old.watch === watch ? old : undefined;
+            // The editor and the header already report a lost connection.
+            const quiet = offline && previous?.value != null && watch === watchDesignWithFonts;
+            return { ...previous, ...identity, error: quiet ? undefined : reason(e) };
+          });
         }
         await retryAfter(signal, delay);
       }
@@ -243,7 +250,12 @@ async function openFrame(scope: SessionScope, call: (options: CallOptions) => Pr
       signal.throwIfAborted();
       if (!address) throw new ConnectError(t('mocks.server.frame_unavailable'), Code.Unavailable);
       void renewEditor(scope, editor, frame, signal);
-      return { url: address, release };
+      const editorURL = new URL(address);
+      const file = editorURL.searchParams.get('file');
+      if (offers(DesignRoomService.typeName) && file && /\.fig$/i.test(new URL(file, editorURL).pathname)) {
+        editorURL.searchParams.set('lgtm_room', location.origin);
+      }
+      return { url: editorURL.href, release };
     }
     return { url: url.href, release };
   } catch (e) {
@@ -266,4 +278,25 @@ export function openDesignEditor(place: MockupPlace, onDisconnected?: () => void
 export function openDesignFlowFrame(repositoryId: string, commit: string, flow: Pick<DesignFlow, 'screen' | 'state' | 'path'>) {
   const scope = session();
   return openFrame(scope, (options) => scope.clients.mockups.openDesignFlowFrame({ repositoryId, commit, ...flow }, options));
+}
+
+// The frame signals readiness once its listener is installed. Never transfer
+// a port to another window on the display host or a navigated frame.
+export function bridgeDesignRoom(frame: HTMLIFrameElement, place: MockupPlace, url: string) {
+  const address = new URL(url);
+  const scope = captureSession();
+  if (!scope || address.searchParams.get('lgtm_room') !== location.origin) return;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, scope.signal]);
+  function ready(event: MessageEvent) {
+    const target = frame.contentWindow;
+    if (!scope || !target || event.source !== target || event.origin !== address.origin || event.data !== 'lgtm-design-ready') return;
+    removeEventListener('message', ready);
+    const { port1, port2 } = new MessageChannel();
+    target.postMessage('lgtm-design-port', address.origin, [port2]);
+    void relayDrawing(scope.clients.designRooms, place, port1, signal, e => expireSession(scope, e))
+      .finally(() => port1.close());
+  }
+  addEventListener('message', ready, { signal });
+  return () => controller.abort();
 }

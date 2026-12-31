@@ -154,8 +154,8 @@ func TestWorkflowPrivateFolderStaysPrivate(t *testing.T) {
 
 	refused := 0
 	for _, method := range websiteMethods() {
-		// This fixture serves no Mermaid maps, and no server answers for a live drawing yet.
-		if method.Parent().Name() == "MapService" || method.Parent().Name() == "DesignRoomService" {
+		// This fixture serves no Mermaid maps.
+		if method.Parent().Name() == "MapService" {
 			continue
 		}
 		for path, request := range eachWithField(method.Input(), namesARepository, hidden, nil) {

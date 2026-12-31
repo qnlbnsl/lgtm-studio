@@ -34,12 +34,6 @@ replace('src/app/document/io/web-link.ts', "  if (url.protocol !== 'https:' ||",
     /^\\/files\\/[^/]+\\.(fig|pen)$/i.test(url.pathname)
   if ((!localDrawing && url.protocol !== 'https:') ||`)
 
-// In a cross-origin frame Chromium blocks both the file picker and prompt.
-// Use the editor's download path with the document's suggested name.
-insertAfter('src/app/document/io/save/actions.ts', '  async function saveFigFileAs() {', `    if (window.parent !== window && new URLSearchParams(window.location.search).has('lgtm_frame')) {
-      return downloadBuilt(getDownloadName() ?? documentFileName(state.documentName, state.documentKind))
-    }`)
-
 // Use OpenPencil's own close check across all tabs. It accounts for edits made during a
 // save, undo, Save As and closing a tab. The frame has no referrer, so its parent origin
 // is unknown. Send just the flag, never a document name, address or frame key.
@@ -328,3 +322,106 @@ insertAfter(exportNode, '  applySavedFields(context, node, nc, saved, localIdCou
 // A frame's flow starting point is kept with the layer's other raw fields, as its links are.
 replace('packages/fig/src/node-change/convert.ts', "  'prototypeInteractions',\n",
   "  'prototypeInteractions',\n  'prototypeStartingPoint',\n")
+
+// A Studio tab uses the editor's room binding, presence and history. Only
+// the runner keeps a copy. Public discovery and local room persistence are off.
+add('lgtm-design-room.ts', 'src/app/document/io/lgtm-design-room.ts')
+const workspace = 'src/views/WorkspaceView.vue'
+insertAfter(workspace, "import { useJoinRoom } from '@/app/collab/join'",
+  "import { startDesignRoom } from '@/app/document/io/lgtm-design-room'")
+replace(workspace, 'await openWebLinkFromLocation(window.location.search, stripWebLinkParams, {',
+  `const search = window.location.search
+      const openFile = () => openWebLinkFromLocation(search, stripWebLinkParams, {`)
+insertAfter(workspace, "        notify: (message, level) => (level === 'error' ? toast.error : toast.info)(message)\n      })",
+  '      if (!startDesignRoom(openFile)) await openFile()')
+replace(layout, "new URLSearchParams(window.location.search).has('lgtm_frame')",
+  "['lgtm_frame', 'lgtm_room'].some(key => new URLSearchParams(window.location.search).has(key))")
+replace(source, "import { designFiles } from '@/app/document/io/lgtm-design-file'",
+  "import { designFiles, liveDrawings } from '@/app/document/io/lgtm-design-file'")
+replace(source, '      const design = designFiles.get(state)', `      const room = liveDrawings.get(state)
+      if (room) return !room.pending.value
+      const design = designFiles.get(state)`)
+replace(source, '    hasUnsavedChanges: changes.hasUnsavedChanges,',
+  '    hasUnsavedChanges: () => liveDrawings.get(state)?.pending.value ?? changes.hasUnsavedChanges(),')
+replace(source, '    isEnabled: () => recoveryEnabled.value && !librariesMoved,',
+  '    isEnabled: () => !liveDrawings.has(state) && recoveryEnabled.value && !librariesMoved,')
+
+// Save As downloads a copy. A picker cannot bind a new file to a live room.
+const saveActions = 'src/app/document/io/save/actions.ts'
+insertAfter(saveActions, "import { downloadBlob } from '@/app/document/io/browser'",
+  "import { liveDrawings } from '@/app/document/io/lgtm-design-file'")
+insertAfter(saveActions, '  async function saveFigFileAs() {', `    if (liveDrawings.has(state)) {
+      await download(documentFileName(state.documentName, state.documentKind), await buildFigStream())
+      return true
+    }
+    if (window.parent !== window && new URLSearchParams(window.location.search).has('lgtm_frame')) {
+      return downloadBuilt(getDownloadName() ?? documentFileName(state.documentName, state.documentKind))
+    }`)
+
+const rooms = 'src/app/collab/rooms.ts'
+for (const name of ['addSession', 'removeSession']) replace(rooms, 'function ' + name + '(', 'export function ' + name + '(')
+replace(rooms, '  if (!isRoomId(roomId)) return null', '  if (!transport || !isRoomId(roomId)) return null')
+replace('src/app/collab/use.ts', '      return shareDocument(store, roomId).roomId', '      return null')
+replace('src/app/collab/transport/index.ts',
+  '  usesTestTransport() ? joinTestCollabRoom(roomId) : joinTrysteroCollabRoom(roomId)',
+  "  { throw new Error('Public rooms are unavailable.') }")
+const session = 'src/app/collab/session.ts'
+insertAfter(session, '  holdsDocument?: boolean', '  studio?: (waiting: boolean) => void')
+insertAfter(session, '  holdsDocument = false,', '  studio,')
+replace(session, '    openSavedCopy,', '    openSavedCopy: studio ? undefined : openSavedCopy,')
+replace(session, 'name: identity.name.value, color: identity.color', 'name: studio ? undefined : identity.name.value, color: identity.color')
+
+// Ask the runner as soon as the local reader starts. Only the runner
+// should publish a page load. The browser follows it like a read-only peer.
+insertAfter(session, '  const stopNameWatch = watch(identity.name, broadcastIdentity)', `  const pages = room.ydoc.getMap('pages')
+  const waiting = new Set<string>()
+  function visit(pageId: string) {
+    awareness.setLocalStateField('studioPage', pageId)
+    studio?.(waiting.has(pageId) && !pages.has(pageId))
+  }
+  const stopLoading = studio && store.onEditorEvent('page:loading', pageId => {
+    waiting.add(pageId)
+    visit(pageId)
+  })
+  const stopPageWatch = studio && watch(() => store.state.currentPageId, visit, { immediate: true })
+  function loaded() {
+    for (const id of waiting) if (pages.has(id)) waiting.delete(id)
+    studio?.(waiting.has(store.state.currentPageId))
+  }
+  if (studio) pages.observe(loaded)`)
+insertAfter(session, '      stopNameWatch()', `      stopLoading?.()
+      stopPageWatch?.()
+      pages.unobserve(loaded)`)
+
+const panel = 'src/components/collab-panel/CollabPanel.vue'
+add('LgtmRoomStatus.vue', 'src/components/collab-panel/LgtmRoomStatus.vue')
+const statusImport = "import LgtmRoomStatus from '@/components/collab-panel/LgtmRoomStatus.vue'"
+replace(panel, "import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'", statusImport)
+replace(panel, 'flex w-full items-center justify-end', 'flex w-full flex-wrap items-center justify-end')
+replace(panel, '    <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />', '')
+replace(panel, '    <CloudShareButton v-if="cloud" />\n    <CollabSharePopover v-else />', '    <LgtmRoomStatus />')
+const mobile = 'src/components/MobileHud/MobileHud.vue'
+replace(mobile, "import MobileShareButton from '@/components/MobileHud/MobileShareButton.vue'", statusImport)
+replace(mobile, 'flex items-start px-3 pt-3', 'flex items-start gap-1.5 px-3 pt-3')
+replace(mobile, 'pointer-events-auto flex items-center gap-1.5', 'pointer-events-auto flex min-w-0 items-start gap-1.5')
+replace(mobile, '      <MobileShareButton />', '      <LgtmRoomStatus mobile />')
+const homeSearch = ['src/components', 'home', 'search/HomeSearchActions.vue'].join('/')
+for (const compact of ['', 'compact ']) replace(homeSearch, `<HomeJoinRoom ${compact}:size="isTouch ? 'lg' : 'md'" />`, '')
+
+// Keep the editor's people list and point it at the selected layer.
+const rows = 'src/components/presence/rows.ts'
+replace(rows, '  name: string\n  color: Color', '  name: string\n  layer?: string\n  color: Color')
+insertAfter(rows, '      name: peer.name,', '      layer: peer.selection?.length ? pageName(peer.selection[0]) : undefined,')
+replace(rows, "page: agent.status !== 'idle' && agent.cursor ? pageName(agent.cursor.pageId) : undefined,",
+  "page: agent.selection?.length ? pageName(agent.selection[0]) : undefined,")
+const list = 'src/components/presence/PresenceList.vue'
+replace(list, '               ? `${person.name || common.you} (${common.youSuffix})`'.trim(),
+  '? common.you')
+insertAfter(list, '              : person.name\n          }}\n        </span>',
+  '        <span v-if="person.layer" :class="ui.status()">{{ person.layer }}</span>')
+// Give the name and layer room in the narrow pane, too.
+for (const style of ['collaboration/presence-avatars', 'mobile/presence-popover']) {
+  replace('src/theme/' + style + '.ts', 'w-60', 'w-80 max-w-[calc(100vw-2rem)]')
+}
+replace('src/theme/collaboration/presence-list.ts', "name: [NAME, 'flex-1']", "name: [NAME, 'flex-[2]']")
+replace(list, '<span :class="ui.name()">', '<span :class="ui.name()" :title="person.name">')

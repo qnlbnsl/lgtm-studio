@@ -543,7 +543,10 @@ A runner with the Agents role and an installed OpenPencil helper sets field 2 of
 Call 51 prepares a tool result against the current drawing and keeps any proposed edit on the runner.
 A refused tool returns its screened explanation without a proposal.
 The server rechecks permission, checkout and revision before sending changing call 52.
-The runner checks the actor, path, base and proposed digests before saving and records the reply for a retry.
+The runner checks the actor, path, base and proposed digests before accepting the edit and records the reply for a retry.
+On 2026-12-30, call 51 gained `actor_name` for presence and `save` for a request to write the shared drawing in every deployment mode.
+The `openpencil` tool reports `saved: false` while an accepted edit is pending export.
+Its `save` operation requires permission to edit and returns the file digest in `base_sha256` of `PreparedDesign` with no tool result.
 When the server abandons a proposal before saving, call 53 releases it using the same identity checks.
 The runner also expires unanswered proposals if either side disconnects.
 A runner without the capability continues using the existing editor service.

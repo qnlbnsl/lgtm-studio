@@ -1227,7 +1227,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Previews:    previewService,
 		Actions:     actionService,
 
-		Mockups: mockupService,
+		Mockups:     mockupService,
+		DesignRooms: mockupService,
 		// The Architecture graph of a repository and its analysis.
 		Architecture: architectureService,
 		Streams:      true,

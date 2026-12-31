@@ -65,7 +65,10 @@ async function handle(line) {
 }
 
 // Complete the export and drain the response before starting the next edit.
-for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+if (process.argv[2] === '--room') {
+  const { serveRoom } = await import('./room.mjs');
+  await serveRoom(runTool);
+} else for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const response = JSON.stringify(await handle(line)) + '\n';
   await new Promise((resolve, reject) => process.stdout.write(response, err => err ? reject(err) : resolve()));
 }

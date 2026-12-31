@@ -9,6 +9,7 @@ import { StreamService, type OpenStreamsResponseSchema } from '@lgtm/api/streams
 type Frame = MessageInitShape<typeof OpenStreamsResponseSchema>;
 
 interface Shared {
+  drop(): void;
   push(frame: Frame): void;
   watches: Map<number, AbortController>;
 }
@@ -30,18 +31,23 @@ export function sharedStreams(routes: (router: ConnectRouter) => void, services:
     started,
     /** The number of shared streams open now. */
     open: () => streams.size,
+    /** Lose the server registration before the page detects the broken connection. */
+    forgetFirst() { streams.delete(streams.keys().next().value!); },
+    /** Interrupt one page, including all of its active watches. */
+    dropFirst() { streams.values().next().value?.drop(); },
     register(router: ConnectRouter) {
       router.rpc(StreamService.method.openStreams, async function* (_, { signal }) {
         const id = `shared-${++next}`;
         const queue: Frame[] = [];
         let wake: (() => void) | undefined;
-        const shared: Shared = { push(frame) { queue.push(frame); wake?.(); }, watches: new Map() };
+        let dropped = false;
+        const shared: Shared = { drop() { dropped = true; wake?.(); }, push(frame) { queue.push(frame); wake?.(); }, watches: new Map() };
         streams.set(id, shared);
         const abort = () => wake?.();
         signal.addEventListener('abort', abort);
         try {
           yield { change: { case: 'openedId', value: id } };
-          while (!signal.aborted) {
+          while (!signal.aborted && !dropped) {
             const frame = queue.shift();
             if (frame) {
               yield frame;

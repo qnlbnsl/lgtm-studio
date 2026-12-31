@@ -11,7 +11,7 @@ It fetches CanvasKit and Taffy using the checksums in the release manifests and 
 The [shared document test](../../deploy/editor/tests/shared-document.mjs) opens three writable editors on an in-memory connection.
 It checks simultaneous edits to both separate and identical properties, undo, deletion and a new participant joining after another leaves.
 The test exercises OpenPencil itself.
-[The Studio integration plan](../../docs/specs/2026-12-29-live-design-editing.md) describes the remaining runner and desktop work.
+[The Studio integration plan](../../docs/specs/2026-12-29-live-design-editing.md) describes how the runner and the desktop share the drawing.
 
 ## How the upgrade handles files
 
@@ -46,11 +46,11 @@ The server downloads and desktop releases use the same pinned engine.
 The managed updater verifies and replaces the entire runner.
 On first use of a build, the runner unpacks its archive under `openpencil/<digest>` in its private state folder.
 It renames the finished directory into place and removes old versions while holding the state lock.
-The archive measured 8.22 mebibytes and expanded to 23.21 mebibytes on 2026-12-30.
+The archive measured 8.44 mebibytes and expanded to 23.87 mebibytes on 2026-12-30.
 
 In both desktop and server deployments, the runner looks for Node.js 22.14.0 or later in the same trusted installations it searches for agent tools.
 It starts a worker on demand without Docker.
-If discovery fails, the runner logs one warning and omits `design_session` from the connection.
+If discovery fails, the runner logs one warning and omits both `design_session` and `design_room` from the connection.
 The server then uses the editor service.
 Windows uses the server editor.
 A plain `go build` also leaves out the engine.
@@ -71,11 +71,56 @@ The flag covers possible partial writes on failure, so the caller must discard o
 The caller saves successful edits.
 The build compares tool permissions, a text edit and pictures of the same drawing against the server editor.
 
-A second agent can save a property edit on a different layer after one intervening isolated layer edit in the same warm worker.
-The final save still checks the exact file version used to prepare the edit.
-An external change, a structural edit, an older version or a cold worker requires a fresh read before a stale edit can proceed.
+In both deployment modes, the [shared drawing](../../deploy/openpencil-tools/room.mjs) runs the same tools on the graph that the editor sees.
+The runner records each accepted edit in its private journal before acknowledging it.
+A separate process exports the drawing while the room continues to accept edits.
+The runner checks the checkout version before replacing the file.
+It keeps up to four drawings open and closes an unoccupied drawing after two idle minutes once its edits are saved.
 
-### What the worker costs on large drawings
+The runner opens the first page and shares more pages when a person or a tool visits them.
+A checkpoint keeps the original archive and the loaded pages so the exporter can preserve unvisited pages.
+A whole-document read can populate a private copy without sending all its layers to each member.
+A restart resumes an interrupted save from the journal.
+
+In both deployment modes, the editor opens the checkout read-only while the runner prepares the room.
+The room supplies the latest edits when it joins.
+A page switch starts the local reader and asks the runner for the same page.
+Only the runner publishes the page to the room.
+The initial synchronization still carries the shared state because the file has no Yjs clocks.
+A reconnect exchanges the missing updates.
+The runner keeps opening a drawing when one waiting editor leaves.
+
+The runner retries a failed opening or restore on the next join.
+In both deployment modes, the editor allows ordinary file editing if the connected runner reports no room support for 20 consecutive seconds.
+Going offline restarts the wait.
+An editor that already joined the room keeps reconnecting.
+File saves still require the current save token.
+The next opening tries the room again.
+
+A confirmed size limit also allows ordinary file editing.
+A page with more than 131,072 layers in its dependency closure exceeds the room budget.
+The worker checks that count before building the layers.
+It also checks the encoded size of the shared state and the checkpoint.
+The runner remembers a refusal by file digest when the checkout contains every accepted edit.
+It then writes each agent edit through the ordinary guarded file operation.
+An editor with pending changes keeps a separate copy available for download.
+
+Each agent appears once beside the layer it edited.
+It leaves when its session ends or one minute after its last edit.
+In both deployment modes, the drawing shows a generated chat name as Chat or Architecture without its identifier.
+When several active chats have the same kind, the drawing numbers them in order of their first edit.
+The stored agent names stay unchanged.
+
+An agent supplies the version it read in the current drawing.
+An accepted edit reaches the shared drawing immediately and reports `saved: false` while the checkout is behind.
+After editing, call `openpencil` with `{"operation":"save"}` before committing and before calling `record_design` or `record_mocks`.
+The operation requires edit permission and returns the file digest once the checkout includes the accepted edits.
+
+A version remains valid across intervening edits in the same drawing generation.
+An external file replacement begins a new generation.
+An edit targeting a deleted layer is refused.
+
+### What a standalone worker costs on large drawings
 
 On 2026-12-30, a Linux x64 check used Node.js 26.13.0 and the packaged worker.
 The first answer included process startup, opening the drawing and listing its pages.
@@ -88,7 +133,7 @@ The times exclude the server link and checkout write.
 | [Imported interface](../../docs/specs/2026-12-29-tidy-design-files.md) with 435 states of 86 screens | 46.4 seconds | 10.3 seconds | 6.4 and 5.8 seconds | 2.42 gibibytes |
 
 These are single runs, and other builds ran during the import check.
-The runner keeps at most two workers and closes each after two idle minutes.
+These figures describe individual tool calls that export the file on every edit.
 
 ### Building and testing a development runner
 
@@ -113,6 +158,22 @@ The tests use a separate variable to select the exported worker.
 export LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs"
 go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
 bash deploy/test/with-postgres.sh -- go test -count=1 -run TestOpenPencilRunnerAgents ./src/server/integration/link
+```
+
+The [Linux integration test](../../src/server/integration/link/live_editor_linux_test.go) exercises the embedded worker with the desktop forwarder, Chromium and two scripted agents.
+Use the `worker-archive` build target and the Go overlay from [the runner build](../../deploy/build-runner.sh).
+Set `LGTM_TEST_WEBSITE_ROOT` to the website build made with `VITE_LGTM_SERVER=/`.
+Set `LGTM_TEST_EDITOR_ROOT` to the packaged editor directory.
+Set `LGTM_TEST_EDITOR_FIG` to the 400-screen drawing generated by running `packages/mcp/room.test.mjs` with `ROOM_MEASURE=1` and `ROOM_FIXTURE` set to the output filename.
+For the real import test, copy [the archive checker](../../deploy/editor/tests/import-pages.mjs) into the installed OpenPencil workspace and set `LGTM_TEST_IMPORT_CHECK` to its absolute path.
+The real import test keeps the editor offline for 90 seconds with a pending edit.
+For the size test, set `LGTM_TEST_ONE_PAGE` to a local drawing with an oversized first page.
+The test records a small placeholder before putting the large drawing in the temporary checkout.
+Set `LGTM_PRESENCE_DIR` to an output directory to save dark pictures of both layouts for the other tests.
+
+```sh
+bash deploy/test/with-postgres.sh -- go test -count=1 -v -tags openpencil -overlay "$overlay" \
+  -run '^Test(Imported|Oversized)?LiveEditorOverOneAddress$' ./src/server/integration/link
 ```
 
 ## Opening a smaller copy of an import

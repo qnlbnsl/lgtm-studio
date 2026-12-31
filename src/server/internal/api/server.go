@@ -125,7 +125,8 @@ type Options struct {
 	// mounted. Stage 2, part 9, sprint F.
 	Actions lgtmv1connect.ActionServiceHandler
 	// Mockups presents recorded designs and carries the owner's approvals and feedback.
-	Mockups lgtmv1connect.MockupServiceHandler
+	Mockups     lgtmv1connect.MockupServiceHandler
+	DesignRooms lgtmv1connect.DesignRoomServiceHandler
 	// Architecture reads the Architecture graph of a repository and runs its analysis. GetServer
 	// lists it when it is mounted. Decided on 2026-12-15.
 	Architecture lgtmv1connect.ArchitectureServiceHandler
@@ -232,10 +233,12 @@ var linkProcedures = map[string]bool{
 
 // webProcedures holds every generated procedure of the web services.
 var webProcedures = map[string]bool{
-	lgtmv1connect.HomeServiceWatchCommandCentersProcedure: true,
-	lgtmv1connect.HomeServiceSaveCommandCenterProcedure:   true,
-	lgtmv1connect.HomeServiceCreateCommandCenterProcedure: true,
-	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure: true,
+	lgtmv1connect.DesignRoomServiceOpenDesignRoomProcedure: true,
+	lgtmv1connect.DesignRoomServiceSendDesignRoomProcedure: true,
+	lgtmv1connect.HomeServiceWatchCommandCentersProcedure:  true,
+	lgtmv1connect.HomeServiceSaveCommandCenterProcedure:    true,
+	lgtmv1connect.HomeServiceCreateCommandCenterProcedure:  true,
+	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure:  true,
 
 	lgtmv1connect.AddonServiceWatchAddonsProcedure:        true,
 	lgtmv1connect.AddonServiceAddAddonProcedure:           true,
@@ -1018,6 +1021,13 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure,
 			lgtmv1connect.ActionServiceGetRepositoryFullRunTrendProcedure)
 	}
+	if options.DesignRooms != nil {
+		_, handler := lgtmv1connect.NewDesignRoomServiceHandler(options.DesignRooms,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.DesignRoomServiceOpenDesignRoomProcedure,
+			lgtmv1connect.DesignRoomServiceSendDesignRoomProcedure)
+	}
 	if options.Mockups != nil {
 		_, handler := lgtmv1connect.NewMockupServiceHandler(options.Mockups,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -1477,6 +1487,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ActionServiceWatchActionRunsProcedure] != nil {
 			services = append(services, lgtmv1connect.ActionServiceName)
 		}
+		if r.web[lgtmv1connect.DesignRoomServiceOpenDesignRoomProcedure] != nil {
+			services = append(services, lgtmv1connect.DesignRoomServiceName)
+		}
 		if r.web[lgtmv1connect.MockupServiceWatchMockupsProcedure] != nil {
 			services = append(services, lgtmv1connect.MockupServiceName)
 		}
@@ -1540,6 +1553,8 @@ func webReadMaxBytes(procedure string) int {
 		return workflowReadMaxBytes
 	case lgtmv1connect.TerminalServiceUploadTerminalImageProcedure:
 		return 11 << 20 // 8 MiB plus base64 and request framing.
+	case lgtmv1connect.DesignRoomServiceSendDesignRoomProcedure:
+		return 352 << 10 // One 256 KiB piece in base64 and the join fields.
 	case lgtmv1connect.TerminalServiceWriteTerminalProcedure:
 		return terminalWriteReadMaxBytes
 	case lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:

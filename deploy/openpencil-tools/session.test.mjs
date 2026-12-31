@@ -40,8 +40,8 @@ async function fixture(populate) {
   return Buffer.from(data).toString('base64');
 }
 
-function start(t) {
-  const child = new Worker(worker, { stdin: true, stdout: true });
+function start(t, argv = []) {
+  const child = new Worker(worker, { argv, stdin: true, stdout: true });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const exit = once(child, 'exit');
   t.after(async () => {
@@ -205,4 +205,21 @@ test('Drawing markup cannot run statements', { skip }, async t => {
   const reply = await send(call('render', { jsx: 'const w = 42; return <Frame w={w} />' }, true));
   assert.ok(reply.error);
   assert.equal(reply.document, undefined);
+});
+
+test('The bundled room enforces tool permissions and declarative markup before publishing', { skip: skip || !process.env.SESSION_WORKER }, async t => {
+  const send = start(t, ['--room']);
+  const { snapshot } = await send({ op: 'open', name: 'Example.fig', data: await fixture() });
+  const prepare = (jsx, canSave) => send({ ...call('render', { jsx }, canSave), op: 'prepare' });
+  const markup = '<Frame name="Header" w={80} h={40} />';
+  assert.match((await prepare(markup, false)).error, /permission/);
+  assert.ok((await prepare('const w = 42; return <Frame w={w} />', true)).error);
+  const { proposal, error } = await prepare(markup, true);
+  assert.ok(proposal, error);
+  assert.deepEqual(await send({ op: 'snapshot' }), { snapshot });
+  assert.ok((await send({ op: 'commit', data: proposal })).update);
+  const saved = await start(t, ['--room'])({ op: 'export', data: (await send({ op: 'snapshot' })).snapshot });
+  const reader = start(t);
+  await reader({ op: 'open', document: saved.document });
+  assert.equal((await reader(call('get_page_tree'))).result.children[0].name, 'Header');
 });

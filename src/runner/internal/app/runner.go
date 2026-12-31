@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designroom"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
@@ -311,7 +312,10 @@ func Run(ctx context.Context, opts Options) (status int) {
 		logger.Warn("design_session_unavailable", "message", err.Error())
 	} else if editor != nil {
 		defer editor.Close()
-		serviceOptions.Designs = editor
+		rooms := designroom.New(editor, remoteLocator)
+		defer rooms.Close()
+		serviceOptions.Designs = rooms
+		linkOptions.OnAgentEnded = rooms.EndAgent
 	}
 	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }

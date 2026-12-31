@@ -14,15 +14,33 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designroom"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 )
 
-type testEditor struct{}
+type testEditor struct{ *designroom.Manager }
 
-func (testEditor) Call(_ context.Context, key string, data []byte, actor, tool string, args json.RawMessage, base []byte) (json.RawMessage, []byte, error) {
-	if len(base) > 0 && !bytes.Equal(base, sha(data)) {
-		return nil, nil, designsession.ErrChanged
+func (e testEditor) Prepare(ctx context.Context, c *checkout.Checkout, req *linkv1.PrepareDesign) ([]byte, json.RawMessage, *designroom.Proposal, error) {
+	f, err := c.ReadDesign(req.Path)
+	if err != nil {
+		return nil, nil, nil, err
 	}
+	if len(req.BaseSha256) > 0 && !bytes.Equal(req.BaseSha256, f.Info.Sha256) {
+		return nil, nil, nil, designChanged()
+	}
+	result, update, err := e.Call(ctx, req.Path, f.Data, req.Actor, req.Tool, json.RawMessage(req.ArgumentsJson), len(req.BaseSha256) > 0)
+	var proposal *designroom.Proposal
+	if update != nil {
+		proposal = &designroom.Proposal{Data: update}
+	}
+	return f.Info.Sha256, result, proposal, err
+}
+func (e testEditor) Commit(ctx context.Context, c *checkout.Checkout, req *linkv1.CommitDesign, p *designroom.Proposal) error {
+	_, err := c.WriteFile(&linkv1.WriteFile{Path: req.Path, BaseSha256: req.BaseSha256, Size: uint64(len(p.Data)), DesignFile: true}, p.Data)
+	return err
+}
+
+func (testEditor) Call(_ context.Context, key string, data []byte, actor, tool string, args json.RawMessage, save bool) (json.RawMessage, []byte, error) {
 	switch tool {
 	case "invalid":
 		return nil, nil, designsession.ToolError("Unknown layer: private" + strings.Repeat("界", 340))
@@ -168,11 +186,11 @@ func TestDesignProposalDiscard(t *testing.T) {
 // Delay both workers longer than the grace period for a pending save.
 type delayedDesignEditor struct{ testEditor }
 
-func (e delayedDesignEditor) Call(ctx context.Context, key string, data []byte, actor, tool string, args json.RawMessage, base []byte) (json.RawMessage, []byte, error) {
-	if actor == "A" || actor == "B" {
+func (e delayedDesignEditor) Prepare(ctx context.Context, c *checkout.Checkout, req *linkv1.PrepareDesign) ([]byte, json.RawMessage, *designroom.Proposal, error) {
+	if req.Actor == "A" || req.Actor == "B" {
 		time.Sleep(2 * designProposalWait)
 	}
-	return e.testEditor.Call(ctx, key, data, actor, tool, args, base)
+	return e.testEditor.Prepare(ctx, c, req)
 }
 
 func TestDesignProposalQueue(t *testing.T) {
@@ -247,7 +265,7 @@ func checkDesignQueue(t *testing.T, opened *checkout.Checkout, action string) {
 	}
 	switch action {
 	case "commit":
-		if _, err := s.commitDesign(opened, guard); err != nil {
+		if _, err := s.commitDesign(t.Context(), opened, guard); err != nil {
 			t.Fatal(err)
 		}
 	case "changed":
@@ -339,14 +357,20 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 	}
 	editor := designsession.New([]string{worker})
 	defer editor.Close()
-	f, root := startWithOptions(t, Options{Designs: editor})
+	var rooms *designroom.Manager
+	f, root := startConfigured(t, Options{}, func(opts *Options) {
+		opts.Locator.StateDir = t.TempDir()
+		rooms = designroom.New(editor, opts.Locator)
+		opts.Designs = rooms
+	})
+	defer rooms.Close()
 	s := designStream{f, root, t}
 	seed, err := os.ReadFile("../../../../design/lgtm.fig")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.replace(seed)
-	// Both agents inspect the same version. Only the first save can win.
+	// Both agents inspect the same version and retain independent proposals.
 	first := s.prepare(1, "A", "list_pages", "{}", nil).GetPrepareDesign()
 	second := s.prepare(2, "B", "list_pages", "{}", nil).GetPrepareDesign()
 	if !bytes.Equal(first.GetBaseSha256(), sha(seed)) || !bytes.Equal(second.GetBaseSha256(), sha(seed)) {
@@ -357,24 +381,36 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 	if a.GetToken() == "" || b.GetToken() == "" || !bytes.Equal(seed, s.bytes()) {
 		t.Fatal("an agent saved before confirmation")
 	}
-	if result := s.commit(5, "A", a); !bytes.Equal(result.GetCommitDesign().GetSha256(), sha(s.bytes())) {
-		t.Fatal(result)
+	for _, step := range []struct {
+		n     int
+		actor string
+		p     *linkv1.PreparedDesign
+	}{{5, "A", a}, {6, "B", b}} {
+		if result := s.commit(step.n, step.actor, step.p); !bytes.Equal(result.GetCommitDesign().GetSha256(), step.p.UpdatedSha256) {
+			t.Fatal(result)
+		}
 	}
-	if r := s.commit(6, "B", b); r.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED {
-		t.Fatal(r)
-	}
-	// Re-read after the conflict, then reapply only B's intended edit.
 	current := s.prepare(7, "B", "list_pages", "{}", nil).GetPrepareDesign()
-	if !bytes.Equal(current.GetBaseSha256(), sha(s.bytes())) || !strings.Contains(current.ResultJson, "Orders") || strings.Contains(current.ResultJson, "Billing") {
-		t.Fatalf("the losing proposal escaped: %v", current)
+	if !strings.Contains(current.GetResultJson(), "Orders") || !strings.Contains(current.GetResultJson(), "Billing") {
+		t.Fatal(current)
 	}
-	b = s.prepare(8, "B", "create_page", `{"name":"Billing"}`, current.BaseSha256).GetPrepareDesign()
-	if b.GetToken() == "" {
-		t.Fatal("retry failed")
+	for i, req := range []*linkv1.PrepareDesign{
+		{Save: true, Tool: "create_page"}, {Save: true, ArgumentsJson: "{}"}, {Save: true, BaseSha256: sha(seed)}, {Save: true, ActorName: strings.Repeat("x", 129)}, {Save: true},
+	} {
+		req.Path, req.Actor = "team.fig", "A"
+		reply := s.call(8+i, &linkv1.MachineCall{Kind: &linkv1.MachineCall_PrepareDesign{PrepareDesign: req}})
+		if i < 4 {
+			if reply.GetError() == nil {
+				t.Fatal("invalid save", reply)
+			}
+			continue
+		}
+		p := reply.GetPrepareDesign()
+		if !bytes.Equal(p.GetBaseSha256(), sha(s.bytes())) || bytes.Equal(p.BaseSha256, sha(seed)) || p.ResultJson != "" || p.Token != "" || len(p.UpdatedSha256) > 0 {
+			t.Fatal("save did not confirm the checkout", reply)
+		}
 	}
-	if result := s.commit(9, "B", b); !bytes.Equal(result.GetCommitDesign().GetSha256(), sha(s.bytes())) {
-		t.Fatal(result)
-	}
+	rooms.Close()
 	if err := editor.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +425,7 @@ func TestDesignSessionOpenPencil(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := len(result.Pages)
-	if n < 2 || result.Pages[n-2].Name != "Orders" || result.Pages[n-1].Name != "Billing" {
+	if n != 4 || string(data) != current.ResultJson {
 		t.Fatalf("reopened %s", data)
 	}
 }

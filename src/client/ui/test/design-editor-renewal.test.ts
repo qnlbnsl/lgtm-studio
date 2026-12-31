@@ -1,6 +1,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { afterEach, expect, it, vi } from 'vitest';
+import * as api from '../src/server/api';
 import * as display from '../src/server/display';
 import { openDesignEditor, openMockFrame } from '../src/server/mockups';
 import * as sync from '../src/server/sync';
@@ -47,6 +48,26 @@ it('renews one mounted editor beyond ten minutes without reopening or probing it
   expect(open).toHaveBeenCalledTimes(3);
   expect(release).toHaveBeenCalledTimes(1);
   expect(release.mock.calls[0]![0]).toEqual({ id: frame.id });
+});
+
+it('opens the room on the desktop relay and sends replies to the website origin', async () => {
+  const { open, probe } = session();
+  vi.spyOn(api, 'offers').mockReturnValue(true);
+  const origin = 'http://editor.localhost:4567';
+  const frames = { open: vi.fn().mockResolvedValue(origin + '/'), close: vi.fn().mockResolvedValue(undefined) };
+  vi.stubGlobal('studioFrames', frames);
+  const path = '/files/app.fig?lgtm_frame=key';
+  const file = new URL(path, frame.url);
+  open.mockResolvedValue({ frame: { ...frame, relayPath: '/frames/key/', url: frame.url + '&file=' + encodeURIComponent(file.href) } });
+  const editor = await openDesignEditor(place);
+  const url = new URL(editor.url);
+  expect(frames.open).toHaveBeenCalledWith('/frames/key/', 'editor');
+  expect(probe).not.toHaveBeenCalled();
+  expect(url.origin).toBe(origin);
+  expect(url.searchParams.get('file')).toBe(origin + path);
+  expect(url.searchParams.get('lgtm_room')).toBe(location.origin);
+  await editor.release();
+  expect(frames.close).toHaveBeenCalledWith(origin + '/');
 });
 
 it.each([undefined, '/frames/other/'])('releases a desktop editor with a missing or mismatched relay path (%s)', async relayPath => {

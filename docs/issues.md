@@ -4977,3 +4977,52 @@ The pinned renderer compiles a component body, which can include JavaScript stat
 The runner build reads drawing elements and literal values without compiling the input.
 The server editor should enforce the same restriction on agent calls, including when the runner has no drawing engine.
 See `deploy/openpencil-tools/adapter.mjs` and the pinned `packages/design-jsx/src/render/index.ts`.
+
+## 2917. The attachment test observed a later message finishing first
+
+Priority: P2. Area: runner tests.
+Found on 2026-12-30. State: open.
+In a parallel run, `TestFetchBeforeHandOver` received the completion of the second message before the completion of the first message.
+The first message was waiting for an attachment.
+The test failed before it checked the order in which the agent received the messages.
+See `src/runner/internal/link/attachments_test.go`.
+
+## 2918. The imported drawing takes 24 seconds to appear with software rendering
+
+Priority: P2. Area: visual editor.
+Found on 2026-12-30. State: open.
+Chromium on Linux took 24.24 seconds to show the first page of `design/import-interface.fig` without a live room.
+The editor entered the render preparation phase at 11.01 seconds.
+It spent about 13 seconds in that phase with SwiftShader.
+The first page should appear within eight seconds of opening Design.
+The packaged Mac application has not been measured in this test.
+See `src/server/integration/link/testdata/live-editor.mjs` for the corresponding measurement with a live room.
+
+## 2922. The runner list can miss its first snapshot after a local restart
+
+Priority: P3. Area: server tests.
+Found on 2026-12-30 during the server package tests. State: open.
+The test approved the local runner and restarted the server.
+The watch for runners then reported that the change feed was unavailable.
+The original session should receive the list of durable runners before the machine reconnects.
+See `TestLocalHostEnrollmentSurvivesRestart` in `src/server/internal/app/local_enrollment_test.go`.
+
+## 2925. One test holds the complete Go run for many minutes
+
+Priority: P2. Area: server tests.
+Found on 2026-12-30 in a complete run with the race detector. State: open.
+`TestStallNotice` took 35 minutes while other tests ran and three minutes alone without the race detector.
+All other tests had ended after about 20 minutes.
+Its cases for each database are subtests of one test, so the pool cannot spread them over processes.
+Splitting it into several tests would let the pool run them side by side.
+See `src/server/internal/requests/stall_notice_test.go`.
+
+## 2926. The Studio triggers box does not say what a trigger is
+
+Priority: P2. Area: website, import and Actions page.
+Found on 2026-12-30. State: open.
+The box shows a branch, a short commit and the button "Add trigger".
+The branch and the commit are where Studio reads the workflow files, but they look like a trigger that already exists.
+Nothing in the box names what starts, or when.
+A new wording or layout is shown to the owner as a picture before it is built.
+See `src/client/ui/src/screens/studio-triggers.tsx`.

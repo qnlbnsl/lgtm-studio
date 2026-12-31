@@ -91,8 +91,9 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
 
 # Ship the same tested bundle for every runner architecture.
 FROM build AS worker-build
-COPY --from=openpencil_adapter session.mjs tools.mjs markup.mjs session.test.mjs session-parity.mjs build-session.sh build-session.mjs /src/packages/mcp/
-RUN --network=none sh packages/mcp/build-session.sh /tmp/worker \
+COPY --from=openpencil_adapter session.mjs room.mjs room.test.mjs tools.mjs markup.mjs session.test.mjs session-parity.mjs build-session.sh build-session.mjs /src/packages/mcp/
+RUN --network=none node --test packages/mcp/room.test.mjs \
+    && sh packages/mcp/build-session.sh /tmp/worker \
     && bun packages/mcp/session-parity.mjs /tmp/worker/openpencil-worker.mjs \
     && cd /tmp/worker \
     && tar --sort=name --mtime=@0 --owner=0 --group=0 -czf /tmp/worker.tar.gz *

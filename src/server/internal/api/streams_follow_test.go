@@ -6,12 +6,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// TestSharedStreamCarriesTheFollows: the website sends every server stream through the shared
-// stream, so the sign-in terminal, a harness install and an owner's terminal show their output
-// only when it carries these three procedures as well as the watches.
+// The website shares every server stream, including long calls without a Watch prefix.
 func TestSharedStreamCarriesTheFollows(t *testing.T) {
 	t.Parallel()
 	for _, procedure := range []string{
+		lgtmv1connect.DesignRoomServiceOpenDesignRoomProcedure,
 		lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
 		lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
 		lgtmv1connect.TerminalServiceAttachTerminalProcedure,
@@ -22,6 +21,7 @@ func TestSharedStreamCarriesTheFollows(t *testing.T) {
 		}
 	}
 	for _, procedure := range []string{
+		lgtmv1connect.DesignRoomServiceSendDesignRoomProcedure,
 		lgtmv1connect.RunnerServiceCreateRunnerTokenProcedure,
 		lgtmv1connect.StreamServiceOpenStreamsProcedure,
 	} {

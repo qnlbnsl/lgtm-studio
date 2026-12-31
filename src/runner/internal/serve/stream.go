@@ -138,7 +138,13 @@ func (s *Server) Serve(ctx context.Context, stream Stream) error {
 		_ = stream.CloseResponse()
 	}()
 	agents, _ := stream.Roles()
-	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: agents && s.opts.RemoteCredentials != nil, DesignSession: agents && s.opts.Designs != nil}}}); err != nil {
+	designs := agents && s.opts.Designs != nil
+	open := &linkv1.ServeOpen{
+		GitRemote:     agents && s.opts.RemoteCredentials != nil,
+		DesignSession: designs,
+		DesignRoom:    designs,
+	}
+	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: open}}); err != nil {
 		return err
 	}
 	first, err := stream.Receive()
@@ -238,7 +244,7 @@ func (s *session) start(machineCall *linkv1.MachineCall) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &call{
 		id: id, session: s, ctx: ctx, cancel: cancel, window: creditWindow,
-		socket:   socket,
+		socket: socket, room: machineCall.GetJoinDesignRoom() != nil,
 		credited: make(chan struct{}, 1), input: make(chan *linkv1.CallBytes, 2*creditWindow), inputEnd: make(chan *linkv1.CallEnd, 1),
 	}
 	s.calls[id] = c
@@ -305,6 +311,7 @@ type call struct {
 	inputEnd chan *linkv1.CallEnd
 	overrun  bool
 	socket   bool
+	room     bool
 }
 
 // addCredit lets the runner send more chunks. Credit beyond the window is ignored.
@@ -339,7 +346,7 @@ func (c *call) receiveEnd(end *linkv1.CallEnd) {
 	case c.inputEnd <- end:
 	default:
 	}
-	if c.socket || end.GetError() != nil {
+	if c.room || c.socket || end.GetError() != nil {
 		c.cancel()
 	}
 }
