@@ -770,6 +770,27 @@ export declare type Heartbeat = Message<"lgtm.link.v1.Heartbeat"> & {
   memoryPercent?: number | undefined;
 
   /**
+   * Share of time spent waiting on storage in the last ten seconds.
+   *
+   * @generated from field: optional uint32 disk_pressure_percent = 3;
+   */
+  diskPressurePercent?: number | undefined;
+
+  /**
+   * Hardware threads excluded from compute jobs for system services.
+   *
+   * @generated from field: uint32 reserved_threads = 4;
+   */
+  reservedThreads: number;
+
+  /**
+   * Worker capacity after applying both CPU affinity and the guest quota.
+   *
+   * @generated from field: uint32 worker_cores = 5;
+   */
+  workerCores: number;
+
+  /**
    * Only in response to a diagnostic request on this stream.
    *
    * @generated from field: lgtm.link.v1.RunnerDiagnostic diagnostic = 170;

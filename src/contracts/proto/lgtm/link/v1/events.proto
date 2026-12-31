@@ -305,6 +305,12 @@ message Heartbeat {
   optional uint32 cpu_percent = 1;
   // The memory in use, from 0 to 100. Absent when the machine could not measure it.
   optional uint32 memory_percent = 2;
+  // Share of time spent waiting on storage in the last ten seconds.
+  optional uint32 disk_pressure_percent = 3;
+  // Hardware threads excluded from compute jobs for system services.
+  uint32 reserved_threads = 4;
+  // Worker capacity after applying both CPU affinity and the guest quota.
+  uint32 worker_cores = 5;
   // Only in response to a diagnostic request on this stream.
   RunnerDiagnostic diagnostic = 170;
 }

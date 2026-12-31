@@ -170,7 +170,10 @@ service AgentService {
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
-message WatchAgentsRequest {}
+message WatchAgentsRequest {
+  // Accept partial saved records after a complete snapshot.
+  bool changes_only = 1;
+}
 
 // WatchAgentsResponse carries a snapshot or one change to the collection of agents.
 message WatchAgentsResponse {
@@ -184,6 +187,9 @@ message WatchAgentsResponse {
   }
   // The position of this response in the server's change feed.
   FeedPosition position = 4;
+  // JSON names to replace in a saved record, including fields cleared to their defaults.
+  // Absent for new agents, complete replacements, removals and snapshots.
+  repeated string changed_fields = 5;
 }
 
 // AgentList holds the agents visible in one snapshot.

@@ -96,72 +96,31 @@ This project and the feature proposals above apply in [all deployment modes](mod
 
 These entries come from watching an import of this repository on 2026-12-31.
 They are in the order of their expected benefit.
-None of them is started.
-Unless an entry says otherwise, it behaves in the same way in all four [deployment modes](modes.md).
+On 2026-12-31, the owner chose all nine changes for the next web import.
+The [implementation notes and measurement plan](specs/2026-12-31-import-reliability.md) describe the behavior in each deployment mode.
 
-The first round holds the four small and separate changes: the capture order, the answer about a worker's start, the cleanup of team previews and the rotated arrow.
-The second round holds the database stalls and the reserved core.
-More parallel work gains little while the database stalls.
-The resource levels and the divided checks are larger projects.
-
-- **Draw first what other teams wait for** (agreed, 2026-12-31, not started).
-  Teams now take turns in one capture queue, whatever depends on their captures.
-  In this import, several teams waited for the sidebar and the top bar while unrelated captures ran.
-  A capture that other teams need goes first, and those teams start as soon as it is ready.
-  A lead can cancel a batch that is still queued.
-  A lead in this import queued the same 20 states twice and could not withdraw them.
-
-- **Keep the database from stalling** (idea, 2026-12-31).
-  The runner lost its link 27 times in under three hours, for about 99 seconds in total.
-  The longest gap was 27 seconds.
-  Agents kept working and the runner saved their reports, but a tool that needs the server can fail during a gap.
-  The worst group of losses coincided with a database write to disk that took 28 seconds.
-  This suggests the disk as a cause and does not prove it.
-  Send only what changed in place of an agent's whole record, as [issue 2932](issues.md#2932-every-change-of-an-agent-sends-its-whole-record-to-every-open-website) describes.
-  Measure what else writes the most, and reduce it.
-  If the database still stalls, give it faster or separate storage.
-  In the local modes, the server and the runner share one disk, so agents can slow the database directly.
-  In the remote modes, measure the disk of the server separately.
-
-- **Reserve a processor core for the system and the links** (agreed, 2026-12-31, not started).
-  The operating system, the network and the links must keep working when agents use every other processor.
-  Studio keeps agents, previews and captures off one full core, which includes both of its threads.
-  The runner uses that core, and so do the server and the database when they share the machine.
-  Capture browsers now run in the same process group as the runner, so they compete with its link.
-  Studio cannot restrict programs that it did not start.
-  When Studio runs in a container, the kernel and the network belong to the host, so the host needs a reserved core of its own.
-  In the remote modes, the server and each runner reserve a core on their own machines.
-  Linux, macOS and Windows need separate ways to do this.
-
-- **Say whether a worker started** (agreed, 2026-12-31, not started).
-  The call that starts a worker answers with started, failed or waiting.
-  A worker that waits for a place sends its lead a message when it starts and when it fails.
-  The [stall watch](#5-the-stall-watch) remains the second safeguard.
-  See [issue 2933](issues.md#2933-a-lead-is-not-told-that-a-waiting-worker-failed-to-start).
-  Check that no harness can hold up a start with a question about an update.
-
-- **Stop the previews of a finished team** (agreed, 2026-12-31, not started).
-  The private preview of a builder already ends after its task.
-  The preview of a team should end when the team finishes and no other work uses it.
-  Studio never stops a preview that the owner started.
-
-- **Divide the checks between builder and reviewer** (agreed, 2026-12-31, not started).
-  A builder opens once what it changed and then hands over its work.
-  It does not open every state or click every link.
-  A script opens every state, follows every link and reports page errors.
-  A cheaper model that suits design review then judges the pictures.
-  This needs a preview of the exact revision submitted for review, which the [next web project](specs/2026-12-31-adaptive-imports.md) describes.
-
-- **Capture rotated icons correctly** (agreed, 2026-12-31, not started).
-  The import team reported that the capture tool ignores the rotation of an arrow beside an open list.
-  The arrow points down on the website and right in the drawing.
-  Two captures of the Chats page failed for this reason.
-
-- **Reduce what team leads read again** (idea, 2026-12-31).
-  Team leads caused the largest share of the Claude usage in this import, mostly by rereading long conversations.
-  Shorten those conversations before changing the model.
-  Then try one team lead on a cheaper model in a later import, and compare its results with those of the other leads.
-  There is no evidence yet that a cheaper model does this work as well.
+1. A shared component that unblocks other teams gets priority in the capture queue.
+   A lead can withdraw an unstarted duplicate batch.
+2. The website receives changed fields after the first snapshot.
+   The drawing records a single current revision for unchanged checks.
+   See [issue 2932](issues-closed.md#2932-every-change-of-an-agent-sends-its-whole-record-to-every-open-website).
+3. Linux keeps one complete processor core available to the services where the machine has room.
+   The host administrator manages the host reservation outside a container.
+4. The worker start tool returns started, failed or waiting.
+   A waiting worker reports the outcome to its lead.
+   See [issue 2933](issues-closed.md#2933-a-lead-is-not-told-that-a-waiting-worker-failed-to-start).
+5. A finished team releases its unused previews.
+   The owner keeps previews they started.
+6. The machine shares one resource budget across projects.
+   An import can lower its share.
+   Even Maximum leaves headroom for other work.
+7. A builder opens one changed state.
+   The review browser checks the submitted revision.
+   An independent reviewer judges the pictures and verifies any remaining interactions.
+8. The drawing retains the rotation of supported text arrows, including the arrow beside an expanded list.
+9. Import team leads get shorter instructions and can request short task updates.
+   The owner chose to keep the current leads on Opus.
+   Try one cheaper lead on a later import and compare the cost and the accepted work.
 
 ## Talking to leads
 
@@ -3554,7 +3513,8 @@ It uses four slots if the system cannot report its memory.
 A machine with 16 gibibytes of memory advertises 126 slots by default.
 In single-node mode, the local runner supplies the limit.
 In multi-node mode, each runner reports its own limit.
-The existing runner settings and server overrides still apply.
+The runner keeps this operational ceiling.
+Since 2026-12-31, the owner sets a resource level on the server.
 
 ### Read tables and code in a chat
 
@@ -3908,12 +3868,10 @@ Each team inventories its assets and records how it will divide the work.
 Multiple acceptance checks, multiple screens or linked components call for at least two tasks.
 A lead working alone records the reason for the independent reviewer.
 Workers use the configured model choices and respect available capacity.
-Since 2026-12-27, the owner chooses in Extras how many builders and reviewers of the import work side by side.
-The number goes from one to the agent limit of the machine, and without a choice it is four or that limit, whichever is smaller.
-A start above the number waits in the queue and begins when an agent of the import submits its task or ends.
-A builder whose task comes back from a review takes its place again at once, so for a moment the reviewer and the builder can both be at work.
-An idle agent with an open task keeps its place for ten minutes, and a stopped or errored agent keeps none.
-In an import, a further builder or team lead also waits while its start would take the last free place of the machine, because that place is kept for a reviewer.
+Since 2026-12-31, the owner can lower the machine budget for one import in Extras.
+The runner reports processor use, memory use and disk pressure where available.
+The server queues new starts when resources run short.
+It keeps room for review and lets running work finish.
 A small installation can run the tasks in sequence.
 
 Studio posts starts, handoffs, blockers and results to the team channel.

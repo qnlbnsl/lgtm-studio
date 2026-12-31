@@ -14,7 +14,7 @@ import {
   RegistryCheckFailure, SignInAttemptState, SignInMachineState, SignInService, type SignInMachineSchema, type SignInSchema, type WatchSignInsResponseSchema,
 } from '@lgtm/api/signins';
 import { WorkService } from '@lgtm/api/work';
-import { WorkflowService } from '@lgtm/api/workflows';
+import { WorkflowRunState, WorkflowService } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
@@ -117,7 +117,7 @@ async function servePeer(pageOrigin: string) {
     });
     router.rpc(WorkflowService.method.listDefinitions, () => ({}));
     router.rpc(WorkflowService.method.watchWorkflowRun, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { runs: [{ id: 'run', projectId: 'import', queue: state.waits ? [{ id: 'waiting', agent: 'lead', reason: state.waits }] : [] }] } } };
+      yield { change: { case: 'all', value: { runs: [{ id: 'run', projectId: 'import', state: WorkflowRunState.OPEN, queue: state.waits ? [{ id: 'waiting', agent: 'lead', reason: state.waits }] : [] }] } } };
       await untilAborted(signal);
     });
     router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) {
@@ -481,7 +481,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.agents = [lead({ state: AgentState.STARTING })];
     peer.state.waits = 'The sign-in Work is being checked.';
     await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toHaveText('Import waits · The sign-in Work is being checked.');
+    await expect(status(page)).toHaveText('1 start waiting · The sign-in Work is being checked.');
     await shot(page, 'waits');
     peer.saveSignIn(codex(refused, refused));
     peer.saveAgent(lead({ state: AgentState.FAILED, failure: { reason: AgentFailureReason.SIGNED_OUT, beforeStart: true } }));

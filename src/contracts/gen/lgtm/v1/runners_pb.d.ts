@@ -154,13 +154,6 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
   failedRequests: FailedRunnerRequest[];
 
   /**
-   * True when the owner set agent_limit, false when the runner reported it. Stage 2, part 9.
-   *
-   * @generated from field: bool agent_limit_by_owner = 21;
-   */
-  agentLimitByOwner: boolean;
-
-  /**
    * True when the runner runs agents. Stage 2, part 11.
    *
    * @generated from field: bool runs_agents = 22;
@@ -225,6 +218,34 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
    * @generated from field: lgtm.v1.RunnerStart start = 29;
    */
   start?: RunnerStart | undefined;
+
+  /**
+   * The shared budget for all imports on the machine.
+   *
+   * @generated from field: string resource_usage = 121;
+   */
+  resourceUsage: string;
+
+  /**
+   * The percentage of time tasks stalled on storage, where measured.
+   *
+   * @generated from field: optional uint32 disk_pressure_percent = 122;
+   */
+  diskPressurePercent?: number | undefined;
+
+  /**
+   * The number of hardware threads reserved for system services.
+   *
+   * @generated from field: uint32 reserved_threads = 123;
+   */
+  reservedThreads: number;
+
+  /**
+   * Worker capacity after applying both CPU affinity and the guest quota.
+   *
+   * @generated from field: uint32 worker_cores = 124;
+   */
+  workerCores: number;
 };
 
 /**
@@ -1171,45 +1192,48 @@ export declare type RemoveRunnerResponse = Message<"lgtm.v1.RemoveRunnerResponse
 export declare const RemoveRunnerResponseSchema: GenMessage<RemoveRunnerResponse>;
 
 /**
- * SetRunnerAgentLimitRequest sets the limit of agents of a runner. Stage 2, part 9.
- *
- * @generated from message lgtm.v1.SetRunnerAgentLimitRequest
+ * @generated from message lgtm.v1.SetResourceUsageRequest
  */
-export declare type SetRunnerAgentLimitRequest = Message<"lgtm.v1.SetRunnerAgentLimitRequest"> & {
+export declare type SetResourceUsageRequest = Message<"lgtm.v1.SetResourceUsageRequest"> & {
   /**
-   * The identifier of the runner.
+   * The identifier of an approved machine.
    *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * The limit, 1 to 8,192, or 0 to clear it.
+   * low, balanced, high or maximum. An empty level inherits the machine default for a project.
    *
-   * @generated from field: uint32 limit = 2;
+   * @generated from field: string level = 2;
    */
-  limit: number;
+  level: string;
+
+  /**
+   * Omit to set the machine budget. A project can only reduce that budget.
+   *
+   * @generated from field: string project_id = 3;
+   */
+  projectId: string;
 };
 
 /**
- * Describes the message lgtm.v1.SetRunnerAgentLimitRequest.
- * Use `create(SetRunnerAgentLimitRequestSchema)` to create a new message.
+ * Describes the message lgtm.v1.SetResourceUsageRequest.
+ * Use `create(SetResourceUsageRequestSchema)` to create a new message.
  */
-export declare const SetRunnerAgentLimitRequestSchema: GenMessage<SetRunnerAgentLimitRequest>;
+export declare const SetResourceUsageRequestSchema: GenMessage<SetResourceUsageRequest>;
 
 /**
- * SetRunnerAgentLimitResponse is the empty receipt of a new limit. Stage 2, part 9.
- *
- * @generated from message lgtm.v1.SetRunnerAgentLimitResponse
+ * @generated from message lgtm.v1.SetResourceUsageResponse
  */
-export declare type SetRunnerAgentLimitResponse = Message<"lgtm.v1.SetRunnerAgentLimitResponse"> & {
+export declare type SetResourceUsageResponse = Message<"lgtm.v1.SetResourceUsageResponse"> & {
 };
 
 /**
- * Describes the message lgtm.v1.SetRunnerAgentLimitResponse.
- * Use `create(SetRunnerAgentLimitResponseSchema)` to create a new message.
+ * Describes the message lgtm.v1.SetResourceUsageResponse.
+ * Use `create(SetResourceUsageResponseSchema)` to create a new message.
  */
-export declare const SetRunnerAgentLimitResponseSchema: GenMessage<SetRunnerAgentLimitResponse>;
+export declare const SetResourceUsageResponseSchema: GenMessage<SetResourceUsageResponse>;
 
 /**
  * SetRunnerRolesRequest sets the roles of a runner. Stage 2, part 11.
@@ -1633,15 +1657,14 @@ export declare const RunnerService: GenService<{
     output: typeof RemoveRunnerResponseSchema;
   },
   /**
-   * SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
-   * requires Lgtm-Request-Key. Stage 2, part 9.
+   * SetResourceUsage changes a machine budget or a lower cap for one active import.
    *
-   * @generated from rpc lgtm.v1.RunnerService.SetRunnerAgentLimit
+   * @generated from rpc lgtm.v1.RunnerService.SetResourceUsage
    */
-  setRunnerAgentLimit: {
+  setResourceUsage: {
     methodKind: "unary";
-    input: typeof SetRunnerAgentLimitRequestSchema;
-    output: typeof SetRunnerAgentLimitResponseSchema;
+    input: typeof SetResourceUsageRequestSchema;
+    output: typeof SetResourceUsageResponseSchema;
   },
   /**
    * SetRunnerRoles sets the runner roles and test slots. An empty selection

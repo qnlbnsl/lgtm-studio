@@ -82,7 +82,7 @@ type Display = Awaited<ReturnType<typeof displayPort>>;
 function fixture(display: Display) {
   const calls: Call[] = [];
   const state = {
-    offered: true, frames: 0, offline: false, refusal: '',
+    offered: true, frames: 0, offline: false, refusal: '', expired: '',
     finding: Promise.resolve(), starting: Promise.resolve(),
     candidates: [
       { name: 'Website', command: 'pnpm --filter website dev', port: 5173, runnerId: machine.id, scriptDigest: 'a'.repeat(64) },
@@ -245,7 +245,8 @@ function fixture(display: Display) {
         return {};
       },
       openPreview: (request, context) => {
-        record('openPreview', context, { id: request.id, frameId: request.frameId, ownTab: request.ownTab });
+        record('openPreview', context, { id: request.id, frameId: request.frameId, ownTab: request.ownTab, externalBrowser: request.externalBrowser });
+        if (request.frameId && state.expired === request.frameId) throw new ConnectError('The preview frame has ended.', Code.NotFound);
         const opened = request.frameId ? previewsByFrame.get(request.frameId)! : frame('/');
         display.lease.ends.set(new URL(opened.url).searchParams.get('lgtm_frame')!, display.lease.now + 600_000);
         previewsByFrame.set(opened.id, opened);
@@ -680,7 +681,7 @@ designTest('Open in a new tab opens the bare page, renews it from a hidden windo
   // The tab holds the site itself, at its full size, and the site cannot reach Studio.
   expect(new URL(tab.url()).origin).toBe(site.display.origin);
   expect(await tab.evaluate(() => [innerWidth, innerHeight, window.opener, document.referrer])).toEqual([page.viewportSize()!.width, page.viewportSize()!.height, null, '']);
-  expect(site.server.callsOf('openPreview').at(-1)?.body).toEqual({ id: 'pv-web', frameId: '', ownTab: true });
+  expect(site.server.callsOf('openPreview').at(-1)?.body).toEqual({ id: 'pv-web', frameId: '', ownTab: true, externalBrowser: false });
   tab.once('dialog', (dialog) => void dialog.accept());
   await tab.getByRole('button', { name: 'Delete', ...exact }).click();
   await expect(tab.getByRole('button', { name: 'true', ...exact })).toBeVisible();
@@ -724,6 +725,29 @@ designTest('Open in a new tab opens the bare page, renews it from a hidden windo
   await expect(signIn.getByText('The script ran.', exact)).toBeVisible();
 });
 
+designTest('an open tab keeps the preview in use when a server restart loses its frame', async ({ page, site }) => {
+  await page.clock.install();
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Open in a new tab', ...exact }).click();
+  const tab = await popup;
+  await expect(tab.getByText('The script ran.', exact)).toBeVisible();
+  const url = tab.url();
+  site.server.state.expired = 'frame-' + site.server.state.frames;
+  await page.clock.fastForward(120_000);
+  const starts = () => site.server.callsOf('openPreview').filter(call => call.body.ownTab);
+  await expect.poll(() => starts().length).toBe(2);
+  await expect(page.getByText('The preview tab lost its connection. Reopen it from Studio to reconnect.', exact)).toBeVisible();
+  const replacement = 'frame-' + site.server.state.frames;
+  expect(tab.url()).toBe(url);
+  await page.clock.fastForward(120_000);
+  await expect.poll(() => site.server.callsOf('openPreview').some(call => call.body.frameId === replacement)).toBe(true);
+  await tab.close();
+  await page.clock.fastForward(1_000);
+  await expect.poll(() => site.server.callsOf('releasePreview').map(call => call.body.id)).toContain(replacement);
+});
+
 designTest('the desktop hands the bare page to the browser and renews one tab for each preview', async ({ page, site }) => {
   await page.clock.install();
   site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
@@ -741,6 +765,7 @@ designTest('the desktop hands the bare page to the browser and renews one tab fo
   await expect.poll(async () => (await opened()).length).toBe(1);
   expect(new URL((await opened())[0]!).origin).toBe(site.display.origin);
   expect(tabs()).toBe(1);
+  expect(site.server.callsOf('openPreview').find(call => call.body.ownTab)?.body.externalBrowser).toBe(true);
   const first = 'frame-' + site.server.state.frames;
   await page.clock.fastForward(130_000);
   await expect.poll(() => site.server.callsOf('openPreview').filter((call) => call.body.frameId === first).length).toBe(1);

@@ -681,6 +681,8 @@ message TeamModelProfile {
   string canonical_model = 8;
   bool available = 9;
   string adapter_version = 10;
+  // The owner verified that this model accepts screenshots through the harness.
+  bool image_input = 161;
 }
 
 // AdvertisedModelName labels a policy ID using a matching verified account.

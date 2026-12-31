@@ -57,9 +57,6 @@ type runnerCommandOptions struct {
 	checkpoint func(context.Context, string, string, string, uint64) error
 	// signIns runs the sign-in attempts of BeginSignIn, SignInInput and CancelSignIn.
 	signIns signInRunner
-	// agentLimit applies the owner's limit of agents of the machine's standing to new starts
-	// (stage 2, part 9). Nil leaves the machine's own limit.
-	agentLimit func(*uint32)
 	// fetch writes the files of a Prompt or a Steer into the runner's folder of the message and
 	// checks them, before the link hands the message to the agent supervisor (stage 2, part 8). Nil fails a
 	// message with files.

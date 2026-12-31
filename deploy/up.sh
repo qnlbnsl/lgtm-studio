@@ -201,6 +201,36 @@ except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.Subproc
 PYTHON
 }
 
+# Match the Linux runner's first complete sibling set. The editor and the
+# review browser run in Docker, outside the runner's process tree.
+workload_cpus() {
+    [[ $(uname -s) == Linux ]] && command -v python3 >/dev/null || return 0
+    python3 - "$@" <<'PYTHON'
+import os
+from pathlib import Path
+import sys
+
+def expand(value):
+    result = set()
+    for part in value.strip().split(","):
+        start, _, end = part.partition("-")
+        result.update(range(int(start), int(end or start) + 1))
+    return result
+
+root = Path(sys.argv[1] if len(sys.argv) > 1 else "/sys/devices/system/cpu")
+allowed = expand(sys.argv[2]) if len(sys.argv) > 2 else os.sched_getaffinity(0)
+for cpu in sorted(allowed):
+    try:
+        path = root / f"cpu{cpu}/topology/thread_siblings_list"
+        core = expand(path.read_text())
+    except (ValueError, OSError):
+        continue
+    if cpu in core and core < allowed:
+        print(",".join(map(str, sorted(allowed - core))))
+        break
+PYTHON
+}
+
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return
 fi
@@ -230,6 +260,8 @@ done
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/web-address.sh"
+LGTM_WORKLOAD_CPUS=$(workload_cpus)
+export LGTM_WORKLOAD_CPUS
 case $binding in
     --lan) export LGTM_WEB_ADDRESS=0.0.0.0 ;;
     --loopback) export LGTM_WEB_ADDRESS=127.0.0.1 ;;

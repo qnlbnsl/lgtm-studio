@@ -16,7 +16,7 @@ Use only the product’s actual `data-*` attributes and string values.
 Check visible and populated counts in `browser.before.frames` and `browser.after.frames`. Verify frame content from samples or a screenshot.
 If a live check returns `preview_failure`, pause the affected interface work and report its reason and the checked route to the lead.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
-After integration, verify the saved revision and commit separately. Use `screen_id` or `component_id` without `preview_id` or `route`. Follow saved links and verify their destinations.
+When assigned a scripted preview review, use `read_design_record` with kind `preview_review`. Follow every next_cursor. Inspect every returned picture, result and page error. Report defects and missing evidence. Do not repeat the scripted openings or clicks unless investigating a defect. For an unscripted assignment, verify the saved revision and commit separately. Use `screen_id` or `component_id` without `preview_id` or `route`. Follow saved links and verify their destinations.
 For `[components:standalone]`, check each inventoried source and exercise its own saved demo with desktop clicks that visibly change it. Check all applicable screen links. A standalone library needs no screens. For `[components:linked]`, check the linked demos and the assigned screens.
 Report missing evidence to the lead.
 

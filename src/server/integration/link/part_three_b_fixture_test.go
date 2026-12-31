@@ -47,7 +47,12 @@ func newPartThreeBFixture(t *testing.T) *partThreeBFixture {
 // Codex, with a client of WorkService.
 func newPartThreeBCodexFixture(t *testing.T) *partThreeBFixture {
 	t.Helper()
-	eight := newSprintEightFixture(t)
+	return newPartThreeBCodexWithOptions(t, lifecycleOptions{})
+}
+
+func newPartThreeBCodexWithOptions(t *testing.T, options lifecycleOptions) *partThreeBFixture {
+	t.Helper()
+	eight := newSprintEightWithOptions(t, options)
 	return &partThreeBFixture{partThreeAFixture: &partThreeAFixture{sprintSevenFixture: eight.sprintSevenFixture,
 		work: lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(eight.server.HTTPClient), eight.server.URL)}}
 }

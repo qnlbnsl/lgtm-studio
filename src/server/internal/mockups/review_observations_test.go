@@ -271,6 +271,43 @@ func TestReviewObservations(t *testing.T) {
 			if err != nil || count != 2 {
 				t.Fatal(count, err)
 			}
+			sweep := &linkv1.ReadDesignRecordRequest{Kind: "preview_review", ScreenId: new("sweep"), Screenshot: true}
+			tgt := target{projectID: "p"}
+			if _, err := s.savePreviewObservation(ctx, key, tgt, sweep, nil, false, nil); err != nil {
+				t.Fatal(err)
+			}
+			const partial = `{"picture":{"height":1800,"viewport":950,"scale":1,"next":855},"before":{"elements":3,"text":"Menu"}}`
+			if got, err := s.savePreviewObservation(ctx, key, tgt, sweep, []byte(partial), true, proof); err != nil || got != "viewed" {
+				t.Fatal(got, err)
+			}
+			checkSweep := func(want int) {
+				t.Helper()
+				var n, blocked int
+				err := db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+					return q.QueryRow(ctx, "SELECT (SELECT count(*) FROM import_preview_observations WHERE action_sha256=$1),browser_blocked FROM import_reviews WHERE worker_id='review'", board.SweepAction()).Scan(&n, &blocked)
+				})
+				if err != nil || n != want || blocked != 0 {
+					t.Fatal("unexpected completed sweeps or browser hold", n, want, blocked, err)
+				}
+			}
+			checkSweep(0)
+			sweep.Cursor = new(`{"Scroll":855}`)
+			const last = `{"picture":{"height":1800,"viewport":950,"scale":1,"scroll":850},"before":{"elements":3,"text":"Menu"},"audit":{"total":1,"checked":1,"changed":true,"controls":["Save"]}}`
+			if got, err := s.savePreviewObservation(ctx, previewAttempt{"review", 2, 1}, tgt, sweep, []byte(last), true, proof); err != nil || got != "" {
+				t.Fatal("late sweep appeared to be recorded", got, err)
+			}
+			checkSweep(0)
+			if got, err := s.savePreviewObservation(ctx, key, tgt, sweep, []byte(last), true, proof); err != nil || got != "interactive" {
+				t.Fatal(got, err)
+			}
+			checkSweep(1)
+			if _, err := s.savePreviewObservation(ctx, key, tgt, req, nil, false, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.savePreviewObservation(ctx, key, tgt, req, reportOk, false, proof); err != nil {
+				t.Fatal(err)
+			}
+			checkSweep(1)
 		})
 	}
 }

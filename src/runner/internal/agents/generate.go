@@ -13,30 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
-
-// SetAgentLimit applies the owner's limit of agents from the machine's standing (stage 2, part 9,
-// "The agent limit of a machine"). A valid limit replaces the machine's own for new starts;
-// nil or another value returns to the machine's own. An agent above a lowered limit keeps running.
-func (r *Runner) SetAgentLimit(limit *uint32) {
-	if limit == nil || *limit < 1 || *limit > agentcapacity.Max {
-		r.agentLimit.Store(0)
-		return
-	}
-	r.agentLimit.Store(*limit)
-}
-
-// startLimit is the number of agents that may hold a start: the owner's limit when one is set, and
-// the machine's own otherwise.
-func (r *Runner) startLimit() int {
-	if limit := r.agentLimit.Load(); limit != 0 {
-		return int(limit)
-	}
-	return r.opts.Limit
-}
 
 // Limits of GenerateText, from the contract and the rule "Generate writes a commit message".
 const (

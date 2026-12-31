@@ -519,3 +519,15 @@ func TestReportWorkspaceOmitsPathsOutsideHome(t *testing.T) {
 		}
 	}
 }
+
+func TestHeartbeatReportsWorkloadLimits(t *testing.T) {
+	r := reporter{probes: reportProbes{readLoad: func() (sysinfo.Load, error) {
+		return sysinfo.Load{DiskPressurePercent: proto.Uint32(0), ReservedThreads: 2, WorkerCores: 4, CPUPercent: 101}, nil
+	}}}
+	if got := r.heartbeat(false); got.WorkerCores != 0 || got.ReservedThreads != 0 || got.DiskPressurePercent != nil {
+		t.Fatalf("Unapproved load: %v", got)
+	}
+	if got := r.heartbeat(true); got.CpuPercent != nil || got.WorkerCores != 4 || got.ReservedThreads != 2 || got.DiskPressurePercent == nil || got.GetDiskPressurePercent() != 0 {
+		t.Fatalf("Missing reservation or measured zero: %v", got)
+	}
+}

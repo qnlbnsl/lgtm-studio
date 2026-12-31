@@ -54,7 +54,10 @@ func TestPreviewRoleUpgrade(t *testing.T) {
 						return err
 					}
 				}
-				return nil
+				// An inherited owner override must also be cleared when a
+				// machine upgrades without an edit to its resource level.
+				_, err := tx.Exec(ctx, "UPDATE machines SET owner_agent_limit=1 WHERE id=$1", ids[0])
+				return err
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -64,13 +67,13 @@ func TestPreviewRoleUpgrade(t *testing.T) {
 			}
 			if err := db.Read(ctx, func(ctx context.Context, tx *ReadTx) error {
 				for n, id := range ids {
-					var enabled, invited bool
+					var enabled, invited, cleared bool
 					var rev int
-					if err := tx.QueryRow(ctx, "SELECT m.runs_previews,i.runs_previews,m.state_revision FROM machines m JOIN runner_invitations i ON i.id=m.id WHERE m.id=$1", id).Scan(&enabled, &invited, &rev); err != nil {
+					if err := tx.QueryRow(ctx, "SELECT m.runs_previews,i.runs_previews,m.state_revision,m.owner_agent_limit IS NULL FROM machines m JOIN runner_invitations i ON i.id=m.id WHERE m.id=$1", id).Scan(&enabled, &invited, &rev, &cleared); err != nil {
 						return err
 					}
-					if enabled != (n == 0) || invited != enabled || rev != 8-n {
-						t.Errorf("row %d got preview=%v invitation=%v revision=%d", n, enabled, invited, rev)
+					if enabled != (n == 0) || invited != enabled || rev != 9-2*n || !cleared {
+						t.Errorf("row %d got preview=%v invitation=%v revision=%d cleared=%v", n, enabled, invited, rev, cleared)
 					}
 				}
 				return nil

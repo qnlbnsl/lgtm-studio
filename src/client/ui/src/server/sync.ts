@@ -33,7 +33,7 @@ const toMachine = (c: Runner): Machine => ({
   failedRequests: c.failedRequests?.flatMap<FailedMachineRequest>(({ id, kind, failedAt }) =>
     id && failedAt && (kind === FailedRunnerRequestKind.SCAN_HARNESSES || kind === FailedRunnerRequestKind.RESTART)
       ? [{ id, kind, failedAt: timestampMs(failedAt) }] : []) ?? [],
-  slots: { used: 0, limit: c.agentLimit },
+  agentsRunning: 0, resourceUsage: c.resourceUsage, diskPressure: c.diskPressurePercent, workerCores: c.workerCores, reservedThreads: c.reservedThreads,
   lastSeen: c.lastSeen ? timestampMs(c.lastSeen) : Number.NaN,
   address: c.address, workspace: c.workspace, os: c.os, connectedFor: c.connectedAt ? Date.now() - timestampMs(c.connectedAt) : 0,
   cpu: c.cpuPercent, mem: c.memoryPercent,
@@ -737,7 +737,7 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
 }
 export async function openPreview(scope: SessionScope, id: string, frameId = '', ownTab = false): Promise<PreviewFrame> {
   scope.signal.throwIfAborted();
-  const { frame } = await scope.clients.previews.openPreview({ id, frameId, ownTab }, { signal: scope.signal });
+  const { frame } = await scope.clients.previews.openPreview({ id, frameId, ownTab, externalBrowser: ownTab && !!window.studioDesktop }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address_for_the'));
   return { id: frame.id, url: onServer(frame.url, scope.url), relayPath: frame.relayPath, expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };

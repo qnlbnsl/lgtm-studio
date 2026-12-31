@@ -799,3 +799,189 @@ test('saved reviews trace message reads across startup and clicks, with exact fa
   assert.equal((await inspect('second', [], trace)).messageReads, undefined)
   assert.equal((await inspect('one')).messageReads, undefined)
 })
+
+test('review sweep opens each enabled link from the submitted state and reports failures', async t => {
+  const visits = new Set()
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    const name = req.url.slice(path.length)
+    visits.add(name)
+    if (name === 'home') return res.end('<a href="one">One</a><a href="two">Two</a><a href="disabled" aria-disabled="true">Disabled</a>')
+    if (name === 'broken') return res.end('<a href="one" onclick="return false">Dead</a><a href="blank">Empty</a><a href="throws">Crash</a>')
+    if (name === 'blank') return res.end('<body></body>')
+    if (name === 'throws') return res.end('<p>Problem</p><script>throw Error("broken destination")</script>')
+    res.end('<p>' + name + '</p>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const ok = await inspect('home', [], options)
+  assert.deepEqual(ok.audit, { total: 2, checked: 2, changed: true })
+  assert.ok(ok.screenshot)
+  assert.ok(visits.has('one') && visits.has('two') && !visits.has('disabled'))
+  assert.deepEqual(ok.errors, [])
+  const broken = await inspect('broken', [], options)
+  assert.equal(broken.audit.total, 3)
+  assert.ok(broken.audit.checked < 3)
+  assert.match(broken.errors.join(' '), /Link 1/)
+  assert.ok(visits.has('blank') && visits.has('throws'))
+  assert.equal(broken.runtimeFailure, undefined)
+  assert.match(broken.errors.join(' '), /broken destination/)
+})
+
+test('review sweep checks embedded links and rejects missing fragments and incorrect states', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    const name = req.url.slice(path.length)
+    if (name === 'embedded') return res.end('<p>Parent</p><iframe src="child"></iframe>')
+    if (name === 'child') return res.end('<a href="other">Open</a>')
+    if (name === 'fragment') return res.end('<a href="#missing">Missing</a>')
+    if (name === 'outside') return res.end('<a href="/wrong">Lost frame</a>')
+    if (name === 'wrong') return res.end('<a href="other" onclick="location.href=\'child\';return false">Wrong</a>')
+    res.end('<h1>Details</h1>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const embedded = await inspect('embedded', [], options)
+  assert.deepEqual(embedded.audit, { total: 1, checked: 1, changed: true })
+  for (const name of ['fragment', 'wrong', 'outside']) {
+    const result = await inspect(name, [], options)
+    assert.equal(result.audit.checked, 0, name)
+    assert.match(result.errors.join(' '), /Link 1/)
+  }
+})
+
+test('review classifies navigation separately from buttons and unavailable links', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    const name = req.url.slice(path.length)
+    if (name !== 'home') return res.end('<p>Destination</p>')
+    res.end(`<a href="home">Logo</a>
+      <a href="https://example.com">External</a>
+      <a href="mailto:help@example.com">Contact</a>
+      <a href="help" target="_blank">Help</a>
+      <a href="javascript:document.body.textContent='Done';void 0">Done</a>
+      <a href="hidden" style="position:absolute;left:-9999px">Skip</a>
+      <a href="covered" style="position:absolute;left:200px;top:150px">Behind</a>
+      <div style="position:absolute;left:200px;top:150px;width:180px;height:60px;background:white"></div>
+      <button>Save</button>
+      <span aria-busy="true">Loading…</span>
+      <script>setTimeout(()=>document.querySelector('span').outerHTML='<a href="late">Loaded</a>',450)</script>`)
+  })
+  const report = await inspect('home', [], { screenshot: true, auditLinks: true })
+  assert.ok(report.screenshot)
+  assert.deepEqual(report.errors, [])
+  assert.equal(report.runtimeFailure, undefined)
+  assert.equal(report.audit.external, 3)
+  assert.equal(report.audit.covered, 2)
+  assert.equal(report.audit.checked, 3)
+  assert.ok(report.audit.controls.includes('Save'))
+  const clicked = await inspect('home', ['a[href=late]'])
+  assert.equal(clicked.linkOnly, true)
+})
+
+test('review reports broken destinations separately and continues with the submitted picture', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('missing')) return res.writeHead(404).end('<h1>Missing</h1>')
+    if (req.url.endsWith('destination')) return res.end('<p>Destination</p>')
+    res.end('<a href="missing">Missing page</a><a href="destination">Works</a>')
+  })
+  const report = await inspect('home', [], { screenshot: true, auditLinks: true })
+  assert.ok(report.screenshot)
+  assert.equal(report.loadFailure, undefined)
+  assert.equal(report.runtimeFailure, undefined)
+  assert.match(report.errors.join(' '), /Missing page.*missing.*404/)
+  assert.equal(report.audit.checked, 1)
+})
+
+test('review returns readable vertical slices and can resume a large navigation menu', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('menu')) return res.end('<p>Menu</p>' + '<a href="https://example.com">External</a>'.repeat(33))
+    res.end('<div style="height:1200px">Top</div><h1>Bottom</h1>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const top = await inspect('long', [], options)
+  assert.ok(top.picture.scale >= 0.5 && top.picture.next > 0)
+  const end = await inspect('long', [], { ...options, auditScroll: top.picture.next })
+  assert.equal(end.picture.next, undefined)
+  assert.notEqual(top.screenshot, end.screenshot)
+  const menu = await inspect('menu', [], options)
+  assert.equal(menu.audit.next, 32)
+  const last = await inspect('menu', [], { ...options, auditOffset: menu.audit.next, auditManifest: menu.audit.manifest })
+  assert.equal(last.audit.external, 1)
+  assert.deepEqual(last.errors, [])
+  const changed = await inspect('menu', [], { ...options, auditOffset: menu.audit.next, auditManifest: 'changed' })
+  assert.match(changed.errors.join(' '), /links changed/)
+})
+
+test('review retains console diagnostics on reopens and on followed links without turning them into exceptions', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('bad')) return res.end('<a href="http://">Malformed</a>')
+    if (req.url.endsWith('home')) return res.end('<a href="one">One</a><a href="two">Two</a><script>console.error("source warning")</script>')
+    res.end('<p>Reached</p><script>console.error("destination warning")</script>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const result = await inspect('home', [], options)
+  assert.equal(result.audit.checked, 2)
+  assert.deepEqual(result.errors, [])
+  assert.ok(result.consoleError)
+  assert.match(result.diagnostics.join(' '), /destination warning/)
+  const bad = await inspect('bad', [], options)
+  assert.ok(bad.screenshot)
+  assert.match(bad.errors.join(' '), /invalid address/)
+})
+
+test('only a source control can prove an interaction, including a button presented as a link', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('one')) return res.end('<button onclick="this.textContent=1">Finish</button>')
+    res.end('<a href="one">Next</a><a role="button" href="#" onclick="this.textContent=1;return false">Save</a><a href="#"><button onclick="this.textContent=1">Another</button></a>')
+  })
+  assert.equal((await inspect('home', ['a[href=one]', 'button'])).linkOnly, true)
+  assert.equal((await inspect('home', ['[role=button]'])).linkOnly, undefined)
+  assert.equal((await inspect('home', ['button'])).linkOnly, undefined)
+})
+
+test('review pictures include inner scrolling panels', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<div style="height:280px;overflow:auto"><div style="height:480px">First</div>Last</div>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const top = await inspect('menu', [], options)
+  assert.equal(top.picture.nextPane, 1)
+  const pane = await inspect('menu', [], { ...options, auditPane: 1, auditLayout: top.picture.layout })
+  assert.ok(pane.picture.next > 0)
+  const end = await inspect('menu', [], { ...options, auditPane: 1, auditLayout: top.picture.layout, auditScroll: pane.picture.next })
+  assert.equal(end.picture.next, undefined)
+  assert.notEqual(end.screenshot, pane.screenshot)
+  assert.deepEqual(end.errors, [])
+})
+
+test('review accepts forwarding destinations, wrapped links and top navigation after a scroll', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('forward')) return res.end('<script>location.replace("reached")</script>Opening')
+    if (req.url.endsWith('reached')) return res.end('Reached')
+    res.end('<div style="position:fixed;top:0;left:0;width:100%;height:90px;z-index:10">Header</div><div style="padding-top:120px;width:70px"><a href="forward">A long wrapped link</a></div><div style="height:1000px"></div><a href="#">Back to top</a>')
+  })
+  const options = { screenshot: true, auditLinks: true }
+  const first = await inspect('home', [], options)
+  const last = await inspect('home', [], { ...options, auditScroll:first.picture.next, auditLayout:first.picture.layout })
+  assert.deepEqual(last.errors, [])
+  assert.equal(last.audit.checked, 2)
+})
+
+test('review leaves pending background work behind and checks local downloads without saving files', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    if (req.url.endsWith('slow')) return
+    if (req.url.endsWith('asset')) return res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end('example')
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('home')) return res.end('<a href="one">Next</a><a href="asset" download>Save file</a><script>fetch("slow",{mode:"no-cors"})</script>')
+    res.end('Next page')
+  })
+  const report = await inspect('home', [], { screenshot: true, auditLinks: true })
+  assert.deepEqual(report.errors, [])
+  assert.equal(report.audit.checked, 2)
+  assert.equal(report.audit.downloads, 1)
+})

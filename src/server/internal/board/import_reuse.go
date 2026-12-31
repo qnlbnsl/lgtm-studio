@@ -17,7 +17,7 @@ import (
 
 // Change the version when browser or observation semantics change. Only
 // ordinary inspections without style overrides are eligible.
-const previewPassVersion = 1
+const previewPassVersion = 2
 const maxPassBytes = 4 << 20
 
 // A pass is written only when a review actually passes. The scope includes

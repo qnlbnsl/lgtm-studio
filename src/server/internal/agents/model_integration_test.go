@@ -650,7 +650,7 @@ func TestImportQuotaRefusal(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Replay the same governed start at each boundary, with a second account available.
-			for _, scenario := range []string{"lead stopped", "lead ended", "lead archived session", "worker ending", "worker ended", "worker Define", "worker archived", "machine reconnects", "ordinary retry"} {
+			for _, scenario := range []string{"lead stopped", "lead ended", "lead archived session", "worker ending", "worker ended", "worker Define", "worker archived", "machine reconnects", "ordinary retry", "resumed retry"} {
 				t.Run(scenario, func(t *testing.T) {
 					rollback := store.NewDomainError("Roll back the test case.")
 					err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -663,7 +663,7 @@ func TestImportQuotaRefusal(t *testing.T) {
 								t.Fatal(err)
 							}
 						}
-						if scenario != "ordinary retry" && scenario != "machine reconnects" {
+						if scenario != "ordinary retry" && scenario != "machine reconnects" && scenario != "resumed retry" {
 							exec("UPDATE projects SET kind='import', import_request_id='test' WHERE id=$1", project)
 						}
 						if strings.HasPrefix(scenario, "lead") {
@@ -707,6 +707,16 @@ func TestImportQuotaRefusal(t *testing.T) {
 							svc.commands = closedStarts{commands, binding}
 							defer func() { svc.commands = commands }()
 						}
+						var changes []WorkerChange
+						if scenario == "ordinary retry" || scenario == "machine reconnects" {
+							if err := ExpectWorkerStart(ctx, tx, worker, "queued"); err != nil {
+								t.Fatal(err)
+							}
+						}
+						if scenario == "ordinary retry" || scenario == "machine reconnects" || scenario == "resumed retry" {
+							svc.RegisterWorkerChanges(func(_ context.Context, _ *store.Tx, c WorkerChange) error { changes = append(changes, c); return nil })
+							defer svc.RegisterWorkerChanges(nil)
+						}
 						report := &linkv1.AgentStartFailed{AgentId: worker.ID, StartId: worker.StartID, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED}
 						if err := svc.ApplyAgentStartFailed(ctx, tx, machine, report); err != nil {
 							t.Fatalf("Report was refused: %v", err)
@@ -716,12 +726,28 @@ func TestImportQuotaRefusal(t *testing.T) {
 						if err := tx.QueryRow(ctx, "SELECT state,start_id,(SELECT count(*) FROM model_policy_attempts WHERE state IN ('prepared','uncertain','started')) FROM agents WHERE id=$1", worker.ID).Scan(&state, &start, &open); err != nil {
 							t.Fatal(err)
 						}
-						if scenario == "ordinary retry" {
+						if scenario == "resumed retry" {
+							if len(changes) != 0 || start == worker.StartID || state != "starting" {
+								t.Errorf("A resumed worker's retry reported a failure: %s, %v", state, changes)
+							}
+						} else if scenario == "ordinary retry" {
+							if len(changes) != 0 {
+								t.Errorf("A retry issued an early notice: %v", changes)
+							}
+							if err := svc.workerChanged(ctx, tx, worker.ID, WorkerChange{Kind: WorkerStarted}); err != nil {
+								t.Fatal(err)
+							}
+							if len(changes) != 1 || changes[0].Kind != WorkerStarted || changes[0].RequestedStart != start || changes[0].QueuedStart != "queued" {
+								t.Errorf("The retry lost its notice: %v", changes)
+							}
 							if start == worker.StartID || state != "starting" || open != 1 {
 								t.Errorf("Missing control retry: %s %d", state, open)
 							}
 						} else if state != "failed" || start != worker.StartID || open != 0 {
 							t.Errorf("Refusal lost: %s, %d open attempts", state, open)
+						}
+						if scenario == "machine reconnects" && (len(changes) != 1 || changes[0].RequestedStart != worker.StartID || changes[0].Kind != WorkerEnded) {
+							t.Errorf("The terminal refusal lost its notice: %v", changes)
 						}
 						return rollback
 					})

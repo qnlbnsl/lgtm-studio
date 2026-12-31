@@ -126,12 +126,20 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	var image []byte
 	if err == nil {
 		report, image, err = splitImage(report, req.Screenshot)
+		if err == nil && req.GetKind() == "preview_review" && len(image) > 0 {
+			if _, err := sweepPicture(image); err != nil {
+				image = nil
+			}
+		}
 	}
 	if err == nil {
 		err = loadError(report)
 	}
 	if err != nil {
 		if errors.Is(err, errBusyBrowser) {
+			if req.GetKind() == "preview_review" {
+				return previewUnavailable("Studio could not admit this page. No check was recorded. Keep this cursor and resume when browser capacity is available."), nil
+			}
 			return previewUnavailable(err.Error()), nil
 		}
 		if errors.Is(err, errReviewService) {
@@ -168,6 +176,9 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 			return nil, err
 		}
 	}
+	if observation == "" && req.GetKind() == "preview_review" {
+		return previewUnavailable("This picture was not recorded. The assignment or submitted revision changed. Restart preview_review without a cursor."), nil
+	}
 	if observation == "" {
 		observation = previewOutcome(report, len(req.Clicks), "", len(image) > 0)
 	}
@@ -200,7 +211,11 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if s.options.Display == nil || s.options.ReviewBrowserURL == "" {
 		return nil, fmt.Errorf("%w The isolated review browser is not configured on this server. Report this to the lead without requesting a shared tab.", errReviewService)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 34*time.Second)
+	wait := 34 * time.Second
+	if req.GetKind() == "preview_review" {
+		wait = 220 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	// Leave display ports for the owner while a burst waits for Chromium.
 	if s.browserSlots != nil {
@@ -244,6 +259,17 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	session["viewport"] = req.GetViewport()
 	session["clicks"] = append([]string{}, req.Clicks...)
 	session["screenshot"] = req.Screenshot
+	if req.GetKind() == "preview_review" {
+		session["auditLinks"] = true
+		var position sweepPosition
+		if err := json.Unmarshal([]byte(req.GetCursor()), &position); err == nil {
+			session["auditScroll"] = position.Scroll
+			session["auditPane"] = position.Pane
+			session["auditLayout"] = position.Layout
+			session["auditOffset"] = position.Offset
+			session["auditManifest"] = position.Manifest
+		}
+	}
 	if req.StyleSelector != nil {
 		session["style_selector"] = req.GetStyleSelector()
 	}

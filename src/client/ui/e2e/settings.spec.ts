@@ -97,7 +97,7 @@ function fixture() {
       yield { change: { case: 'all', value: { runners: [machine, { id: 'st-laptop', name: 'Laptop', state: RunnerState.OFFLINE, agentLimit: 2 }] } } };
       await untilAborted(signal);
     });
-    router.rpc(RunnerService.method.setRunnerAgentLimit, (request, context) => { record('setRunnerAgentLimit', context, { id: request.id, limit: request.limit }); return {}; });
+    router.rpc(RunnerService.method.setResourceUsage, (request, context) => { record('setResourceUsage', context, { id: request.id, level: request.level, projectId: request.projectId }); return {}; });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: [repository] } } };
       await untilAborted(signal);
@@ -332,24 +332,50 @@ settingsTest('restart stays pending until either reply and closes after it', asy
   }
 });
 
-settingsTest('a machine’s agent limit is set and cleared on Machines', async ({ page, site }) => {
+settingsTest('the machine budget explains the admission targets and keeps headroom at Maximum', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/machines`);
   await page.getByRole('button', { name: 'Show details for Studio host', ...exact }).click();
-  const limit = page.getByRole('spinbutton', { name: 'Agent limit of Studio host', ...exact });
-  await expect(limit).toHaveValue('4');
-  await expect(limit).toHaveAttribute('max', '8192');
-  await limit.fill('8193');
-  await limit.press('Tab');
-  await expect(limit).toHaveValue('4');
-  await limit.fill('126');
-  await limit.press('Tab');
-  await expect(toast(page)).toContainText('Studio host runs at most 126 agents at once.');
-  await limit.fill('1');
-  await limit.press('Tab');
-  await expect(toast(page)).toContainText('Studio host runs at most 1 agent at once.');
-  await page.getByRole('button', { name: 'Use the machine\'s own', ...exact }).click();
-  await expect(toast(page)).toContainText('Studio host uses its own agent limit.');
-  expect(site.server.callsOf('setRunnerAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
+  const level = page.getByRole('combobox', { name: 'Resource usage on Studio host', ...exact });
+  await expect(level).toHaveValue('balanced');
+  await expect(level.locator('option')).toHaveText(['Low', 'Balanced', 'High', 'Maximum']);
+  const info = page.getByRole('button', { name: 'About resource usage', ...exact });
+  const help = page.getByRole('tooltip');
+  await info.hover();
+  await expect(help).toContainText('90% CPU');
+  await page.mouse.move(0, 0);
+  await expect(help).toBeHidden();
+  await info.focus();
+  await expect(help).toContainText('at least 10%');
+  await info.press('Escape');
+  await expect(help).toBeHidden();
+  await info.click();
+  await page.mouse.move(0, 0);
+  await expect(help).toContainText('30% disk stall');
+  await info.click();
+  await expect(help).toBeHidden();
+  await level.selectOption('maximum');
+  await expect(toast(page)).toContainText('Studio host now uses Maximum.');
+  expect(site.server.callsOf('setResourceUsage').map(c => c.body)).toEqual([{ id: machine.id, level: 'maximum', projectId: '' }]);
+});
+
+settingsTest('the machine budget uses a fresh key after a lost reply and an intervening selection', async ({ page, site }) => {
+  await page.route(`**/${RunnerService.typeName}/SetResourceUsage`, async route => {
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('connectionfailed');
+  }, { times: 1 });
+  await page.goto(`${site.origin}/#/machines`);
+  await page.getByRole('button', { name: 'Show details for Studio host', ...exact }).click();
+  const level = page.getByRole('combobox', { name: 'Resource usage on Studio host', ...exact });
+  await level.selectOption('low');
+  await expect(toast(page).locator('.toast.error')).toBeVisible();
+  await level.selectOption('high');
+  await expect(toast(page)).toContainText('Studio host now uses High.');
+  await level.selectOption('low');
+  await expect(toast(page)).toContainText('Studio host now uses Low.');
+  const changes = site.server.callsOf('setResourceUsage');
+  expect(changes.map(c => c.body.level)).toEqual(['low', 'high', 'low']);
+  expect(changes[2]!.key).toMatch(/^[0-9a-f]{32}$/);
+  expect(changes[2]!.key).not.toBe(changes[0]!.key);
 });
 
 settingsTest('composing a project name keeps the draft until the owner confirms the rename', async ({ page, site }) => {

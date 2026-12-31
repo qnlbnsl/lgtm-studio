@@ -136,6 +136,11 @@ ORDER BY r.id`, k.kind, k.scope, k.repositoryID, k.id, int32(version))
 				if err := s.EndWaiting(ctx, tx, w, "cancelled", reason, ""); err != nil {
 					return err
 				}
+				if !affected(lead) {
+					if err := s.cancelNotice(ctx, tx, w, "", reason); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		for _, step := range r.workflow.GetSteps() {

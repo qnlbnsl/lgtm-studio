@@ -360,8 +360,8 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			if active(r.state) {
-				// A preview that starts or runs is left as it is.
-				return []byte{}, nil
+				// Start is idempotent. It cannot take over an active launch.
+				return []byte{}, checkNotRetiring(ctx, tx, r.id)
 			}
 			if err := s.requireConnected(ctx, tx, r.machineID, r.command != ""); err != nil {
 				return nil, err
@@ -392,7 +392,8 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				if source, err = sourceCommit(ctx, tx, r.place.projectID); err != nil {
 					return nil, err
 				}
-				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1,source_commit=$3 WHERE preview_id=$2", id, r.id, source); err != nil {
+				if _, err = tx.Exec(ctx, `UPDATE import_preview_launches SET launch_id=$1,source_commit=$3,team_cleanup_at=NULL,
+ superseded=false,owner_started=true,team_retiring=false WHERE preview_id=$2`, id, r.id, source); err != nil {
 					return nil, err
 				}
 			}
@@ -469,10 +470,31 @@ func (s *Service) OpenPreview(ctx context.Context, req *connect.Request[lgtmv1.O
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("The preview frame has ended."))
 		}
 	} else {
-		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPreview, OwnTab: req.Msg.OwnTab, Owner: id, Handler: s.proxy(id)})
+		frame, err = s.options.Display.Open(ctx, display.Spec{
+			Kind: display.KindPreview, OwnTab: req.Msg.OwnTab, ExternalBrowser: req.Msg.ExternalBrowser,
+			Owner: id, Handler: s.proxy(id),
+		})
 		if err != nil {
 			return nil, publicError(err)
 		}
+	}
+	// A sweep that acquired the row before this frame was registered may
+	// already have sent its stop. Every later sweep sees the registered frame.
+	if err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		locked, err := publicRecord(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if locked.state != stateRunning {
+			return errNotRunning
+		}
+		return checkNotRetiring(ctx, tx, id)
+	}); err != nil {
+		// A transient error must not close the port of an existing viewer.
+		if req.Msg.FrameId == "" || errors.Is(err, errNotRunning) || errors.Is(err, errNoPreview) {
+			s.options.Display.Release(frame.ID)
+		}
+		return nil, publicError(err)
 	}
 	return connect.NewResponse(&lgtmv1.OpenPreviewResponse{Frame: &lgtmv1.PreviewFrame{
 		Id: frame.ID, Url: frame.URL, RelayPath: frame.RelayPath, ExpiresAt: timestamppb.New(frame.ExpiresAt),
@@ -669,15 +691,15 @@ func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID strin
 	return s.stopAll(ctx, tx, stopping)
 }
 
-// streamAdmitted repeats the stops of StopProject that a machine did not take while it was away. Of
-// an ended import only the managed previews count, because the owner can start another one later.
+// streamAdmitted repeats outstanding stops, including a retirement that
+// started before a sprint reopened. An owner restart clears team_retiring.
 func (s *Service) streamAdmitted(ctx context.Context, tx *store.Tx, admission link.Admission) error {
 	if !admission.Ready {
 		return nil
 	}
 	left, err := activePreviews(ctx, tx, `v.machine_id = $1 AND EXISTS (SELECT 1 FROM projects p WHERE p.id = v.project_id
-    AND (p.archived OR p.deleted OR p.kind = 'import' AND p.import_status <> 1
-        AND EXISTS (SELECT 1 FROM import_preview_launches b WHERE b.preview_id = v.id)))`, admission.MachineID)
+    AND (p.archived OR p.deleted OR EXISTS (SELECT 1 FROM import_preview_launches b
+        WHERE b.preview_id = v.id AND (b.team_retiring OR p.kind = 'import' AND p.import_status <> 1))))`, admission.MachineID)
 	if err != nil {
 		return err
 	}

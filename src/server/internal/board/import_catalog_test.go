@@ -162,7 +162,7 @@ func testCatalogReuse(t *testing.T, f *fixture) {
 		record(2, a)
 		observe(1, 0, 0, "before", "viewed")
 		observe(2, 1, 1, "dark", "viewed")
-		observe(2, 2, 0, "click", "changed")
+		observe(2, 2, 0, string(SweepAction()), "changed")
 		observe(2, 2, 0, "click-again", "changed")
 		first := get(2)
 		if first.gap != "" || len(first.pass.Items) != 1 || len(first.pass.Items[0].Catalogs[file]) != 3 {
@@ -270,7 +270,7 @@ func testCatalogReuse(t *testing.T, f *fixture) {
 		html, _ := json.Marshal(map[string]string{"cart.html": a})
 		for rev := 5; rev <= 22; rev++ {
 			record(rev, a)
-			exec("INSERT INTO import_preview_observations VALUES ($1,2,$2,$3,'screen:cart','','desktop','reviewer',$4,$4,'changed',$5,0)", id, scope, rev, []byte("click"), html)
+			exec("INSERT INTO import_preview_observations VALUES ($1,2,$2,$3,'screen:cart','','desktop','reviewer',$4,$4,'changed',$5,0)", id, scope, rev, SweepAction(), html)
 		}
 		if got := get(2); got.gap != "" || len(got.pass.Items) != 0 {
 			t.Fatal("truncated history produced a reusable proof", got)
@@ -345,7 +345,7 @@ func testPartialCatalogRecheck(t *testing.T, f *fixture) {
 			}
 		}
 		record(2, a)
-		observe(2, a, 0, 0, "default")
+		observe(2, a, 0, 0, string(SweepAction()))
 		observe(2, a, 1, 1, "dark")
 		observe(2, a, 2, 0, "click")
 		if err := savePreviewPass(ctx, tx, id, get(2).pass); err != nil {
@@ -356,7 +356,7 @@ func testPartialCatalogRecheck(t *testing.T, f *fixture) {
 		if got := get(3); len(got.reused) != 2 {
 			t.Fatal("expected both prior checks to match", got)
 		}
-		observe(3, b, 0, 0, "again")
+		observe(3, b, 0, 0, string(SweepAction()))
 		observe(3, b, 3, 0, "new")
 		second := get(3)
 		if second.gap != "" || len(second.pass.Items) != 2 {

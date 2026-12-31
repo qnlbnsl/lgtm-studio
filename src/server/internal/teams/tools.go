@@ -68,7 +68,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 	listRead := false
 	if op := req.GetOpenpencil(); agentactions.UIListTool(op) != "" {
 		args, ok := agentactions.ParseUIList(op)
-		listRead = ok && args.States == nil
+		listRead = ok && args.States == nil && !args.Cancel
 	}
 	if listRead || req.GetCheckUiItem() != nil || req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		if refused != nil {
@@ -558,6 +558,16 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if verification.Sprint != "" {
 			start.AssignmentLabel = verification.Label
+			// The browser has already been assigned the exhaustive part. Use the
+			// owner's lower-cost independent reviewer ladder for the pictures.
+			start.ImageReview = verification.VisualSweep
+			if verification.PicturesOnly && !verification.FollowUp && start.UserModelGrantID == "" && start.Complexity != linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH {
+				start.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW
+				start.ComplexityReason = "Studio checks the submitted pages and interactions. Judge the resulting pictures and reconcile the checks."
+			} else if verification.FollowUp && verification.VisualSweep && start.UserModelGrantID == "" && start.Complexity == linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW {
+				start.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM
+				start.ComplexityReason = "The independent reviewer must reconcile the previous submission and the new evidence."
+			}
 		}
 		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
 			var err error
@@ -654,13 +664,22 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 		}
+		queued, _ := ctx.Value(queuedStartKey{}).(string)
 		if caller != nil && !fromQueue(ctx) {
-			if err := p.workflows.StartedNow(ctx, tx, caller.RunID, startWork(leadID, request), started.ID); err != nil {
+			if queued, err = p.workflows.StartedNow(ctx, tx, caller.RunID, startWork(leadID, request), started.ID); err != nil {
+				return nil, err
+			}
+		}
+		state := "waiting"
+		if started.Continuing {
+			state = "started"
+		} else if started.StartID != "" {
+			if err := agents.ExpectWorkerStart(ctx, tx, started, queued); err != nil {
 				return nil, err
 			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
-			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
+			State: state, WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
 			ModelId: started.ModelID, EffortId: started.EffortID, Harness: started.Harness, TaskLabel: label,
 			SameVendor: started.SameVendor, ModelResolution: started.Resolution,
 		}}}, nil

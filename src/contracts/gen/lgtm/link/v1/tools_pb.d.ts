@@ -1703,7 +1703,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
 export declare const StartWorkerRequestSchema: GenMessage<StartWorkerRequest>;
 
 /**
- * StartWorkerResult names the worker that the server stored and is starting.
+ * StartWorkerResult describes the state of an accepted worker request.
  *
  * @generated from message lgtm.link.v1.StartWorkerResult
  */
@@ -1789,6 +1789,14 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: string queued_reason = 101;
    */
   queuedReason: string;
+
+  /**
+   * A start is "waiting" until the runner confirms it. A continuing worker is "started".
+   * The tool renders a refusal as "failed" with its reason.
+   *
+   * @generated from field: string state = 102;
+   */
+  state: string;
 };
 
 /**
@@ -3486,6 +3494,13 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
    * @generated from field: string sprint_id = 19;
    */
   sprintId: string;
+
+  /**
+   * Changes whenever the board records a new task event.
+   *
+   * @generated from field: uint32 last_event = 20;
+   */
+  lastEvent: number;
 };
 
 /**
@@ -3513,6 +3528,13 @@ export declare type ReadTaskRequest = Message<"lgtm.link.v1.ReadTaskRequest"> & 
    * @generated from field: optional uint32 scope_after = 2;
    */
   scopeAfter?: number | undefined;
+
+  /**
+   * Send only the status, holder, commit and a short result for follow-up reads.
+   *
+   * @generated from field: bool status_only = 3;
+   */
+  statusOnly: boolean;
 };
 
 /**
@@ -3624,6 +3646,13 @@ export declare type ReadTaskResult = Message<"lgtm.link.v1.ReadTaskResult"> & {
    * @generated from field: repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 14;
    */
   acceptedTestFailures: AcceptedTestFailure[];
+
+  /**
+   * True if the summary was shortened for a status read.
+   *
+   * @generated from field: bool summary_cut = 15;
+   */
+  summaryCut: boolean;
 };
 
 /**

@@ -161,6 +161,9 @@ message OpenPreviewRequest {
   // offers its port to the next viewer, because a browser also reports a live tab as closed after
   // it visits an isolated page.
   bool own_tab = 180;
+  // The desktop cannot observe when this tab closes. For team cleanup, only
+  // recent requests or an open socket count as activity after the tab opens.
+  bool external_browser = 181;
 }
 
 message OpenPreviewResponse {

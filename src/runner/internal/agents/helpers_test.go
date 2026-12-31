@@ -16,9 +16,15 @@ import (
 func TestHelperLaunchPolicy(t *testing.T) {
 	t.Parallel()
 	for _, chat := range []bool{false, true} {
-		var config struct{ Agents, Features map[string]bool }
+		var config struct {
+			Agents, Features map[string]bool
+			Updates          *bool `json:"check_for_update_on_startup"`
+		}
 		if err := json.Unmarshal([]byte(codexLaunchConfig(nil, chat)), &config); err != nil {
 			t.Fatal(err)
+		}
+		if config.Updates == nil || *config.Updates {
+			t.Error("Codex can ask for an update at startup.")
 		}
 		for _, key := range []string{"multi_agent", "multi_agent_v2", "multi_agent_v2_dynamic_tools"} {
 			if on, set := config.Features[key]; !set || on {

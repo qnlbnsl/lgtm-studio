@@ -72,15 +72,14 @@ func (c *importCheckouts) answer(call *linkv1.MachineCall, reply *linkv1.CallRep
 // The test stands in for the agents of the map and the parts, for the reviewer and for the test machines.
 type wholeImport struct {
 	*importRunner
-	repo     *webv1.Repository
-	project  string
-	lead     *linkv1.Command
-	requests lgtmv1connect.RequestServiceClient
-	work     lgtmv1connect.WorkServiceClient
-	maps     lgtmv1connect.ArchitectureServiceClient
-	// agents is the number of agents that the owner chooses with the Extras. Zero leaves it to the server.
-	agents uint32
-	keys   int
+	repo          *webv1.Repository
+	project       string
+	lead          *linkv1.Command
+	requests      lgtmv1connect.RequestServiceClient
+	work          lgtmv1connect.WorkServiceClient
+	maps          lgtmv1connect.ArchitectureServiceClient
+	resourceUsage string
+	keys          int
 }
 
 func startWholeImport(t *testing.T, w wholeServer) *wholeImport {
@@ -134,7 +133,7 @@ func (i *wholeImport) finishExtras(ui webv1.ImportExtraChoice_Timing, reconsider
 	shown, err := i.requests.GetImportExtrasInventory(i.t.Context(), connect.NewRequest(&webv1.GetImportExtrasInventoryRequest{ProjectId: i.project}))
 	sqliteCheck(i.t, err)
 	reply, err := i.requests.FinishImportExtras(i.t.Context(), projectRequest(&webv1.FinishImportExtrasRequest{ProjectId: i.project, ReconsiderPreviews: reconsider, TestDefinitionSha256: shown.Msg.TestDefinitionSha256,
-		Extras: &webv1.ImportExtras{Agents: i.agents, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: ui},
+		Extras: &webv1.ImportExtras{ResourceUsage: i.resourceUsage, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: ui},
 			{Component: "web", Part: tests, Timing: now}, {Component: "api", Part: tests, Timing: now}, {Component: "worker", Part: tests, Timing: now}}}}, i.key()))
 	if err != nil {
 		return nil, err

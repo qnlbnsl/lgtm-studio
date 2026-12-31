@@ -54,7 +54,12 @@ type partThreeAFixture struct {
 
 func newPartThreeAFixture(t *testing.T) *partThreeAFixture {
 	t.Helper()
-	f := newSprintSevenFixture(t, lifecycleOptions{})
+	return newPartThreeAWithOptions(t, lifecycleOptions{})
+}
+
+func newPartThreeAWithOptions(t *testing.T, opts lifecycleOptions) *partThreeAFixture {
+	t.Helper()
+	f := newSprintSevenFixture(t, opts)
 	return &partThreeAFixture{sprintSevenFixture: f,
 		work: lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}
 }

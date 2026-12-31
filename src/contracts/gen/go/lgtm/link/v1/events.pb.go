@@ -1476,6 +1476,12 @@ type Heartbeat struct {
 	CpuPercent *uint32 `protobuf:"varint,1,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
 	// The memory in use, from 0 to 100. Absent when the machine could not measure it.
 	MemoryPercent *uint32 `protobuf:"varint,2,opt,name=memory_percent,json=memoryPercent,proto3,oneof" json:"memory_percent,omitempty"`
+	// Share of time spent waiting on storage in the last ten seconds.
+	DiskPressurePercent *uint32 `protobuf:"varint,3,opt,name=disk_pressure_percent,json=diskPressurePercent,proto3,oneof" json:"disk_pressure_percent,omitempty"`
+	// Hardware threads excluded from compute jobs for system services.
+	ReservedThreads uint32 `protobuf:"varint,4,opt,name=reserved_threads,json=reservedThreads,proto3" json:"reserved_threads,omitempty"`
+	// Worker capacity after applying both CPU affinity and the guest quota.
+	WorkerCores uint32 `protobuf:"varint,5,opt,name=worker_cores,json=workerCores,proto3" json:"worker_cores,omitempty"`
 	// Only in response to a diagnostic request on this stream.
 	Diagnostic    *RunnerDiagnostic `protobuf:"bytes,170,opt,name=diagnostic,proto3" json:"diagnostic,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1522,6 +1528,27 @@ func (x *Heartbeat) GetCpuPercent() uint32 {
 func (x *Heartbeat) GetMemoryPercent() uint32 {
 	if x != nil && x.MemoryPercent != nil {
 		return *x.MemoryPercent
+	}
+	return 0
+}
+
+func (x *Heartbeat) GetDiskPressurePercent() uint32 {
+	if x != nil && x.DiskPressurePercent != nil {
+		return *x.DiskPressurePercent
+	}
+	return 0
+}
+
+func (x *Heartbeat) GetReservedThreads() uint32 {
+	if x != nil {
+		return x.ReservedThreads
+	}
+	return 0
+}
+
+func (x *Heartbeat) GetWorkerCores() uint32 {
+	if x != nil {
+		return x.WorkerCores
 	}
 	return 0
 }
@@ -1780,16 +1807,20 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\vinteractive\x18\x04 \x01(\bR\vinteractiveB\n" +
 	"\n" +
 	"\b_versionB\a\n" +
-	"\x05_path\"\xc1\x01\n" +
+	"\x05_path\"\xe2\x02\n" +
 	"\tHeartbeat\x12$\n" +
 	"\vcpu_percent\x18\x01 \x01(\rH\x00R\n" +
 	"cpuPercent\x88\x01\x01\x12*\n" +
-	"\x0ememory_percent\x18\x02 \x01(\rH\x01R\rmemoryPercent\x88\x01\x01\x12?\n" +
+	"\x0ememory_percent\x18\x02 \x01(\rH\x01R\rmemoryPercent\x88\x01\x01\x127\n" +
+	"\x15disk_pressure_percent\x18\x03 \x01(\rH\x02R\x13diskPressurePercent\x88\x01\x01\x12)\n" +
+	"\x10reserved_threads\x18\x04 \x01(\rR\x0freservedThreads\x12!\n" +
+	"\fworker_cores\x18\x05 \x01(\rR\vworkerCores\x12?\n" +
 	"\n" +
 	"diagnostic\x18\xaa\x01 \x01(\v2\x1e.lgtm.link.v1.RunnerDiagnosticR\n" +
 	"diagnosticB\x0e\n" +
 	"\f_cpu_percentB\x11\n" +
-	"\x0f_memory_percent\"\xe3\x01\n" +
+	"\x0f_memory_percentB\x18\n" +
+	"\x16_disk_pressure_percent\"\xe3\x01\n" +
 	"\x10RunnerDiagnostic\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +

@@ -108,6 +108,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
       continue;
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
+    if (box.t==='frame' && (box.rotate || node.rotation)) fields.rotation = box.rotate ?? 0;
     if (box.gradients) fields.fills = backgroundFills(box);
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';

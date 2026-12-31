@@ -127,9 +127,26 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	case r.private != (assignment != "") || r.command != msg.Command || r.port != int(msg.Port) || r.machineID != machine:
 		return refuse(errNameTaken.Error())
 	default:
-		var own bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM import_preview_launches WHERE preview_id=$1 AND agent_id=$2 AND (checkout=$3 OR checkout=''))", r.id, req.AgentId, path).Scan(&own); err != nil {
+		// Check the launch before transferring its assignment. A refusal commits
+		// the transaction, so it must leave the previous owner's launch intact.
+		var own, manual, replaced, retiring bool
+		var component string
+		err = tx.QueryRow(ctx, `SELECT agent_id=$2 AND (checkout=$3 OR checkout=''),owner_started,superseded,team_retiring,component
+ FROM import_preview_launches WHERE preview_id=$1`, r.id, req.AgentId, path).Scan(&own, &manual, &replaced, &retiring, &component)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse(errNameTaken.Error())
+		}
+		if err != nil {
 			return nil, err
+		}
+		if component != msg.Component {
+			return refuse(errNameTaken.Error())
+		}
+		if active(r.state) && manual {
+			return refuse("The owner started this preview. Choose a different preview name.")
+		}
+		if active(r.state) && replaced && !retiring {
+			return refuse("Another preview replaced this launch. Choose a different preview name.")
 		}
 		if !own {
 			// The former owner must have ended. Never transfer between worktrees,
@@ -152,14 +169,12 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 				return refuse("The preview belongs to another assignment. Use a different name and port.")
 			}
 		}
-	}
-	// The launches of one preview run one component. Another component needs its own preview.
-	var component string
-	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT component FROM import_preview_launches WHERE preview_id=$1),$2)", r.id, msg.Component).Scan(&component); err != nil {
-		return nil, err
-	}
-	if component != msg.Component {
-		return refuse(errNameTaken.Error())
+		if active(r.state) && retiring {
+			if err := s.stopOnMachine(ctx, tx, r); err != nil {
+				return nil, err
+			}
+			return refuse("Studio is stopping this preview. Repeat this call after it stops.")
+		}
 	}
 	source, err := sourceCommit(ctx, tx, project)
 	if err != nil {
@@ -186,8 +201,8 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit,component,builder_assignment) VALUES ($1,$2,$3,$4,$5,$6,$7,nullif($8,''))
-          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source, msg.Component, assignment); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit,component,builder_assignment,team_cleanup_at) VALUES ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),CASE WHEN $9 THEN transaction_timestamp() END)
+          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false,owner_started=false,team_retiring=false,team_cleanup_at=excluded.team_cleanup_at`, r.id, req.AgentId, path, launch, sprint, source, msg.Component, assignment, role == "team_lead"); err != nil {
 		return nil, err
 	}
 	r.sprint, r.private = sprint, assignment != ""
@@ -198,7 +213,7 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			return nil, err
 		}
 	} else {
-		if err := s.enqueuePreview(ctx, tx, r, path, target, source, permission.Scope(component)); err != nil {
+		if err := s.enqueuePreview(ctx, tx, r, path, target, source, permission.Scope(msg.Component)); err != nil {
 			return nil, err
 		}
 		r.state, r.error = stateStarting, ""

@@ -73,7 +73,7 @@ func (s *Service) readTeamCatalog(ctx context.Context, q Querier, revision uint6
 			continue
 		}
 		id := fmt.Sprintf("owner-%d", p.Revision)
-		h := md.HarnessModel{Harness: p.Harness, ModelID: p.ModelId, Canonical: p.CanonicalModel, Efforts: p.Efforts, Tiers: []string{"standard"}, PolicyRevision: id}
+		h := md.HarnessModel{ImageInput: p.ImageInput, Harness: p.Harness, ModelID: p.ModelId, Canonical: p.CanonicalModel, Efforts: p.Efforts, Tiers: []string{"standard"}, PolicyRevision: id}
 		if slices.Equal(p.Efforts, []string{"fixed"}) {
 			// An adapter without a selectable effort cannot establish the
 			// high-effort guarantee required of whole-flow reviewers.
@@ -218,6 +218,10 @@ func (s *Service) saveTeamModel(ctx context.Context, tx *store.Tx, current *v1.R
 		if choice.ContextWindow != 0 && (selected.Harness != "opencode" || choice.ContextWindow < 1024 || choice.ContextWindow > 10000000) {
 			return nil, invalid
 		}
+		if choice.ImageInput && !slices.Contains(choice.Capabilities, v1.ModelCapability_MODEL_CAPABILITY_REVIEWS) {
+			return nil, invalid
+		}
+		selected.ImageInput = choice.ImageInput
 		selected.ContextWindow = choice.ContextWindow
 		selected.Vendor = vendor
 		selected.Capabilities = slices.Clone(choice.Capabilities)

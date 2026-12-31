@@ -1143,7 +1143,9 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 
 // WatchAgentsRequest asks for the whole collection of agents.
 type WatchAgentsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Accept partial saved records after a complete snapshot.
+	ChangesOnly   bool `protobuf:"varint,1,opt,name=changes_only,json=changesOnly,proto3" json:"changes_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1178,6 +1180,13 @@ func (*WatchAgentsRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_agents_proto_rawDescGZIP(), []int{0}
 }
 
+func (x *WatchAgentsRequest) GetChangesOnly() bool {
+	if x != nil {
+		return x.ChangesOnly
+	}
+	return false
+}
+
 // WatchAgentsResponse carries a snapshot or one change to the collection of agents.
 type WatchAgentsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1188,7 +1197,10 @@ type WatchAgentsResponse struct {
 	//	*WatchAgentsResponse_RemovedId
 	Change isWatchAgentsResponse_Change `protobuf_oneof:"change"`
 	// The position of this response in the server's change feed.
-	Position      *FeedPosition `protobuf:"bytes,4,opt,name=position,proto3" json:"position,omitempty"`
+	Position *FeedPosition `protobuf:"bytes,4,opt,name=position,proto3" json:"position,omitempty"`
+	// JSON names to replace in a saved record, including fields cleared to their defaults.
+	// Absent for new agents, complete replacements, removals and snapshots.
+	ChangedFields []string `protobuf:"bytes,5,rep,name=changed_fields,json=changedFields,proto3" json:"changed_fields,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1260,6 +1272,13 @@ func (x *WatchAgentsResponse) GetRemovedId() string {
 func (x *WatchAgentsResponse) GetPosition() *FeedPosition {
 	if x != nil {
 		return x.Position
+	}
+	return nil
+}
+
+func (x *WatchAgentsResponse) GetChangedFields() []string {
+	if x != nil {
+		return x.ChangedFields
 	}
 	return nil
 }
@@ -4795,14 +4814,16 @@ var File_lgtm_v1_agents_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\n" +
-	"\x14lgtm/v1/agents.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x14\n" +
-	"\x12WatchAgentsRequest\"\xc3\x01\n" +
+	"\x14lgtm/v1/agents.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\x1a\x1clgtm/v1/model_defaults.proto\"7\n" +
+	"\x12WatchAgentsRequest\x12!\n" +
+	"\fchanges_only\x18\x01 \x01(\bR\vchangesOnly\"\xea\x01\n" +
 	"\x13WatchAgentsResponse\x12&\n" +
 	"\x03all\x18\x01 \x01(\v2\x12.lgtm.v1.AgentListH\x00R\x03all\x12&\n" +
 	"\x05saved\x18\x02 \x01(\v2\x0e.lgtm.v1.AgentH\x00R\x05saved\x12\x1f\n" +
 	"\n" +
 	"removed_id\x18\x03 \x01(\tH\x00R\tremovedId\x121\n" +
-	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
+	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bposition\x12%\n" +
+	"\x0echanged_fields\x18\x05 \x03(\tR\rchangedFieldsB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
 	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xd0\x13\n" +

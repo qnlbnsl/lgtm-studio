@@ -5,8 +5,9 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, PermissionLevel } from '@lgtm/api/agents';
 import { ArchitectureItemKind as Kind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtrasSchema, ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { ImportExtrasSchema, ProjectKind, ProjectService, type Project } from '@lgtm/api/projects';
 import { RequestAnswerer, RequestOutcome, RequestService, RequestState } from '@lgtm/api/requests';
+import { RunnerService } from '@lgtm/api/runners';
 import { WorkService } from '@lgtm/api/work';
 import { estimateImport } from './import-estimate';
 import { workspace } from './workspace';
@@ -136,9 +137,16 @@ export function importWorkspace(): StudioServer {
   }));
   // Saving the choice stores it on the project, and the lead's workflow then leaves Define.
   server.answer(RequestService.method.finishImportExtras, ({ projectId, extras }) => {
-    server.change(ProjectService.method.watchProjects, projectId, { settings: { importExtras: clone(ImportExtrasSchema, extras!) } });
+    const previous = server.list<Project>(ProjectService.method.watchProjects).find(p => p.id === projectId)!;
+    server.change(ProjectService.method.watchProjects, projectId, { settings: { ...previous.settings, importExtras: clone(ImportExtrasSchema, extras!) } });
     server.save(WorkService.method.watchProjectStages, { id: projectId, phaseId: 'import' } as { id: string });
     return { extras };
+  });
+  server.answer(RunnerService.method.setResourceUsage, ({ projectId, level }) => {
+    const projects = ProjectService.method.watchProjects;
+    const previous = server.list<Project>(projects).find(p => p.id === projectId)!;
+    server.change(projects, projectId, { settings: { ...previous.settings, importExtras: { ...previous.settings?.importExtras, resourceUsage: level } } });
+    return {};
   });
   // The specs give these calls their effect.
   server.answer(ArchitectureService.method.decideImportDiscovery, () => ({}));

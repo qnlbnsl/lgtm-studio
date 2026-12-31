@@ -61,6 +61,9 @@ message lgtm.link.v1.Harness
 message lgtm.link.v1.Heartbeat
   1 cpu_percent uint32 optional
   2 memory_percent uint32 optional
+  3 disk_pressure_percent uint32 optional
+  4 reserved_threads uint32
+  5 worker_cores uint32
   170 diagnostic lgtm.link.v1.RunnerDiagnostic
 message lgtm.link.v1.HeartbeatAck
   170 diagnostic_generation uint64

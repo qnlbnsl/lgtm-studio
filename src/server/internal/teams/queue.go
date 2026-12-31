@@ -109,7 +109,7 @@ func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, r
 		return nil, err
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
-		QueuedStartId: id, QueuedReason: reason,
+		State: "waiting", QueuedStartId: id, QueuedReason: reason,
 	}}}, nil
 }
 
@@ -284,7 +284,7 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	var agentID, name string
 	err = tx.Savepoint(ctx, func(child *store.Tx) error {
 		var err error
-		agentID, name, err = p.startWaiting(context.WithValue(ctx, queuedStartKey{}, true), child, service, w)
+		agentID, name, err = p.startWaiting(context.WithValue(ctx, queuedStartKey{}, w.ID), child, service, w)
 		return err
 	})
 	var full *agents.NoPlace
@@ -331,12 +331,17 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 		if err := p.workflows.EndWaiting(ctx, tx, w, "refused", sentence, ""); err != nil || own {
 			return "", false, err
 		}
-		return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start of "+w.Place+" that waited was refused. "+sentence)
+		return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start of "+w.Place+" failed. The queued_start_id is "+w.ID+". "+sentence)
 	}
 	if err := p.workflows.EndWaiting(ctx, tx, w, "started", "", agentID); err != nil || own {
 		return "", false, err
 	}
-	return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The start that waited began. The agent is "+name+", with the worker_id "+agentID+".")
+	// A fresh command is still waiting on the runner. An existing process
+	// accepted the assignment immediately, so no later start report will come.
+	if name == "" {
+		return "", false, nil
+	}
+	return "", false, service.SendNotice(ctx, tx, w.MachineID, w.LeadID, w.LeadID, "The queued_start_id "+w.ID+" started on "+name+", with the worker_id "+agentID+".")
 }
 
 func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.Service, w workflow.QueuedStart) (id, name string, err error) {
@@ -364,7 +369,10 @@ func (p *Part) startWaiting(ctx context.Context, tx *store.Tx, service *agents.S
 		return "", "", err
 	}
 	reply, err := p.run(ctx, tx, w.MachineID, req)
-	return reply.GetStartWorker().GetWorkerId(), reply.GetStartWorker().GetName(), err
+	if reply.GetStartWorker().GetState() == "started" {
+		name = reply.GetStartWorker().GetName()
+	}
+	return reply.GetStartWorker().GetWorkerId(), name, err
 }
 
 var errNoFirstStart = errors.New("the first start of a project has no launcher")

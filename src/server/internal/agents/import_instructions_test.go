@@ -603,7 +603,7 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		}
 		var project string
 		if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			if _, err := tx.Exec(ctx, "UPDATE machines SET owner_agent_limit = 10 WHERE id = $1", f.machine); err != nil {
+			if err := f.registry.ApplyFacts(ctx, tx, f.machine, &linkv1.Facts{Os: "Linux", AgentLimit: 10}); err != nil {
 				return err
 			}
 			return tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id=$1", lead).Scan(&project)

@@ -582,14 +582,6 @@ export declare type MachineState = Message<"lgtm.link.v1.MachineState"> & {
   revision: bigint;
 
   /**
-   * The limit of agents that the owner set, 1 to 8,192. Absent when the owner set none, and then the
-   * machine's own limit applies. Stage 2, part 9.
-   *
-   * @generated from field: optional uint32 agent_limit = 4;
-   */
-  agentLimit?: number | undefined;
-
-  /**
    * True when the machine runs agents. Stage 2, part 11.
    *
    * @generated from field: bool runs_agents = 5;

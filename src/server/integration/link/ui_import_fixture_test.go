@@ -18,6 +18,7 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -64,7 +65,10 @@ func newUIFixture(t *testing.T) *uiFixture {
 // tool sockets of its agents. It needs no design editor.
 func newScriptedImport(t *testing.T) *uiFixture {
 	t.Helper()
-	a := newRestAWithOptions(t, true, servertest.Options{EphemeralDisplayPorts: true})
+	a := newRestAWithOptions(t, true, servertest.Options{EphemeralDisplayPorts: true}, func(opts *runnertest.Options) {
+		// Leave room for two active leads, both builders and a reviewer.
+		writeItemSevenSettings(t, opts.StateDir, filepath.Join(opts.Getenv("HOME"), "repositories"), 6)
+	})
 	restAChange(t, "enable previews", a.page.SetRunnerRoles, &web.SetRunnerRolesRequest{Id: a.id, RunsAgents: true, RunsPreviews: true})
 	f := &uiFixture{restAFixture: a, t: t}
 	scripts := &sprintNineFixture{sprintSevenFixture: a.sprintSevenFixture, starts: make(map[string]int)}
@@ -257,7 +261,7 @@ func (a *uiActor) chooseExtras() {
 	a.call("set_read_up", uiArgs{"text": "Orders is the only product. Start it with python3 product.py.", "single_product": true})
 	const now = web.ImportExtraChoice_TIMING_NOW
 	const ui = web.ImportPart_IMPORT_PART_INTERFACE
-	extras := &web.ImportExtras{Agents: 4, Cells: []*web.ImportExtraChoice{
+	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
 		{Component: "src", Part: ui, Timing: now}, {Component: "shop", Part: ui, Timing: now},
 		{Component: "src/detail", Part: ui, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 		{Component: "skipped", Part: ui, Timing: web.ImportExtraChoice_TIMING_SKIP},

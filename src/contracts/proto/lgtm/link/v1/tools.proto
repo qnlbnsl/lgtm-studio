@@ -508,7 +508,7 @@ message StartWorkerRequest {
   string agent = 100;
 }
 
-// StartWorkerResult names the worker that the server stored and is starting.
+// StartWorkerResult describes the state of an accepted worker request.
 message StartWorkerResult {
   // The identifier of the worker.
   string worker_id = 1;
@@ -537,6 +537,9 @@ message StartWorkerResult {
   string queued_start_id = 100;
   // Why the start waits.
   string queued_reason = 101;
+  // A start is "waiting" until the runner confirms it. A continuing worker is "started".
+  // The tool renders a refusal as "failed" with its reason.
+  string state = 102;
 }
 
 // MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
@@ -1267,6 +1270,8 @@ message TaskSummary {
   bool whole_flow_review = 18;
   // The identifier of the task's sprint, which add_tasks and update_sprint take.
   string sprint_id = 19;
+  // Changes whenever the board records a new task event.
+  uint32 last_event = 20;
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -1275,6 +1280,8 @@ message ReadTaskRequest {
   string task_id = 1;
   // If present, return only the scope page following this statement. Begin at zero.
   optional uint32 scope_after = 2;
+  // Send only the status, holder, commit and a short result for follow-up reads.
+  bool status_only = 3;
 }
 
 // ReadTaskResult is the whole task.
@@ -1307,6 +1314,8 @@ message ReadTaskResult {
   optional uint32 next_scope_after = 13;
   // Studio's comparison of this task with its starting commit.
   repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 14;
+  // True if the summary was shortened for a status read.
+  bool summary_cut = 15;
 }
 
 // ClaimTaskRequest takes a task for the calling worker.

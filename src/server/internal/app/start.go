@@ -412,6 +412,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	registry := machines.NewRegistry()
 	hub := link.NewHub()
 	state := link.NewState(s, registry, hub)
+	state.SetActiveWorkers(agents.ActiveWorkers)
 	machineCalls := machinecalls.NewHub(machinecalls.Limits{Reply: seams.Limits.MachineCallReply, Idle: seams.Limits.MachineCallIdle})
 	state.SetGitRemoteReady(machineCalls.SupportsGitRemote)
 	if err := state.ClearConnections(prerequisites); err != nil {
@@ -580,6 +581,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	workflows.ApplySuggestion = settings.ApplySuggestion
 	workflows.LockMachine = agentService.LockMachine
 	workflows.FirstCancelled = agentService.CancelFirstStart
+	workflows.SendNotice = agentService.SendNotice
 	workflows.SharesMap = func(ctx context.Context, q workflow.Querier, projectID string) (bool, error) {
 		return agentService.MapToolsAtStart(ctx, q, projectID)
 	}
@@ -1131,7 +1133,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
 	st.workers.Go(func() { terminalService.Run(st.life) })
 	previewService.SetMachines(machineCalls)
-	st.workers.Go(func() { previewService.RunBuilderSweep(st.life, report) })
+	st.workers.Go(func() { previewService.RunImportSweep(st.life, report) })
 	actionService.SetMachines(machineCalls)
 	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
 	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)

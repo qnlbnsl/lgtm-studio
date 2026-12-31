@@ -334,13 +334,12 @@ func restBWorkingLeadContinues(t *testing.T) {
 	}
 }
 
-// B5. The owner lowers the limit while a worker is running. The machine receives the
-// setting, the next worker waits for a place, and the first worker finishes its original turn. A
-// raised limit starts the waiting worker by itself.
+// The lead and its first worker fill the runner. The second worker waits
+// for the first worker to release its place before it starts.
 func TestStageTwoRestBMachineLimit(t *testing.T) {
 	t.Parallel()
-	f := newS1RepoFixture(t, lifecycleOptions{})
-	const goal = "Lower the limit during a worker turn"
+	f := newS1RepoFixture(t, lifecycleOptions{agentLimit: 2})
+	const goal = "Wait for a worker place"
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
 		if again {
 			return nil
@@ -360,47 +359,9 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 	first := restBWorkerID(t, f.sprintNineFixture, leadStart, "first")
 	firstStart, _ := f.startAgentOf(t, first)
 	f.waitMarker(t, firstStart, "running")
-	prior := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit()
-	if prior <= 1 {
-		t.Fatal("The test machine must advertise space for a lead and at least one worker.")
+	if got := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit(); got != 2 {
+		t.Fatalf("The runner advertises %d agent places, want two.", got)
 	}
-	checkStanding := func(limit uint32) {
-		t.Helper()
-		revision := scalar[uint64](t, f.db, "SELECT state_revision FROM machines WHERE id=$1", f.id)
-		delay := f.upstream.delay(t, func(cmd *linkv1.Command) bool {
-			return cmd.GetSetState().GetState().GetRevision() > revision
-		})
-		defer delay.open()
-		if _, err := f.page.SetRunnerAgentLimit(t.Context(), s1RepoKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: limit})); err != nil {
-			t.Errorf("Could not set machine limit %d: %v.", limit, err)
-			return
-		}
-		page := waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE)
-		want := limit
-		if want == 0 {
-			want = prior
-		}
-		if page.GetAgentLimit() != want || page.GetAgentLimitByOwner() != (limit != 0) {
-			t.Errorf("The page shows limit %d (owner set %v), want %d (owner set %v).",
-				page.GetAgentLimit(), page.GetAgentLimitByOwner(), want, limit != 0)
-		}
-		select {
-		case cmd := <-delay.arrived:
-			got := cmd.GetSetState().GetState()
-			if got.GetAgentLimit() != limit || (got.AgentLimit != nil) != (limit != 0) {
-				t.Errorf("The machine received limit %d (present %v), want %d (present %v).",
-					got.GetAgentLimit(), got.AgentLimit != nil, limit, limit != 0)
-			}
-			delay.open()
-			waitFor(t, 5*time.Second, "the runner to acknowledge the changed standing", func() bool {
-				result, ok := f.resultOf(f.leg, cmd.GetId(), cmd.GetAttempt())
-				return ok && result.outcome == commandDone
-			})
-		case <-time.After(3 * time.Second):
-			t.Errorf("Changing the machine limit to %d sent no new standing to the runner.", limit)
-		}
-	}
-	checkStanding(1)
 	f.release(t, leadStart, "try-second")
 	record := f.record(t, leadStart, "second")
 	var queued *linkv1.StartWorkerResult
@@ -418,7 +379,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 	f.waitThread(t, first, "the first worker's original turn to finish", func(items []*webv1.ThreadItem) bool {
 		return hasText(items, "The first worker completed its turn.")
 	})
-	checkStanding(0)
+	f.stopAgent(t, first)
 	var second string
 	waitFor(t, 45*time.Second, "the waiting worker to start by itself", func() bool {
 		second = scalar[string](t, f.db, "SELECT coalesce((SELECT agent_id FROM workflow_queued_starts WHERE id=$1), '')", queued.GetQueuedStartId())

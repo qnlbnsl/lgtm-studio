@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -28,6 +29,8 @@ func UIListPending(ctx context.Context, tx *store.Tx, agents []string) (bool, er
 }
 
 type uiList struct {
+	original                  []byte
+	boundary                  int
 	staged                    int
 	completed                 map[int]uiFailure
 	id, project, agent, start string
@@ -38,6 +41,8 @@ type uiList struct {
 }
 
 type uiProgress struct {
+	Started        bool                `json:"started,omitempty"`
+	Order          []int               `json:"order,omitempty"`
 	DrawingChanges int                 `json:"drawing_changes,omitempty"`
 	Limit          int                 `json:"limit,omitempty"`
 	Calls          []string            `json:"calls"`
@@ -61,7 +66,11 @@ func (l *uiList) done() int { return len(l.progress.Passed) + len(l.progress.Fai
 // returns the same account, with a cursor for unusually noisy drawings.
 func (l *uiList) account(offset uint32) string {
 	p := l.progress
-	result := map[string]any{"list_id": l.input.ID, "tool": l.tool, "status": l.status, "total": len(l.input.States), "passed_count": len(p.Passed), "failed_count": len(p.Failed)}
+	status := l.status
+	if status == "cancel_notice" {
+		status = "cancelled"
+	}
+	result := map[string]any{"list_id": l.input.ID, "tool": l.tool, "status": status, "total": len(l.input.States), "passed_count": len(p.Passed), "failed_count": len(p.Failed)}
 	if l.role == "builder" {
 		result["capture_only"] = true
 	}
@@ -94,14 +103,15 @@ func (l *uiList) account(offset uint32) string {
 
 const listColumns = `id,project_id,agent_id,start_id,machine_id,team_id,role,task_id,tool,status,call_id,request,progress,staged`
 
-func (l *uiList) scan(row pgx.Row) error {
+func (l *uiList) scan(row pgx.Row, extra ...any) error {
 	var input, progress []byte
-	if err := row.Scan(&l.id, &l.project, &l.agent, &l.start, &l.machine, &l.team, &l.role, &l.task, &l.tool, &l.status, &l.call, &input, &progress, &l.staged); err != nil {
+	if err := row.Scan(append([]any{&l.id, &l.project, &l.agent, &l.start, &l.machine, &l.team, &l.role, &l.task, &l.tool, &l.status, &l.call, &input, &progress, &l.staged}, extra...)...); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(input, &l.input); err != nil {
 		return err
 	}
+	l.original = progress
 	return json.Unmarshal(progress, &l.progress)
 }
 
@@ -114,6 +124,9 @@ func (s *Service) uiListTool(ctx context.Context, tx *store.Tx, c caller, role s
 	team, err := uiTeam(ctx, tx, c, role)
 	if err != nil {
 		return nil, err
+	}
+	if in.Cancel || in.Queued {
+		return s.controlUIList(ctx, tx, c, role, op.Tool, in)
 	}
 	if in.Detail != "" {
 		if refusal, err := checkImportPreview(ctx, tx, c, req); err != nil || refusal != nil {
@@ -163,6 +176,11 @@ func (s *Service) uiListTool(ctx context.Context, tx *store.Tx, c caller, role s
 				return nil, err
 			}
 			l.progress.Calls = append(l.progress.Calls, child)
+		}
+		if held, err := previews.HoldForCapture(ctx, tx, c.projectID, in.Preview); err != nil {
+			return nil, err
+		} else if !held {
+			return previewUnavailable("Studio is stopping this team preview. Start a new preview before queuing this list."), nil
 		}
 		progress, _ := json.Marshal(l.progress)
 		data, _ := json.Marshal(in)
@@ -240,19 +258,23 @@ func (s *Service) RunUILists(ctx context.Context) {
 	}
 }
 
-// StepUILists runs one group for the least recently served team, then
-// advances that team's turn even when the state failed or must wait.
+// StepUILists runs a ready group and advances the team's turn even on
+// failure. Staged saves always recover before fresh work.
 func (s *Service) StepUILists(ctx context.Context) (bool, error) {
+	if !s.uiStep.TryLock() {
+		return false, nil
+	}
+	defer s.uiStep.Unlock()
 	var l uiList
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+` FROM ui_lists l WHERE status='queued' AND ready_at<=clock_timestamp() AND NOT `+uiListHeld+`
- ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id LIMIT 1`))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		if err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+" FROM ui_lists WHERE status='cancel_notice' AND ready_at<=clock_timestamp() ORDER BY ready_at,id LIMIT 1")); !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		chosen, err := nextUIList(ctx, tx)
+		if err != nil || chosen == nil {
+			return err
+		}
+		l = *chosen
 		rows, err := tx.Query(ctx, "SELECT ordinal,answer FROM ui_list_results WHERE list_id=$1 AND ordinal>=$2", l.id, l.done())
 		if err != nil {
 			return err
@@ -274,6 +296,12 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		return rows.Err()
 	})
 	if err != nil || l.id == "" {
+		return false, err
+	}
+	if l.status == "cancel_notice" {
+		return true, s.sendCancellation(ctx, &l)
+	}
+	if claimed, err := s.claimUIList(ctx, &l); err != nil || !claimed {
 		return false, err
 	}
 	// Persist a recovered cursor before staging another group. Its first

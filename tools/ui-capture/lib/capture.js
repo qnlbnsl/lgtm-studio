@@ -1111,7 +1111,7 @@
     }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
-        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
+        const box = { t: n.t, ...(n.t === 'frame' && n.rotate && { rotate: n.rotate }), x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
         if (n.t === 'frame' && n.gradients) Object.assign(box, { gradients: n.gradients, bg: n.bg });
         if (n.t === 'text') {
           box.text = n.text;
@@ -1391,6 +1391,41 @@
     for (const [n, at, long, before, after] of ends) { n[at] -= before; n[long] += before + after; }
     return kept.reverse().filter((n) => n.bg || n.border);
   }
+  // A turned glyph, including a generated ::before or ::after, is still editable text.
+  // A range gives its axis-aligned bounds after rotation. Measure the original lines
+  // instead, then turn the frame around the centre of the visible box. That centre
+  // already includes the translation and the effect of a custom transform origin.
+  function turnedLabel(el, cs, bounds, ctx) {
+    const [m, sx, sy] = transformOf(cs);
+    if (sx !== sy || sx <= 0 || !m.is2D || m.a !== m.d || m.b !== -m.c || Math.abs(Math.hypot(m.a, m.b) - 1) > 1e-6) return;
+    // Chromium serializes a two-dimensional rotate in degrees.
+    if (cs.rotate !== 'none' && !/^-?[\d.]+deg$/.test(cs.rotate)) return;
+    const angle = cs.rotate === 'none' ? 0 : parseFloat(cs.rotate);
+    const rotate = P(angle + Math.atan2(m.b, m.a) * 180 / Math.PI);
+    if (!rotate) return;
+    const previous = el.getAttribute('style');
+    try {
+      el.style.setProperty('transform', 'none', 'important');
+      el.style.setProperty('rotate', 'none', 'important');
+      const nodes = walkOne(el, { ...ctx, turning: el, clip: null });
+      const [frame] = nodes;
+      // Crops come from the already turned page and must stay in screen coordinates.
+      const hasCrop = n => n.raster || n.letters || n.native || n.children?.some(hasCrop) || (n.whole && hasCrop(n.whole));
+      if (nodes.length !== 1 || frame.t !== 'frame' || hasCrop(frame)) return;
+      const dx = bounds.left + scrollX + (bounds.width - frame.w) / 2 - frame.ax;
+      const dy = bounds.top + scrollY + (bounds.height - frame.h) / 2 - frame.ay;
+      function move(n) {
+        n.ax += dx; n.ay += dy;
+        if (n.whole) move(n.whole);
+        n.children?.forEach(move);
+      }
+      move(frame);
+      frame.rotate = rotate;
+      return nodes;
+    } finally {
+      if (previous == null) el.removeAttribute('style'); else el.setAttribute('style', previous);
+    }
+  }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1 || ctx.floating?.has(el) && ctx.lifted !== el) return [];
@@ -1413,6 +1448,11 @@
         // One that only holds definitions draws nothing, and the design tool refuses it.
         return /<(path|circle|ellipse|line|polygon|polyline|rect)[\s>]/.test(icon.markup.replace(/<defs[^]*?<\/defs>/g, '')) ? [icon] : [];
       }
+    }
+    if (el !== ctx.root && !ctx.turning && !el.firstElementChild && (cs.transform !== 'none' || cs.rotate !== 'none') &&
+        cs.display !== 'inline' && el.textContent.trim() && (!instances.has(el) || ctx.measuring)) {
+      const turned = turnedLabel(el, cs, r, ctx);
+      if (turned) return turned;
     }
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     // A screen-reader label clipped to an empty rectangle paints no letters.
@@ -1584,7 +1624,7 @@
       if (strips.length > 1) p.bg = p.border = p.shadow = p.radius = null;
     }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
-    const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
+    const keep = ctx.turning === el || visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
     if (!isFlex) paintOrder();
     // A ring without blur is a line around the box. The first shadow in the list is on top.

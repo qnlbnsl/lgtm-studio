@@ -23,6 +23,10 @@ type UIState struct {
 	Script *pb.UiPageScript `json:"script,omitempty"`
 }
 type UIList struct {
+	Cancel  bool      `json:"cancel,omitempty"`
+	Agent   string    `json:"agent_id,omitempty"`
+	Cursor  string    `json:"cursor,omitempty"`
+	Queued  bool      `json:"list_queued,omitempty"`
 	ID      string    `json:"list_id,omitempty"`
 	Preview string    `json:"preview_id,omitempty"`
 	States  []UIState `json:"states,omitempty"`
@@ -32,8 +36,7 @@ type UIList struct {
 
 var listName = regexp.MustCompile("^[a-zA-Z0-9._-]{1,80}$")
 
-// ParseUIList accepts submissions, reads of a saved result and reads of a
-// single state's existing evidence or placements. Reads never start work.
+// ParseUIList separates submissions and cancellations from queue and result reads.
 func ParseUIList(op *pb.OpenPencilRequest) (UIList, bool) {
 	var l UIList
 	name := UIListTool(op)
@@ -41,6 +44,19 @@ func ParseUIList(op *pb.OpenPencilRequest) (UIList, bool) {
 	d.DisallowUnknownFields()
 	if name == "" || op.BaseSha256 != "" || d.Decode(&l) != nil || d.Decode(new(any)) != io.EOF || strings.ContainsRune(l.Preview, 0) {
 		return l, false
+	}
+	if l.Cursor != "" && (!l.Queued || !listName.MatchString(l.Cursor)) {
+		return l, false
+	}
+	if l.Cancel {
+		return l, listName.MatchString(l.ID) && len(l.Agent) <= 128 && !strings.ContainsRune(l.Agent, 0) &&
+			!l.Queued && l.Detail == "" && l.Preview == "" && l.States == nil && l.Offset == 0
+	}
+	if l.Agent != "" {
+		return l, false
+	}
+	if l.Queued {
+		return l, l.Offset == 0 && l.ID == "" && l.States == nil && l.Preview == "" && l.Detail == ""
 	}
 	if l.Detail != "" {
 		return l, l.ID == "" && l.States == nil && l.Preview == "" && !strings.ContainsRune(l.Detail, 0)

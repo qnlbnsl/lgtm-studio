@@ -1,3 +1,4 @@
+import { applyAgentPatch } from './agent-patch';
 import { modelOptions } from '../model-options';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
@@ -225,7 +226,7 @@ export function projectAgentRecords(s: State): void {
       ...(project.importRequestId && { importRequestId: project.importRequestId }),
       ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importEndRequested: project.importEndRequested, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, importDiscoverySettled: project.importDiscoverySettled, localImportBase: project.localImportBase,
-        importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
+        importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras, workerMachine: project.settings?.newAgentsRunnerId }),
       goal: project.goal, branch: project.branch ?? '', stage: project.run ? runStage(project.run) : 'Define',
       ...(project.run && { byStep: true, runWord: runWord(project.run) }),
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
@@ -265,12 +266,12 @@ function usesSlot(agent: Agent): boolean {
   return !final || agent.holdsFolder;
 }
 
-function projectMachineSlots(s: State, records: AgentRecords): void {
+function projectRunningAgents(s: State, records: AgentRecords): void {
   const counts = new Map<string, number>();
   for (const agent of records.agents.values()) {
     if (usesSlot(agent)) counts.set(agent.runnerId, (counts.get(agent.runnerId) ?? 0) + 1);
   }
-  for (const machine of s.machines) machine.slots.used = counts.get(machine.id) ?? 0;
+  for (const machine of s.machines) machine.agentsRunning = counts.get(machine.id) ?? 0;
 }
 
 /** How long the bell names the agents that a restart ended and that were not resumed by the server itself. */
@@ -329,16 +330,21 @@ export function applyAgentMachineChange(s: State, frame: WatchRunnersResponse): 
   const records = currentRecords();
   if (!records) return;
   applyRecordChange(records.machines, frame.change, 'runners');
-  projectMachineSlots(s, records);
+  projectRunningAgents(s, records);
 }
 
 function openAgentWatch(records: AgentRecords): void {
   const { scope, agentFeed, deliver } = records;
-  void followWatch(scope, agentFeed, (signal) => scope.clients.agents.watchAgents({}, { signal }), (s, frame) => {
-    applyRecordChange(records.agents, frame.change, 'agents');
+  void followWatch(scope, agentFeed, (signal) => scope.clients.agents.watchAgents({ changesOnly: true }, { signal }), (s, frame) => {
+    if (frame.change.case === 'saved' && frame.changedFields?.length) {
+      const delta = frame.change.value;
+      const previous = records.agents.get(delta.id);
+      if (!previous) { reopenAgentWatch(scope); return; }
+      records.agents.set(delta.id, applyAgentPatch(previous, delta, frame.changedFields));
+    } else applyRecordChange(records.agents, frame.change, 'agents');
     if (frame.change.case === 'all') records.agentsSeen = true;
     projectAgentRecords(s);
-    projectMachineSlots(s, records);
+    projectRunningAgents(s, records);
   }, deliver);
 }
 

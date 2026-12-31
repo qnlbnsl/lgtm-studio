@@ -132,7 +132,11 @@ func TestQueuedStartAsksAboutItsScreen(t *testing.T) {
 				t.Fatalf("The builder of %s started, want that of %s.", got, file)
 			}
 		}
-		up := func() { t.Helper(); limit(8) }
+		up := func() {
+			t.Helper()
+			r.write("UPDATE link_connections SET resource_window=8,worker_cores=16,load_at=clock_timestamp(),cpu_percent=10,memory_percent=20,disk_pressure_percent=0 WHERE machine_id=$1", r.machine.ID)
+			limit(8)
+		}
 
 		// Without an answer the start waits with the reason. It holds back no other start.
 		limit(1)

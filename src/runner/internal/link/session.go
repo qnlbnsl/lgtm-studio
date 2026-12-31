@@ -381,11 +381,10 @@ func (r *runnerRun) startRunner() error {
 		r.commands.setRunnerCommands(runnerCommandOptions{
 			admit: r.admitAgentCommand, describe: r.runner.Describe, repositoryRoot: root,
 			initRepository: initRepository, checkpoint: r.opts.RunnerCheckpoint, signIns: r.runner,
-			fetch:      r.fetchMessageFiles,
-			agentLimit: r.runner.SetAgentLimit,
-			previews:   r.opts.Previews,
-			labels:     r.opts.Labels,
-			actions:    r.opts.Actions,
+			fetch:    r.fetchMessageFiles,
+			previews: r.opts.Previews,
+			labels:   r.opts.Labels,
+			actions:  r.opts.Actions,
 		})
 		r.commands.required = r.appendRunnerRequired
 		r.opts.Previews.Bind(r.ctx, previews.Emit(r.appendRunnerRequired))

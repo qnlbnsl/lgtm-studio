@@ -2,7 +2,7 @@
   "version": 1,
   "id": "repository-import",
   "name": "Repository import",
-  "agent_limit": 32,
+  "agent_limit": 8192,
   "agents": [
     {
       "id": "lead",
@@ -85,7 +85,7 @@
     {
       "id": "builder",
       "profile": "import-builder",
-      "limit": 16,
+      "limit": 8192,
       "folder": "AGENT_FOLDER_OWN",
       "work": "AGENT_WORK_BUILD",
       "work_area": "MODEL_WORK_AREA_BACKEND"
@@ -93,7 +93,7 @@
     {
       "id": "test-writer",
       "profile": "import-test-writer",
-      "limit": 16,
+      "limit": 8192,
       "folder": "AGENT_FOLDER_OWN",
       "work": "AGENT_WORK_TESTS",
       "work_area": "MODEL_WORK_AREA_ANY"
@@ -101,7 +101,7 @@
     {
       "id": "reviewer",
       "profile": "import-reviewer",
-      "limit": 16,
+      "limit": 8192,
       "folder": "AGENT_FOLDER_OWN",
       "work": "AGENT_WORK_REVIEW",
       "work_area": "MODEL_WORK_AREA_ANY"
@@ -187,7 +187,7 @@
       "name": "Parallel import",
       "scope": "PHASE_SCOPE_SPRINT",
       "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Use Studio workers, never private harness helpers. Omit harness, model_id, effort_id and fallback_harnesses for the saved assignment policy. Start ready builders concurrently with start_worker and their task_id in separate worktrees. Respect dependencies and reserve review capacity. Start fresh tasks from the approved base containing any required shared inputs. Preserve existing work and reassign or restart affected tasks on an updated base when needed. Builders never merge. With preview permission, builders may use a private preview to check their own edits while other builders work. Only the runner prepares missing packages under Prepare when needed. Omit permission_level for builders. If read-only access blocks a build, pause that assignment and report it to the import lead for an owner decision. Never use solo work to bypass a permission restriction. If no eligible worker can start for other reasons, report the constraint and return to decompose to revise the split. The preview host team makes the sample site open its start page at / and records the repository-root command and port in record_mocks under preview_site. Before bulk capture of linked screens, the preview host team lead saves two linked pages of agreed screens in the first record_mocks call. That lead clicks the saved link with read_design_record kind preview, the first screen_id and clicks, omitting preview_id and route. Continue only when the second page is visible. Divide the screen captures of a multi-screen cell among builders. Declare each screen when the team preview runs and its required components are checked. Assign each screen once. Give parallel tasks their screens, item keys, component keys, routes and team preview_id. Studio queues a start above the agents side by side of the import, or one that would leave the machine without a place for a reviewer, and starts it when an agent finishes. After the last capture, connect and check the screens yourself. Start a read-only reviewer on each generated review task as it appears. Reviewers inspect the exact submitted commit in a read-only checkout. A private preview is for builder checks alone. The team preview is a shared reference unless its revision matches. Never merge before review or launch a preview per submission. If start_worker finds no other vendor for it, call ask_owner with its task_id and same_vendor_review, and omit in_lead_checkout when you use the grant. Repair only affected slices. Integrate verified commits locally. Move to collect with the commit and check results when tasks are complete.",
+      "steps": "Use Studio workers, never private harness helpers. Omit harness, model_id, effort_id and fallback_harnesses for the saved assignment policy. Start ready builders concurrently with start_worker and their task_id in separate worktrees. Respect dependencies and reserve review capacity. Start fresh tasks from the approved base containing any required shared inputs. Preserve existing work and reassign or restart affected tasks on an updated base when needed. Builders never merge. With preview permission, each builder opens one changed state in a private preview. The independent scripted review covers the submitted revision. Only the runner prepares missing packages under Prepare when needed. Omit permission_level for builders. If read-only access blocks a build, pause that assignment and report it to the import lead for an owner decision. Never use solo work to bypass a permission restriction. If no eligible worker can start for other reasons, report the constraint and return to decompose to revise the split. The preview host team makes the sample site open its start page at / and records the repository-root command and port in record_mocks under preview_site. Before bulk capture of linked screens, the preview host team lead saves two linked pages of agreed screens in the first record_mocks call. That lead clicks the saved link with read_design_record kind preview, the first screen_id and clicks, omitting preview_id and route. Continue only when the second page is visible. Divide the screen captures of a multi-screen cell among builders. Declare each screen when the team preview runs and its required components are checked. Assign each screen once. Give parallel tasks their screens, item keys, component keys, routes and team preview_id. Studio queues starts under resource pressure and reserves review capacity. For waiting starts, wait for the started or failed notice. After the last capture, connect and check the screens yourself. Start a read-only reviewer on each generated review task as it appears. Reviewers inspect the exact submitted commit in a read-only checkout. A private preview is for builder checks alone. The team preview is a shared reference unless its revision matches. Never merge before review or launch a preview per submission. If start_worker finds no other vendor for it, call ask_owner with its task_id and same_vendor_review, and omit in_lead_checkout when you use the grant. Repair only affected slices. Integrate verified commits locally. Move to collect with the commit and check results when tasks are complete.",
       "agent": "team-lead"
     },
     {

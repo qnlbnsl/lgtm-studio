@@ -358,10 +358,11 @@ func (s *Service) ForProject(ctx context.Context, q Querier, projectID string) (
 type Assignment struct {
 	AgentID, RunID string
 	// PlaceID is the place in the run's workflow. It is empty for a conversation outside a run.
-	PlaceID string
-	StepID  string
-	Attempt int
-	Profile *webv1.AgentProfile
+	PlaceID      string
+	StepID       string
+	Attempt      int
+	Profile      *webv1.AgentProfile
+	profileScope string
 
 	place   *webv1.WorkflowAgent
 	run     run
@@ -481,10 +482,10 @@ func ReadAssignment(ctx context.Context, q Querier, agentID string) (*Assignment
 	var body []byte
 	var revoked bool
 	err := q.QueryRow(ctx, `
-SELECT a.run_id, a.place, a.step_id, a.attempt, a.body, EXISTS (SELECT 1 FROM definitions d WHERE d.kind = 'agent'
+SELECT a.run_id, a.place, a.step_id, a.attempt, a.body,a.profile_scope, EXISTS (SELECT 1 FROM definitions d WHERE d.kind = 'agent'
     AND d.scope = a.profile_scope AND d.repository_id = a.profile_repository_id AND d.id = a.profile_id AND d.version = a.profile_version
     AND d.state = 'revoked')
-FROM workflow_assignments a WHERE a.agent_id = $1`, agentID).Scan(&runID, &a.PlaceID, &a.StepID, &a.Attempt, &body, &revoked)
+FROM workflow_assignments a WHERE a.agent_id = $1`, agentID).Scan(&runID, &a.PlaceID, &a.StepID, &a.Attempt, &body, &a.profileScope, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

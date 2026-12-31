@@ -127,6 +127,11 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, 
 			return err
 		}
 		result.EventResult = EventResult{Mark: number, Applied: true}
+		// Output already has its own feed. Heartbeats publish the new last-heard
+		// time, so an output fragment need not publish the entire machine too.
+		if !fresh && len(commands) == 0 && promotion == (RunChange{}) && (kind == ReportThreadOutput || kind == ReportAgentTerminal || kind == ReportHarnessInstallOutput) {
+			return nil
+		}
 		return s.registry.Touch(ctx, tx, machineID)
 	})
 	if err != nil {

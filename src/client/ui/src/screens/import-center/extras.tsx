@@ -1,5 +1,7 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { ResourceUsage } from '../resource-usage';
+import { importLevels, parallelism } from '../../resource-usage';
 import { machineOf } from '../../data';
 import { ReviewDeliverables } from './review-deliverables';
 import { selectedProducts } from './products-logic';
@@ -10,7 +12,7 @@ import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
 import { importExtrasInventory } from '../../server/settings';
 import {
-  allowedCaps, partOf, combine, DEFAULT_AGENTS, offeredComponents, eligible, estimateOf, rowsOf, type ExtraRow, type Cap, type ExtrasComponent,
+  allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, type ExtraRow, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { discoveryRunning, discoveryStopped, hasResult } from './discover';
 import { storeChoice } from './extras-answers';
@@ -69,9 +71,10 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const saved = project.importExtras;
   const [draft, setDraft] = useState(() => new Map<string, Timing>());
   const [focus, setFocus] = useState<string>();
-  const [side, setSide] = useState(DEFAULT_AGENTS);
-  const most = Math.max(1, machineOf(s, project.machine)?.slots.limit ?? DEFAULT_AGENTS);
-  const agents = saved?.agents || Math.min(side, most);
+  const machine = machineOf(s, project.workerMachine ?? project.machine);
+  const [level, setLevel] = useState('');
+  const resourceUsage = saved?.resourceUsage ?? importLevels(machine?.resourceUsage).find(l => l.level === level)?.level ?? '';
+  const capacity = parallelism(machine, resourceUsage);
   const [busy, setBusy] = useState(false);
   // The project watch and the save reply can arrive in either order.
   const [confirmed, setConfirmed] = useState(false);
@@ -118,7 +121,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
     const cells = reconsider
       ? saved!.cells.map(c => ({ ...c, timing: available.find(r => r.component.path === c.component && partOf(r.cap) === c.part)?.timing ?? c.timing }))
       : available.map(r => ({ component: r.component.path, part: partOf(r.cap), timing: r.timing }));
-    const stored = await storeChoice(s, project, { cells, suites: [], agents }, definition, reconsider);
+    const stored = await storeChoice(s, project, { cells, suites: [], resourceUsage }, definition, reconsider);
     if (!stored) { setBusy(false); setFailed(true); setRefused(definition); refresh(); return; }
     setConfirmed(true);
   };
@@ -152,8 +155,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           locked={fixed(shown)} choose={value => choose([shown], value)} suites={suites} runs={runs} />
       </div>}
       <footer class="ex-foot">
+        {machine && !saved && <ResourceUsage machine={machine} project={project} draft={{ level: resourceUsage, busy, choose: setLevel }} />}
         {!unavailable && available.length > 0 && <Summary groups={options.map(value => ({ timing: value, items: matching(value) }))}
-          caps={caps.filter(cap => available.some(r => r.cap === cap))} time={combine(items, agents)} agents={agents} most={most} locked={!!saved || busy} choose={setSide} />}
+          caps={caps.filter(cap => available.some(r => r.cap === cap))} time={combine(items, capacity)} />}
         {!unavailable && running.length > 0 && <>
           <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>
           <RunningSuites key={offer} suites={running} replaced={failed} unread={unread} onSeen={() => setSeen(offer)} />

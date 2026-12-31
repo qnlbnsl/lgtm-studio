@@ -832,3 +832,12 @@ button.resizer.edge { cursor: pointer; }
 .composer .context-caption { display: none; }
 
 .rail-proj > .dot { position: absolute; top: 0; right: 0; }
+
+.resource-usage { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: var(--text-sm); }
+.resource-usage .select { width: auto; max-width: 100%; min-height: 26px; height: 26px; font: inherit; }
+.resource-usage .setting-help-button { font-weight: var(--weight-strong); }
+.resource-usage .setting-help-panel { width: 330px; line-height: 1.5; }
+.resource-usage .setting-help-text > span { display: block; }
+.resource-usage .setting-help-text > span:first-child { margin-bottom: 6px; }
+.resource-usage .setting-help-text > span:nth-child(n+6) { margin-top: 6px; }
+.ic-header .resource-usage .setting-help-panel { left: auto; right: 0; }

@@ -661,8 +661,8 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			// While this check ran, only saves that proved the page unchanged
 			// could move valid_digest from the rendered file to the current one.
 			var valid bool
-			if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ui_items
- WHERE repository_id=$1 AND item_key=$2 AND NOT checked AND checked_digest=$3 AND valid_digest=$4)`, c.repositoryID, j.Key, base, current).Scan(&valid); e != nil {
+			if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ui_item_proofs
+ WHERE repository_id=$1 AND item_key=$2 AND NOT checked AND checked_digest=$3 AND current_digest=$4)`, c.repositoryID, j.Key, base, current).Scan(&valid); e != nil {
 				return e
 			}
 			changed = !valid
@@ -717,8 +717,14 @@ func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *
 		if e != nil || !sameUIPlan(now, j) {
 			return errUIScope
 		}
-		_, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked
-   AND ($3::bytea IS NULL OR valid_digest IS NULL OR valid_digest<>$3)`, c.repositoryID, j.Path, digest)
+		_, e = tx.Exec(ctx, `UPDATE ui_items AS i SET
+ checked=p.checked AND p.current_digest IS NOT NULL AND p.current_digest IS NOT DISTINCT FROM $3,
+ valid_digest=CASE WHEN p.current_digest=$3 THEN p.valid_digest END,
+ prior_digest=CASE WHEN p.baseline_digest=$3 THEN p.prior_digest END
+ FROM ui_item_proofs p
+ WHERE i.repository_id=$1 AND i.design_path=$2 AND p.repository_id=i.repository_id AND p.item_key=i.item_key
+ AND (((p.checked OR p.valid_digest IS NOT NULL) AND (p.current_digest IS NULL OR p.current_digest IS DISTINCT FROM $3))
+ OR (p.prior_digest IS NOT NULL AND (p.baseline_digest IS NULL OR p.baseline_digest IS DISTINCT FROM $3)))`, c.repositoryID, j.Path, digest)
 		return e
 	})
 }

@@ -347,6 +347,14 @@ export declare type OpenPreviewRequest = Message<"lgtm.v1.OpenPreviewRequest"> &
    * @generated from field: bool own_tab = 180;
    */
   ownTab: boolean;
+
+  /**
+   * The desktop cannot observe when this tab closes. For team cleanup, only
+   * recent requests or an open socket count as activity after the tab opens.
+   *
+   * @generated from field: bool external_browser = 181;
+   */
+  externalBrowser: boolean;
 };
 
 /**

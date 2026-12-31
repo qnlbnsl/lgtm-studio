@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 )
 
 func previewCommand(command string) (*exec.Cmd, error) {
@@ -23,7 +25,7 @@ func (p *preview) runningRecord() record {
 }
 
 func (p *preview) startTree(cmd *exec.Cmd) (func(time.Duration), error) {
-	if err := cmd.Start(); err != nil {
+	if err := workload.Start(cmd); err != nil {
 		return nil, err
 	}
 	group := cmd.Process.Pid

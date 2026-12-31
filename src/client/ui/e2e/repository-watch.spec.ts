@@ -21,7 +21,7 @@ const waiting = create(RunnerSchema, {
   id: 'waiting-worker', name: 'Waiting worker', state: RunnerState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
 });
 const watchedApproval = create(RunnerSchema, {
-  id: waiting.id, name: 'Name from the watch', state: RunnerState.OFFLINE, agentLimit: 9,
+  id: waiting.id, name: 'Name from the watch', state: RunnerState.OFFLINE, resourceUsage: 'high',
 });
 const folder = (suffix: string, client: Runner, name: string) => ({
   id: '018f2ad2-bcde-7456-8123-0000000001' + suffix, runnerId: client.id, resolvedPath: '/checkouts/' + name,
@@ -528,12 +528,12 @@ watchTest('issue 1689 point 1: completing the open approval leaves machine recor
   await approveInBothOrders(page, rig, async (browser, beforeWatch) => {
     const state = await browser.evaluate(() => ({
       rows: window.lgtm.store.state.machines.map((item) => ({
-        id: item.id, name: item.name, status: item.status, limit: item.slots.limit,
+        id: item.id, name: item.name, status: item.status, resourceUsage: item.resourceUsage,
       })),
       joining: window.lgtm.store.state.joining.map((item) => item.id),
     }));
-    const original = { id: worker.id, name: worker.name, status: 'online', limit: 0 };
-    const watched = { id: waiting.id, name: watchedApproval.name, status: 'offline', limit: 9 };
+    const original = { id: worker.id, name: worker.name, status: 'online', resourceUsage: '' };
+    const watched = { id: waiting.id, name: watchedApproval.name, status: 'offline', resourceUsage: 'high' };
     expect(state).toEqual({ rows: beforeWatch ? [original] : [original, watched], joining: beforeWatch ? [waiting.id] : [] });
   });
 });

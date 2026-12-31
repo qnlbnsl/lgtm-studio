@@ -6,7 +6,6 @@ import type { ImportTestSuite } from '@lgtm/api/requests';
 import { Icon, cx } from '../../lib';
 import { osWord } from '../../server/tests';
 import { t } from '../../texts';
-import { WorkflowStepper } from '../workflows/stepper';
 import { duration, eligible, estimateOf, sizeOf, type Cap, type Estimate, type ExtraRow, type ExtrasComponent, type Level } from './extras-model';
 
 export const CAP_ICON: Record<Cap, string> = { tests: 'test-tube-diagonal', ui: 'palette' };
@@ -47,10 +46,9 @@ function Count({ now, count, least, cap }: { now: boolean; count: number; least?
 
 interface SummaryProps {
   groups: { timing: Timing; items: ExtraRow[] }[]; caps: Cap[]; time: { low: number; high: number } | null;
-  agents: number; most: number; locked: boolean; choose: (agents: number) => void;
 }
-/** What the selection imports now and later, with how many agents and in what time. */
-export function Summary({ groups, caps, time, agents, most, locked, choose }: SummaryProps) {
+/** What the selection imports now and later, with the estimated time. */
+export function Summary({ groups, caps, time }: SummaryProps) {
   const now = groups.some(g => g.timing === Timing.NOW && g.items.length > 0);
   return <div class="ex-summary">
     <h3 id="ex-summary">{t('import_center.extras.summary')}</h3>
@@ -63,12 +61,9 @@ export function Summary({ groups, caps, time, agents, most, locked, choose }: Su
           {groups.map(g => <Count key={g.timing} now={g.timing === Timing.NOW} cap={cap} {...sizeOf(g.items, cap)} />)}</tr>)}
       </tbody>
     </table>
-    {now && <>
-      <div class="ex-summary-row"><span>{t('import_center.extras.agents')}</span>
-        <WorkflowStepper value={agents} max={most} label={t('import_center.extras.agents')} disabled={locked} onChange={choose} /></div>
+    {now &&
       <div class="ex-summary-row"><span>{t('import_center.extras.time')}</span>
-        {time ? <b class="num">{duration(time.low, time.high)}</b> : <span>{t('import_center.extras.unknown')}</span>}</div>
-    </>}
+        {time ? <b class="num">{duration(time.low, time.high)}</b> : <span>{t('import_center.extras.unknown')}</span>}</div>}
   </div>;
 }
 

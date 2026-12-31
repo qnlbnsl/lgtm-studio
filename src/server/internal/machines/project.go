@@ -17,7 +17,7 @@ func Project(machine Machine) *lgtmv1.Runner {
 
 // ProjectWithPresence adds recent failed requests and details from a held stream.
 func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
-	client := &lgtmv1.Runner{
+	client := &lgtmv1.Runner{ResourceUsage: machine.ResourceUsage,
 		Id:               machine.ID,
 		Name:             machine.Name,
 		State:            lgtmv1.RunnerState_RUNNER_STATE_OFFLINE,
@@ -49,6 +49,9 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
 				client.State = lgtmv1.RunnerState_RUNNER_STATE_ONLINE
 				client.CpuPercent = presence.CPUPercent
 				client.MemoryPercent = presence.MemoryPercent
+				client.DiskPressurePercent = presence.DiskPressurePercent
+				client.ReservedThreads = presence.ReservedThreads
+				client.WorkerCores = presence.WorkerCores
 			}
 		}
 	}
@@ -59,8 +62,6 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
 		client.Version = facts.GetRunnerVersion()
 		client.Workspace = facts.GetWorkspace()
 		client.AgentLimit = facts.GetAgentLimit()
-		// The facts carry the owner's agent limit when one is set. Stage 2, part 9, sprint B.
-		client.AgentLimitByOwner = machine.OwnerAgentLimit != nil
 		client.Cores = facts.GetCores()
 		const bytesPerGigabyte = 1 << 30
 		memory := facts.GetMemoryBytes()

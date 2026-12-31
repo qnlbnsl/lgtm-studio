@@ -103,6 +103,7 @@ export function renderSpec(job, masters) {
       valid(++count<=12000, 'comes after the 12000 layers that one drawing can have');
       valid(['frame','image','svg','text'].includes(b.t), 'has a part of the unknown kind ' + b.t);
       valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0, `has a part ${b.text ? JSON.stringify(b.text.slice(0,40)) : b.t} with the impossible box ${[b.x,b.y,b.w,b.h].join(', ')}`);
+      if (b.rotate != null) valid(b.t==='frame' && Number.isFinite(b.rotate) && Math.abs(b.rotate)<=1e6, 'has an invalid rotation');
       if (b.text != null) valid(b.t==='text' && typeof b.text==='string', 'has a text that is no text');
       if (b.whole) {
         valid(b.t==='text' && b.whole.t==='text' && Number.isInteger(b.parts) && b.parts>0 && i+b.parts<=boxes.length, 'has a text without all of its lines');
@@ -761,6 +762,10 @@ export function placementProblem(graph,root,job,measure) {
   const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
   const near = (x,y) => Math.abs(x-y)<=1;
   const round = n => Math.round(n*10)/10;
+  const wrongRotation = (node,box) => {
+    const delta = (node.rotation ?? 0) - (box.rotate ?? 0);
+    return box.t==='frame' && Math.abs(delta-360*Math.round(delta/360))>0.01;
+  };
   function checkedText(node,s,box,placed) {
     if (!measure || !node.text) return box;
     const metrics = measure(node);
@@ -776,6 +781,7 @@ export function placementProblem(graph,root,job,measure) {
     if (n.type!==kind) return name + ' is ' + n.type + ' instead of ' + kind + '.';
     const box = s.t==='text' ? checkedText(n,s,textBox(s,inLayout)) : s;
     if (typeof box==='string') return box;
+    if (wrongRotation(n,s)) return name + ' has the wrong rotation.';
     if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
       return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
     }
@@ -798,6 +804,7 @@ export function placementProblem(graph,root,job,measure) {
         }
         const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,s) : bounds;
         if (typeof b==='string') return b;
+        if (wrongRotation(layer,bounds)) return `The layer "${layer.name}" in "${n.name}" has the wrong rotation.`;
         if (bounds.hidden && layer.visible) return `The layer "${layer.name}" in "${n.name}" is hidden in the browser.`;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
           const rect = (...values) => values.map(round).join(', ');

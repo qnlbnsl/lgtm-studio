@@ -23,7 +23,12 @@ type workflowsFixture struct {
 
 func newWorkflowsFixture(t *testing.T) *workflowsFixture {
 	t.Helper()
-	f := newPartThreeBFixture(t)
+	return newWorkflowsWithLimit(t, 0)
+}
+
+func newWorkflowsWithLimit(t *testing.T, limit uint32) *workflowsFixture {
+	t.Helper()
+	f := &partThreeBFixture{partThreeAFixture: newPartThreeAWithOptions(t, lifecycleOptions{agentLimit: limit})}
 	return &workflowsFixture{partThreeBFixture: f,
 		flows: lgtmv1connect.NewWorkflowServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}
 }

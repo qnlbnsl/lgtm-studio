@@ -125,6 +125,9 @@ In remote modes account for work on the server separately from work on each runn
 
 ## How resource usage replaces the agent count
 
+The [web import release](2026-12-31-import-reliability.md) implements the machine budget and a lower import setting.
+The remaining proposals in this section cover other operating systems and a breakdown of load by application.
+
 Each machine has one default resource budget shared across projects.
 Each import inherits the default and may choose a lower level, including during a run.
 Replace the fixed import count and reconcile the machine and workflow limits so a hidden count cannot defeat this setting.

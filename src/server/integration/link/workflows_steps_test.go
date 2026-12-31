@@ -160,19 +160,13 @@ func TestWorkflowRefusesLateResults(t *testing.T) {
 // over every place. A place with a number of its own can hold more.
 func TestWorkflowInheritsAndRaisesLimits(t *testing.T) {
 	t.Parallel()
-	f := newWorkflowsFixture(t)
+	f := newWorkflowsWithLimit(t, 32)
 	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
 	places := []string{"few", "many", "more"}
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "crowd", Name: "Crowd", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{
 		ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts = places }),
 		ownPlace("few", "starter", nil), ownPlace("many", "starter", func(a *webv1.WorkflowAgent) { a.Limit = 6 }), ownPlace("more", "starter", nil)}})
-	if _, err := f.page.SetRunnerAgentLimit(t.Context(), partThreeBKeyed(&webv1.SetRunnerAgentLimitRequest{Id: f.id, Limit: 32})); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, sprintSixWait, "the machine's new limit", func() bool {
-		return waitForClient(t, f.page, f.id, webv1.RunnerState_RUNNER_STATE_ONLINE).GetAgentLimit() == 32
-	})
-	var turn []sprintSevenAction
+	turn := []sprintSevenAction{sevenMark("ready-for-burst"), sevenWait("allow-burst")}
 	want := map[string]string{}
 	ask := func(place string, number int, reason string) {
 		name := place + "-" + strconv.Itoa(number)
@@ -191,6 +185,9 @@ func TestWorkflowInheritsAndRaisesLimits(t *testing.T) {
 	f.stepTurns(map[string][]sprintSevenAction{"Do": append(turn, sevenWait("end"))})
 	project := f.create(t, "crowd", "A crowd", true)
 	start, _ := f.startAgentOf(t, project.GetLeadAgentId())
+	f.waitMarker(t, start, "ready-for-burst")
+	f.quietMachine(t)
+	f.release(t, start, "allow-burst")
 	for name, reason := range want {
 		reply := f.succeeded(t, start, name)
 		if got := partThreeAText(reply, "waits_because"); got != reason || (partThreeAText(reply, "worker_id") == "") != (reason != "") {

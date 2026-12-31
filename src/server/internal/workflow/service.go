@@ -37,6 +37,8 @@ type Service struct {
 	Revoked func(ctx context.Context, tx *store.Tx) error
 	// LockMachine locks a machine before a write that ends a waiting start on it. The Agents part sets it.
 	LockMachine func(ctx context.Context, tx *store.Tx, machineID string) error
+	// SendNotice tells a lead when the owner cancels its queued worker.
+	SendNotice func(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) error
 	// FirstCancelled ends the lead of a project whose first start waited and will not come. failure is the
 	// failure reason of a start that was refused for a cause of its own, or empty. The write holds the lock
 	// of the machine. The Agents part sets it.

@@ -204,8 +204,8 @@ func TestUILists(t *testing.T) {
 				var m, s bool
 				err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 					return tx.QueryRow(ctx, `SELECT
- EXISTS(SELECT 1 FROM ui_items WHERE item_key=$1 AND checked AND visual_ok AND valid_digest=$3),
- EXISTS(SELECT 1 FROM ui_items WHERE item_key=$2 AND checked AND visual_ok AND valid_digest=$3)`, a[0], page, current[:]).Scan(&m, &s)
+ EXISTS(SELECT 1 FROM ui_item_proofs WHERE item_key=$1 AND checked AND visual_ok AND current_digest=$3),
+ EXISTS(SELECT 1 FROM ui_item_proofs WHERE item_key=$2 AND checked AND visual_ok AND current_digest=$3)`, a[0], page, current[:]).Scan(&m, &s)
 				})
 				if err != nil || m != master || s != screen {
 					t.Fatalf("master and screen passes: got %t %t, want %t %t: %v", m, s, master, screen, err)
@@ -590,7 +590,7 @@ func TestUIListDuringFlowSave(t *testing.T) {
 			current := sha256.Sum256(peer.doc)
 			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 				var valid bool
-				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND valid_digest=$3 FROM ui_items WHERE item_key=$1", pages[1].Key, rendered[:], current[:]).Scan(&valid); err != nil {
+				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND current_digest=$3 FROM ui_item_proofs WHERE item_key=$1", pages[1].Key, rendered[:], current[:]).Scan(&valid); err != nil {
 					return err
 				}
 				if !valid || current == rendered {
@@ -618,7 +618,7 @@ func TestUIListDuringFlowSave(t *testing.T) {
 				}
 				saved := sha256.Sum256(peer.doc)
 				var carried bool
-				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND valid_digest=$3 FROM ui_items WHERE item_key=$1", pages[1].Key, rendered[:], saved[:]).Scan(&carried); err != nil || !carried {
+				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND current_digest=$3 FROM ui_item_proofs WHERE item_key=$1", pages[1].Key, rendered[:], saved[:]).Scan(&carried); err != nil || !carried {
 					t.Fatal("removing the link lost the destination's check", err)
 				}
 				return nil
