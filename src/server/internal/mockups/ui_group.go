@@ -23,6 +23,8 @@ import (
 // The plan remains immutable for the last authorization, while job receives
 // browser pixels and the editor's saved placement identifiers.
 type uiPart struct {
+	replay  *uiReplay
+	redraw  *uiRedraw
 	fonts   json.RawMessage // Union for the editor only, on the first part.
 	index   int
 	req     *pb.CallToolRequest
@@ -250,7 +252,13 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	if err != nil {
 		return err
 	}
-	if !capture {
+	if capture {
+		for i := range parts {
+			if err := s.planRedraw(ctx, &parts[i].job, base); err != nil {
+				return err
+			}
+		}
+	} else {
 		if err := s.beginGroupCheck(ctx, l, parts, base); err != nil {
 			return err
 		}
@@ -367,6 +375,16 @@ func (s *Service) prepareCapturedChecks(ctx context.Context, l *uiList, parts []
 			!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
 			return errUIScope
 		}
+		// The live browser already ran this exact script on the same launch.
+		// Still run all link checks against the new capture and destinations.
+		if (p.drawing.Redrawn || p.drawing.Reused) && p.job.Redraw != nil && fresh.job.Capture.Preview == p.job.Capture.Preview {
+			saved, err := json.Marshal(p.job.Capture)
+			if err == nil && sha256.Sum256(saved) == fresh.job.captureHash {
+				fresh.replay = &uiReplay{capture: fresh.job.Capture}
+				fresh.replay.capture.comparator = p.job.Capture.comparator
+				fresh.redraw = p.job.Redraw
+			}
+		}
 		*p = fresh
 	}
 	return s.beginGroupCheck(ctx, l, parts, base)
@@ -399,11 +417,11 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 		wave := parts[at:min(at+4, len(parts))]
 		parallelUI(wave, func(p *uiPart) {
 			if p.reply == nil {
-				var replay *uiReplay
+				replay := p.replay
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked, publish: publish})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, redraw: p.redraw, slots: limits, locked: locked, publish: publish})
 			}
 		})
 		for _, p := range wave {
@@ -494,7 +512,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	if capture {
 		seen := map[string]bool{}
 		for i, d := range result.Drawings {
-			if d.Node == "" || seen[d.Node] || !d.validIdentity(parts[i].plan) || d.Snapshot == "" || len(d.Instances) > 384 || !d.Preserved && len(updated) == 0 {
+			if d.Node == "" || seen[d.Node] || !d.validIdentity(&parts[i].job) || d.Snapshot == "" || len(d.Instances) > 384 || !d.Preserved && !d.Reused && len(updated) == 0 {
 				return result, nil, errMachineReply
 			}
 			seen[d.Node] = true

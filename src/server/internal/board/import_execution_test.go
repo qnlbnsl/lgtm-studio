@@ -244,7 +244,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		if scenario == "frame" {
 			review := &frameReview{}
 			b.SetImportRounds(review)
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES
  ($1,$2,$3,1,'screen:home','','desktop','reviewer-2',$4,$5,'viewed'),
  ($1,$2,$3,1,'screen:settings','','desktop','reviewer-2',$4,$5,'viewed'),
  ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:interactive')`, id, r.Submission, r.Scope[:], []byte("x"), []byte("a")); err != nil {
@@ -254,7 +254,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if err != nil || !strings.Contains(gap, "working interaction") {
 				t.Fatal("a blocked frame excused a missing click", gap, err)
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES
  ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:changed')`, id, r.Submission, r.Scope[:], []byte("x"), []byte("b")); err != nil {
 				return err
 			}
@@ -287,14 +287,14 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screen:settings] Settings.' WHERE id='peer'"); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','click','failed'),($1,$2,$3,1,'screen:settings','','desktop','reviewer-2','x','a','strict-console')`, id, r.Submission, r.Scope[:]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','click','failed'),($1,$2,$3,1,'screen:settings','','desktop','reviewer-2','x','a','strict-console')`, id, r.Submission, r.Scope[:]); err != nil {
 				return err
 			}
 			gap, repair, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks)
 			if err != nil || repair || !strings.Contains(gap, "without clicks") || strings.Contains(gap, "settings") {
 				t.Fatal(gap, repair, err)
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','open','viewed')`, id, r.Submission, r.Scope[:]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','open','viewed')`, id, r.Submission, r.Scope[:]); err != nil {
 				return err
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || gap != "" {
@@ -324,7 +324,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','named','changed')`, id, r.Submission, initial[:]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','named','changed')`, id, r.Submission, initial[:]); err != nil {
 				return err
 			}
 			for i, path := range []string{"home.html", "changed.html"} {
@@ -342,6 +342,19 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				if gap, _, err := browserGap(ctx, tx, "p1", id, r.Submission, current[:], named); err != nil || (gap == "") != (i == 0) {
 					t.Fatal("wrong reuse", i, gap, err)
 				}
+			}
+			// A rejection can race an unrelated registration. A retry must
+			// not inherit the evidence that was explicitly rejected.
+			if _, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES ($1,$2)", id, []byte("old")); err != nil {
+				return err
+			}
+			handled, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":["Home failed to load."]}`)
+			if err != nil || !handled {
+				t.Fatal(handled, err)
+			}
+			var count int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_preview_passes WHERE sprint_id=$1", id).Scan(&count); err != nil || count != 0 {
+				t.Fatal("rejection lost on scope change", count, err)
 			}
 			return nil
 		}
@@ -434,7 +447,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			pass := func(tx *store.Tx, r ImportReview) error {
 				for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
-					if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
 						return err
 					}
 				}
@@ -535,7 +548,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		if scenario == "automatic" {
 			for _, target := range []string{"screen:home", "screen:settings"} {
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
 					t.Fatal("observations", err)
 				}
 			}
@@ -579,7 +592,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
 					return err
 				}
 				assertProgress(uint32(i+1), false)
@@ -647,7 +660,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				return err
 			}
 			for _, target := range []string{"screen:home", "screen:settings"} {
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
 					return err
 				}
 			}
@@ -819,7 +832,7 @@ func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Boar
 		if i == 2 {
 			target = "demo:settings"
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte{byte('a' + i)}, outcome); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome) VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte{byte('a' + i)}, outcome); err != nil {
 			return err
 		}
 		progress(uint32(i), false)

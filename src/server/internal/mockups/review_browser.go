@@ -118,7 +118,8 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	if s.previewLoads.paused(key) {
 		return previewUnavailable(pausedMessage), nil
 	}
-	handler, suffix := s.previewPage(entry, saved, true)
+	inputs := new(previewInputs)
+	handler, suffix := s.previewPage(entry, saved, inputs)
 	report, err := s.inspectBrowser(ctx, t, handler, suffix, req, map[string]any{
 		"agent": fmt.Sprintf("%x", sha256.Sum256([]byte(key.agent))),
 	})
@@ -135,11 +136,21 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		}
 		if errors.Is(err, errReviewService) {
 			if saved.reviewing {
-				if _, err := s.savePreviewObservation(ctx, key, t, req, nil, false); err != nil {
+				if _, err := s.savePreviewObservation(ctx, key, t, req, nil, false, nil); err != nil {
 					return nil, err
 				}
 			}
 			return previewUnavailable(err.Error()), nil
+		}
+		if saved.reviewing {
+			// A failed load is still a current observation. An empty report
+			// represents an unreadable inspection and yields a failed outcome.
+			if report == nil {
+				report = []byte{}
+			}
+			if _, saveErr := s.savePreviewObservation(ctx, key, t, req, report, false, nil); saveErr != nil {
+				return nil, saveErr
+			}
 		}
 		switch s.previewLoads.record(key, true) {
 		case 2:
@@ -152,7 +163,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	s.previewLoads.record(key, false)
 	var observation string
 	if saved.reviewing {
-		observation, err = s.savePreviewObservation(ctx, key, t, req, report, len(image) > 0)
+		observation, err = s.savePreviewObservation(ctx, key, t, req, report, len(image) > 0, inputs.snapshot())
 		if err != nil {
 			return nil, err
 		}
@@ -257,6 +268,9 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 		lost := err != nil || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusBadGateway
 		if !busy && !lost {
 			break
+		}
+		if inputs, ok := handler.(*previewInputs); ok {
+			inputs.fail()
 		}
 		if err == nil {
 			response.Body.Close()

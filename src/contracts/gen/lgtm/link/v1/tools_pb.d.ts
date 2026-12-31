@@ -8243,6 +8243,14 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
    * @generated from field: uint32 missing_state_count = 285;
    */
   missingStateCount: number;
+
+  /**
+   * Server-selected inventory keys whose checks survive this refresh at revision.
+   * An empty list grants no exceptions to the normal release of changed cells.
+   *
+   * @generated from field: repeated string unaffected_ui_keys = 286;
+   */
+  unaffectedUiKeys: string[];
 };
 
 /**

@@ -38,6 +38,14 @@ They also describe how to check that an agent can finish the work it receives.
 
 ## Stabilize Studio after importing its repository
 
+- **Refresh the affected parts of an import** (implemented, 2026-12-30). Studio checks which components and screens depend on a changed declaration.
+  A screen can keep its drawing when a fresh capture matches.
+  A single plain title that still fits can be redrawn in place.
+  A changed layout, control or ambiguous dependency calls for the ordinary checks.
+  A new review can reuse a clean browser observation for a saved state when all of its recorded files and requirements still match.
+  The reviewer gives the new submission its own verdict.
+  See the [plan and verification](../.plans/plans/incremental-imports/plan.md) for the cases that need broader checks.
+
 - **Tablet and phone browser tests** (agreed, 2026-12-27). Restore routine tablet and phone runs when their layouts are designed.
   Until then, run the desktop project and check sorting, keyboard focus and channel selection in narrow windows.
   Set `LGTM_TEST_PHONE=1` to include the phone project in `pnpm test:browser`.

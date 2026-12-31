@@ -593,3 +593,28 @@ test('a nested icon keeps its view box separate from the outer line', async () =
   await matchesBrowser(item);
   assert.ok(all(item.capture.spec).some(n => n.t === 'svg'));
 });
+
+test('redrawing a title keeps its saved layer, skips identical writes and protects a changed snapshot', async () => {
+  const take = title => studio({capture:{route:'/git'}}, () => ({
+    status:200, headers:{'content-type':'text/html'}, body:Buffer.from(`<!doctype html>
+      <style>h2 { flex:1; overflow-wrap:anywhere; font-size:16px } .head { display:flex; width:360px }</style>
+      <div role="dialog" aria-label="${title}"><div class="head"><h2>${title}</h2><button>Close</button></div></div>`).toString('base64'),
+  }));
+  const capture = await take('Merge branch'), next = await take('Merge branch now');
+  const before = text(capture.spec,'Merge'), after = text(next.spec,'Merge');
+  const [patched, same, manual] = await draw([
+    {component:'Git',state:'Merge',capture,redraw:{before,after,next}},
+    {component:'Git',state:'Merge',capture,redraw:{next:capture}},
+    {component:'Git',state:'Merge',capture,redraw:{before,after,next,edited:true}},
+  ],{jobs:3});
+  assert.ok(!patched.error,patched.error);
+  assert.equal(patched.drawing.redrawn,true);
+  assert.equal(patched.drawing.layers[after.name][0],patched.original.layers[before.name][0]);
+  assert.equal(patched.check.placement,true,patched.check.problem);
+  assert.equal(patched.check.interaction,true);
+  assert.equal(same.saved,false);
+  assert.equal(same.drawing.reused,true);
+  assert.equal(manual.saved,false);
+  assert.equal(manual.drawing.preserved,true);
+  assert.equal(manual.drawing.layers[after.name],undefined);
+});

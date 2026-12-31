@@ -28,7 +28,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/li
 message ArchitectureCall {
   // The action. Exactly one is present.
   oneof action {
-    // Count the tracked files and compare the checkout with an earlier scan. It reads no file content.
+    // Count the tracked files and compare the checkout with an earlier scan. Only an import comparison can read committed source.
     ArchitectureProbe probe = 1;
     // Start a scan in the background and answer at once.
     ArchitectureScanStart start = 2;
@@ -53,7 +53,7 @@ message ArchitectureCallReply {
   }
 }
 
-// ArchitectureProbe measures a checkout without reading file content.
+// ArchitectureProbe measures a checkout. Only an import comparison reads committed source.
 message ArchitectureProbe {
   // The fingerprint of an earlier scan to compare with. Empty for none.
   string fingerprint = 1;
@@ -63,6 +63,18 @@ message ArchitectureProbe {
   string import_since = 3;
   // Studio deliveries, project merges and task finishes for this repository.
   repeated ImportHistoryTip import_tips = 4;
+  // Distinct declared components to compare between the two committed trees.
+  repeated ImportComponent import_components = 5;
+  // Distinct tracked sources that declare saved routes or components.
+  repeated string import_dependency_sources = 6;
+}
+
+// A component identity in the source inventory. Neither field can be empty.
+message ImportComponent {
+  // The tracked file relative to the repository root.
+  string source_path = 1;
+  // The declared symbol in the file.
+  string name = 2;
 }
 
 // Follow a delivery back to its base, a merge through its first parent,
@@ -102,6 +114,13 @@ message ArchitectureProbeReply {
   bool import_commits_truncated = 12;
   // A successful comparison may have no outside commits.
   bool import_compared = 13;
+  // These two lists partition the requested components on each analyzed path.
+  repeated ImportComponent unchanged_components = 14;
+  repeated ImportComponent changed_components = 15;
+  // Only a complete classification can narrow a refresh. Missing paths require a recheck.
+  repeated string analyzed_paths = 16;
+  // Requested source files whose dependencies exclude the changed components.
+  repeated string independent_sources = 17;
 }
 
 // ArchitectureLimits bounds one scan. Zero means the runner's default.

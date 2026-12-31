@@ -46,9 +46,16 @@ func partScreens(commit string, from, to int) *link.RecordMocksRequest {
 func checkRecordInParts(t *testing.T, db *store.Store) {
 	const project = "import"
 	missing, during := "", func() {}
+	inspected := false
 	s := New(Options{Machines: designMachineFunc(func(_ string, req machinecalls.Request) machinecalls.Result {
 		during()
 		objects := &link.ResolvedObjects{}
+		if slices.Contains(req.Call.GetResolveObjects().GetPaths(), "computed.js") {
+			if req.Call.GetResolveObjects().PreviewDependencies {
+				t.Fatal("raw files must use their Git object identity")
+			}
+			inspected = true
+		}
 		for _, path := range req.Call.GetResolveObjects().GetPaths() {
 			object := strings.Repeat("c", 40)
 			if path == missing {
@@ -97,15 +104,22 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		if result, why := send(initial); result.GetRevision() != 1 {
 			t.Fatal(why)
 		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES('sprint',$1)", []byte(`{"Version":1,"Submission":1,"Revision":1,"Items":[{"Entry":"mock/screen-1.html","Files":{"computed.js":"cccccccccccccccccccccccccccccccccccccccc","mock/screen-1.html":"cccccccccccccccccccccccccccccccccccccccc"}},{"Entry":"old.html","Files":{"old.html":"cccccccccccccccccccccccccccccccccccccccc","app-111.js":"cccccccccccccccccccccccccccccccccccccccc"}}]}`)); err != nil {
+			return err
+		}
 		last := partScreens(second, 64, 66)
 		last.AddToRecord = true
 		missing = "mock/screen-3.html"
 		if _, why := send(last); why != errMissingPath.Error() || len(saved().Screens) != 64 {
 			t.Fatalf("a kept screen left the commit: %q", why)
 		}
-		missing = ""
+		missing = "app-111.js" // Only the second state depended on this removed bundle.
 		if result, why := send(last); result.GetRevision() != 2 || len(result.ChangedScreens) != 0 {
 			t.Fatal(result, why)
+		}
+		var matched []byte
+		if err := tx.QueryRow(ctx, "SELECT matched_indices FROM import_preview_passes WHERE sprint_id='sprint' AND matched_revision=2").Scan(&matched); err != nil || !inspected || string(matched) != "[0]" {
+			t.Fatalf("missing comparison of dynamic script: %v %v %q", err, inspected, matched)
 		}
 		record := saved()
 		if !proto.Equal(record.PreviewSite, site) || len(record.Screens) != 66 || record.Commit != second || record.AddToRecord || len(record.Components) != 1 || len(record.Components[0].ScreenIds) != 66 {

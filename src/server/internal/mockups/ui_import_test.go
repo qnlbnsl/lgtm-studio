@@ -443,3 +443,46 @@ func TestUICheckValidity(t *testing.T) {
 		})
 	}
 }
+
+func TestInventoryRefreshKeepsEvidenceOnUnreleasedItems(t *testing.T) {
+	db := migrated.OpenSQLite(t, agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
+			return err
+		}
+		items := []*link.UiItem{{Key: "old", SourcePath: "web/kit.ts", Name: "Cart", State: "Open"}, {Key: "kept", SourcePath: "web/kit.ts", Name: "Login", State: "Open"}}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "first", items, nil); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ui_items SET source_commit='' WHERE item_key='old'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ui_items SET capture=$1,checked=true WHERE item_key='kept'`, []byte("picture")); err != nil {
+			return err
+		}
+		// Repeating an inventory after the comparison must preserve the
+		// original state even as the team adds another state to the same symbol.
+		items = append(items, &link.UiItem{Key: "new", SourcePath: "web/kit.ts", Name: "Login", State: "Hover"})
+		for _, revision := range []string{"notes", "map"} {
+			if _, err := tx.Exec(ctx, "UPDATE ui_items SET verified_through=$1 WHERE source_commit<>''", revision); err != nil {
+				return err
+			}
+			if err := saveUIItems(ctx, tx, "r", "p", "web", "", revision, items, nil); err != nil {
+				return err
+			}
+			for key, want := range map[string]string{"old": "notes", "kept": "first", "new": "notes"} {
+				var source string
+				var checked, captured bool
+				if err := tx.QueryRow(ctx, "SELECT source_commit,checked,capture IS NOT NULL FROM ui_items WHERE item_key=$1", key).Scan(&source, &checked, &captured); err != nil {
+					return err
+				}
+				if source != want || checked != (key == "kept") || captured != checked {
+					t.Fatalf("at %s %s got source %q, checked %v, captured %v", revision, key, source, checked, captured)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

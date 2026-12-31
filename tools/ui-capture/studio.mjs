@@ -391,12 +391,17 @@ async function capture(script, linkClick) {
     }
     // Record behaviour separately from the bitmap. Ignore changing copy
     // and layout when comparing a reached state with its destination.
-    const state = await root.evaluate(el => {
+    const { state, attributes } = await root.evaluate(el => {
       const controls = [el,...el.querySelectorAll('button,input,select,textarea,a,[role],[aria-expanded],[aria-selected],dialog')];
-      return controls.filter(n => n.getClientRects().length).map(n => [
+      const visible = controls.filter(n => n.getClientRects().length);
+      const state = visible.map(n => [
         n.tagName,n.id,n.getAttribute('role'),n.getAttribute('aria-expanded'),n.getAttribute('aria-selected'),
         n.getAttribute('aria-checked'),n.checked,n.disabled,n===document.activeElement && !!n.matches(':focus-visible'),
       ]);
+      // State comparison for navigation intentionally ignores the attributes
+      // that matter when deciding whether to redraw a label in place.
+      const attributes = visible.map(n => [...n.attributes].filter(a => a.name !== 'aria-label').map(a => [a.name, a.value]));
+      return { state, attributes };
     });
     if (linkClick) {
       const final = new URL(page.url());
@@ -492,7 +497,11 @@ async function capture(script, linkClick) {
             locators.set(child, child.id ? '#' + CSS.escape(child.id) : locators.get(parent) + '>:nth-child(' + i + ')');
           }
         }
-        return lib.node(el, { viewport: true, locators });
+        // Keep explicit accessible names with the capture, outside the state
+        // used for link destinations. A title can also name its dialog.
+        const labels = [...el.querySelectorAll('[aria-label]')].filter(n => n.getClientRects().length)
+          .map(n => [locators.get(n), n.getAttribute('aria-label')]);
+        return { ...lib.node(el, { viewport: true, locators }), labels };
       }
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       return lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? '']))).spec;
@@ -504,6 +513,7 @@ async function capture(script, linkClick) {
       await page.evaluate(([n, list]) => { window.uiCapture.restore(n); window.uiCapture.picture(list); }, [untouched, unknown]);
       spec = await draw();
     }
+    if (screen) spec.controls = createHash('sha256').update(JSON.stringify(attributes)).digest('hex');
     if (script.instances?.length) {
       const apart = await page.evaluate(spec => window.uiCapture.apart(spec), spec);
       if (apart.length) spec.apart = apart;

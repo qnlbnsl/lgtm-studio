@@ -43,7 +43,7 @@ export declare type ArchitectureCall = Message<"lgtm.link.v1.ArchitectureCall"> 
    */
   action: {
     /**
-     * Count the tracked files and compare the checkout with an earlier scan. It reads no file content.
+     * Count the tracked files and compare the checkout with an earlier scan. Only an import comparison can read committed source.
      *
      * @generated from field: lgtm.link.v1.ArchitectureProbe probe = 1;
      */
@@ -141,7 +141,7 @@ export declare type ArchitectureCallReply = Message<"lgtm.link.v1.ArchitectureCa
 export declare const ArchitectureCallReplySchema: GenMessage<ArchitectureCallReply>;
 
 /**
- * ArchitectureProbe measures a checkout without reading file content.
+ * ArchitectureProbe measures a checkout. Only an import comparison reads committed source.
  *
  * @generated from message lgtm.link.v1.ArchitectureProbe
  */
@@ -173,6 +173,20 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
    * @generated from field: repeated lgtm.link.v1.ImportHistoryTip import_tips = 4;
    */
   importTips: ImportHistoryTip[];
+
+  /**
+   * Distinct declared components to compare between the two committed trees.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportComponent import_components = 5;
+   */
+  importComponents: ImportComponent[];
+
+  /**
+   * Distinct tracked sources that declare saved routes or components.
+   *
+   * @generated from field: repeated string import_dependency_sources = 6;
+   */
+  importDependencySources: string[];
 };
 
 /**
@@ -180,6 +194,33 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
  * Use `create(ArchitectureProbeSchema)` to create a new message.
  */
 export declare const ArchitectureProbeSchema: GenMessage<ArchitectureProbe>;
+
+/**
+ * A component identity in the source inventory. Neither field can be empty.
+ *
+ * @generated from message lgtm.link.v1.ImportComponent
+ */
+export declare type ImportComponent = Message<"lgtm.link.v1.ImportComponent"> & {
+  /**
+   * The tracked file relative to the repository root.
+   *
+   * @generated from field: string source_path = 1;
+   */
+  sourcePath: string;
+
+  /**
+   * The declared symbol in the file.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportComponent.
+ * Use `create(ImportComponentSchema)` to create a new message.
+ */
+export declare const ImportComponentSchema: GenMessage<ImportComponent>;
 
 /**
  * Follow a delivery back to its base, a merge through its first parent,
@@ -306,6 +347,32 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
    * @generated from field: bool import_compared = 13;
    */
   importCompared: boolean;
+
+  /**
+   * These two lists partition the requested components on each analyzed path.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportComponent unchanged_components = 14;
+   */
+  unchangedComponents: ImportComponent[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportComponent changed_components = 15;
+   */
+  changedComponents: ImportComponent[];
+
+  /**
+   * Only a complete classification can narrow a refresh. Missing paths require a recheck.
+   *
+   * @generated from field: repeated string analyzed_paths = 16;
+   */
+  analyzedPaths: string[];
+
+  /**
+   * Requested source files whose dependencies exclude the changed components.
+   *
+   * @generated from field: repeated string independent_sources = 17;
+   */
+  independentSources: string[];
 };
 
 /**

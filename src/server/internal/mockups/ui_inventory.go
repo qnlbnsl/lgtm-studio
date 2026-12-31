@@ -662,20 +662,27 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 	}
 	// A refresh releases the items whose sources changed, and a team without a sprint or one that the
 	// owner deleted leaves its items. Another team can take both over.
-	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team,
+	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team,source_commit,verified_through,
  source_commit='' OR inventory_team<>'' AND NOT EXISTS(SELECT 1 FROM teams t WHERE t.id=ui_items.inventory_team AND NOT t.deleted AND cardinality(t.sprint_ids)>0) FROM ui_items
  WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3`, repo, project, cell)
 	if err != nil {
 		return err
 	}
+	// Only a refresh releases an active item's evidence. Repeating a whole
+	// declaration must preserve the original capture commit for its other states.
+	type provenance struct{ path, commit string }
+	retained := map[string]provenance{}
 	var retired []string
 	for rows.Next() {
 		var id identity
-		var key, owner string
+		var key, owner, sourceCommit, through string
 		var free bool
-		if err = rows.Scan(&key, &id.source, &id.name, &id.route, &owner, &free); err != nil {
+		if err = rows.Scan(&key, &id.source, &id.name, &id.route, &owner, &sourceCommit, &through, &free); err != nil {
 			rows.Close()
 			return err
+		}
+		if sourceCommit != "" && through == commit {
+			retained[key] = provenance{id.source, sourceCommit}
 		}
 		id = identityOf(id.source, id.name, id.route)
 		if declared[id] != nil && team != "" && owner != team && !free {
@@ -695,7 +702,7 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 		return err
 	}
 	for _, key := range retired {
-		if _, err = tx.Exec(ctx, `UPDATE ui_items SET retired_project=inventory_project,inventory_project='',checked=false WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE ui_items SET retired_project=inventory_project,inventory_project='',verified_through='',checked=false,prior_capture=NULL,prior_checked=false,prior_digest=NULL,prior_source_commit='' WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
 			return err
 		}
 		// A retired state may be a master or the target of a click. Only those screens lose their checks.
@@ -708,12 +715,21 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 		}
 	}
 	for _, item := range items {
+		sourceCommit := commit
+		if previous, ok := retained[item.Key]; ok && previous.path == item.SourcePath {
+			sourceCommit = previous.commit
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team,source_commit)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,retired_project='',inventory_team=excluded.inventory_team,source_commit=excluded.source_commit,
+ verified_through=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path AND ui_items.source_commit=excluded.source_commit THEN ui_items.verified_through ELSE '' END,
+ prior_capture=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path THEN ui_items.prior_capture END,
+ prior_digest=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path THEN ui_items.prior_digest END,
+ prior_source_commit=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path THEN ui_items.prior_source_commit ELSE '' END,
+ prior_checked=ui_items.prior_checked AND ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path,
  capture=CASE WHEN ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
  checked=ui_items.checked AND ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
- RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, commit).Scan(&item.NodeId)
+ RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, sourceCommit).Scan(&item.NodeId)
 		if err != nil {
 			return err
 		}

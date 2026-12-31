@@ -3,15 +3,19 @@ package mockups
 import (
 	"bytes"
 	"context"
+	"crypto/sha1" // Git blob identifiers for a SHA-1 repository.
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -118,7 +122,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if entry == "" {
 		return nil, publicError(errNotFound)
 	}
-	handler, suffix := s.previewPage(entry, m, false)
+	handler, suffix := s.previewPage(entry, m, nil)
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
 	frame, err := s.openPage(ctx, t, handler, m.place, m.record.Commit, entry, suffix)
 	if err != nil {
@@ -130,15 +134,22 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 // The files of the page are read once and kept. An inspection always reads the
 // page itself from the machine, which checks the access again before any kept
 // file is used.
-func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (http.Handler, string) {
-	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+func (s *Service) previewPage(entry string, m mockRevision, inputs *previewInputs) (http.Handler, string) {
+	page, suffix := mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
 		read := s.readSaved
-		if inspection && name == entry {
+		if inputs != nil && name == entry {
 			read = s.readCommitted
 		}
 		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
 		data, err := read(ctx, m.place, m.record.Commit, name)
+		if inputs != nil && m.reviewing {
+			if err != nil {
+				inputs.fail()
+			} else {
+				inputs.add(name, data)
+			}
+		}
 		if connect.CodeOf(err) != connect.CodeUnavailable {
 			return data, err
 		}
@@ -149,6 +160,99 @@ func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (ht
 			return read(ctx, m.place, m.record.Commit, name)
 		}
 	})
+	if inputs != nil && m.reviewing {
+		inputs.page, inputs.entry, inputs.commit = page, entry, m.record.Commit
+		return inputs, suffix
+	}
+	return page, suffix
+}
+
+// One isolated review can request assets concurrently, including imports
+// triggered only after a click. Capture the raw bytes before compression or
+// HTML injection. The record stores only repository paths and Git blob IDs.
+type previewInputs struct {
+	page          http.Handler
+	entry, commit string
+	mu            sync.Mutex
+	files         map[string]string
+	active        int
+	failed        bool
+}
+
+func (p *previewInputs) fail() {
+	p.mu.Lock()
+	p.failed = true
+	p.mu.Unlock()
+}
+
+func (p *previewInputs) add(name string, data []byte) {
+	sum := sha256.New()
+	if len(p.commit) == 40 {
+		sum = sha1.New()
+	}
+	fmt.Fprintf(sum, "blob %d\x00", len(data))
+	sum.Write(data)
+	id := hex.EncodeToString(sum.Sum(nil))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.files == nil {
+		p.files = map[string]string{}
+	}
+	if old, ok := p.files[name]; ok && old != id || !ok && len(p.files) >= 256 {
+		p.failed = true
+		return
+	}
+	p.files[name] = id
+}
+
+func (p *previewInputs) snapshot() []byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.failed || p.active != 0 || !validCommit(p.commit) || p.files[p.entry] == "" {
+		return nil
+	}
+	data, err := json.Marshal(p.files)
+	if err != nil || len(data) > 64<<10 {
+		return nil
+	}
+	return data
+}
+
+func (p *previewInputs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	p.active++
+	p.mu.Unlock()
+	result := reviewResponse{ResponseWriter: w}
+	p.page.ServeHTTP(&result, r)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.active--
+	if result.status != http.StatusOK || r.Context().Err() != nil || r.Method != http.MethodGet {
+		p.failed = true
+	}
+}
+
+// A browser must request each asset again for the next inspection. The
+// immutable server cache is still safe because each read passes through add.
+type reviewResponse struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *reviewResponse) WriteHeader(status int) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w *reviewResponse) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(data)
+	if err != nil || n != len(data) {
+		w.status = http.StatusBadGateway
+	}
+	return n, err
 }
 
 // openPage opens a frame of a recorded page. The pages of one folder at one

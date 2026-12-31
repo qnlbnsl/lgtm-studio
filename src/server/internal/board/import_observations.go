@@ -209,6 +209,9 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 // Each result records which assigned screens and component demos have all
 // the browser observations required by this review.
 type browserResult struct {
+	pass        previewPass
+	reused      []string
+	remaining   []string
 	gap         string
 	repair      bool
 	screens     map[string]bool
@@ -221,6 +224,12 @@ type browserResult struct {
 // browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
 // screen as verified only when this check finds nothing missing for it.
 func browserCheck(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check) (browserResult, error) {
+	return reviewObservations(ctx, q, project, sprint, submission, scope, checks, false)
+}
+
+// Only a passing verdict needs to collect the raw file manifests. Polling
+// progress uses the ledger outcomes and the last accepted proof.
+func reviewObservations(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check, collect bool) (browserResult, error) {
 	none := browserResult{}
 	inventory, err := importStageOutput(ctx, q, sprint, "inventory")
 	if err != nil {
@@ -289,9 +298,11 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		if err != nil {
 			return none, err
 		}
-		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND revision IN
- (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5)
- ORDER BY revision DESC LIMIT 16`, "project:"+project, rev, sprint, submission, scope)
+		// Bound ordinary history, but never let a peer's registrations
+		// push a hard failure out of this review's evidence.
+		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND (
+ revision IN (SELECT DISTINCT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND revision<$2 ORDER BY revision DESC LIMIT 16)
+ OR revision IN (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5 AND outcome IN ('runtime-failure','strict-console')))`, "project:"+project, rev, sprint, submission, scope)
 		if err != nil {
 			return none, err
 		}
@@ -315,7 +326,24 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	for i, n := range revisions {
 		revList[i] = strconv.Itoa(n)
 	}
-	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome FROM import_preview_observations
+	exclusions, err := importExclusions(ctx, q, project)
+	if err != nil {
+		return none, err
+	}
+	pass := previewPass{Version: previewPassVersion, Submission: submission, Revision: rev, Scope: scope, Requirements: previewRequirements(checks, inventory, exclusions, screens, demos)}
+	previous, err := previousPreviewPass(ctx, q, sprint, pass)
+	if err != nil {
+		return none, err
+	}
+	var reused []string
+	observations := map[previewKey]*previewProof{}
+	incomplete := map[previewKey]bool{}
+	standard := map[previewKey]bool{}
+	inputColumn := "NULL"
+	if collect {
+		inputColumn = "input_files"
+	}
+	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome,`+inputColumn+`,revision,styled FROM import_preview_observations
  WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND revision IN (`+strings.Join(revList, ",")+`)`, sprint, submission, scope)
 	if err != nil {
 		return none, err
@@ -330,7 +358,9 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	for rows.Next() {
 		var k previewKey
 		var outcome string
-		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome); err != nil {
+		var rawInputs []byte
+		var origin, styled int
+		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome, &rawInputs, &origin, &styled); err != nil {
 			return none, err
 		}
 		if id, ok := strings.CutPrefix(k.target, "screen:"); ok {
@@ -339,6 +369,23 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			}
 		} else if !demos[k.target] {
 			continue
+		}
+		if observations[k] == nil {
+			observations[k] = &previewProof{Target: k.target, State: k.state, Viewport: k.viewport, Submission: submission, Revision: origin}
+		}
+		if styled == 0 {
+			standard[k] = true
+		}
+		wasChanged := observations[k].Changed
+		// Older rows reached this query only through a matching screen
+		// digest, including the commit and the assigned states.
+		if collect && !observations[k].observe(rawInputs, outcome) {
+			incomplete[k] = true
+		}
+		// Theme-specific reads add dependencies but cannot certify the
+		// default view or its interactions.
+		if styled != 0 {
+			observations[k].Changed = wasChanged
 		}
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
 		if rest, ok := strings.CutPrefix(outcome, "blocked:"); ok {
@@ -370,10 +417,20 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	}
 	var gaps []string
 	var limitations []string
-	check := func(k previewKey, action bool) {
+	check := func(k previewKey, action bool, entry string) {
 		label := k.target + " (" + k.viewport + ")"
 		if k.state != "" {
 			label += fmt.Sprintf(" state %q", k.state)
+		}
+		if current := observations[k]; current == nil {
+			if proof, ok := previous[k]; ok && proof.Entry == entry && proof.Files[entry] != "" && (!action || proof.Changed) {
+				pass.Items = append(pass.Items, proof)
+				reused = append(reused, label)
+				return
+			}
+		} else if standard[k] && !incomplete[k] && current.Files[entry] != "" {
+			current.Entry = entry
+			pass.Items = append(pass.Items, *current)
 		}
 		if !seen[k] && failed[k] {
 			gaps = append(gaps, "reopen "+label+" without clicks, then exercise only enabled controls")
@@ -398,10 +455,10 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		if page.Kind == linkv1.ScreenKind_SCREEN_KIND_PHONE {
 			k.viewport = "phone"
 		}
-		check(k, clicks || clickTargets[page.Id])
+		check(k, clicks || clickTargets[page.Id], page.Path)
 		for _, state := range page.States {
 			k.state = state.Name
-			check(k, false)
+			check(k, false, state.Path)
 		}
 		checked[page.Id] = len(gaps) == before
 	}
@@ -409,12 +466,12 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	for _, demo := range m.Components {
 		if demos["demo:"+demo.Id] {
 			before := len(gaps)
-			check(previewKey{"demo:" + demo.Id, "", "desktop"}, assignedDemos[demo.Id])
+			check(previewKey{"demo:" + demo.Id, "", "desktop"}, assignedDemos[demo.Id], demo.DemoPath)
 			components[demo.Id] = len(gaps) == before
 		}
 	}
 	if len(gaps) == 0 {
-		return browserResult{screens: checked, components: components, limitations: limitations, commit: m.Commit}, nil
+		return browserResult{reused: reused, pass: pass, screens: checked, components: components, limitations: limitations, commit: m.Commit}, nil
 	}
-	return browserResult{screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
+	return browserResult{remaining: gaps, reused: reused, pass: pass, screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }

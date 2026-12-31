@@ -374,7 +374,20 @@
       return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i, all) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole, parts: all.length }), ...extra })),
         ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
-    return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+    const layers = textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+    // The width of the glyphs changes with the words. Measure the room
+    // separately, even when the drawing omits the containing element.
+    const [label] = layers;
+    if (ctx.locators && !el.children.length && layers.length === 1 && label.lines === 1 && !label.trunc &&
+        label.align === 'left' && !label.scale && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb' &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) {
+      const edge = el.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+      const room = Math.min(edge,ctx.clip?.right ?? edge) + scrollX - label.ax;
+      const visible = !ctx.clip || label.ax >= ctx.clip.left + scrollX && label.ay >= ctx.clip.top + scrollY &&
+        label.ay + label.h <= ctx.clip.bottom + scrollY;
+      if (visible && room >= label.w) label.room = P(room);
+    }
+    return layers;
   }
   // An instance shows the texts of its properties. A character that must be a picture is a space in such a text,
   // and its picture lies over the instance.

@@ -663,3 +663,13 @@ Discovery offers the site first and checks both values before launch.
 On 2026-12-30, an amendment to link revision 9 added field 220 of `AgentStarted`, `can_resume_session`.
 The runner sets it when the harness can reopen the session.
 In every deployment mode, the server keeps the process running when this field is absent or false.
+
+### Identifying unaffected work during an import
+
+On 2026-12-30, an amendment to link revision 9 added fields 5 and 6 to `ArchitectureProbe`.
+The server requests the names of recorded components and the source paths of their consumers.
+Fields 14 to 17 of `ArchitectureProbeReply` report the unchanged and changed names, the files compared and the independent sources.
+The server checks the complete answer against the same inventory and committed history.
+Field 286 of `ImportRemainder` carries the keys of the unaffected drawing items through a refresh at that revision.
+Missing evidence grants no exemption from a check.
+These rules apply in every deployment mode.

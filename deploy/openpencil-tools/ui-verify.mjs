@@ -287,24 +287,127 @@ export async function verifyImport(request) {
   file = prior;
   // A numbered button can stay at the same position while the row
   // it belongs to changes. Both the button and row labels matter.
-  const rows = structuredClone(next);
-  rows.Capture.fonts=fonts;
-  rows.Capture.spec.children=['Alpha','Beta'].map((label,i)=>({...frame,name:'row',y:36*i,h:36,children:[
-    {...text,prop:undefined,text:label},
-    {...frame,name:'open',x:50,h:20,w:60,children:[{...text,prop:undefined,text:'Open'}]},
-  ]}));
-  const table = await run(rows);
-  rows.Snapshot=(await run({...rows,Action:'flow',LayerCounts:{open:2},Targets:{home:source.node},
-    Flow:{links:[{layer_name:'open',layer_number:2,destination_key:'home'}]}})).snapshot;
-  rows.Links = {[table.layers.open[1]]:source.node};
-  await run(rows);
-  for (const parent of [true,false]) {
-    const changed=structuredClone(rows);
-    const [a,b]=changed.Capture.spec.children;
-    if (parent) [a.children[0].text,b.children[0].text]=['Beta','Alpha'];
-    else b.children[1].children[0].text='Close';
-    await assert.rejects(run(changed), /add_ui_flow.*open #2/);
+  for (const [name,layout] of [
+    ['open','heading'],['Open'],['button'],['open','flat'],['button','flat'],['instance'],
+    ['button','columns'],['open','divider'],['open','mixed'],['Open','nested'],['Open','mixed nested'],
+  ]) {
+    const flat=layout==='flat', columns=layout==='columns' || layout==='divider';
+    const mixed=layout==='mixed' || layout==='mixed nested', nested=layout==='nested' || layout==='mixed nested';
+    const heading=layout==='heading' || mixed || nested;
+    file=prior;
+    const rows = structuredClone(next);
+    rows.Capture.fonts=fonts;
+    const placed=name==='instance';
+    if (placed) {
+      rows.Masters=home.Masters;
+      rows.Capture.script.instances=[{key:'button'},{key:'button'}];
+    }
+    const titles=mixed ? ['Alpha','Beta','Gamma'] : ['Alpha','Beta'];
+    const selected=titles.length-1, previous=titles[selected];
+    rows.Capture.spec.children=titles.flatMap((label,i)=>{
+      const action=mixed && i===1 ? 'View' : 'Open';
+      const open = {...frame,name:nested?action:name==='button'?'button':'open',x:50,h:20,w:60,
+        children:[{...text,prop:undefined,name:action,text:action}]};
+      const actions = {...frame,name:'actions',w:190,h:20,children:[
+        open,{...frame,name:'button',x:120,h:20,w:60,children:[{...text,prop:undefined,name:'Edit',text:'Edit'}]},
+      ]};
+      const control = placed ? {...frame,t:'instance',of:'button',x:50} : name==='button' ? actions : open;
+      const children=[{...text,prop:undefined,name:label,text:label,trunc:false},control];
+      return flat ? children.map(c=>({...c,y:36*i})) : [{...frame,name:'row',y:36*i,h:36,children}];
+    });
+    const spec=rows.Capture.spec;
+    if (columns) {
+      const column=(name,index)=>({...frame,name,children:spec.children.map(row=>({...row.children[index],y:row.y}))});
+      spec.children=[column('titles',0),column('controls',1)];
+      if (layout==='divider') spec.children[1].children.splice(1,0,{...frame,name:'divider',y:30,h:1});
+    }
+    if (heading) spec.children.unshift({...text,prop:undefined,name:'Users',text:'Users',trunc:false});
+    const table=await run(rows);
+    const number=name==='button' || mixed || nested ? 3 : 2;
+    const id=placed ? table.instances[1].node_id : table.layers[name][number-1];
+    const link=placed ? {instance_id:id} : {layer_name:name,layer_number:number};
+    rows.Snapshot=(await run({...rows,Action:'flow',LayerCounts:placed ? {} : {[name]:table.layers[name].length},Targets:{home:source.node},
+      Flow:{links:[{...link,destination_key:'home'}]}})).snapshot;
+    rows.Links = {[id]:source.node};
+    const repeatedRows = await run(rows);
+    const refusal = placed ? /add_ui_flow/ : new RegExp('add_ui_flow.*'+name+' #'+number);
+    const title=(job,i)=>{
+      const children=job.Capture.spec.children;
+      if (columns) return children[0].children[i];
+      if (flat) return children[2*i];
+      return children[heading ? i+1 : i].children[0];
+    };
+    for (const deferred of [false,true]) {
+      const changed=structuredClone(rows);
+      title(changed,selected).name=title(changed,selected).text='Other';
+      changed.Redraw={Layer:repeatedRows.layers[previous][0],Before:previous,Text:'Other',Name:'Other',Width:40,Room:50};
+      if (deferred) { changed.Deferred=changed.Links; changed.Links={}; }
+      await assert.rejects(run(changed), refusal);
+      const swapped=structuredClone(rows);
+      if (deferred) { swapped.Deferred=swapped.Links; swapped.Links={}; }
+      [title(swapped,0).text,title(swapped,selected).text]=[previous,'Alpha'];
+      await assert.rejects(run(swapped), refusal);
+      if (mixed && nested) {
+        // A label in the button's column is not a complete action.
+        const loose=structuredClone(rows);
+        const middle=loose.Capture.spec.children[2].children;
+        middle[1]={...middle[1].children[0],text:'Details'};
+        if (deferred) { loose.Deferred=loose.Links; loose.Links={}; }
+        await assert.rejects(run(loose), refusal);
+      }
+    }
+    if (flat || columns) continue;
+    if (heading) {
+      const rename=structuredClone(rows);
+      rename.Capture.spec.children[selected+1].children[1].children[0].text='Close';
+      await assert.rejects(run(rename), refusal);
+    }
+    // The heading and a neighboring row may change independently,
+    // even with another action or a button named after its own text.
+    const linkedFile=file;
+    for (const before of heading ? ['Users',titles[selected-1]] : ['Alpha']) {
+      const after=before==='Users' ? 'Members' : 'Delta';
+      for (const deferred of mixed || nested ? [false,true] : [false]) {
+        const adjacent=structuredClone(rows);
+        const label=before==='Users' ? adjacent.Capture.spec.children[0] : title(adjacent,selected-1);
+        label.name=label.text=after;
+        if (deferred) { adjacent.Deferred=adjacent.Links; adjacent.Links={}; }
+        if (heading) {
+          file=linkedFile;
+          const full=structuredClone(adjacent);
+          await run(full);
+          assert.ok((await run({...full,Action:'check',Links:rows.Links,Deferred:{}})).interaction);
+        }
+        file=linkedFile;
+        adjacent.Redraw={Layer:repeatedRows.layers[before][0],Before:before,Text:after,Name:after,Width:60,Room:100};
+        assert.ok((await run(adjacent)).redrawn);
+        if (mixed || nested) assert.ok((await run({...adjacent,Action:'check',Links:rows.Links,Deferred:{}})).interaction);
+      }
+    }
   }
+  file=prior;
+  // Different labels distinguish two buttons even inside the same frame.
+  const menu=structuredClone(next);
+  menu.Capture.fonts=fonts;
+  menu.Capture.spec.children=[{...frame,name:'main',children:[
+    {...text,prop:undefined,name:'Title',text:'Title',trunc:false},
+    ...['Save','Cancel'].map((label,i)=>({...frame,name:'button',x:60*i,y:20,w:60,h:20,
+      children:[{...text,prop:undefined,name:label,text:label}]})),
+  ]}];
+  const buttons=await run(menu);
+  menu.Snapshot=(await run({...menu,Action:'flow',LayerCounts:{button:2},Targets:{home:source.node},
+    Flow:{links:[{layer_name:'button',layer_number:1,destination_key:'home'}]}})).snapshot;
+  menu.Links={[buttons.layers.button[0]]:source.node};
+  for (const i of [1,2]) {
+    const changed=structuredClone(menu);
+    const label=changed.Capture.spec.children[0].children[i].children[0];
+    label.text=i===1 ? 'Send' : 'Save';
+    await assert.rejects(run(changed), /add_ui_flow.*button #1/);
+  }
+  const heading=menu.Capture.spec.children[0].children[0];
+  heading.name=heading.text='Home';
+  menu.Redraw={Layer:buttons.layers.Title[0],Before:'Title',Text:'Home',Name:'Home',Width:40,Room:60};
+  assert.ok((await run(menu)).redrawn);
   file=prior;
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.

@@ -277,6 +277,11 @@ func AcceptImportStart(ctx context.Context, tx *store.Tx, agent string) error {
 	if _, err := tx.Exec(ctx, "UPDATE projects SET import_session_number=import_session_number+1 WHERE id=$1", saved.project); err != nil {
 		return err
 	}
+	// The transaction consumed the key list. Leave the scope and revision
+	// available to the lead without including the entire inventory in a tool reply.
+	if left := saved.session.GetRemaining(); left != nil {
+		left.UnaffectedUiKeys = nil
+	}
 	saved.session.Archived = false
 	return saveSession(ctx, tx, saved.project, web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, saved.session)
 }
@@ -348,7 +353,7 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	if err != nil || !found {
 		return err
 	}
-	reopened, err := releaseInterface(ctx, tx, id, changed)
+	reopened, err := releaseInterface(ctx, tx, id, changed, left)
 	if err != nil {
 		return err
 	}

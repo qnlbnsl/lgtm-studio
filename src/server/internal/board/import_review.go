@@ -145,6 +145,21 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	if len(assigned) > 0 {
 		r.Brief += "\nFor browser checks, open only " + screenSelection(assigned, inventoryScreens(inventory)) + ". Check retained screens in the combined inventory for registration only. A linked component assignment also requires the demos of these screens and of each screen that no other linked assignment names."
 	}
+	if r.Submission > 1 {
+		var hasPass bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_preview_passes WHERE sprint_id=$1 AND matched_revision IS NOT NULL)", r.Sprint).Scan(&hasPass); err != nil {
+			return r, err
+		}
+		if hasPass {
+			state, err := browserCheck(ctx, tx, project, r.Sprint, r.Submission, r.Scope[:], checks)
+			if err != nil {
+				return r, err
+			}
+			if note := reuseInstructions(state.reused, state.remaining); len(r.Brief)+len(note) < reviewBriefBytes-4096 {
+				r.Brief += note
+			}
+		}
+	}
 	historyOutputs, err := verificationHistory(ctx, tx, r.Sprint, r.Submission)
 	if err != nil {
 		return r, err
@@ -341,6 +356,11 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	}
 	var findings []*linkv1.Finding
 	pass, text, retry := parseImportVerdict(checks, answer, &findings)
+	if !pass && !retry {
+		if err := InvalidatePreviewPass(ctx, tx, id); err != nil {
+			return false, err
+		}
+	}
 	if !bytes.Equal(snapshot, current[:]) {
 		pass, text, retry = false, "The agreed scope or recorded work changed. Verify the current scope.", true
 	}
@@ -394,6 +414,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			pass, retry, text = false, true, cut(strings.Join(contradicted, " "), 1024)
 		}
 	}
+	var acceptedPreview previewPass
 	if pass {
 		problem, err := validateImportRecords(ctx, tx, projectID, id, checks)
 		if err != nil {
@@ -406,7 +427,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			}
 		}
 		if problem == "" {
-			result, err := browserCheck(ctx, tx, projectID, id, submission, snapshot, checks)
+			result, err := reviewObservations(ctx, tx, projectID, id, submission, snapshot, checks, true)
 			if err != nil {
 				return false, err
 			}
@@ -417,6 +438,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			// Incomplete review is not a product defect. Keep the same submission.
 			retry = problem != "" && !result.repair
 			if problem == "" {
+				acceptedPreview = result.pass
 				recordPreviews(checks, result)
 			}
 		}
@@ -574,6 +596,12 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		return false, errors.New("missing import review phase")
 	}
 	if err = b.moveSprint(ctx, tx, p, sprint, w, phase, output{actor: worker, text: text, reviewed: true}, ""); err != nil {
+		return false, err
+	}
+	if !pass {
+		acceptedPreview = previewPass{}
+	}
+	if err = savePreviewPass(ctx, tx, id, acceptedPreview); err != nil {
 		return false, err
 	}
 	if pass {

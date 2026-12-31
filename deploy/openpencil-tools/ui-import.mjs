@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { headlessRenderer } from '@open-pencil/core/io/formats/raster';
 import { installTextMeasurer, sizeAutoResizingText } from '@open-pencil/core/layout';
 import { installTextInkMeasurer } from '@open-pencil/core/text';
@@ -11,7 +12,7 @@ import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks 
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
@@ -165,20 +166,107 @@ function pageLayers(graph,root) {
   return names;
 }
 
-// A numbered control can keep its node and position while its row changes.
-// Read this before replaceTree mutates the original graph.
-function layerContext(graph,root,id) {
-  function labels(node) {
-    if (node.type==='TEXT') return [node.text];
-    return graph.getChildren(node.id).flatMap(labels);
+// Numbered layers and repeated placements can keep the same ID while
+// their row changes. Use the same evidence for replacement and redraw.
+function linkContexts(graph,root,layers,linked,patch) {
+  const result = new Map(), placements = new Map();
+  if (!Object.keys(linked).length) return result;
+  for (const {node_id:id} of instances(graph,root,{})) {
+    const key = graph.getNode(id).componentId;
+    if (!placements.has(key)) placements.set(key,[]);
+    placements.get(key).push(id);
   }
-  const layer = graph.getNode(id);
-  const own = labels(layer);
-  for (let parent=graph.getNode(layer.parentId); parent && parent.id!==root.id; parent=graph.getNode(parent.parentId)) {
-    const text = labels(parent);
-    if (parent.name || text.length>own.length) return JSON.stringify([own,parent.name,text]);
+  // Hash each subtree once. Even a long flat list of identical linked
+  // buttons can share a single enclosing context.
+  const cache = new Map(), labels = new Map();
+  function text(n) {
+    if (!labels.has(n.id)) labels.set(n.id,n.type==='TEXT' ? [patch?.Layer===n.id ? patch.Text : n.text] :
+      graph.getChildren(n.id).flatMap(text));
+    return labels.get(n.id);
   }
-  return JSON.stringify([own]);
+  function label(n) {
+    if (!cache.has(n.id)) cache.set(n.id,createHash('sha256').update(JSON.stringify(text(n))).digest('hex'));
+    return cache.get(n.id);
+  }
+  for (const ids of [...layers.values(),...placements.values()]) {
+    if (ids.length<2 || !ids.some(id=>Object.hasOwn(linked,id))) continue;
+    const groups = new Map();
+    for (const [index,id] of ids.entries()) {
+      const own=label(graph.getNode(id));
+      if (!groups.has(own)) groups.set(own,[]);
+      groups.get(own).push({index,id});
+    }
+    for (const [own,peers] of groups) {
+      if (!peers.some(({id})=>Object.hasOwn(linked,id))) continue;
+      // A button and its own text may have the same name and label.
+      // Keep their separate drawing indices, but count one control.
+      const controls=new Set(peers.map(p=>p.id));
+      for (const peer of peers) {
+        let control=graph.getNode(peer.id);
+        for (let parent=control.parentId; parent!==root.id; parent=graph.getNode(parent).parentId) {
+          if (controls.has(parent)) control=graph.getNode(parent);
+        }
+        peer.control=control;
+      }
+      const outer=peers.filter(p=>p.id===p.control.id);
+      const counts = new Map(), rows = new Map(), flat = new Map();
+      if (outer.length>1) {
+        for (const {control} of outer) {
+          for (let n=control; n.id!==root.id; n=graph.getNode(n.parentId)) {
+            counts.set(n.id,(counts.get(n.id) || 0)+1);
+          }
+        }
+        for (const peer of peers) {
+          let row=peer.control;
+          while (counts.get(row.parentId)===1) row=graph.getNode(row.parentId);
+          peer.row=row;
+          if (peer.id===peer.control.id) {
+            const key=label(row);
+            rows.set(key,(rows.get(key) || 0)+1);
+          }
+        }
+      }
+      for (const {id,index,row,control} of peers) {
+        if (!Object.hasOwn(linked,id)) continue;
+        let scope=own;
+        if (row) {
+          // Identical action groups may sit in a separate column from
+          // their row titles. Only the enclosing screen is safe then.
+          if (rows.get(label(row))>1) scope=label(root);
+          else {
+            // Interleaved titles also belong to the list. A heading or
+            // footer outside the row range does not identify a row.
+            const path=[];
+            if (control.type==='FRAME') {
+              for (let n=control; n.id!==row.id; n=graph.getNode(n.parentId)) {
+                path.unshift(graph.getNode(n.parentId).childIds.indexOf(n.id));
+              }
+            }
+            const key=JSON.stringify([row.parentId,row.type,row.name,path]);
+            if (!flat.has(key)) {
+              const siblings=graph.getChildren(row.parentId);
+              const matches=n=>counts.has(n.id);
+              const between=siblings.slice(siblings.findIndex(matches)+1,siblings.findLastIndex(matches));
+              // A different action may have a different name. Require
+              // its frame at the same child path in the same kind of row.
+              const complete=n=>{
+                if (!path.length || n.type!==row.type || n.name!==row.name) return false;
+                for (const i of path) {
+                  n=graph.getNode(n.childIds[i]);
+                  if (!n) return false;
+                }
+                return n.type===control.type && text(n).length>0;
+              };
+              flat.set(key,between.some(n=>!matches(n) && !complete(n) && text(n).length));
+            }
+            scope=label(flat.get(key) ? graph.getNode(row.parentId) : row);
+          }
+        }
+        result.set(id,JSON.stringify([ids.length,index,own,peers.length,outer.length,scope]));
+      }
+    }
+  }
+  return result;
 }
 
 function flowEdits(graph,root,job) {
@@ -207,6 +295,37 @@ function flowEdits(graph,root,job) {
   });
 }
 
+// The server compared two captures. The file still has to agree with
+// the earlier capture, including the exact layer that owned the text.
+async function redraw(graph,root,job,begin) {
+  const patch = job.Redraw;
+  if (!patch || job.Kind!=='screen' || root?.id!==job.Node || !root || !matchesImport(root,job.Key) ||
+      root.name!==importName(job) || snapshot(graph,root)!==job.Snapshot) return;
+  if (!patch.Layer) return { id:root.id,reused:true };
+  const n = graph.getNode(patch.Layer);
+  if (n?.type!=='TEXT' || n.text!==patch.Before || n.styleRuns.length || n.componentPropertyReferences.length ||
+      n.textAutoResize!=='WIDTH_AND_HEIGHT' || n.textAlignHorizontal!=='LEFT' ||
+      graph.getNode(n.parentId).layoutMode!=='NONE' && n.layoutPositioning!=='ABSOLUTE') return;
+  const layers = pageLayers(graph,root);
+  if (!layers.get(n.name)?.includes(n.id) || n.name!==patch.Name && layers.has(patch.Name)) return;
+  // A new row label can change what the second Open button means.
+  // Let the ordinary redraw report a lost link before editing the file.
+  const linked = {...job.Deferred,...job.Links};
+  const previous = linkContexts(graph,root,layers,linked);
+  if (previous.size) {
+    const changed = linkContexts(graph,root,layers,linked,patch);
+    for (const [id,context] of previous) if (changed.get(id)!==context) return;
+  }
+  const measure = await prepareTextMetrics(graph,[n.id],await headlessRenderer());
+  const width = Math.ceil(patch.Width);
+  const fields = { name:patch.Name, text:patch.Text, width };
+  const metrics = measure({ ...n,...fields });
+  if (metrics.lines!==1 || metrics.pageLines!==1 || Math.max(width,metrics.width)>patch.Room) return;
+  begin();
+  graph.updateNode(n.id,fields);
+  return { id:root.id,redrawn:true,expected:redrawSnapshot(graph,root,n.id) };
+}
+
 async function edit(graph,job,begin) {
   const root = importedRoot(graph,job);
   const recreated = Boolean(job.Node && root?.id !== job.Node);
@@ -233,6 +352,10 @@ async function edit(graph,job,begin) {
         missingDestinations.push(source);
         delete retained[source];
       }
+    }
+    if (!missingDestinations.length && !job.Retired) {
+      const change = await redraw(graph,root,job,begin);
+      if (change) return change;
     }
     job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
     const { jsx,images,gradients,measurements,root:tree } = renderSpec(job,masters);
@@ -318,12 +441,15 @@ async function edit(graph,job,begin) {
       graph.updateNode(fresh.id,{x:old.x,y:old.y});
       const onPage = new Set(instances(graph,old,job.Masters).map(p=>p.node_id));
       const linked = [];
+      let contexts;
       if (Object.keys(retained).length || job.Retired || missingDestinations.length) {
-        for (const [name,ids] of pageLayers(graph,old)) {
+        const layers = pageLayers(graph,old);
+        contexts = linkContexts(graph,old,layers,retained);
+        for (const [name,ids] of layers) {
           ids.forEach((node,index) => {
             onPage.add(node);
             if (Object.hasOwn(retained,node)) {
-              const context = ids.length>1 ? layerContext(graph,old,node) : null;
+              const context = contexts.get(node);
               linked.push({name,node,index,count:ids.length,context});
               delete retained[node];
             }
@@ -336,13 +462,17 @@ async function edit(graph,job,begin) {
       replaceTree(graph,old,fresh,retained,{ parseInstanceLayerId, parseOverridePathKey });
       // replaceTree may reuse an ID for a renamed sibling. Never silently
       // transfer its click. Refuse the save while the old link can be removed.
-      if (linked.length) {
+      if (linked.length || Object.keys(retained).length) {
         const current = pageLayers(graph,old);
+        const updated = linkContexts(graph,old,current,{...job.Deferred,...job.Links});
         const lost = linked.filter(({name,node,index,count,context}) => {
           const ids = current.get(name);
           return ids?.length!==count || ids[index]!==node ||
-            (context!==null && layerContext(graph,old,node)!==context);
+            updated.get(node)!==context;
         }).map(({name,index,count}) => count===1 ? name : name+' #'+(index+1));
+        for (const id of Object.keys(retained)) {
+          if (contexts.get(id)!==updated.get(id)) lost.push(id);
+        }
         if (lost.length) {
           let message = 'Remove the links with add_ui_flow before redrawing. These layers changed or disappeared: ';
           for (const [i,name] of lost.entries()) {
@@ -382,7 +512,7 @@ function applyFlows(graph,edits) {
   return last;
 }
 
-function describe(graph,job,{id,clicks,...changes},last) {
+function describe(graph,job,{id,clicks,expected,...changes},last) {
   if (changes.error) return changes;
   const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
   const saved = graph.getNode(id);
@@ -401,7 +531,10 @@ function describe(graph,job,{id,clicks,...changes},last) {
   if (job.Kind==='screen') {
     changes.layers = Object.fromEntries(pageLayers(graph,saved));
   }
-  return { ...info(saved),...changes };
+  const result = info(saved);
+  // A writer that also changed another layer needs the ordinary check.
+  if (changes.redrawn && redrawSnapshot(graph,saved,job.Redraw.Layer)!==expected) changes.redrawn = false;
+  return { ...result,...changes };
 }
 
 async function main() {
@@ -445,7 +578,7 @@ async function main() {
     if (!input.Jobs && result.nextError) return {error:result.nextError};
     jobs = jobs.slice(0,edits.length);
     const last = flow && applyFlows(graph,edits);
-    if (edits.every(e=>e.preserved || e.error)) result.preserved=true;
+    if (edits.every(e=>e.preserved || e.reused || e.error)) result.preserved=true;
     else {
       await save(graph);
       graph = null; // Release the working graph before materializing the proof.

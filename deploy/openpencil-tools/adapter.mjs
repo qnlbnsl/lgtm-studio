@@ -140,7 +140,7 @@ async function runDocument(file, command, signal, { args, save, limit = maxResul
     const [output, status] = await Promise.all([boundedOutput(child.stdout, limit), child.exited]);
     if (status !== 0) throw new Error('OpenPencil could not complete the operation.');
     const result = JSON.parse(output);
-    if (!save || (limit === maxImport && result?.preserved) || (result && typeof result.error === 'string')) return { result };
+    if (!save || (limit === maxImport && (result?.preserved || result?.reused)) || (result && typeof result.error === 'string')) return { result };
     const edited = Bun.file(join(dir, 'edited.fig'));
     if (!(await edited.exists()) || edited.size === 0 || edited.size > maxDocument) {
       throw new Error('OpenPencil could not save the edited design.');

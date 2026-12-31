@@ -80,7 +80,7 @@ func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
 	}{{machinecalls.NotConnected(), 2, 200}, {connect.NewError(connect.CodeNotFound, errNotFound), 1, 404}} {
 		m := &interruptedPreview{failure: test.failure}
 		s := New(Options{Machines: m})
-		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, true)
+		frame, _ := s.previewPage("flows/empty.html", mockRevision{place: place{machine: "flow-machine", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, new(previewInputs))
 		w := httptest.NewRecorder()
 		frame.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 		if m.calls != test.calls || w.Code != test.status {
@@ -127,7 +127,7 @@ func TestParallelRequestsReadAPageFileOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := &slowMachine{answer: make(chan struct{})}
 		s := New(Options{Machines: m})
-		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, false)
+		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, nil)
 		leaving, leave := context.WithCancel(t.Context())
 		get := func(ctx context.Context) chan string {
 			done := make(chan string, 1)
@@ -156,7 +156,11 @@ func TestSavedPageFilesAreReadOnce(t *testing.T) {
 	m := &fileMachine{reads: map[string]int{}}
 	s := New(Options{Machines: m})
 	get := func(commit, name string, inspection bool) (int, string) {
-		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: commit}}, inspection)
+		var inputs *previewInputs
+		if inspection {
+			inputs = new(previewInputs)
+		}
+		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: commit}}, inputs)
 		w := httptest.NewRecorder()
 		frame.ServeHTTP(w, httptest.NewRequest("GET", "/"+name, nil))
 		return w.Code, w.Body.String()

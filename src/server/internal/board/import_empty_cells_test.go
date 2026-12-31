@@ -470,7 +470,7 @@ func testEmptyCellContradictsTheRecords(t *testing.T, f *fixture) {
 		// A refresh reopens the sprint of a changed path, because the change can bring a first screen.
 		exec("UPDATE sprints SET phase_id='done' WHERE project_id='p1'")
 		changed := []*web.ImportExtraChoice{{Component: "lib", Part: kind, Timing: now}}
-		reopened, err := releaseInterface(ctx, tx, "p1", changed)
+		reopened, err := releaseInterface(ctx, tx, "p1", changed, nil)
 		if err != nil || !slices.Equal(reopened, []string{sprint.SprintId}) {
 			t.Fatal("the refresh kept the declaration", reopened, err)
 		}

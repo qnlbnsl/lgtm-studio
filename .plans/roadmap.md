@@ -1,6 +1,6 @@
 ---
 kind: roadmap
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Roadmap
@@ -15,6 +15,7 @@ The work that was planned for the old engine is not continued there. What the pr
 
 | Kind | Name | Overview |
 |---|---|---|
+| plan | [Incremental imports](plans/incremental-imports/plan.md) | Studio keeps independent component checks, redraws short text changes and reuses verified browser observations for unchanged states. |
 | epic | [lead-voice](epics/lead-voice/epic.md) | A lead can explain progress aloud, show the source message and pass work to an existing chat. The first build needs a listening test. |
 | epic | [go-rewrite](epics/go-rewrite/epic.md) | A Go server and a Go runner on each machine replace the TypeScript engine. All sprints of the epic and the two stages of the work after the move were built by 2026-12-03. Since 2026-12-23, the desktop app is the client and carries the interface, and the server serves no page. The work now makes agent profiles, workflows and limits complete. |
 

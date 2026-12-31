@@ -11,7 +11,7 @@ let wake = () => {}, closed = false;
 
 // `spec` is a drawing with a fault, for a test of the comparison. The check still knows the true one.
 // `masters` holds the captures of the components whose instances the state shows, by their keys.
-async function draw({ id, component, state, capture, spec, masters = {}, group, inspectText, narrowText }) {
+async function draw({ id, component, state, capture, spec, masters = {}, group, inspectText, narrowText, redraw }) {
   if (group) {
     const Jobs = group.map(({ component, state, capture }) => ({
       Kind:'component', Key:key(component + state), Name:component + ' ' + state, Masters:{}, Links:{}, Action:'capture', Capture:capture,
@@ -31,6 +31,13 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
   const drawn = await runUIImport({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, start, true, signal);
   if (drawn.result.error) return { id, error: drawn.result.error };
   let file = new File([drawn.document], 'document.fig'), lines;
+  if (redraw) {
+    const { before, after, next, edited } = redraw, original = drawn.result;
+    const Redraw = before ? { Layer:original.layers[before.name][0], Before:before.text, Text:after.text, Name:after.name, Width:after.w, Room:after.room } : {};
+    const repeat = { ...job, Action:'capture', Capture:next, Node:original.node, Snapshot:edited ? 'stale' : original.snapshot, Redraw };
+    const { result, document } = await runUIImport({ Action:'capture', Check:true, Jobs:[repeat] }, file, true, signal);
+    return { id, original, drawing:result.drawings?.[0], check:result.checks?.[0], saved:!!document, error:result.nextError };
+  }
   // Open the saved file with the editor's own fonts, outside the capture process.
   if (inspectText || narrowText) {
     const { readFigFile } = await import('@open-pencil/core/io/formats/fig');

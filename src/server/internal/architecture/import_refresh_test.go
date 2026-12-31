@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -19,6 +20,9 @@ func TestImportRefreshSQLite(t *testing.T) {
 	w := importWatch{Project: "p", Repo: "repo", Since: "base"}
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text,state text);
+ CREATE TABLE ui_flows(repository_id text,screen_key text,destination_key text);
+ CREATE TABLE ui_items(repository_id text DEFAULT 'repo',inventory_project text DEFAULT 'p',cell text DEFAULT 'web',item_key text,source_path text,component_name text DEFAULT '',route text DEFAULT '',screen_ids text DEFAULT '',capture blob,source_commit text DEFAULT 'base',verified_through text DEFAULT '');
+ CREATE TABLE mockup_revisions(scope text,revision int,record blob);
  CREATE TABLE link_commands(id text PRIMARY KEY,outcome text,expires_at timestamptz);
  CREATE TABLE architecture_graphs(repository_id text,job_id text,seq int,scan blob);
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
@@ -35,7 +39,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 			return err
 		}
 		request := &link.ArchitectureProbe{ImportSince: w.Since}
-		if err := s.importTips(ctx, tx, w.Repo, request); err != nil {
+		if err := s.importTips(ctx, tx, w, request); err != nil {
 			return err
 		}
 		for _, tc := range []struct {
@@ -213,7 +217,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 			return err
 		}
 		request.ImportTips = nil
-		if err := s.importTips(ctx, tx, w.Repo, request); err != nil {
+		if err := s.importTips(ctx, tx, w, request); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO agents VALUES('lead','starting')"); err != nil {
@@ -225,6 +229,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped'"); err != nil {
 			return err
 		}
+		testSelectiveImport(t, ctx, tx, &s, w, request)
 		// A newer import claims the slot while a probe of the completed one is in flight.
 		if _, err := tx.Exec(ctx, `UPDATE projects SET import_status=2;
  INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit)
@@ -246,7 +251,230 @@ func TestImportRefreshSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &link.ArchitectureProbe{}
-	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error { return s.importTips(ctx, tx, w.Repo, request) }); err != nil || len(request.ImportTips) != 3 || !request.ImportTips[0].ProjectMerge || !request.ImportTips[1].ProjectMerge || request.ImportTips[2].DeliveryBase != "base" || request.ImportTips[2].Commit != "studio" {
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error { return s.importTips(ctx, tx, w, request) }); err != nil || len(request.ImportTips) != 3 || !request.ImportTips[0].ProjectMerge || !request.ImportTips[1].ProjectMerge || request.ImportTips[2].DeliveryBase != "base" || request.ImportTips[2].Commit != "studio" {
 		t.Fatal(request, err)
+	}
+}
+
+// Neither the summary of the first twenty paths nor the placement list alone
+// determines which states are still current.
+func testSelectiveImport(t *testing.T, ctx context.Context, tx *store.Tx, s *Service, w importWatch, request *link.ArchitectureProbe) {
+	t.Helper()
+	if _, err := tx.Exec(ctx, `
+ INSERT INTO ui_items(item_key,source_path,component_name) VALUES
+ ('cart-open','web/kit.tsx','Cart'),('cart-closed','web/kit.tsx','Cart'),('login','web/kit.tsx','Login'),('button','web/button.tsx','Button');
+ INSERT INTO ui_items(item_key,source_path,route,screen_ids,capture) VALUES
+ ('cart-page','web/app.tsx','/cart','cart','{"script":{"route":"/cart"}}'),
+ ('home-page','web/app.tsx','/home','home','{"script":{"route":"/home","instances":[{"key":"cart-open"}]}}'),
+ ('login-page','web/app.tsx','/login','login','{"script":{"route":"/login","instances":[{"key":"login"}]}}'),
+ ('unknown-page','web/app.tsx','/unknown','','{"script":{"route":"/unknown"}}'),
+ ('bad-page','web/app.tsx','/bad','login','bad'),
+ ('ambiguous-page','web/lazy.tsx','/lazy','login','{"script":{"route":"/lazy"}}'),
+ ('flow-page','web/app.tsx','/flow','login','{"script":{"route":"/flow"}}');
+ INSERT INTO ui_flows VALUES ('repo','flow-page','cart-page')
+ `); err != nil {
+		t.Fatal(err)
+	}
+	mock, err := proto.Marshal(&link.RecordMocksRequest{
+		Screens:    []*link.MockScreenRecord{{Id: "cart"}, {Id: "home"}, {Id: "login"}},
+		Components: []*link.MockComponentRecord{{SourcePath: "web/kit.tsx", Name: "Cart", ScreenIds: []string{"cart"}}, {SourcePath: "web/kit.tsx", Name: "Login", ScreenIds: []string{"login"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES('project:p',1,$1)", mock); err != nil {
+		t.Fatal(err)
+	}
+	request.ImportTips = nil
+	if err := s.importTips(ctx, tx, w, request); err != nil || len(request.ImportComponents) != 3 || !slices.Equal(request.ImportDependencySources, []string{"web/app.tsx", "web/button.tsx", "web/kit.tsx", "web/lazy.tsx"}) {
+		t.Fatal(request, err)
+	}
+	cart := &link.ImportComponent{SourcePath: "web/kit.tsx", Name: "Cart"}
+	login := &link.ImportComponent{SourcePath: "web/kit.tsx", Name: "Login"}
+	probe := &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Paths: []string{"web/kit.tsx"}}},
+		IndependentSources: []string{"web/app.tsx", "web/button.tsx"}, ChangedComponents: []*link.ImportComponent{cart}, UnchangedComponents: []*link.ImportComponent{login}, AnalyzedPaths: []string{"web/kit.tsx"}}
+	for _, tc := range []struct {
+		name string
+		edit func(*link.ArchitectureProbeReply)
+		want []string
+	}{
+		{"outside shared style", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = []string{"shared/theme.css"}
+			p.AnalyzedPaths = nil
+			p.UnchangedComponents = nil
+			p.ChangedComponents = nil
+		}, nil},
+		{"complete", func(*link.ArchitectureProbeReply) {}, []string{"button", "login", "login-page"}},
+		{"markdown may be rendered by an unrelated route", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "README.md")
+		}, nil},
+		{"backend beside component", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "api/main.go")
+		}, []string{"button", "login", "login-page"}},
+		{"backend inside selected cell", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/server.go")
+		}, nil},
+		{"readme inside selected cell", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/README.md")
+		}, nil},
+		{"backend inside skipped nested cell", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/skip/server.go")
+		}, []string{"button", "login", "login-page"}},
+		{"style beside component", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "shared/theme.css")
+		}, nil},
+		{"unknown dependencies", func(p *link.ArchitectureProbeReply) { p.IndependentSources = nil }, []string{"login"}},
+		{"non-functional change", func(p *link.ArchitectureProbeReply) {
+			p.IndependentSources = nil
+			p.UnchangedComponents = append(p.UnchangedComponents, cart)
+			p.ChangedComponents = nil
+		}, []string{"ambiguous-page", "button", "cart-closed", "cart-open", "cart-page", "flow-page", "home-page", "login", "login-page"}},
+		{"truncated", func(p *link.ArchitectureProbeReply) { p.ImportCommitsTruncated = true }, nil},
+		{"missing", func(p *link.ArchitectureProbeReply) { p.ChangedComponents = nil }, nil},
+		{"conflicting", func(p *link.ArchitectureProbeReply) { p.UnchangedComponents = append(p.UnchangedComponents, cart) }, nil},
+		{"unreported", func(p *link.ArchitectureProbeReply) { p.AnalyzedPaths = nil }, nil},
+		{"multiple edited modules", func(p *link.ArchitectureProbeReply) {
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/button.tsx")
+			p.AnalyzedPaths = append(p.AnalyzedPaths, "web/button.tsx")
+			p.ChangedComponents = append(p.ChangedComponents, &link.ImportComponent{SourcePath: "web/button.tsx", Name: "Button"})
+			p.IndependentSources = nil
+		}, nil},
+		{"additional path", func(p *link.ArchitectureProbeReply) {
+			for i := 0; i < 20; i++ {
+				p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/kit-"+string(rune('a'+i))+".tsx")
+			}
+			p.ImportCommits[0].Paths = append(p.ImportCommits[0].Paths, "web/app.tsx")
+		}, nil},
+	} {
+		next := proto.Clone(probe).(*link.ArchitectureProbeReply)
+		tc.edit(next)
+		data, err := proto.Marshal(&link.ImportSession{Archived: true, Remaining: &link.ImportRemainder{UnaffectedUiKeys: []string{"stale"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=2,import_session=$1", data); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.applyImportCommits(ctx, tx, w, request, next); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE id='p' AND import_checked_commit='new' AND import_status=4").Scan(&data); err != nil {
+			t.Fatal(tc.name, err)
+		}
+		session := new(link.ImportSession)
+		if err := proto.Unmarshal(data, session); err != nil {
+			t.Fatal(err)
+		}
+		if tc.name == "complete" {
+			var carried []string
+			rows, err := tx.Query(ctx, "SELECT item_key FROM ui_items WHERE verified_through='new' ORDER BY item_key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var key string
+				if err := rows.Scan(&key); err != nil {
+					t.Fatal(err)
+				}
+				carried = append(carried, key)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil || !slices.Equal(carried, tc.want) {
+				t.Fatal("wrong evidence advanced with the cursor", carried, err)
+			}
+		}
+		if got := session.GetRemaining().GetUnaffectedUiKeys(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s kept %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// Shared assets may live outside every selected source directory.
+	for _, file := range []string{"shared/brand.otf", "shared/mascot.gif", "shared/strings.yaml", "shared/labels.yml", "shared/theme.pcss", "shared/unknown.texture"} {
+		data, err := proto.Marshal(&link.ImportSession{Archived: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=2,import_session=$1", data); err != nil {
+			t.Fatal(err)
+		}
+		next := &link.ArchitectureProbeReply{Revision: "asset", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Paths: []string{file}}}}
+		if err := s.applyImportCommits(ctx, tx, w, request, next); err != nil {
+			t.Fatal(err)
+		}
+		var status int32
+		if err := tx.QueryRow(ctx, "SELECT import_status,import_session FROM projects WHERE id='p'").Scan(&status, &data); err != nil {
+			t.Fatal(err)
+		}
+		session := new(link.ImportSession)
+		if err := proto.Unmarshal(data, session); err != nil {
+			t.Fatal(err)
+		}
+		left := session.GetRemaining()
+		if webv1.ImportStatus(status) != webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH || len(left.GetCells()) != 1 || left.Cells[0].Component != "web" || len(left.GetUnaffectedUiKeys()) != 0 {
+			t.Errorf("shared input %s escaped refresh: %v %v", file, status, left)
+		}
+	}
+	testUnrelatedImportCommits(t, ctx, tx, s, w)
+	// A delayed probe cannot apply after the inventory was replaced.
+	data, err := proto.Marshal(&link.ImportSession{Archived: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=2,import_session=$1", data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_path='web/replacement.tsx' WHERE item_key='login-page'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.applyImportCommits(ctx, tx, w, request, probe); err != nil {
+		t.Fatal(err)
+	}
+	var cursor string
+	if err := tx.QueryRow(ctx, "SELECT import_checked_commit FROM projects WHERE id='p'").Scan(&cursor); err != nil || cursor != "" {
+		t.Fatal("stale source probe advanced", cursor, err)
+	}
+}
+
+// The partial inventory remains usable after an unrelated change, followed
+// by a map-only refresh. An item with no proof at the old cursor stays stale.
+func testUnrelatedImportCommits(t *testing.T, ctx context.Context, tx *store.Tx, s *Service, w importWatch) {
+	t.Helper()
+	data, err := proto.Marshal(&link.ImportSession{Archived: true, Remaining: &link.ImportRemainder{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=$1,import_session=$2", int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET verified_through='';
+ UPDATE ui_items SET source_commit='older' WHERE item_key='login';
+ UPDATE ui_items SET source_commit='' WHERE item_key='cart-open'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		path, revision string
+		status         webv1.ImportStatus
+	}{
+		{"go.sum", "notes", webv1.ImportStatus_IMPORT_STATUS_PARTIAL},
+		{"api/main.go", "map", webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH},
+	} {
+		request := &link.ArchitectureProbe{ImportSince: w.Since}
+		if err := s.importTips(ctx, tx, w, request); err != nil {
+			t.Fatal(err)
+		}
+		probe := &link.ArchitectureProbeReply{Revision: step.revision, ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Paths: []string{step.path}}}}
+		if err := s.applyImportCommits(ctx, tx, w, request, probe); err != nil {
+			t.Fatal(err)
+		}
+		var cursor string
+		if err := tx.QueryRow(ctx, "SELECT import_checked_commit FROM projects WHERE id='p' AND import_status=$1", int32(step.status)).Scan(&cursor); err != nil || cursor != step.revision {
+			t.Fatal(step, cursor, err)
+		}
+		for key, want := range map[string]string{"button": step.revision, "login": "", "cart-open": ""} {
+			var got string
+			if err := tx.QueryRow(ctx, "SELECT verified_through FROM ui_items WHERE item_key=$1", key).Scan(&got); err != nil || got != want {
+				t.Errorf("after %s %s was verified through %q, want %q: %v", step.path, key, got, want, err)
+			}
+		}
+		w.Since = step.revision
 	}
 }

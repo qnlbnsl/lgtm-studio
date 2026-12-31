@@ -67,6 +67,8 @@ message lgtm.link.v1.ArchitectureProbe
   2 revision string
   3 import_since string
   4 import_tips lgtm.link.v1.ImportHistoryTip repeated
+  5 import_components lgtm.link.v1.ImportComponent repeated
+  6 import_dependency_sources string repeated
 message lgtm.link.v1.ArchitectureProbeReply
   1 revision string
   2 branch string
@@ -81,6 +83,13 @@ message lgtm.link.v1.ArchitectureProbeReply
   11 import_commits lgtm.link.v1.ArchitectureScanCommit repeated
   12 import_commits_truncated bool
   13 import_compared bool
+  14 unchanged_components lgtm.link.v1.ImportComponent repeated
+  15 changed_components lgtm.link.v1.ImportComponent repeated
+  16 analyzed_paths string repeated
+  17 independent_sources string repeated
+message lgtm.link.v1.ImportComponent
+  1 source_path string
+  2 name string
 message lgtm.link.v1.ArchitectureScan
   1 version uint32
   2 revision string

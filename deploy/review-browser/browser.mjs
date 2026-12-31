@@ -463,7 +463,7 @@ async function inspect(options, res) {
     const errors = new Set()
     const diagnostics = new Set()
     let autofocus = false, otherConsole = false, runtimeFailure = false
-    let loadFailure
+    let loadFailure, blockedRequest
     // Chromium also emits requestfailed for requests denied by our own
     // sandbox. Only a request forwarded to the live app can fail its load.
     const forwarded = new WeakSet()
@@ -503,13 +503,16 @@ async function inspect(options, res) {
           req.method() === 'GET' && !req.redirectedFrom()) {
         try {
           return await forward(route, async () => {
+            forwarded.add(req)
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
             if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
+            blockedRequest = true
             runtimeIssue('Blocked request outside the recorded preview')
             return route.abort()
           })
         } catch { return route.abort().catch(() => {}) }
       }
+      blockedRequest = true
       runtimeIssue('Blocked request outside the recorded preview')
       return route.abort()
     }
@@ -521,6 +524,12 @@ async function inspect(options, res) {
       }
     })
     page.on('requestfailed', req => {
+      // A saved page's content policy can refuse an external script or
+      // stylesheet before Chromium asks the frame handler for it.
+      if (!live && !forwarded.has(req) && ['script', 'stylesheet'].includes(req.resourceType())) {
+        const dest = new URL(req.url())
+        if (dest.origin !== origin || !dest.pathname.startsWith(key)) blockedRequest = true
+      }
       failedResource(req, 0)
       issue(req.resourceType() + ' failed to load')
     })
@@ -546,7 +555,7 @@ async function inspect(options, res) {
         await page.goto(target.href, { waitUntil: 'load' })
       } catch (error) {
         if (loadFailure?.type !== 'document') throw error
-        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ loadFailure }))
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ loadFailure, blockedRequest }))
       }
       frame = page.mainFrame()
     } else {
@@ -723,7 +732,7 @@ async function inspect(options, res) {
     }
     // Bound the result even for multibyte content and hostile documents.
     if (frameDenied && !blocked.size) runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
-    const report = { before, completed, changes, after, errors: [...errors], loadFailure }
+    const report = { before, completed, changes, after, errors: [...errors], loadFailure, blockedRequest }
     if (blocked.size) report.frames = { blocked: [...blocked] }
     if (runtimeFailure) report.runtimeFailure = true
     if (autofocus || otherConsole) {
