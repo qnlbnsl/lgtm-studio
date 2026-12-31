@@ -633,6 +633,17 @@ DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 AND
 	return err
 }
 
+// lastDescription returns when an agent last sent a description for a job, or nil.
+func lastDescription(ctx context.Context, q querier, job jobRow) (*time.Time, error) {
+	var last time.Time
+	err := q.QueryRow(ctx, `SELECT updated_at FROM architecture_descriptions WHERE repository_id = $1 AND job_id = $2
+ORDER BY updated_at DESC LIMIT 1`, job.repositoryID, job.id).Scan(&last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &last, err
+}
+
 // dropLeftOut forgets which items the agents left without a description, and lets the graphs be
 // drawn again.
 func dropLeftOut(ctx context.Context, tx *store.Tx, repositoryID string) error {

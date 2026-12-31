@@ -33145,6 +33145,37 @@ Extras opens after Finalize. Another try of a part repeats Finalize.
 These rules apply in all four deployment modes.
 See `Finalize` in `src/server/internal/importscope/readiness.go`.
 
+## 2939. The map of an import stays partial when one describing agent stops working
+
+Priority: P1. Area: architecture.
+Found on 2026-12-31 on a real import. State: closed on 2026-12-31.
+The server gave each describing agent a fixed share of up to 60 items, and the whole step had one hour.
+One agent sent nothing for more than half an hour, so its 57 items were missing when the hour ended.
+The other agents had finished long before, and nothing gave them its items.
+On 2026-12-31, the owner decided that the descriptions wait in one queue.
+A batch of the queue holds at most 10 items of one area, or of small areas that lie beside each other.
+The answer that completes a batch gives the agent its next batch, and it prefers the same area.
+A fresh agent takes over after 60 items.
+An agent that calls no tool for 15 minutes is stopped, and the rest of its batch goes back into the queue.
+The time in which the runner is away does not count.
+An agent that does not confirm its stop within 5 minutes no longer holds its batch or its place.
+The step ends early only when no description arrives for an hour.
+These rules apply in all four deployment modes.
+See `src/server/internal/architecture/shares.go`.
+
+## 2940. An agent stops working when its output is cut inside a character
+
+Priority: P1. Area: runner.
+Found on 2026-12-31 on a real import. State: closed on 2026-12-31.
+The runner screens the output of an agent for secrets before it sends the output to the server.
+When a read ended inside a character of several bytes, the screen returned text but took no bytes from its input.
+The sender then sent the same text again and again and never read further, so the agent waited forever.
+The incomplete character now waits for its next bytes, and the screen returns no text without taking bytes.
+Every message and every tool output passes this screen, so any agent could stop in this way.
+An agent that started before the correction keeps the old code until it starts again.
+These rules apply in all four deployment modes.
+See `screenText` in `src/runner/internal/agents/output.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

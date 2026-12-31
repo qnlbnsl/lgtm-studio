@@ -17,42 +17,53 @@ import (
 )
 
 // The describing agents. The owner decided on 2026-12-26 that several agents describe a large map,
-// one for each area, because one agent that had to describe a whole repository stopped reading it.
+// because one agent that had to describe a whole repository stopped reading it, and on 2026-12-31
+// that they take the descriptions from one queue.
 //
-// When a map needs more than Limits.SplitAbove descriptions, 40 in production, the server splits
-// them into shares in the write that starts the describing step. A share holds the items of one
-// area, or of a few small areas that lie beside each other, and an area larger than shareSize is
-// cut. At most shareAgents agents work at one time. Each runs with the harness, the account, the model and the read-only
-// tools of the job, and it can describe the items of its own share only. The dedicated Architecture
-// agent stays the one that the person talks to: it waits, describes what no share holds, and writes
-// the notes of the changed cards. A map that needs fewer descriptions, such as after most
-// refreshes, is described by the dedicated agent alone.
+// When a map needs more than Limits.SplitAbove descriptions, 40 in production, the server puts them
+// into a queue in the write that starts the describing step. A row of architecture_shares is one
+// batch of the queue: at most batchSize items of one area, or of a few small areas that lie beside
+// each other. At most shareAgents agents work at one time. Each runs with the harness, the account,
+// the model and the read-only tools of the job, and it can describe the items of its own batch only.
+// The answer to the call that completes a batch gives the agent the next one, from the same area
+// when it has one, until the queue is empty or the agent described agentItems items. A fresh agent
+// then goes on, because one agent of the measured map described its first 120 items with care and
+// repeated itself afterwards.
 //
-// A share moves through its states in the database, and the driver of the job makes each move:
+// The dedicated Architecture agent stays the one that the person talks to: it waits, describes what
+// no batch holds, and writes the notes of the changed cards. A map that needs fewer descriptions,
+// such as after most refreshes, is described by the dedicated agent alone.
 //
-//	waiting   no agent has it. It starts when a place is free, the runner is connected and its
-//	          pause is over.
+// A batch moves through its states in the database, and the driver of the job makes each move but
+// the one from an agent's batch to its next one, which the call of the agent makes:
+//
+//	waiting   no agent has it. It is taken when an agent asks for its next batch, or when a place is
+//	          free and the runner is connected, once its pause is over.
 //	working   its agent describes. The end of a turn with items missing brings a message, and
-//	          describeStalls ends of turns without progress end the attempt.
-//	finishing nothing of it is missing, and its agent ends its turn, so that the usage is counted.
+//	          describeStalls ends of turns without progress end the attempt. So does an agent that
+//	          calls no tool for Limits.Quiet, 15 minutes in production, while the runner is connected.
+//	finishing nothing of it is missing, its agent takes no further batch, and it ends its turn, so
+//	          that the usage is counted.
 //	stopping  its agent was told to stop. It gets the state in result when the end of the agent is
-//	          confirmed. Until then the agent keeps its place among the shareAgents.
+//	          confirmed, or after Limits.StopGrace, 5 minutes in production, so that an agent that
+//	          does not stop holds up neither its batch nor its place.
 //	done      its descriptions are complete.
 //	given     the dedicated agent describes it, because the machine has no place for another agent
 //	          while no describing agent runs.
 //	left      shareAttempts agents did not complete it, or no further agent can. The map says so.
 //
 // A server that restarts continues from the same rows. The end of a job, a cancel included, stops
-// the agents of its shares in the same write. The modes do not differ: the agents run on the runner
-// that holds the checkout.
+// its agents in the same write. The modes do not differ: the agents run on the runner that holds the
+// checkout.
 
 const (
-	// shareSize is the most items of one share. One agent of the measured map described its first
-	// 120 items with care and repeated itself afterwards, so a share stays well below that.
-	shareSize = 60
+	// batchSize is the most items of one batch.
+	batchSize = 10
+	// agentItems is how many items one agent describes before a fresh one takes its place.
+	agentItems = 60
 	// shareAgents is how many describing agents run at one time.
 	shareAgents = 4
-	// shareAttempts is how many agents may try one share.
+	// shareAttempts is how many agents may try one batch.
 	shareAttempts = 3
 )
 
@@ -69,16 +80,19 @@ const (
 const (
 	describerTitle       = "Architecture descriptions"
 	activitySharing      = "Several agents describe the important files and routes: %d of %d."
-	incompleteShares     = "%d of %d shares of the descriptions were not finished."
-	toolSharesRunning    = "Other agents describe the files and routes of this map, each a share of the areas. Leave the descriptions to them and end your turn with one short sentence. You get a message when something is left for you. A package that you mark as an outside service is still taken."
-	toolShareOnly        = "You describe one share of the map. Use architecture_describe for your items, and architecture_show, architecture_find and architecture_read_source to understand them."
-	toolNotYourShare     = "belongs to no item of your share. Describe only the items that the answer lists."
-	toolShareDone        = "Your share is complete. End your turn now with one short sentence."
+	incompleteShares     = "%d of %d batches of the descriptions were not finished."
+	toolSharesRunning    = "Other agents describe the files and routes of this map, batch by batch. Leave the descriptions to them and end your turn with one short sentence. You get a message when something is left for you. A package that you mark as an outside service is still taken."
+	toolShareOnly        = "You describe batches of the map. Use architecture_describe for your items, and architecture_show, architecture_find and architecture_read_source to understand them."
+	toolNotYourShare     = "belongs to no item of your batch. Describe only the items that the answer lists."
+	toolShareDone        = "Your batches are complete. End your turn now with one short sentence."
 	toolSharePackage     = "is a package. Leave the packages to the Architecture agent."
-	shareStoppedSentence = "The agent stopped before its share was complete."
+	shareStoppedSentence = "The agent stopped before its batch was complete."
+	shareQuietSentence   = "The agent went quiet before its batch was complete."
+	toolNextBatch        = "That batch is complete. Your next batch is in: %s.\n"
 )
 
-// shareRow is one share of the descriptions of a job.
+// shareRow is one batch of the descriptions of a job. Since is when a waiting one may start, when the
+// agent of a working one last showed a sign of work, and since when any other one waits.
 type shareRow struct {
 	jobID                  string
 	number                 int
@@ -113,6 +127,96 @@ func (r shareRow) open() bool {
 // left reports whether no agent completes the share.
 func (r shareRow) left() bool {
 	return r.state == shareLeft || r.state == shareStopping && r.result == shareLeft
+}
+
+// describedBy counts the items of the batches that an agent completed.
+func describedBy(shares []shareRow, agentID string) int {
+	items := 0
+	for _, share := range shares {
+		if share.state == shareDone && slices.Contains(share.earlier, agentID) {
+			items += len(share.items)
+		}
+	}
+	return items
+}
+
+// nextBatch picks the waiting batch that an agent takes, or -1: one of its area, else the first one
+// of an area that no other agent works in, else the first one.
+func nextBatch(shares []shareRow, area string, now time.Time) int {
+	best, rank := -1, 0
+	for i, share := range shares {
+		if share.state != shareWaiting || now.Before(share.since) {
+			continue
+		}
+		points := 1
+		if share.area == area {
+			points = 3
+		} else if !slices.ContainsFunc(shares, func(r shareRow) bool { return r.state == shareWorking && r.area == share.area }) {
+			points = 2
+		}
+		if points > rank {
+			best, rank = i, points
+		}
+	}
+	return best
+}
+
+// give hands a batch to an agent.
+func (r *shareRow) give(chatID, agentID string, missing int, now time.Time) {
+	r.state, r.attempts, r.since = shareWorking, r.attempts+1, now
+	r.chatID, r.agentID = chatID, agentID
+	r.turnsEnded, r.stalls, r.missingAtRound = 0, 0, missing
+	r.outcome = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+}
+
+// release takes the agent of a batch away and remembers it for the usage.
+func (r *shareRow) release(state string, now time.Time) {
+	if r.agentID != "" {
+		r.earlier = append(r.earlier, r.agentID)
+	}
+	r.state, r.result, r.chatID, r.agentID = state, "", "", ""
+	r.turnsEnded, r.outcome, r.stalls, r.since = 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED, 0, now
+}
+
+// takeNext completes the batch of an agent and gives it the next one of the queue. It reports none
+// when the agent takes no further batch. The caller holds the lock of the job.
+func takeNext(ctx context.Context, tx *store.Tx, share shareRow, reader graph.Reader, now time.Time) (shareRow, bool, error) {
+	if share.state != shareWorking {
+		return shareRow{}, false, nil
+	}
+	shares, err := listShares(ctx, tx, share.jobID)
+	if err != nil {
+		return shareRow{}, false, err
+	}
+	described := describedBy(shares, share.agentID) + len(share.items)
+	for {
+		at := nextBatch(shares, share.area, now)
+		if at < 0 || described+len(shares[at].items) > agentItems {
+			return shareRow{}, false, nil
+		}
+		next := &shares[at]
+		_, missing := reader.PendingDescriptions(0, next.items)
+		if missing == 0 {
+			next.state = shareDone
+			if err := saveShare(ctx, tx, *next); err != nil {
+				return shareRow{}, false, err
+			}
+			continue
+		}
+		next.give(share.chatID, share.agentID, missing, now)
+		share.release(shareDone, now)
+		if err := saveShare(ctx, tx, share); err != nil {
+			return shareRow{}, false, err
+		}
+		return *next, true, saveShare(ctx, tx, *next)
+	}
+}
+
+// heard notes that the agent of a batch works, which its next look at the quiet agents reads.
+func heard(ctx context.Context, tx *store.Tx, share shareRow, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE architecture_shares SET since = $4 WHERE job_id = $1 AND number = $2 AND agent_id = $3 AND state = 'working'`,
+		share.jobID, share.number, share.agentID, now)
+	return err
 }
 
 func (r shareRow) holds(item string) bool { return slices.Contains(r.items, item) }
@@ -205,7 +309,7 @@ WHERE j.repository_id = $1 AND s.job_id <> $2 AND s.state = $3`, job.repositoryI
 	return count, nil
 }
 
-// makeShares splits the missing descriptions of a job's graph over shares, when they are more than
+// makeShares puts the missing descriptions of a job's graph into the queue, when they are more than
 // the dedicated agent writes by itself. It runs in the write that starts the describing step.
 func (s *Service) makeShares(ctx context.Context, tx *store.Tx, jobID string, reader graph.Reader, now time.Time) error {
 	pending, total := reader.PendingDescriptions(1<<20, nil)
@@ -222,8 +326,8 @@ INSERT INTO architecture_shares (job_id, number, area, items, since) VALUES ($1,
 	return nil
 }
 
-// splitShares groups items, which come in the order of the tree, into shares of whole areas. An
-// area that is larger than one share is cut into parts of about the same size.
+// splitShares groups items, which come in the order of the tree, into batches of whole areas. An
+// area that is larger than one batch is cut into parts of about the same size.
 func splitShares(pending []graph.PendingItem) []shareRow {
 	var out []shareRow
 	open := false
@@ -237,15 +341,15 @@ func splitShares(pending []graph.PendingItem) []shareRow {
 			items = append(items, p.Item)
 		}
 		from = to
-		if len(items) > shareSize {
-			parts := (len(items) + shareSize - 1) / shareSize
+		if len(items) > batchSize {
+			parts := (len(items) + batchSize - 1) / batchSize
 			for part := range parts {
 				out = append(out, shareRow{area: area, items: items[part*len(items)/parts : (part+1)*len(items)/parts]})
 			}
 			open = false
 			continue
 		}
-		if last := len(out) - 1; open && len(out[last].items)+len(items) <= shareSize {
+		if last := len(out) - 1; open && len(out[last].items)+len(items) <= batchSize {
 			out[last].area += ", " + area
 			out[last].items = append(out[last].items, items...)
 			continue
@@ -263,7 +367,7 @@ func describerOpening(share shareRow, missing int) string {
 
 // describerMessage asks a describing agent to go on after its turn ended.
 func describerMessage(missing int) string {
-	return fmt.Sprintf("Your turn ended and %d items of your share still have no accepted description. Call architecture_describe with no descriptions to read them, and continue. Leave out an item that you cannot describe.", missing)
+	return fmt.Sprintf("Your turn ended and %d items of your batch still have no accepted description. Call architecture_describe with no descriptions to read them, and continue. Leave out an item that you cannot describe.", missing)
 }
 
 // stopShares stops every agent that still works on a share of a job that ends. The caller holds the
@@ -356,7 +460,9 @@ func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job job
 // move is the next step of a share, or false when it waits. Online says that the runner is connected,
 // and free that a place for another agent is free. A share whose runner is away keeps its agent and
 // waits, because the agent goes on or is reported gone when the runner is back.
-func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, free bool) (action string, moves bool) {
+// Present is since when the server watches the job with its runner connected: an agent is quiet only
+// for the time in which its calls could arrive.
+func (s *Service) move(share *shareRow, look shareLook, now, present time.Time, online, free bool) (action string, moves bool) {
 	const interrupt, start, ask, save = "interrupt", "start", "ask", "save"
 	failed := func(cause string, hopeless bool) (string, bool) {
 		share.cause = cleanSentence(nonEmpty(cause, shareStoppedSentence), 300)
@@ -396,6 +502,8 @@ func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, f
 				return failed("", false)
 			}
 			return ask, true
+		case online && now.Sub(share.since) >= s.limits.Quiet && now.Sub(present) >= s.limits.Quiet:
+			return failed(shareQuietSentence, false)
 		}
 	case shareFinishing:
 		if share.turnsEnded > 0 || look.ended || now.Sub(share.since) >= s.limits.OfflineGrace {
@@ -403,13 +511,8 @@ func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, f
 			return interrupt, true
 		}
 	case shareStopping:
-		if look.ended {
-			if share.agentID != "" {
-				share.earlier = append(share.earlier, share.agentID)
-			}
-			share.state, share.result, share.chatID, share.agentID = share.result, "", "", ""
-			share.turnsEnded, share.outcome, share.stalls = 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED, 0
-			share.since = now
+		if look.ended || now.Sub(share.since) >= s.limits.StopGrace {
+			share.release(share.result, now)
 			if share.state == shareWaiting {
 				share.since = now.Add(s.limits.OfflineGrace)
 			}
@@ -437,12 +540,16 @@ func noAccount(outcome linkv1.TurnOutcome) bool {
 
 // driveShares makes the moves of the shares of a describing job that are due. It reports whether a
 // share is still open, and how many were left.
-func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobRow) (open bool, left, total int, cause string, err error) {
+func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobRow, d *driver) (open bool, left, total int, cause string, err error) {
 	shares, looks, others, err := s.lookAtShares(ctx, chats, job)
 	if err != nil {
 		return false, 0, 0, "", err
 	}
 	online := s.online(job.machineID)
+	if !online || d.present.IsZero() {
+		d.present = s.now()
+	}
+	present := d.present
 	due := func(shares []shareRow) bool {
 		running := others
 		for _, share := range shares {
@@ -451,7 +558,7 @@ func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobR
 			}
 		}
 		for _, share := range shares {
-			if _, moves := s.move(&share, looks[share.number], s.now(), online, running < shareAgents); moves {
+			if _, moves := s.move(&share, looks[share.number], s.now(), present, online, running < shareAgents); moves {
 				return true
 			}
 		}
@@ -466,7 +573,7 @@ func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobR
 			if shares, err = listShares(ctx, tx, j.id); err != nil {
 				return err
 			}
-			return s.moveShares(ctx, tx, chats, j, repo, shares, looks, others, online)
+			return s.moveShares(ctx, tx, chats, j, repo, shares, looks, others, present, online)
 		})
 		if err != nil {
 			return false, 0, 0, "", err
@@ -491,7 +598,7 @@ func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobR
 // missing items are counted again here, so a batch and an end of a turn that arrived meanwhile count
 // together. An agent that changed meanwhile waits for the next look.
 func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversations, j *jobRow, repo repoRow, shares []shareRow,
-	looks map[int]shareLook, others int, online bool) error {
+	looks map[int]shareLook, others int, present time.Time, online bool) error {
 	row, err := readGraph(ctx, tx, j.graphID)
 	if err != nil {
 		return err
@@ -515,7 +622,7 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		}
 		_, look.missing = entry.reader.PendingDescriptions(0, share.items)
 		before := *share
-		action, moves := s.move(share, look, now, online, running < shareAgents)
+		action, moves := s.move(share, look, now, present, online, running < shareAgents)
 		if !moves {
 			return nil
 		}
@@ -544,7 +651,7 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 				}
 				break
 			}
-			share.turnsEnded, share.missingAtRound = 0, look.missing
+			share.turnsEnded, share.missingAtRound, share.since = 0, look.missing, now
 		case "start":
 			err := s.startShare(ctx, tx, chats, *j, repo, share, look.missing, now)
 			switch {
@@ -589,11 +696,21 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		}
 		return nil
 	}
-	for i := range shares {
-		if shares[i].state == shareWaiting && !full && hopeless == "" {
-			if err := step(&shares[i]); err != nil {
-				return err
-			}
+	// A cause that every agent meets must not start one for every batch.
+	if cause, spent := agentsSpent(shares); spent && hopeless == "" {
+		hopeless = cause
+	}
+	for range shares {
+		at := nextBatch(shares, "", now)
+		if at < 0 || full || hopeless != "" {
+			break
+		}
+		if err := step(&shares[at]); err != nil {
+			return err
+		}
+		if shares[at].state == shareWaiting && !now.Before(shares[at].since) {
+			// No place is free.
+			break
 		}
 	}
 	if hopeless != "" {
@@ -613,7 +730,24 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 	return nil
 }
 
-// startShare starts an agent for a share. A machine that runs its most agents costs no attempt, and
+// agentsSpent reports whether the job started the agents that its queue needs and shareAttempts more
+// for every place, with the cause that the last batch gives.
+func agentsSpent(shares []shareRow) (cause string, spent bool) {
+	started, items := map[string]bool{}, 0
+	for _, share := range shares {
+		items += len(share.items)
+		for _, agent := range share.earlier {
+			started[agent] = true
+		}
+		if share.agentID != "" {
+			started[share.agentID] = true
+		}
+		cause = nonEmpty(share.cause, cause)
+	}
+	return nonEmpty(cause, shareStoppedSentence), len(started) >= shareAgents*shareAttempts+(items+agentItems-1)/agentItems
+}
+
+// startShare starts an agent for a batch. A machine that runs its most agents costs no attempt, and
 // an account that cannot answer ends the share. The error names these two. Every other refusal
 // costs an attempt.
 func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversations, j jobRow, repo repoRow, share *shareRow, missing int, now time.Time) error {
@@ -629,10 +763,7 @@ func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversati
 	})
 	switch {
 	case err == nil:
-		share.state, share.attempts, share.since = shareWorking, share.attempts+1, now
-		share.chatID, share.agentID = conversation.ChatID, conversation.AgentID
-		share.turnsEnded, share.stalls, share.missingAtRound = 0, 0, missing
-		share.outcome = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+		share.give(conversation.ChatID, conversation.AgentID, missing, now)
 		return nil
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -677,6 +808,9 @@ func (s *Service) describerTurnEnded(ctx context.Context, tx *store.Tx, machineI
 		return err
 	}
 	share.turnsEnded++
+	if share.state == shareWorking {
+		share.since = s.now()
+	}
 	share.outcome = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
 	if failedTurn(ended.GetOutcome()) {
 		share.outcome = ended.GetOutcome()
@@ -699,7 +833,7 @@ func (s *Service) describerTurnEnded(ctx context.Context, tx *store.Tx, machineI
 }
 
 // callShareTool answers an Architecture tool of a describing agent. It reads the graph of its job and
-// describes the items of its own share. Every other caller is refused.
+// describes the items of its own batch. Every other caller is refused.
 func (s *Service) callShareTool(ctx context.Context, tx *store.Tx, machineID, agentID string, request *linkv1.ArchitectureToolRequest) (*linkv1.CallToolResponse, error) {
 	share, job, known, err := shareOfAgent(ctx, tx, agentID)
 	if err != nil {
@@ -717,13 +851,19 @@ func (s *Service) callShareTool(ctx context.Context, tx *store.Tx, machineID, ag
 	}
 	// The tools read the graph that the job describes, whatever the person's conversation reads.
 	repo.questionGraphID = job.graphID
+	var response *linkv1.CallToolResponse
 	switch action := request.GetAction().(type) {
 	case *linkv1.ArchitectureToolRequest_Lookup:
-		return s.toolLookup(ctx, tx, repo, action.Lookup)
+		response, err = s.toolLookup(ctx, tx, repo, action.Lookup)
 	case *linkv1.ArchitectureToolRequest_ReadSource:
-		return s.toolReadSource(ctx, tx, repo, machineID, action.ReadSource)
+		response, err = s.toolReadSource(ctx, tx, repo, machineID, action.ReadSource)
 	case *linkv1.ArchitectureToolRequest_Describe:
-		return s.toolDescribe(ctx, tx, repo, action.Describe, &share)
+		response, err = s.toolDescribe(ctx, tx, repo, action.Describe, &share)
+	default:
+		return toolText(toolShareOnly, false)
 	}
-	return toolText(toolShareOnly, false)
+	if err != nil {
+		return nil, err
+	}
+	return response, heard(ctx, tx, share, s.now())
 }

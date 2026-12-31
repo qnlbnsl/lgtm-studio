@@ -742,6 +742,11 @@ func (s *outputSender) screenText(raw []byte, spill string, final bool, limit in
 		}
 		return "", 0, "", errOutputSend
 	}
+	if !final {
+		// The rest of a character that was cut arrives with the next bytes. A stream would show the cut
+		// bytes as replacement characters, which are longer than the bytes that they stand for.
+		raw = raw[:len(raw)-cutCharacter(raw)]
+	}
 	if s.opts.Filter.NewText == nil {
 		text := string(raw[:outputPrefix(raw, limit)])
 		return text, len(text), "", nil
@@ -777,10 +782,24 @@ func (s *outputSender) screenText(raw []byte, spill string, final bool, limit in
 		end -= min(end, len(tail))
 	}
 	cut := outputPrefix([]byte(safe), limit)
-	if cut == 0 {
+	if cut == 0 || end == 0 && spill == "" {
+		// Text without its bytes would be sent again and again.
 		return "", 0, "", nil
 	}
 	return safe[:cut], end, safe[cut:], nil
+}
+
+// cutCharacter returns how many bytes at the end of text begin a character that needs more bytes.
+func cutCharacter(text []byte) int {
+	for n := 1; n < utf8.UTFMax && n <= len(text); n++ {
+		if last := text[len(text)-n:]; utf8.RuneStart(last[0]) {
+			if utf8.FullRune(last) {
+				return 0
+			}
+			return n
+		}
+	}
+	return 0
 }
 
 func outputPrefix(text []byte, limit int) int {

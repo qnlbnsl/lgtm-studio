@@ -49,6 +49,11 @@ type Limits struct {
 	// SplitAbove is the most missing descriptions that the dedicated agent writes by itself, one
 	// batch of 40. Several agents write more than that (shares.go).
 	SplitAbove int
+	// Quiet is how long a describing agent may call no tool before another agent gets its batch (15
+	// minutes).
+	Quiet time.Duration
+	// StopGrace is how long a describing agent that was told to stop keeps its place (5 minutes).
+	StopGrace time.Duration
 	// CallTimeout bounds one machine call (25 seconds).
 	CallTimeout time.Duration
 	// ProbeTTL is how long a comparison of a graph with its checkout stays fresh (30 seconds).
@@ -73,6 +78,8 @@ func (l Limits) withDefaults() Limits {
 	set(&l.Lease, 20*time.Second)
 	set(&l.OfflineGrace, 30*time.Second)
 	set(&l.PlanningLimit, 20*time.Minute)
+	set(&l.Quiet, 15*time.Minute)
+	set(&l.StopGrace, 5*time.Minute)
 	set(&l.CallTimeout, 25*time.Second)
 	set(&l.ProbeTTL, 30*time.Second)
 	if l.SplitAbove <= 0 {

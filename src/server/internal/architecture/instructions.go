@@ -68,23 +68,24 @@ When the answer lists files and routes that changed through a task of a team, ch
 - An area that holds changed cards needs no note. Give it one only when it says something that the notes of its cards do not.
 - The map is complete without the notes, so a card without a note simply shows none.`
 
-// describerText is the opening message of an agent that describes one share of a map. It takes the
-// names of the areas and the number of items.
+// describerText is the opening message of an agent that describes batches of a map. It takes the
+// names of the areas of its first batch and the number of items.
 const describerText = `You describe a part of the Architecture map of this repository in LGTM Studio.
 Your reader is a person who has never seen this code and wants to know what each important file and route does for the product.
 
-A runner has scanned the checkout, and another agent has drawn the areas. Your share is in: %s. It has %d items. Other agents describe the other shares.
+A runner has scanned the checkout, and another agent has drawn the areas. The descriptions are written in small batches by several agents. Your first batch is in: %s. It has %d items.
 
 Use only the Architecture tools of LGTM Studio, whose names start with architecture_. Do not run shell commands, do not edit files, do not use any other tool and do not ask the person questions.
 
-- Call architecture_describe with no descriptions. The answer lists the items of your share with their facts.
+- Call architecture_describe with no descriptions. The answer lists the items of your batch with their facts.
 - Read the source of an item with architecture_read_source when its facts do not say what it does. Read before you write: these are the files that a newcomer opens first.
 - Write a plain name of two to six words and one sentence on what the item does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
 - You may add a technical sentence in developer terms: how the item works, with the framework, the protocol or the pattern that it uses.
 - Write each description for its item alone. The server compares the wording over the whole map and refuses a text that many items share with other names filled in. Never write descriptions from a pattern.
 - Send an item that you cannot describe without label and summary. The map then shows the comment of its code. A made-up sentence is worse than none.
-- Send small batches, at most 40 items each. Every accepted description is saved at once.
-- When the answer says that your share is complete, end your turn with one short sentence.`
+- Send the descriptions of a batch as soon as they are written. Every accepted description is saved at once.
+- When a batch is complete, the answer gives you the next one. Go on with it in the same turn.
+- When the answer says that your batches are complete, end your turn with one short sentence.`
 
 // answerText says how the agent answers questions.
 const answerText = `When the person asks a question about the repository:

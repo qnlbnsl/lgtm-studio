@@ -83,9 +83,23 @@ const (
 	incompleteKeptGraph   = "The earlier map stays, and Retry runs the agent again on the same scan."
 )
 
-// describeLimit bounds the describing step of a job.
+// describeLimit is how long the describing step of a job waits for the next description.
 func (s *Service) describeLimit() time.Duration {
 	return max(s.limits.PlanningLimit*3, time.Minute)
+}
+
+// describeDeadline is when the describing step ends unless another description arrives. A step that
+// makes progress never runs out of time.
+func (s *Service) describeDeadline(ctx context.Context, job jobRow) (time.Time, error) {
+	from := *job.describingStartedAt
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		last, err := lastDescription(ctx, tx, job)
+		if err == nil && last != nil && last.After(from) {
+			from = *last
+		}
+		return err
+	})
+	return from.Add(s.describeLimit()), err
 }
 
 // toolDescribe checks and saves one batch of descriptions, and answers with the progress and the
@@ -106,6 +120,17 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	job, running, err := runningJob(ctx, tx, repo.repositoryID)
 	if err != nil {
 		return nil, err
+	}
+	if share != nil {
+		// Another call of the agent, or the driver, may have moved it since the caller read it.
+		fresh, _, known, err := shareOfAgent(ctx, tx, share.agentID)
+		if err != nil {
+			return nil, err
+		}
+		if !known || !fresh.holdsAgent() {
+			return toolText(toolShareDone, false)
+		}
+		*share = fresh
 	}
 	var row graphRow
 	switch {
@@ -400,12 +425,21 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		return toolText(answer, len(refused) == 0 && skipped == 0)
 	}
 	if share != nil {
-		// The progress of a describing agent is that of its share.
+		// The progress of a describing agent is that of its batch.
 		pending, total := entry.reader.PendingDescriptions(describeShown, share.items)
+		next := ""
 		if total == 0 {
-			return toolText(savedLines(saved, leftOut, refused, renames)+toolShareDone, len(refused) == 0)
+			taken, more, err := takeNext(ctx, tx, *share, entry.reader, now)
+			if err != nil {
+				return nil, err
+			}
+			if !more {
+				return toolText(savedLines(saved, leftOut, refused, renames)+toolShareDone, len(refused) == 0)
+			}
+			*share, next = taken, fmt.Sprintf(toolNextBatch, taken.area)
+			pending, total = entry.reader.PendingDescriptions(describeShown, share.items)
 		}
-		return toolText(describeAnswer(saved, leftOut, refused, renames, len(share.items)-total, len(share.items), 0, pending, total, 0, 0), len(refused) == 0)
+		return toolText(next+describeAnswer(saved, leftOut, refused, renames, len(share.items)-total, len(share.items), 0, pending, total, 0, 0), len(refused) == 0)
 	}
 	pending, total := entry.reader.PendingDescriptions(describeShown, nil)
 	answer := describeAnswer(saved, leftOut, refused, renames, done, required, review, pending, total, notesDone, notesNeeded)
@@ -718,7 +752,10 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		if !current.describing() {
 			return nil
 		}
-		deadline := current.describingStartedAt.Add(s.describeLimit())
+		deadline, err := s.describeDeadline(ctx, current)
+		if err != nil {
+			return err
+		}
 		// Once every important file and route has a description, the map is complete, and only the
 		// notes of the changed cards may still be missing. They never make the map look incomplete,
 		// so whatever ends the step then ends it without a cause.
@@ -737,7 +774,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		}
 		open, left, shared, why := false, 0, 0, ""
 		if time.Now().Before(deadline) {
-			if open, left, shared, why, err = s.driveShares(ctx, chats, current); isDomain(err) {
+			if open, left, shared, why, err = s.driveShares(ctx, chats, current, d); isDomain(err) {
 				return s.finishDescribing(ctx, current, incompleteUnreachable)
 			} else if err != nil {
 				return err

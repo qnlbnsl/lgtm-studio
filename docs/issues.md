@@ -5135,3 +5135,13 @@ Such a plugin runs in the website and never on the server.
 The way a person switches between the preview and the source needs a picture before it is built.
 The preview works in the same way in all four deployment modes, because the website draws it from the file that the runner sends.
 See `openFile` in `src/client/ui/src/screens/files.tsx`.
+
+## 2941. A stop waits until the runner has sent everything that the agent wrote before it
+
+Priority: P3. Area: runner.
+Found on 2026-12-31 on a running installation. State: open.
+The process of an agent was gone, but the agent was shown as working for a long time after its stop.
+The runner handles the end of a process only after every earlier report, and this agent had left thousands of reports.
+The cause of that number of reports is corrected in issue 2940, so an ordinary agent leaves few of them.
+A stop should give up the remaining output after a short time.
+See `readKeeper` in `src/runner/internal/agents/keeper_client.go`.
