@@ -71,7 +71,7 @@ func (s *Service) checkFinishedImports(ctx context.Context) {
 func (s *Service) checkImport(ctx context.Context, w importWatch) error {
 	request := &link.ArchitectureProbe{ImportSince: w.Since}
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return s.importTips(ctx, tx, w.Repo, request)
+		return s.importTips(ctx, tx, w, request)
 	}); err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	// Pending merges defer the probe above. If one settled during the
 	// probe, discard the old comparison and retry from the same cursor.
 	current := &link.ArchitectureProbe{ImportSince: w.Since}
-	if err := s.importTips(ctx, tx, w.Repo, current); err != nil {
+	if err := s.importTips(ctx, tx, w, current); err != nil {
 		return err
 	}
 	if !proto.Equal(request, current) {
@@ -156,6 +156,36 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	// A cell that only misses its first evidence keeps what it has, unless a change touches it.
 	missing := session.Remaining.Cells
 	session.Remaining.UnaffectedCells = nil
+	session.Remaining.UnaffectedUiKeys = nil
+	var touched []*webv1.ImportExtraChoice
+	var changed bool
+	if probe.ImportCompared && !probe.ImportCommitsTruncated {
+		var affected map[string]bool
+		if len(request.ImportComponents) == 0 {
+			var recorded bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND inventory_project=$2)", w.Repo, w.Project).Scan(&recorded); err != nil {
+				return err
+			}
+			if !recorded {
+				affected = map[string]bool{}
+			}
+		} else if classified := classifiedComponents(request, probe, extras); classified != nil {
+			// A component outside the changed file can also import it. The
+			// declaration partition proves nothing about such a dependency.
+			independent := probe.IndependentSources
+			if len(probe.ChangedComponents) == 0 {
+				independent = request.ImportDependencySources
+			}
+			session.Remaining.UnaffectedUiKeys, affected, err = unaffectedUI(ctx, tx, w, classified, independent)
+			if err != nil {
+				return err
+			}
+		}
+		touched, changed = outsideChanges(probe.ImportCommits, covered, extras, session.Remaining, affected)
+		if err := advanceInterfaceEvidence(ctx, tx, w, probe.Revision, extras, touched, session.Remaining.UnaffectedUiKeys); err != nil {
+			return err
+		}
+	}
 	if !probe.ImportCompared || probe.ImportCommitsTruncated {
 		// History was rewritten or the complete set of paths is unknown.
 		// Recheck the saved selection without inventing any changed paths.
@@ -166,7 +196,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 				session.Remaining.Cells = append(session.Remaining.Cells, cell)
 			}
 		}
-	} else if touched, changed := outsideChanges(probe.ImportCommits, covered, extras, session.Remaining); !changed {
+	} else if !changed {
 		session.Remaining.UnaffectedCells = missing
 		// A pending automatic delivery is pinned to an exact base. Even
 		// an unrelated change can invalidate it. Keep the Partial status
@@ -201,7 +231,27 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: w.Project, Change: store.Saved})
 }
 
-func (s *Service) importTips(ctx context.Context, tx querier, repo string, request *link.ArchitectureProbe) error {
+// Move the evidence with the cursor, including when a partial import needs
+// no refresh or only a new architecture map. Never bridge a missing comparison.
+func advanceInterfaceEvidence(ctx context.Context, tx *store.Tx, w importWatch, revision string, extras *webv1.ImportExtras, touched []*webv1.ImportExtraChoice, kept []string) error {
+	var untouched []string
+	for _, cell := range extras.GetCells() {
+		if cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && !slices.Contains(touched, cell) {
+			untouched = append(untouched, cell.Component)
+		}
+	}
+	if len(untouched) == 0 && len(kept) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE ui_items SET verified_through=$4
+ WHERE repository_id=$1 AND inventory_project=$2 AND source_commit<>''
+ AND (source_commit=$3 OR verified_through=$3)
+ AND (cell=ANY($5) OR item_key=ANY($6))`, w.Repo, w.Project, w.Since, revision, untouched, kept)
+	return err
+}
+
+func (s *Service) importTips(ctx context.Context, tx querier, w importWatch, request *link.ArchitectureProbe) error {
+	repo := w.Repo
 	add := func(hash, base string, merge bool) {
 		if hash != "" {
 			request.ImportTips = append(request.ImportTips, &link.ImportHistoryTip{Commit: hash, DeliveryBase: base, ProjectMerge: merge})
@@ -228,12 +278,25 @@ func (s *Service) importTips(ctx context.Context, tx querier, repo string, reque
 		}
 		add(hash, base, base == "")
 	}
-	return rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return importComponents(ctx, tx, w, request)
+}
+
+// A nested component owns its files even when the owner skipped it.
+// Use the same boundary for the comparison and the subsequent refresh.
+func ownsImportFile(extras *webv1.ImportExtras, cell *webv1.ImportExtraChoice, file string) bool {
+	dir := path.Dir(file)
+	return importpaths.OwnsDirectory(cell.Component, dir) && !slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
+		return c.Part == cell.Part && len(c.Component) > len(cell.Component) && importpaths.OwnsDirectory(c.Component, dir)
+	})
 }
 
 // outsideChanges adds the changed cells and paths to the remainder. It returns every selected cell
 // that a commit touched, and whether anything that the import covers changed.
-func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) (touched []*webv1.ImportExtraChoice, changed bool) {
+func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder, affected map[string]bool) (touched []*webv1.ImportExtraChoice, changed bool) {
 	seen := map[string]bool{}
 	for _, commit := range commits {
 		for _, file := range commit.Paths {
@@ -246,13 +309,11 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]b
 				left.Architecture = true
 			}
 			for _, cell := range extras.GetCells() {
-				if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW || !importpaths.OwnsDirectory(cell.Component, path.Dir(file)) {
+				if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW {
 					continue
 				}
-				// A nested component owns its files even when the owner skipped it.
-				if slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
-					return c.Part == cell.Part && len(c.Component) > len(cell.Component) && importpaths.OwnsDirectory(c.Component, path.Dir(file))
-				}) {
+				shared := cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && (affected[cell.Component] || affected == nil && interfaceInput(file))
+				if !shared && !ownsImportFile(extras, cell, file) {
 					continue
 				}
 				hit = true

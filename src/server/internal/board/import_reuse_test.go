@@ -45,8 +45,8 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		observe := func(sub, rev int, state, outcome string, inputs map[string]string) {
 			exec("INSERT INTO import_preview_observations VALUES ($1,$2,$3,$4,'screen:cart',$5,'desktop','reviewer',$8,$8,$6,$7,0)", id, sub, scope, rev, state, outcome, data(inputs), []byte("x"))
 		}
-		observe(2, 1, "", "changed", map[string]string{"cart.html": a, "computed.js": a})
-		observe(2, 1, "open", "viewed", map[string]string{"open.html": a})
+		observe(2, 1, "", "changed", map[string]string{"cart.html": a, "computed.js": a, "shared.js": a})
+		observe(2, 1, "open", "viewed", map[string]string{"open.html": a, "shared.js": a})
 		get := func(sub int) browserResult {
 			t.Helper()
 			r, err := reviewObservations(ctx, tx, "p1", id, sub, scope, checks, true)
@@ -83,7 +83,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 			return err
 		}
 		names, err := AcceptedPreviewFiles(ctx, tx, "p1")
-		if err != nil || strings.Join(names, ",") != "cart.html,computed.js,dark.css,open.html" {
+		if err != nil || strings.Join(names, ",") != "cart.html,computed.js,dark.css,open.html,shared.js" {
 			t.Fatal(names, err)
 		}
 		if get(3).gap == "" {
@@ -94,7 +94,7 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		if get(3).gap == "" {
 			t.Fatal("missing proof was reused")
 		}
-		files := map[string]string{"cart.html": a, "computed.js": a, "dark.css": a, "open.html": b}
+		files := map[string]string{"cart.html": a, "computed.js": a, "dark.css": a, "open.html": b, "shared.js": a}
 		save := func() {
 			if err := SavePreviewFiles(ctx, tx, "p1", 2, files); err != nil {
 				t.Fatal(err)
@@ -115,6 +115,12 @@ func testPreviewReuse(t *testing.T, f *fixture) {
 		if r := get(3); r.gap != "" || len(r.reused) != 2 {
 			t.Fatal("two identical states", r)
 		}
+		files["shared.js"] = b
+		save()
+		if r := get(3); len(r.reused) != 0 || !strings.Contains(r.gap, "2 remaining") {
+			t.Fatal("both states loaded the changed script", r.gap)
+		}
+		files["shared.js"] = a
 		files["dark.css"] = b
 		save()
 		if r := get(3); !strings.Contains(r.gap, "1 remaining") {

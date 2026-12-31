@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -199,11 +201,19 @@ func testImportStatus(t *testing.T, f *fixture) {
         UPDATE project_stages SET phase_id='delivery' WHERE project_id='p1'`); err != nil {
 			return err
 		}
-		if err := saveSession(ctx, tx, "p1", web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, &link.ImportSession{Archived: true, Report: report.SessionReport, Remaining: &link.ImportRemainder{Revision: "new", Architecture: true}}); err != nil {
+		if err := saveSession(ctx, tx, "p1", web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, &link.ImportSession{Archived: true, Report: report.SessionReport, Remaining: &link.ImportRemainder{Revision: "new", Architecture: true, UnaffectedUiKeys: []string{"large-private-refresh-plan"}}}); err != nil {
 			return err
 		}
 		if err := reopen(); err != nil {
 			return err
+		}
+		var sessionBytes []byte
+		if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE id='p1'").Scan(&sessionBytes); err != nil {
+			return err
+		}
+		current := new(link.ImportSession)
+		if err := proto.Unmarshal(sessionBytes, current); err != nil || current.GetRemaining().GetRevision() != "new" || len(current.GetRemaining().GetUnaffectedUiKeys()) != 0 {
+			t.Fatal("the accepted start must consume the saved plan before reporting the scope", current, err)
 		}
 		var base, delivered, source, phase string
 		if err := tx.QueryRow(ctx, `SELECT base_commit,delivered_commit,previous_source,phase_id FROM import_local_delivery JOIN import_options USING(project_id) JOIN project_stages USING(project_id)`).Scan(&base, &delivered, &source, &phase); err != nil {
