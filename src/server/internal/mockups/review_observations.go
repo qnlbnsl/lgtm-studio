@@ -169,9 +169,6 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			_, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=$3 WHERE worker_id=$1 AND sprint_id=$2", key.agent, id, block)
 			return err
 		}
-		if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", id).Scan(&goal); err != nil {
-			return err
-		}
 		target := "screen:" + req.GetScreenId()
 		if req.GetComponentId() != "" {
 			target = "demo:" + req.GetComponentId()
@@ -187,6 +184,13 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			actions, _ = json.Marshal([]any{req.Clicks, req.ColorScheme, req.StyleSelector, req.StyleProperties, req.StyleAttributes})
 		}
 		ah, oh := sha256.Sum256(actions), sha256.Sum256(report)
+		var prior []byte
+		if err := tx.QueryRow(ctx, `SELECT sp.goal,o.input_files FROM sprints sp JOIN import_reviews r ON r.sprint_id=sp.id
+ LEFT JOIN import_preview_observations o ON o.sprint_id=r.sprint_id AND o.submission=r.submission AND o.scope_sha256=r.scope_sha256
+ AND o.revision=$3 AND o.target=$4 AND o.state_name=$5 AND o.viewport=$6 AND o.action_sha256=$7
+ WHERE sp.id=$1 AND r.worker_id=$2`, id, key.agent, key.revision, target, req.GetState(), viewport, ah[:]).Scan(&goal, &prior); err != nil {
+			return err
+		}
 		outcome = previewOutcome(report, len(req.Clicks), goal, imagePresent)
 		// A peer can register an unrelated screen before this call
 		// returns. Save failures against the inspected revision, since
@@ -203,12 +207,22 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 		if outcome != "viewed" && outcome != "interactive" && outcome != "changed" {
 			inputFiles = nil
 		}
+		// Repeated actions can read different words from the same catalog.
+		// Keep exact file matching when the trace varies. The upsert must
+		// still see the same prior evidence we just compared.
+		var common []byte
+		if len(prior) > 0 && len(inputFiles) > 0 && !bytes.Equal(prior, inputFiles) {
+			common = board.CommonPreviewInputs(prior, inputFiles)
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO import_preview_observations
  (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome,input_files,styled)
  SELECT sprint_id,submission,scope_sha256,$3,$4,$5,$6,worker_id,$7,$8,$9,$10,$11 FROM import_reviews WHERE worker_id=$1 AND sprint_id=$2
  ON CONFLICT (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,action_sha256) DO UPDATE
- SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome,input_files=excluded.input_files,styled=excluded.styled
- WHERE excluded.outcome IN ('strict-console','runtime-failure') OR import_preview_observations.outcome NOT IN ('strict-console','runtime-failure')`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], outcome, inputFiles, styled)
+ SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome,input_files=CASE
+ WHEN import_preview_observations.input_files=excluded.input_files THEN excluded.input_files
+ WHEN import_preview_observations.input_files=$12 THEN $13
+ ELSE NULL END,styled=excluded.styled
+ WHERE excluded.outcome IN ('strict-console','runtime-failure') OR import_preview_observations.outcome NOT IN ('strict-console','runtime-failure')`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], outcome, inputFiles, styled, prior, common)
 		return err
 	})
 	return outcome, err

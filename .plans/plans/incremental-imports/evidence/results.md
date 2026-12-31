@@ -53,8 +53,10 @@ A fresh capture still checks the current state.
 The drawing can avoid recreating unchanged layers.
 Only a clean previous comparison can narrow the next pixel comparison to the changed strips.
 The independent browser review needs fresh evidence for a state that loaded a changed executable file.
-This includes the shared translation script in this trial.
-Issue 2927 tracks that remaining cost.
+The first trial included translations in that script.
+Later on 2026-12-30, the [separate catalog trial](../../import-script-reuse/evidence/results.md) kept ten browser observations after the same edit.
+The reproduction script now edits the separate catalog.
+Issue 2927 still applies to text embedded in executable code.
 
 ## Evidence that must stay current
 

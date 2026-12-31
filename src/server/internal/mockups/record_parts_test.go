@@ -104,7 +104,8 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		if result, why := send(initial); result.GetRevision() != 1 {
 			t.Fatal(why)
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES('sprint',$1)", []byte(`{"Version":1,"Submission":1,"Revision":1,"Items":[{"Entry":"mock/screen-1.html","Files":{"computed.js":"cccccccccccccccccccccccccccccccccccccccc","mock/screen-1.html":"cccccccccccccccccccccccccccccccccccccccc"}},{"Entry":"old.html","Files":{"old.html":"cccccccccccccccccccccccccccccccccccccccc","app-111.js":"cccccccccccccccccccccccccccccccccccccccc"}}]}`)); err != nil {
+		// Use the complete canonical encoding saved by the board after a pass.
+		if _, err := tx.Exec(ctx, "INSERT INTO import_preview_passes(sprint_id,evidence) VALUES('sprint',$1)", []byte(`{"Version":1,"Submission":1,"Revision":1,"Scope":null,"Requirements":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"Items":[{"Target":"screen:screen-1","State":"","Viewport":"desktop","Entry":"mock/screen-1.html","Submission":1,"Revision":1,"Files":{"computed.js":"cccccccccccccccccccccccccccccccccccccccc","mock/screen-1.html":"cccccccccccccccccccccccccccccccccccccccc"},"Changed":false},{"Target":"screen:screen-2","State":"","Viewport":"desktop","Entry":"old.html","Submission":1,"Revision":1,"Files":{"app-111.js":"cccccccccccccccccccccccccccccccccccccccc","old.html":"cccccccccccccccccccccccccccccccccccccccc"},"Changed":false}]}`)); err != nil {
 			return err
 		}
 		last := partScreens(second, 64, 66)

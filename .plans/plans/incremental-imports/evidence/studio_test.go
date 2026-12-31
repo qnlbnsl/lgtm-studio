@@ -18,8 +18,9 @@ func TestSavedStudioComposer(t *testing.T) {
 	c := f.open(t, f.worktree)
 	source := "src/client/ui/src/ui.tsx"
 	var d setupDocument
-	data, err := os.ReadFile("../../../../.lgtm/studio.json")
-	if err != nil || json.Unmarshal(data, &d) != nil {
+	// The original source tree predates the separate message catalog.
+	data := run(t, "../../../../", "show", "213aec5ad0a32f5bd11bd72822caa71246cf774b:.lgtm/studio.json")
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
 		t.Fatal(err)
 	}
 	// Only the fixture borrows Git objects. Restore the complete original tree
@@ -32,7 +33,7 @@ func TestSavedStudioComposer(t *testing.T) {
 	paths := slices.Sorted(maps.Keys(d.Objects))
 	paths = slices.DeleteFunc(paths, func(p string) bool { return p == guideFile })
 	start := time.Now()
-	_, err = c.CommitSetup(t.Context(), &link.CommitSetup{Head: base, Summary: d.Summary, ImportBranch: "lead", RequireGuide: true, Design: d.Design, Screens: d.Screens, AssetPaths: paths, AssetIndex: d.Index})
+	_, err := c.CommitSetup(t.Context(), &link.CommitSetup{Head: base, Summary: d.Summary, ImportBranch: "lead", RequireGuide: true, Design: d.Design, Screens: d.Screens, AssetPaths: paths, AssetIndex: d.Index})
 	if err != nil {
 		t.Fatal(err)
 	}

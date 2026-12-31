@@ -31,7 +31,8 @@ const importBranch = "lgtm-studio-import"
 type setupDocument struct {
 	ActionTriggers []*web.StudioActionTrigger `json:"actionTriggers,omitempty"`
 
-	Loads    previewFiles      `json:"loads,omitempty"`
+	// An empty object confirms that the writer checked self-contained pages.
+	Loads    previewFiles      `json:"loads,omitzero"`
 	Objects  map[string]string `json:"objects,omitempty"`
 	Deferred []string          `json:"deferred,omitempty"`
 	Index    json.RawMessage   `json:"assets,omitempty"`
@@ -179,10 +180,7 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	*doc = d
 	inv.ActionTriggers, inv.SetupObject = d.ActionTriggers, tree
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
-	if !c.verifyMemory(ctx, inv, d) {
-		return invalid
-	}
-	return web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
+	return c.verifyMemory(ctx, inv, d)
 }
 
 func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
@@ -204,6 +202,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		return nil, gitFailed()
 	}
 	defer release()
+	var pending *link.GitChange
 	if automatic || edit {
 		branch := req.ImportBranch
 		if edit {
@@ -213,20 +212,37 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		if err != nil {
 			return nil, err
 		}
-		if status.GetBranch() != branch || status.Truncated || len(status.Changes) != 0 {
+		if automatic && len(status.Changes) == 1 && status.Changes[0].Path == setupPath {
+			// A cancelled commit can leave just the generated setup. Defer
+			// acceptance until we can compare the exact bytes below.
+			change := status.Changes[0]
+			switch change.Index + change.Worktree {
+			case "??", "A ":
+				if req.PreviousSetupSource == "" {
+					pending = change
+				}
+			case " M", "M ":
+				if req.PreviousSetupSource != "" && importdestination.IsLocalBranch(branch) {
+					pending = change
+				}
+			}
+		}
+		if status.GetBranch() != branch || status.Truncated || status.Merge != nil || len(status.Changes) != 0 && pending == nil {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The import branch changed. Scan again.")
 		}
 	}
 	if head, ok := c.resolveCommit(ctx, "HEAD"); !ok || head != req.Head {
 		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The checkout changed. Scan again.")
 	}
-	if automatic && req.PreviousSetupSource != "" && len(d.ActionTriggers) == 0 {
+	if automatic && req.PreviousSetupSource != "" {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
 		if prior.Invalid || prior.Source != req.PreviousSetupSource {
 			return nil, readOnly()
 		}
-		d.ActionTriggers = prior.ActionTriggers
+		if len(d.ActionTriggers) == 0 {
+			d.ActionTriggers = prior.ActionTriggers
+		}
 	}
 	if edit {
 		prior := &web.RepositoryInventory{Head: req.Head}
@@ -275,7 +291,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		d.Index = req.AssetIndex
 		d.Deferred = req.DeferredParts
 		check := &web.RepositoryInventory{Head: req.Head}
-		if !validSetup(d) || !c.verifyMemory(ctx, check, d) || req.RequireGuide && check.RepositoryGuide == "" {
+		if !validSetup(d) || c.verifyMemory(ctx, check, d) != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID || req.RequireGuide && check.RepositoryGuide == "" {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Commit a nonempty repository guide of at most 16 KiB and verify the recorded paths.")
 		}
 	}
@@ -292,40 +308,42 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		}
 	}
 	// An import may upgrade its own committed basic document only in a clean worktree.
-	if edit || automatic && importdestination.IsLocalBranch(req.ImportBranch) {
-		prior := &web.RepositoryInventory{Head: req.Head}
-		c.readSetup(ctx, prior)
-		if (edit || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource) && prior.Summary != "" && !prior.Invalid {
-			// Git status can miss an assume-unchanged entry. Check the actual
-			// file against the selected commit before replacing it atomically.
-			info, err := c.root.Lstat(setupPath)
-			if err != nil || !info.Mode().IsRegular() || info.Size() > setupLimit {
-				return nil, readOnly()
-			}
-			expected, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "cat-file", "blob", req.Head+":"+setupPath)
-			if err != nil || code != 0 {
-				return nil, gitFailed()
-			}
-			actual, err := c.root.ReadFile(setupPath)
-			if err != nil || !bytes.Equal(actual, expected) {
-				return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The basic setup changed. Scan again.")
-			}
-			if err := c.replace(setupPath, data, 0644, expected); err != nil {
-				return nil, err
-			}
+	if pending == nil && (edit || automatic && req.PreviousSetupSource != "" && importdestination.IsLocalBranch(req.ImportBranch)) {
+		// Git status can miss an assume-unchanged entry. Check the actual
+		// file against the selected commit before replacing it atomically.
+		info, err := c.root.Lstat(setupPath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > setupLimit {
+			return nil, readOnly()
+		}
+		expected, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "cat-file", "blob", req.Head+":"+setupPath)
+		if err != nil || code != 0 {
+			return nil, gitFailed()
+		}
+		actual, err := c.root.ReadFile(setupPath)
+		if err != nil || !bytes.Equal(actual, expected) {
+			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The basic setup changed. Scan again.")
+		}
+		if err := c.replace(setupPath, data, 0644, expected); err != nil {
+			return nil, err
 		}
 	}
 	// Create exclusively. A retry after a failed commit may use the exact same file.
 	prior, err := c.root.Lstat(setupPath)
 	if err == nil {
-		if !prior.Mode().IsRegular() || prior.Size() != int64(len(data)) {
+		if !prior.Mode().IsRegular() || prior.Size() != int64(len(data)) || pending != nil && prior.Mode().Perm()&0111 != 0 {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_EXISTS, "The Studio setup already exists.")
 		}
 		got, err := c.root.ReadFile(setupPath)
 		if err != nil || !bytes.Equal(got, data) {
 			return nil, readOnly()
 		}
-	} else if os.IsNotExist(err) {
+		if pending != nil && (pending.Index == "M" || pending.Index == "A") {
+			staged, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "--no-replace-objects", "cat-file", "blob", ":"+setupPath)
+			if err != nil || code != 0 || !bytes.Equal(staged, data) {
+				return nil, readOnly()
+			}
+		}
+	} else if os.IsNotExist(err) && pending == nil {
 		f, err := c.root.OpenFile(setupPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 		if err != nil {
 			return nil, gitFailed()

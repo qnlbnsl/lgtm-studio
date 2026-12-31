@@ -52,7 +52,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if inv == nil {
 		return "", "Studio could not scan the import checkout. Reconnect the runner and retry.", nil
 	}
-	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
+	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed && !allowSetup {
 		return "", "Commit the import on its own branch and leave the working tree clean.", nil
 	}
 	if reason := importscope.SetupProblem(inv); reason != "" {
@@ -69,6 +69,13 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	direct := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
+	}
+	needsSetup := inv.Summary == "" || previous != "" && inv.Source == previous
+	// A cancelled write can leave exactly the generated document pending.
+	// Never deliver a dirty tree. CommitSetup rechecks the branch, index
+	// and exact bytes, then the normal post-commit scan must be clean.
+	if inv.Changed && (!needsSetup || !s.pendingSetup(ctx, p, inv, previous != "")) {
+		return "", "Commit the import on its own branch and leave the working tree clean.", nil
 	}
 	triggers := inv.ActionTriggers
 	if direct {
@@ -148,7 +155,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if previous != "" && inv.Source == previous && len(inv.Screens) > 0 && mock.record == nil {
 		return "", "Restore the saved screen inventory before updating the setup.", nil
 	}
-	if inv.Summary == "" || previous != "" && inv.Source == previous {
+	if needsSetup {
 		if !allowSetup {
 			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
 		}
@@ -260,6 +267,26 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		}
 	}
 	return inv.Head, "", nil
+}
+
+func (s *Service) pendingSetup(ctx context.Context, p place, inv *webv1.RepositoryInventory, replace bool) bool {
+	result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_GitStatus{GitStatus: &linkv1.GitStatus{}}}})
+	if err != nil {
+		return false
+	}
+	st := result.Reply.GetGitStatus()
+	if st == nil || st.GetBranch() != inv.Branch || st.Head != inv.Head || st.Truncated || st.Merge != nil || len(st.Changes) != 1 {
+		return false
+	}
+	change := st.Changes[0]
+	if change.GetPath() != ".lgtm/studio.json" || change.OldPath != nil {
+		return false
+	}
+	pair := change.Index + change.Worktree
+	if replace {
+		return pair == " M" || pair == "M "
+	}
+	return pair == "??" || pair == "A "
 }
 
 func (s *Service) checkImportObjects(ctx context.Context, p place, before, after string, paths []string) error {

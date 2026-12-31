@@ -42,9 +42,18 @@ They also describe how to check that an agent can finish the work it receives.
   A screen can keep its drawing when a fresh capture matches.
   A single plain title that still fits can be redrawn in place.
   A changed layout, control or ambiguous dependency calls for the ordinary checks.
-  A new review can reuse a clean browser observation for a saved state when all of its recorded files and requirements still match.
+  A new review can reuse a clean browser observation when its recorded inputs and requirements still match.
+  For a separate translation catalog, Studio checks the text the state read during loading, theme changes and clicks.
+  A change to an unused plain message can keep that check.
+  Changes to a message the state read, a plural form or an ordinary script still require a fresh check.
+  Without complete evidence, Studio compares the entire file.
   The reviewer gives the new submission its own verdict.
-  See the [plan and verification](../.plans/plans/incremental-imports/plan.md) for the cases that need broader checks.
+  See the [incremental import plan](../.plans/plans/incremental-imports/plan.md) and the [saved workload results](../.plans/plans/import-script-reuse/evidence/results.md).
+
+- **Recover an interrupted setup save** (implemented, 2026-12-30). The runner checks that the saved pages still have their required files.
+  After an interruption, the runner can finish a pending setup if it exactly matches the regenerated content.
+  Conflicting edits remain untouched.
+  See the [restore tests](../.plans/plans/import-script-reuse/evidence/restore.md).
 
 - **Tablet and phone browser tests** (agreed, 2026-12-27). Restore routine tablet and phone runs when their layouts are designed.
   Until then, run the desktop project and check sorting, keyboard focus and channel selection in narrow windows.

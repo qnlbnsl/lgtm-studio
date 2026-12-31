@@ -96,8 +96,9 @@ func TestReviewObservations(t *testing.T) {
 			}
 			s := New(Options{Store: db})
 			req := &linkv1.ReadDesignRecordRequest{ScreenId: new("home"), Clicks: []string{"button"}}
+			proof := []byte(`{"site/login.html":"02c0ca780f590ac72f287561087a9b05913d1093"}`)
 			for _, key := range []previewAttempt{{"review", 1, 2}, {"review", 2, 1}, {"lead", 2, 2}, {"review", 2, 2}, {"review", 2, 2}} {
-				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`), false, nil); err != nil {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`), false, proof); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -108,7 +109,7 @@ func TestReviewObservations(t *testing.T) {
 			if err != nil || count != 1 {
 				t.Fatal(count, err)
 			}
-			proof := []byte(`{"site/login.html":"02c0ca780f590ac72f287561087a9b05913d1093"}`)
+
 			key := previewAttempt{"review", 2, 2}
 			reportOk := []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)
 			for _, styled := range []bool{false, true, false} {
@@ -125,6 +126,41 @@ func TestReviewObservations(t *testing.T) {
 			})
 			if err != nil || count != 2 {
 				t.Fatal("theme check erased standard inputs", count, err)
+			}
+			// A different trace of the same action must keep exact matching.
+			for _, index := range []string{"0", "1"} {
+				traced := []byte(`{"Files":{"a.messages.mjs":"02c0ca780f590ac72f287561087a9b05913d1093"},"Catalogs":{"a.messages.mjs":{"Indices":[` + index + `],"Digest":"` + strings.Repeat("a", 64) + `"}}}`)
+				other := &linkv1.ReadDesignRecordRequest{ScreenId: new("other"), Clicks: []string{"button"}}
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, other, reportOk, false, traced); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				var got []byte
+				if err := tx.QueryRow(ctx, "SELECT input_files FROM import_preview_observations WHERE target='screen:other'").Scan(&got); err != nil {
+					return err
+				}
+				if string(got) != `{"a.messages.mjs":"02c0ca780f590ac72f287561087a9b05913d1093"}` {
+					t.Fatalf("lost exact fallback %s", got)
+				}
+				_, err := tx.Exec(ctx, "DELETE FROM import_preview_observations WHERE target='screen:other'")
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Do not let the last of two successful observations of the same
+			// action erase an earlier dependency.
+			for _, inputs := range [][]byte{[]byte(`{"other.js":"02c0ca780f590ac72f287561087a9b05913d1093"}`), proof} {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, reportOk, false, inputs); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE styled=0 AND input_files IS NULL").Scan(&count)
+			})
+			if err != nil || count != 1 {
+				t.Fatal("conflicting repeated observations", count, err)
 			}
 			transient := []byte(`{"loadFailure":{"type":"script","status":502},"runtimeFailure":true}`)
 			for _, raw := range [][]byte{transient, reportOk} {

@@ -763,3 +763,39 @@ test('content that is still loading gets a short time, and a lasting loading sta
   assert.deepEqual(lasting.errors, [])
   assert.equal(lasting.runtimeFailure, undefined)
 })
+
+test('saved reviews trace message reads across startup and clicks, with exact fallback for a second document', async t => {
+  const catalog = [
+    'const messages={__proto__:null,',
+    '"startup":()=>"Ready 📖",',
+    '"unused":()=>"Not shown",',
+    '"clicked":()=>"Clicked",',
+    '};',
+    'export default function message(key){const value=messages[key];return typeof value==="function"?value():value}',
+    '',
+  ].join('\n')
+  const { inspect } = await fixture(t, (req, res) => {
+    if (req.url.endsWith('.messages.mjs')) {
+      res.setHeader('Content-Type', 'text/javascript')
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      return res.end(catalog)
+    }
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/next')) return res.end('<p>Another page</p>')
+    const extra = req.url.endsWith('/second') ? 'await fetch("./copy.messages.mjs");' : ''
+    res.end('<button id="open">Open</button><a href="next">Go</a><script type="module">' +
+      'import m from "./copy.messages.mjs";const button=document.querySelector("button");' +
+      'button.textContent=m("startup"); button.onclick=()=>button.textContent=m("clicked");' + extra + '</script>')
+  })
+  const trace = {traceMessages: true}
+  const first = await inspect('one', [], trace)
+  assert.deepEqual(first.errors, [])
+  assert.equal(first.messageReads?.bits, 'AQ==')
+  const clicked = await inspect('one', ['button'], trace)
+  assert.deepEqual(clicked.errors, [])
+  assert.equal(clicked.messageReads?.bits, 'BQ==')
+  assert.equal(clicked.messageReads.source, first.messageReads.source)
+  assert.equal((await inspect('one', ['a'], trace)).messageReads, undefined)
+  assert.equal((await inspect('second', [], trace)).messageReads, undefined)
+  assert.equal((await inspect('one')).messageReads, undefined)
+})

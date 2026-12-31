@@ -241,13 +241,17 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, work designWork
 			return nil, err
 		}
 		var observed []string
+		var catalogs map[string][]string
 		if base > 0 && c.projectID != "" {
-			observed, err = board.AcceptedPreviewFiles(ctx, tx, c.projectID)
+			observed, catalogs, err = board.AcceptedPreviewInputs(ctx, tx, c.projectID)
 			if err != nil {
 				return nil, err
 			}
 		}
-		type resolvedPreview struct{ registered, observed map[string]string }
+		type resolvedPreview struct {
+			registered, observed map[string]string
+			catalogs             reviewCatalogs
+		}
 		// A part may need a new lookup if another team added screens.
 		objects, err := outsideDesign(ctx, s, work, fmt.Sprintf("mocks-%d", base), preview, func(ctx context.Context) (resolvedPreview, error) {
 			registered, err := s.resolveObjects(ctx, preview, record.Commit, paths)
@@ -256,6 +260,7 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, work designWork
 				// An earlier dynamic load may no longer exist. Lose the optimization,
 				// not the ability to register a corrected record.
 				r.observed, _ = s.resolveInputObjects(ctx, preview, record.Commit, observed, false)
+				r.catalogs = s.resolveCatalogs(ctx, preview, record.Commit, catalogs, r.observed)
 			}
 			return r, err
 		}, "")
@@ -279,7 +284,7 @@ func (s *Service) recordMocks(ctx context.Context, tx *store.Tx, work designWork
 		if err != nil {
 			return nil, err
 		}
-		if err = board.SavePreviewFiles(ctx, tx, c.projectID, int(result.Revision), objects.observed); err != nil {
+		if err = board.SavePreviewFiles(ctx, tx, c.projectID, int(result.Revision), objects.observed, objects.catalogs.matches); err != nil {
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil

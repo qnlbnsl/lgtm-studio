@@ -175,6 +175,10 @@ type previewInputs struct {
 	entry, commit string
 	mu            sync.Mutex
 	files         map[string]string
+	catalogName   string
+	catalogData   []byte
+	catalogSeen   bool
+	trace         messageReads
 	active        int
 	failed        bool
 }
@@ -185,14 +189,18 @@ func (p *previewInputs) fail() {
 	p.mu.Unlock()
 }
 
-func (p *previewInputs) add(name string, data []byte) {
+func previewBlob(commit string, data []byte) string {
 	sum := sha256.New()
-	if len(p.commit) == 40 {
+	if len(commit) == 40 {
 		sum = sha1.New()
 	}
 	fmt.Fprintf(sum, "blob %d\x00", len(data))
 	sum.Write(data)
-	id := hex.EncodeToString(sum.Sum(nil))
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+func (p *previewInputs) add(name string, data []byte) {
+	id := previewBlob(p.commit, data)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.files == nil {
@@ -203,6 +211,14 @@ func (p *previewInputs) add(name string, data []byte) {
 		return
 	}
 	p.files[name] = id
+	if strings.HasSuffix(name, ".messages.mjs") {
+		if p.catalogSeen || len(data) > 1<<20 {
+			p.catalogName, p.catalogData = "", nil
+		} else {
+			p.catalogName, p.catalogData = name, data
+		}
+		p.catalogSeen = true
+	}
 }
 
 func (p *previewInputs) snapshot() []byte {
@@ -210,6 +226,9 @@ func (p *previewInputs) snapshot() []byte {
 	defer p.mu.Unlock()
 	if p.failed || p.active != 0 || !validCommit(p.commit) || p.files[p.entry] == "" {
 		return nil
+	}
+	if projected := p.projectedInputs(); projected != nil {
+		return projected
 	}
 	data, err := json.Marshal(p.files)
 	if err != nil || len(data) > 64<<10 {
