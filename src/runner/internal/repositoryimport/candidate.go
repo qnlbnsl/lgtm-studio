@@ -51,8 +51,9 @@ type CandidateSpec struct {
 // drawings or relying on working files. Digest covers the frozen manifest.
 type Candidate struct {
 	CandidateSpec
-	Commit, Digest string
-	Files          map[string]string
+	Commit, Digest, SourceDelta string
+	Previews                    []string
+	Files                       map[string]string
 }
 
 // All inputs to this function consist of JSON values with string keys.
@@ -234,7 +235,7 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 		}
 		files[path] = id
 	}
-	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files}
+	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
 	c.Digest = c.digest()
 	return c, nil
 }

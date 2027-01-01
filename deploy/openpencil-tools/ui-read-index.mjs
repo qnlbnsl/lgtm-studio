@@ -137,7 +137,7 @@ export function recordDirectory(count, limits = {}) {
           const root = owner(ids[user]), type = types[numbers.get(root)];
           if (type==='SYMBOL') walk(root,depth+1);
           else {
-            requireRead(type==='FRAME','unsupported','Instance outside an import root.');
+            requireRead(type==='FRAME' || type==='INSTANCE' && root===ids[user],'unsupported','Instance outside an import root.');
             screens.add(root);
           }
         }
@@ -222,7 +222,7 @@ export function recordDirectory(count, limits = {}) {
       }
       for (const target of destinations) for (let p=target;p;p=parent[p]) include(p);
       if (layout) for (const i of headers) {
-        requireRead(types[i]!=='INSTANCE','unsupported','Unsupported top-level instance.');
+        // The writer uses just the bounds of loose objects for layout.
         include(i);
       }
       return [...wanted].sort((a,b)=>starts[a]-starts[b]).map(idOf);

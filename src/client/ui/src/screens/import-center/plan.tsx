@@ -111,6 +111,7 @@ function Cell({ counts }: { counts: Count[] }) {
 
 /** A review that was not asked for yet has no word. */
 function Review({ value, paused }: { value: string | undefined; paused: boolean }) {
+  if (value === 'answered') return <span class="pl-verdict">{t('import_plan.answered')}</span>;
   const state = value as ReviewState;
   if (!REVIEW_ICON[state]) return <span class="faint">—</span>;
   if (paused) return <span class="pl-verdict queued"><Icon name="pause" size={12} />{t('pause.word')}</span>;
@@ -163,22 +164,34 @@ function DrawingEvidence({ reuse }: { reuse: ComponentReuse }) {
   </section>;
 }
 
+function reviewArea(area: string) {
+  switch (area) {
+    case 'integration': return t('import_plan.review_flow');
+    case 'interface': return t('import_plan.review_interface');
+    case 'scope': return t('import_plan.review_scope');
+    case 'sources': return t('import_plan.review_sources');
+    case 'tests': return t('import_plan.review_tests');
+    default: return area;
+  }
+}
+
 /** The review is of the entire candidate. The rows name the parallel
  * assignments and the evidence that has to be checked again after a repair. */
 function IndependentReview({ s, input, halted }: { s: State; input: ProgressInput; halted: Set<Id> }) {
   const rows = [...input.reviews ?? []].sort((a, b) => a.number - b.number);
-  if (!rows.length) return null;
+  if (!rows.length && !input.reviewProblem) return null;
   const title = t('import_plan.independent');
   const accepted = rows.filter(r => r.state === 'done').length;
   return <section class="ip-card pl-review" aria-label={title}>
     <header><h3 class="ip-head"><Icon name="users" size={14} />{title}</h3>
       <span>{t('import_plan.accepted', { accepted, total: rows.length })}</span>
     </header>
+    {input.reviewProblem && <p class="pl-attention" role="status" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{input.reviewProblem}</p>}
     {input.parts.some(p => p.acceptanceStale) && <p class="pl-attention">{t('import_plan.recheck')}</p>}
     <ul>{rows.map(row => {
       const reviewer = agentOf(s, row.reviewerId) as Agent | undefined;
       return <li key={row.assignmentId}>
-        <span>{row.title}</span>
+        <span>{reviewArea(row.title)}</span>
         <span class="pl-reviewer">{reviewer ? agentLabel(s, reviewer) : t('import_plan.unassigned')}</span>
         <Review value={row.state} paused={halted.has(row.assignmentId)} />
       </li>;
@@ -190,7 +203,7 @@ function IndependentReview({ s, input, halted }: { s: State; input: ProgressInpu
 export function Plan({ s, project, input, overall, before, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; before?: string | undefined; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
   const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
-  const pending = input.paused || !!input.reuse?.unresolvedFamilies.length || input.parts.some(p => p.acceptanceStale);
+  const pending = input.paused || input.parts.some(p => p.acceptanceStale);
   const left = running.length || next.length || last, right = drawing.now.length || drawing.waiting.length || drawing.last;
   return <>
     {(overall || rows.length > 0 || before || button) && <div class="ip-card pl-card" role="group" aria-label={t('import_center.progress.overall.label')}>

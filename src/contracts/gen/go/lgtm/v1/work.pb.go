@@ -5632,8 +5632,10 @@ type GetImportProgressResponse struct {
 	LocalOverrides uint32 `protobuf:"varint,15,opt,name=local_overrides,json=localOverrides,proto3" json:"local_overrides,omitempty"`
 	// The outstanding component questions across selected screens.
 	UnresolvedFamilies []*ImportUnresolvedFamily `protobuf:"bytes,16,rep,name=unresolved_families,json=unresolvedFamilies,proto3" json:"unresolved_families,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The latest delivery hold or independent review finding for this project.
+	ReviewProblem string `protobuf:"bytes,17,opt,name=review_problem,json=reviewProblem,proto3" json:"review_problem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetImportProgressResponse) Reset() {
@@ -5776,6 +5778,13 @@ func (x *GetImportProgressResponse) GetUnresolvedFamilies() []*ImportUnresolvedF
 		return x.UnresolvedFamilies
 	}
 	return nil
+}
+
+func (x *GetImportProgressResponse) GetReviewProblem() string {
+	if x != nil {
+		return x.ReviewProblem
+	}
+	return ""
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.
@@ -10212,7 +10221,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x03key\x18\x04 \x01(\tR\x03key\x12\x12\n" +
 	"\x04done\x18\x05 \x01(\rR\x04done\x12\x14\n" +
 	"\x05total\x18\x06 \x01(\rR\x05total\x12\x14\n" +
-	"\x05state\x18\a \x01(\tR\x05state\"\xae\a\n" +
+	"\x05state\x18\a \x01(\tR\x05state\"\xd5\a\n" +
 	"\x19GetImportProgressResponse\x12A\n" +
 	"\x10screens_recorded\x18\x01 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensRecorded\x12A\n" +
 	"\x10screens_verified\x18\x02 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensVerified\x129\n" +
@@ -10231,7 +10240,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\adrawing\x18\r \x03(\v2\x1a.lgtm.v1.ImportDrawingWorkR\adrawing\x12-\n" +
 	"\x12linked_occurrences\x18\x0e \x01(\rR\x11linkedOccurrences\x12'\n" +
 	"\x0flocal_overrides\x18\x0f \x01(\rR\x0elocalOverrides\x12P\n" +
-	"\x13unresolved_families\x18\x10 \x03(\v2\x1f.lgtm.v1.ImportUnresolvedFamilyR\x12unresolvedFamilies\"r\n" +
+	"\x13unresolved_families\x18\x10 \x03(\v2\x1f.lgtm.v1.ImportUnresolvedFamilyR\x12unresolvedFamilies\x12%\n" +
+	"\x0ereview_problem\x18\x11 \x01(\tR\rreviewProblem\"r\n" +
 	"\x16ImportUnresolvedFamily\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +

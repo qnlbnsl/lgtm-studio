@@ -2,7 +2,6 @@ package repositoryimport
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -23,15 +22,17 @@ var (
 type ReviewAssignment struct {
 	ID, Project, Source, Scope, Commit, Candidate, Reviewer, Area string
 	Flow                                                          bool
+	Previews                                                      []string
+	Recheck                                                       []ReviewFinding
 	Outputs                                                       []ReviewOutput
 	Files                                                         map[string]string
 }
 
 type ReviewFinding struct{ Output, Key, Detail string }
 
-// A fix refers to isolated proposal bytes by SHA-256 digest. Only the owning
-// runner may authorize, materialize and apply it through the relevant writer.
-type ReviewFix struct{ Output, Target, Digest string }
+// Reviewers propose a bounded patch in isolation. The lead integrates
+// selected changes through the original writer before a new review.
+type ReviewFix struct{ Output, Target, Proposal, Digest string }
 
 type ReviewConflict struct {
 	Target    string
@@ -50,6 +51,7 @@ type ReviewResult struct {
 type ReviewRecord struct {
 	Area, ID, Reviewer string
 	Attempt            int
+	Recheck            []ReviewFinding
 	Result             *ReviewResult
 }
 
@@ -58,10 +60,10 @@ type ReviewRecord struct {
 // A digest detects changes to a trusted journal. Dispatch must authenticate
 // the assigned reviewer independently of the fields supplied in a reply.
 type Review struct {
-	Candidate       Candidate
-	Assignments     []ReviewRecord
-	RepairAuthors   []string
-	Unresolved      []ReviewResult
+	Candidate     Candidate
+	Assignments   []ReviewRecord
+	RepairAuthors []string
+
 	Findings        []ReviewFinding
 	Fixes           []ReviewFix
 	Conflicts       []ReviewConflict
@@ -131,7 +133,10 @@ func (r Review) snapshot() Review {
 
 func (r Review) assignment(record ReviewRecord) ReviewAssignment {
 	c := r.Candidate
-	a := ReviewAssignment{ID: record.ID, Project: c.Project, Source: c.Source, Scope: c.Scope, Commit: c.Commit, Candidate: c.Digest, Reviewer: record.Reviewer, Area: record.Area, Flow: record.Area == flowArea, Files: map[string]string{}}
+	a := ReviewAssignment{Recheck: slices.Clone(record.Recheck), ID: record.ID, Project: c.Project, Source: c.Source, Scope: c.Scope, Commit: c.Commit, Candidate: c.Digest, Reviewer: record.Reviewer, Area: record.Area, Flow: record.Area == flowArea, Files: map[string]string{}}
+	if a.Area == "interface" {
+		a.Previews = slices.Clone(c.Previews)
+	}
 	if a.Flow {
 		a.Files = maps.Clone(c.Files)
 	}
@@ -181,10 +186,7 @@ func (r Review) accepts(record ReviewRecord, result ReviewResult) bool {
 		found[f.Output] = true
 	}
 	for _, fix := range result.Fixes {
-		if !found[fix.Output] || !reviewKey(fix.Target) || len(fix.Digest) != 64 || strings.ToLower(fix.Digest) != fix.Digest {
-			return false
-		}
-		if _, err := hex.DecodeString(fix.Digest); err != nil {
+		if !found[fix.Output] || !reviewKey(fix.Target) || !utf8Text(fix.Proposal) || fix.Digest != proposalDigest(fix.Proposal) {
 			return false
 		}
 	}
@@ -218,12 +220,12 @@ func (r *Review) summarize() {
 			proposals[f.Target][f.Digest] = f
 		}
 	}
-	for _, item := range r.Unresolved {
-		collect(item)
-	}
+
 	for _, a := range r.Assignments {
 		if a.Result != nil {
 			collect(*a.Result)
+		} else {
+			collect(ReviewResult{Findings: a.Recheck})
 		}
 	}
 	for _, target := range slices.Sorted(maps.Keys(proposals)) {
@@ -242,16 +244,6 @@ func (r *Review) summarize() {
 	r.Digest = r.digest()
 }
 
-// An unrelated edit cannot close a finding, including a finding made by
-// the reviewer of the whole flow. Keep the original proposal identities.
-func (r *Review) carryFindings(result ReviewResult, changed map[string]bool) {
-	result.Findings = slices.DeleteFunc(slices.Clone(result.Findings), func(f ReviewFinding) bool { return changed[f.Output] })
-	result.Fixes = slices.DeleteFunc(slices.Clone(result.Fixes), func(f ReviewFix) bool { return changed[f.Output] })
-	if len(result.Findings) > 0 {
-		r.Unresolved = append(r.Unresolved, result)
-	}
-}
-
 func resumeReview(c Candidate, prior Review) (Review, error) {
 	if !c.valid() {
 		return Review{}, ErrCandidate
@@ -261,24 +253,28 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 			return Review{}, ErrReviewResult
 		}
 		if prior.Candidate.Digest == c.Digest {
-			return prior.snapshot(), nil
+			if len(prior.Findings) == 0 || slices.ContainsFunc(prior.Assignments, func(a ReviewRecord) bool { return a.Result == nil }) {
+				return prior.snapshot(), nil
+			}
 		}
 	} else if prior.Candidate.Digest != "" || len(prior.Assignments) > 0 {
 		return Review{}, ErrReviewResult
 	}
 	r := Review{Candidate: c, RepairAuthors: slices.Clone(prior.RepairAuthors)}
-	changed := map[string]bool{setupFile: prior.Candidate.Files[setupFile] != c.Files[setupFile]}
+	recheck := map[string][]ReviewFinding{}
 	areas := map[string]bool{flowArea: true}
 	redo := map[string]bool{flowArea: true}
+	if !slices.Equal(prior.Candidate.Previews, c.Previews) {
+		redo["interface"] = true
+	}
 	old, now := outputsByID(prior.Candidate), outputsByID(c)
 	for _, id := range Affected(prior.Candidate, c) {
-		changed[id] = true
 		redo[now[id].Area] = true
 		if prev, ok := old[id]; ok {
 			redo[prev.Area] = true
 			// A receipt may include stable labels such as a suite name or
 			// source. Its complete evidence must change when its inputs do.
-			if len(now[id].Evidence) > 0 && maps.Equal(prev.Evidence, now[id].Evidence) && c.Scope == prior.Candidate.Scope && slices.Equal(c.Authors, prior.Candidate.Authors) {
+			if len(now[id].Evidence) > 0 && maps.Equal(prev.Evidence, now[id].Evidence) && c.Scope == prior.Candidate.Scope && c.Source == prior.Candidate.Source && c.SourceDelta == prior.Candidate.SourceDelta {
 				return Review{}, ErrStaleEvidence
 			}
 		}
@@ -286,14 +282,20 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 	for id, o := range old {
 		if _, present := now[id]; !present {
 			redo[o.Area] = true
-			changed[id] = true
 		}
 	}
 	for _, o := range c.Outputs {
 		areas[o.Area] = true
 	}
-	for _, item := range prior.Unresolved {
-		r.carryFindings(item, changed)
+	// An edit outside the named output can resolve a finding. Only a
+	// new independent answer can close it. Keep it visible until then.
+	for _, finding := range prior.Findings {
+		area := flowArea
+		if o, ok := now[finding.Output]; ok {
+			area = o.Area
+		}
+		redo[area] = true
+		recheck[area] = append(recheck[area], finding)
 	}
 	carried := map[string]ReviewRecord{}
 	for _, a := range prior.Assignments {
@@ -307,17 +309,26 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 			}
 			r.RepairAuthors = append(r.RepairAuthors, author)
 		}
-		if !redo[a.Area] && areas[a.Area] {
+		worker := a.Result.Worker
+		if worker == "" {
+			worker = a.Reviewer
+		}
+		if !redo[a.Area] && areas[a.Area] && a.Result.Approved && r.independent(worker) {
 			carried[a.Area] = a
-		} else {
-			r.carryFindings(*a.Result, changed)
 		}
 	}
 	r.RepairAuthors = sortedCopy(r.RepairAuthors)
 	for _, area := range slices.Sorted(maps.Keys(areas)) {
 		record, ok := carried[area]
 		if !ok {
-			record = ReviewRecord{Area: area}
+			record = ReviewRecord{Area: area, Recheck: recheck[area]}
+			if c.Digest == prior.Candidate.Digest {
+				for _, old := range prior.Assignments {
+					if old.Area == area {
+						record.Attempt = old.Attempt
+					}
+				}
+			}
 		}
 		r.Assignments = append(r.Assignments, record)
 	}

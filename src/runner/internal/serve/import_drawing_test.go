@@ -75,11 +75,12 @@ func checkRunnerDrawings(t *testing.T, dir string, masters map[string]json.RawMe
 	}
 	nodes := map[string]string{}
 	type counts struct{ Linked, Overrides int }
-	for index, key := range []string{"A", "B", "C", "D"} {
+	for index := 0; index <= len(masters); index++ {
+		key := string(rune('A' + index))
 		label := &link.ImportLabel{Cell: "web", SourcePath: "web/app.ts", State: "Default", Symbol: key}
 		capture := masters[key]
 		kind := "component"
-		if key == "D" {
+		if index == len(masters) {
 			kind = "screen"
 			label.Symbol = ""
 			label.Route = "/demo"
@@ -106,7 +107,7 @@ func checkRunnerDrawings(t *testing.T, dir string, masters map[string]json.RawMe
 			t.Fatalf("step %s: %.400s", key, staged.Result)
 		}
 		want := counts{Linked: index}
-		if key == "C" {
+		if index == len(masters)-1 {
 			want.Overrides = 1
 		}
 		for _, c := range []*counts{r.Drawings[0].Composition, r.Checks[0].Composition} {

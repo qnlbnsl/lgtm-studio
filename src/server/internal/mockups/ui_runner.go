@@ -76,6 +76,7 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 		defer unlock()
 	}
 	var op *pb.ImportOperation
+	var unavailable error
 	write := func(f func(context.Context, *store.Tx) error) error {
 		if tx != nil {
 			return f(ctx, tx)
@@ -87,12 +88,26 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 		op, e = projects.AuthorizeImport(ctx, t, projects.ImportInput{Project: j.project, Runner: j.owner.machine, Checkout: j.owner.checkout,
 			Operation: key, Size: uint64(len(data)), Digest: digest[:], Drawing: drawing, Apply: apply})
 		if errors.Is(e, projects.ErrImportAuthority) {
-			return errUIUnapproved
+			var starting bool
+			if err := t.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects p JOIN agents a ON a.id=p.lead_agent_id
+ WHERE p.id=$1 AND a.state='starting' AND NOT p.deleted AND NOT p.archived)`, j.project).Scan(&starting); err != nil {
+				return err
+			}
+			// Neither case has a grant. Keep the scheduling reason outside
+			// Store.Write, which sanitizes untyped callback errors.
+			unavailable = errUIUnapproved
+			if starting {
+				unavailable = errUIOffline
+			}
+			return nil
 		}
 		return e
 	})
 	if err != nil {
 		return err
+	}
+	if unavailable != nil {
+		return unavailable
 	}
 	complete := false
 	defer func() {

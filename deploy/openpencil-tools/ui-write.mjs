@@ -4,13 +4,13 @@
 import { createHash } from 'node:crypto';
 import { createZstdCompress } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
-import { SceneGraph, generateId, setIdSession } from '@open-pencil/scene-graph';
+import { SceneGraph, setIdSession } from '@open-pencil/scene-graph';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { computeAllLayouts } from '@open-pencil/core/layout';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { ByteBuffer } from '../kiwi/src/schema-runtime/index.ts';
 import { writeFigArchive } from '../fig/src/archive/index.ts';
-import { decodeRecord, drawingSource, openDrawingReader, workingArchive } from './ui-read.mjs';
+import { layoutArchive, decodeRecord, drawingSource, openDrawingReader, workingArchive } from './ui-read.mjs';
 import { bound, DrawingReadError, releaseProjection, requireRead } from './ui-read-index.mjs';
 import { matchesImport } from './ui-layout.mjs';
 import { checkedRoots, snapshot, snapshots } from './ui-spec.mjs';
@@ -71,7 +71,7 @@ function reserveIds(reader) {
   // The generator normally picks a random session per process. A projected
   // graph cannot see an id collision on an omitted page. Reserve a whole
   // unused session, then also check every added record against the directory.
-  let session = Number.parseInt(generateId(),10);
+  let session = Number.parseInt(reader.digest.slice(0,8),16) % 0x7ffffffe + 2;
   while (reader.sessionUsed(session)) session = session===0x7fffffff ? 2 : session+1;
   setIdSession(session);
 }
@@ -107,6 +107,11 @@ function stageRecords(reader,stage,before,after,mayEdit) {
   for (const id of new Set([...before.ids(),...after.ids()])) {
     const old = before.record(id), saved = after.record(id);
     if (saved && old && same(recordBytes(before,id),recordBytes(after,id))) continue;
+    // Bounds-only layout records cannot replace the original object.
+    if (old?.type==='RECTANGLE' && reader.owner(id)===id && reader.record(id)?.type!=='FRAME') {
+      check(saved?.type===old.type && old.parent===saved.parent && old.position===saved.position,'The edit moved unrelated canvas content.');
+      continue;
+    }
     check(old || !reader.has(id),'New layer collides with an existing identifier.');
     check(!stage.changes.has(id) && mayEdit(id,old,saved),'The exporter changed a layer outside this edit.');
     if (!saved) for (const child of reader.children(id)) check(before.has(child),'A deletion would orphan an unloaded layer.');
@@ -207,7 +212,7 @@ function placements(reader,masters,screens) {
     const instance = reader.record(id);
     if (!list || instance.master!==master) continue;
     let branch = id;
-    for (let p=instance.parent;;p=reader.record(p).parent) {
+    for (let p=instance.parent;id!==owner;p=reader.record(p).parent) {
       const parent = decodeRecord(reader,p);
       check(parent.type==='FRAME','Unsupported instance ancestor.');
       if (parent.resizeToFit || parent.stackMode && parent.stackMode!=='NONE') branch = p;
@@ -288,7 +293,7 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
     }
     const prior = await stamps(reader), current = await stamps(after);
     const changes = new Set([...owners.values()].filter((_,i)=>prior[i]!==current[i]));
-    for (const id of changes) moved.push(id);
+    for (const id of changes) if (reader.record(id).type==='FRAME') moved.push(id);
     proof.branches.push({branches,geometry:shape});
     progress?.();
   });
@@ -308,7 +313,7 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
     const result = await mutate(graph);
     if (result.changed) {
       const data = await encode(graph);
-      return {...result,data,proof:{digest:digest(data),still:[],groups:[]}};
+      return {...result,data,proof:{digest:digest(data),still:[],groups:[{ids:result.edits.map(e=>e.id),guards:[]}]}};
     }
     return {...result,graph};
   }
@@ -319,7 +324,7 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
   const proof = {still:work.still,groups:[]};
   async function primary() {
     const ids = reader.select(work.selected,{layout:true,links:false});
-    const data = workingArchive(reader,ids);
+    const data = layoutArchive(reader,ids);
     const graph = await decode(data);
     const guards = new Set(work.masters.filter(id=>!work.edited.has(id)));
     const part = capture(graph,work.selected,jobs,guards);
@@ -342,6 +347,7 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
         work.groups = [];
       }
     }
+    for (const {id} of result.edits) if (!part.ids.includes(id)) part.ids.push(id);
     proof.groups.push(part);
     return result;
   }
@@ -354,6 +360,39 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
   return {...result,data,proof};
 }
 
+// Re-expand in the disposable read projection. Comparing two exports
+// alone would accept an already stale user of a changed definition.
+export function verifyUsers(graph,roots) {
+  const definitions = new Set();
+  const collect = n => {
+    if (n.type==='INSTANCE' && !definitions.has(n.componentId)) {
+      const master = graph.getNode(n.componentId);
+      check(master?.type==='COMPONENT','Missing instance definition after saving.');
+      collect(master);
+      definitions.add(master.id);
+    }
+    for (const child of graph.getChildren(n.id)) collect(child);
+  };
+  for (const id of roots) collect(graph.getNode(id));
+  if (!definitions.size) return;
+  function fingerprint() {
+    const hash = createHash('sha256');
+    function visit(n) {
+      hash.update(JSON.stringify([n.id,n.type,n.componentId,n.visible,n.text,n.fills,n.strokes,n.effects,
+        n.styleRuns,n.strokeWeight,n.fontSize,n.fontFamily,n.cornerRadius,n.clipsContent,
+        // Coordinates are measured placement data. Synchronizing restores
+        // the master's origin. Verify them against the saved geometry instead.
+        ...[n.width,n.height,n.rotation,n.opacity].map(Math.fround)]));
+      for (const child of graph.getChildren(n.id)) visit(child);
+    }
+    for (const id of roots) visit(graph.getNode(id));
+    return hash.digest('hex');
+  }
+  const original = fingerprint();
+  for (const id of definitions) graph.syncInstances(id);
+  check(original===fingerprint(),'A saved instance differs from its component and local overrides.');
+}
+
 export async function verifyEdits(reader,proof,jobs) {
   check(reader.digest===proof.digest,'The candidate changed before verification.');
   const unchanged = [...proof.still], moved = {};
@@ -361,6 +400,7 @@ export async function verifyEdits(reader,proof,jobs) {
     const {graph} = await reader.read(part.branches,branchRead);
     check(part.geometry===geometry(graph,part.branches),
       'A component user did not retain its updated geometry.');
+    verifyUsers(graph,part.branches);
   }
   async function compare(part) {
     const ids = part.ids.filter(reader.has);
@@ -374,6 +414,7 @@ export async function verifyEdits(reader,proof,jobs) {
       const after = snapshot(graph,graph.getNode(id));
       if (before.some(hash=>hash!==after)) moved[id]=[...before,after];
     }
+    verifyUsers(graph,ids);
   }
   for (const part of proof.branches ?? []) {
     await branch(part);

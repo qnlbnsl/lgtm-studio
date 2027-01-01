@@ -5289,3 +5289,38 @@ The editor refused a drawing whose image name did not match its contents.
 The test expected an error inside a successful reply, so the build stopped before it checked the remaining drawings.
 The test now expects the specific rejection and checks that the drawing stays unchanged.
 The same editor check runs for all deployment modes.
+
+## 2968. A review can interrupt the runner or keep a repaired import waiting
+
+On 2027-01-01, the review of pull request 265 reproduced these failures.
+An automatic delivery could roll back the last reviewer answer when a project paused or a message exceeded the size limit.
+An edit to application code could leave earlier approvals in place.
+An open finding could survive a repair to a different file.
+A guide repair could leave a stale object in the committed setup.
+The runner now checks the source changes, reopens findings and verifies the replacement setup.
+Studio retains the reviewer answers when an automatic move fails.
+A fresh review of an unchanged commit requires an explicit delivery request.
+
+## 2969. A placed component can lose a layer or a local colour
+
+On 2027-01-01, the review of pull request 265 identified a plain button whose master lost a wrapper during capture.
+The browser now uses the same layer plan for the master and each placement.
+It records the local text, border and vector colours.
+The editor checks saved placements against the definition and their overrides.
+A loose instance on a canvas participates in a component edit without expanding every unrelated instance for layout.
+
+## 2970. An abandoned import can block the next import or a release
+
+On 2027-01-01, a removed import left a pending save behind.
+A new inventory could also inherit a layer identifier or task from an earlier project.
+The startup check now counts saves that belong to surviving import projects.
+A confirmed missing setup on a clean original branch permits a fresh import.
+Unfinished imports still block the release change.
+These checks apply in every deployment mode.
+
+## 2971. A saved test command loses the approved import selection
+
+On 2027-01-01, the command round trip test exposed two missing fields.
+The server rebuilt the listing and execution commands without the chosen test suites and the approved definition digest.
+Both commands now carry the original selection to the runner.
+The command contract is the same in all deployment modes.

@@ -307,3 +307,36 @@ func retainFreshAssets(inv *web.RepositoryInventory, index portableAssets, stale
 	}
 	return true
 }
+
+// ImportSourceDelta binds the rest of the delivery tree to its pinned
+// source. Read only changed paths and Git object names, never blob bodies.
+// A large delta conservatively invalidates reuse on every new commit.
+func (c *Checkout) ImportSourceDelta(ctx context.Context, source, commit string, outputs map[string]string) string {
+	if !validObjectName(source) || !validObjectName(commit) {
+		return commit
+	}
+	raw, code, err := gitRun(ctx, c.git, c.Path, nil, 8<<20, "--no-replace-objects", "diff-tree", "--no-commit-id", "-r", "--raw", "--no-abbrev", "--no-renames", "-z", source, commit, "--")
+	if err != nil || code != 0 {
+		return commit
+	}
+	sum := sha256.New()
+	for len(raw) > 0 {
+		header, rest, ok := bytes.Cut(raw, []byte{0})
+		if !ok {
+			return commit
+		}
+		name, tail, ok := bytes.Cut(rest, []byte{0})
+		if !ok {
+			return commit
+		}
+		raw = tail
+		if _, owned := outputs[string(name)]; owned {
+			continue
+		}
+		sum.Write(header)
+		sum.Write([]byte{0})
+		sum.Write(name)
+		sum.Write([]byte{0})
+	}
+	return fmt.Sprintf("%x", sum.Sum(nil))
+}

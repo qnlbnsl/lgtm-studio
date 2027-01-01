@@ -676,7 +676,15 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
  capture_script=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.capture_script END,
  blocked_composition=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.blocked_composition END,
  composition=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.composition END,
- capture=CASE WHEN ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
+ node_id=CASE WHEN ui_items.inventory_project=excluded.inventory_project THEN ui_items.node_id ELSE '' END,
+ design_path=CASE WHEN ui_items.inventory_project=excluded.inventory_project THEN ui_items.design_path ELSE '' END,
+ snapshot=CASE WHEN ui_items.inventory_project=excluded.inventory_project THEN ui_items.snapshot ELSE '' END,
+ pending_save=CASE WHEN ui_items.inventory_project=excluded.inventory_project THEN ui_items.pending_save END,
+ checked_digest=CASE WHEN ui_items.inventory_project=excluded.inventory_project THEN ui_items.checked_digest END,
+ placement_ok=ui_items.placement_ok AND ui_items.inventory_project=excluded.inventory_project,
+ interaction_ok=ui_items.interaction_ok AND ui_items.inventory_project=excluded.inventory_project,
+ visual_ok=ui_items.visual_ok AND ui_items.inventory_project=excluded.inventory_project,
+ capture=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
  checked=ui_items.checked AND ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
  RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, sourceCommit).Scan(&item.NodeId)
 		if err != nil {

@@ -66,9 +66,10 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		return nil, setupChanged()
 	}
 	point := inv.Head
-	// The owner may have kept the previous import on its own branch.
-	// In that case the base still has no saved setup to target.
-	repeat := out.State == "ready" && !targeted && out.Commit == ""
+	// A fresh scan can prove that the owner reset a delivered branch.
+	// A failed scan, a dirty setup or a different checkout cannot do so.
+	reset := out.Commit != "" && out.MainCheckout && inv.SetupRead == web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING && !inv.Changed && inv.SetupObject == "" && source == folder
+	repeat := out.State == "ready" && !targeted && (out.Commit == "" || reset)
 	if out.State != "" && !(out.State == "ready" && targeted) && !repeat {
 		return nil, setupChanged()
 	}
@@ -87,7 +88,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		if tag.RowsAffected() != 1 {
 			return setupChanged()
 		}
-		if repeat {
+		if repeat && !reset {
 			var complete bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import'
  AND NOT archived AND NOT deleted AND import_status=$2)`, repo, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&complete); err != nil {

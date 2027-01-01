@@ -31,6 +31,9 @@ export function repositoryEntry(data: RepositorySetupResponse): Entry {
   }
   if (data.resumableImportProjectId && inv.branch) return { kind: 'resume' };
   if (data.commit && inv.setupRead === Read.MISSING) {
+    // The owner can start afresh after removing a delivered setup on
+    // the original branch. Keep every other missing-setup warning.
+    if (data.state === 'ready' && data.directImport && data.mainCheckout && inv.branch && !inv.changed && !inv.setupObject) return { kind: 'import' };
     return blocked(t('repository_entry.repository_entry.this_checkout_is_missing_the_saved'));
   }
   if (data.state === 'committed') return { kind: 'finish' };

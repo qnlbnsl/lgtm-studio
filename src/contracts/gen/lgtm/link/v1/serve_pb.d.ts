@@ -5158,6 +5158,13 @@ export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswe
    * @generated from field: string text = 3;
    */
   text: string;
+
+  /**
+   * Saved preview paths observed by the assigned worker at the current revision.
+   *
+   * @generated from field: repeated string observed_previews = 4;
+   */
+  observedPreviews: string[];
 };
 
 /**

@@ -933,6 +933,8 @@ message GetImportProgressResponse {
   uint32 local_overrides = 15;
   // The outstanding component questions across selected screens.
   repeated ImportUnresolvedFamily unresolved_families = 16;
+  // The latest delivery hold or independent review finding for this project.
+  string review_problem = 17;
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.

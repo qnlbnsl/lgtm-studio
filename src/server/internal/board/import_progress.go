@@ -338,18 +338,27 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		out.Delivery = "done"
 	case ending || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_PARTIAL || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH:
 		out.Delivery = "blocked"
-	case phase == "delivery" && problem != "":
+	case problem != "":
 		out.Delivery = "blocked"
 	case phase == "publishing" || phase == "handover":
 		out.Delivery = "running"
 	default:
 		out.Delivery = "queued"
 	}
+	if out.Delivery != "done" {
+		out.ReviewProblem = problem
+		if out.ReviewProblem == "" {
+			if err := q.QueryRow(ctx, `SELECT coalesce((SELECT coalesce(nullif(problem,''),last_wait) FROM import_candidate_reviews WHERE project_id=$1 AND verdict=''),'')`, project).Scan(&out.ReviewProblem); err != nil {
+				return err
+			}
+		}
+	}
 	// The runner's assignments describe the complete candidate. A team
 	// submission is never enough to show a positive verdict.
 	candidate, err := q.Query(ctx, `SELECT w.assignment_id,w.area,w.worker_id,
  CASE WHEN c.problem<>'' OR w.answer='' THEN 'blocked'
       WHEN c.verdict<>'' THEN 'done'
+      WHEN w.answer IS NOT NULL THEN 'answered'
       ELSE 'running' END
  FROM import_review_workers w JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
  WHERE w.project_id=$1

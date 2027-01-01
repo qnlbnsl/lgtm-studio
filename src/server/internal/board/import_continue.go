@@ -55,6 +55,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  JOIN agents a ON a.id=p.lead_agent_id
  WHERE p.lead_agent_id=$1 AND p.import_status=$2 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
+ AND NOT EXISTS (SELECT 1 FROM project_pauses pause WHERE pause.project_id=p.id AND (pause.team_id='' OR pause.team_id=a.id))
  AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
  AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  AND NOT EXISTS (SELECT 1 FROM posts WHERE project_id=p.id AND author_agent_id=a.id AND status=2 AND NOT purged)
@@ -124,7 +125,17 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		if err != nil || waiting {
 			return err
 		}
+		var reviewing bool
 		if base != "" {
+			// A dispatched review means the lead already requested delivery
+			// after reconciling the map. Resume that request on the last reply.
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_candidate_reviews c
+ JOIN import_review_workers w ON w.project_id=c.project_id AND w.manifest=c.manifest
+ WHERE c.project_id=$1 AND w.answer IS NOT NULL)`, p.ID).Scan(&reviewing); err != nil {
+				return err
+			}
+		}
+		if base != "" && !reviewing {
 			merged, missing, err := mergedImportBase(ctx, tx, p.ID)
 			if err != nil || missing != "" {
 				return err
@@ -138,9 +149,17 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		}
 		// A lead may have committed the complete setup and ended its turn without
 		// moving the project. Run the same verification as an explicit move.
-		err = b.moveProject(ctx, tx, p, stage, w, local, output{}, "Studio verified the local import.")
+		// The worker event and its answer belong to the outer transaction.
+		// A failed automatic transition must not cause the runner to replay it.
+		err = tx.Savepoint(ctx, func(child *store.Tx) error {
+			return b.moveProject(ctx, child, p, stage, w, local, output{}, "Studio verified the local import.")
+		})
+		if err == nil {
+			return nil
+		}
 		var refusal *Refusal
 		if !errors.As(err, &refusal) {
+			_, err = tx.Exec(ctx, "UPDATE project_stages SET delivery_problem=$2 WHERE project_id=$1", p.ID, "Automatic delivery stopped. Check the import and retry delivery.")
 			return err
 		}
 		next = "All teams have submitted their work. Resolve the reported issue on the import branch, then call move_project to delivery. Studio creates the setup file. " + refusal.Sentence
@@ -163,6 +182,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		next = fmt.Sprintf("Deliverable %d. %s. %s", number, title, next)
 	}
 	message := fmt.Sprintf("Continue the approved import. %s Reuse prior decisions and permissions. Ask only if genuinely blocked. [Import step %d.%d]", next, number, revision)
+	message = importNotice(message)
 	var sent bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$1 AND text=$2)`, lead, message).Scan(&sent); err != nil || sent {
 		return err

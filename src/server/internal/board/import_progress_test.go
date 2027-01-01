@@ -747,7 +747,7 @@ func TestImportReviewProgress(t *testing.T) {
 			INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('p1','old','expired','Wrong','builder-1'),('p1','current','a','Guide','builder-2')`)
 			read("running", "queued", builder2)
 			exec("UPDATE import_review_workers SET answer='Observed'")
-			read("running", "queued", builder2)
+			read("answered", "queued", builder2)
 			exec("UPDATE import_candidate_reviews SET problem='A gap.'")
 			read("blocked", "queued", builder2)
 			exec("UPDATE import_candidate_reviews SET problem='',verdict='approved'")

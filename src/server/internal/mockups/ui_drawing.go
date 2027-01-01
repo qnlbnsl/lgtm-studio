@@ -552,7 +552,7 @@ func captureTask(ctx context.Context, tx *store.Tx, c caller, role string, item 
 		return "", err
 	}
 	var taken bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id IN ($1,$2) AND id<>$3 AND state NOT IN ('done','dropped'))", last.Task, unfinished.Capture.Task, task).Scan(&taken); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$4 AND id IN ($1,$2) AND id<>$3 AND state NOT IN ('done','dropped'))", last.Task, unfinished.Capture.Task, task, c.projectID).Scan(&taken); err != nil {
 		return "", err
 	}
 	if taken {

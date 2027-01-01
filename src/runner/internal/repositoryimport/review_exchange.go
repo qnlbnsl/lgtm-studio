@@ -26,10 +26,15 @@ type reviewAnswer struct {
 	Fixes                         []ReviewFix
 }
 
+func proposalDigest(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+
 func reviewBrief(a ReviewAssignment) (string, []byte, error) {
 	scope := "Inspect the assigned outputs against the pinned sources and their check receipts."
 	if a.Flow {
 		scope = "Trace the complete import across outputs. Verify .lgtm/studio.json, every linked output, tests and omissions against the original sources and actual delivery tree."
+	}
+	if len(a.Previews) > 0 {
+		scope += " Use read_design_record kind preview_review to inspect all saved screen previews. Follow each next_cursor. An approval requires a Studio browser observation with an image for every default screen."
 	}
 	for _, o := range a.Outputs {
 		if o.ID == "drawing" {
@@ -70,13 +75,24 @@ func reviewBrief(a ReviewAssignment) (string, []byte, error) {
 		return "", nil, err
 	}
 	var pages []byte
+	if len(a.Recheck) > 0 {
+		scope += " Recheck each previous finding against this candidate. Restate any unresolved finding, including when a proposed repair was insufficient. Approve only if all have been resolved."
+		evidence, err = json.Marshal(struct {
+			Outputs []briefOutput
+			Recheck []ReviewFinding
+		}{items, a.Recheck})
+		if err != nil {
+			return "", nil, err
+		}
+	}
 	if len(evidence) > 24000 {
 		// Include both identities in the paged bytes. A cursor from a different
 		// assignment cannot join two otherwise identical sets of evidence.
 		pages, err = json.Marshal(struct {
 			Assignment, Candidate string
 			Outputs               []briefOutput
-		}{a.ID, a.Candidate, items})
+			Recheck               []ReviewFinding
+		}{a.ID, a.Candidate, items, a.Recheck})
 		if err != nil {
 			return "", nil, err
 		}
@@ -98,7 +114,7 @@ Verify git rev-parse HEAD is %s. Source revision %s. Read the actual saved files
 Return only a JSON object with Commit %q, Candidate %q, Assignment %q, Approved (boolean), Checks, Findings and optional Fixes.
 Checks maps each output ID to a specific observation naming that ID, a file or an evidence key.
 For the integration flow include a check keyed by .lgtm/studio.json that names .lgtm/studio.json in the observation.
-Findings is an array of objects with Output, Key and Detail. Fixes is an array of objects with Output, Target and Digest (the SHA-256 of a proposed change).
+Findings is an array of objects with Output, Key and Detail. Fixes is an array of objects with Output, Target and Proposal. Provide a concrete replacement or a patch of at most 4096 bytes per proposal. The lead will integrate compatible fixes and resubmit for review.
 Check the recorded reason for each omission. If an input is inaccessible, report a finding and set Approved to false.
 Assigned outputs follow.
 %s`, scope, a.Commit, a.Source, a.Commit, a.Candidate, a.ID, evidence)
@@ -115,6 +131,15 @@ func evaluateAnswer(a ReviewAssignment, answer *link.ImportReviewAnswer) (Review
 		return ReviewResult{}, ErrReviewResult
 	}
 	if reply.Approved {
+		seen := map[string]bool{}
+		for _, path := range answer.ObservedPreviews {
+			seen[path] = true
+		}
+		for _, path := range a.Previews {
+			if !seen[path] {
+				return ReviewResult{}, ErrReviewResult
+			}
+		}
 		want := len(a.Outputs)
 		if a.Flow {
 			want++
@@ -141,6 +166,12 @@ func evaluateAnswer(a ReviewAssignment, answer *link.ImportReviewAnswer) (Review
 				return ReviewResult{}, ErrReviewResult
 			}
 		}
+	}
+	for i, fix := range reply.Fixes {
+		if !utf8Text(fix.Proposal) {
+			return ReviewResult{}, ErrReviewResult
+		}
+		reply.Fixes[i].Digest = proposalDigest(fix.Proposal)
 	}
 	return ReviewResult{Assignment: a.ID, Reviewer: a.Reviewer, Candidate: a.Candidate, Worker: answer.Reviewer,
 		Checks: reply.Checks, Approved: reply.Approved, Findings: reply.Findings, Fixes: reply.Fixes}, nil
@@ -263,12 +294,23 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 	if review.Approved(c) {
 		out.Verdict = review.Verdict
 	} else {
-		detail, _ := json.Marshal(struct {
-			Findings  []ReviewFinding
-			Fixes     []ReviewFix
-			Conflicts []ReviewConflict
-		}{review.Findings, review.Fixes, review.Conflicts})
-		out.Problem = "Resolve independent review findings on the candidate and rerun the affected checks. " + string(detail)
+		// Keep the complete structured record above. Both the lead and the
+		// progress panel receive a readable explanation, including proposals.
+		var detail strings.Builder
+		detail.WriteString("Resolve the review findings and rerun the affected checks.")
+		for _, finding := range review.Findings {
+			fmt.Fprintf(&detail, "\n\n%s (%s)\n%s", finding.Output, finding.Key, finding.Detail)
+		}
+		for _, fix := range review.Fixes {
+			fmt.Fprintf(&detail, "\n\nSuggested change to %s\n%s", fix.Target, fix.Proposal)
+		}
+		for _, conflict := range review.Conflicts {
+			fmt.Fprintf(&detail, "\n\nConflicting proposals for %s", conflict.Target)
+			for i, fix := range conflict.Proposals {
+				fmt.Fprintf(&detail, "\n%d. %s", i+1, fix.Proposal)
+			}
+		}
+		out.Problem = detail.String()
 	}
 	return encode()
 }

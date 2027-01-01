@@ -328,7 +328,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	err = projects.CheckImportUpgrade(migration, s)
 	if errors.Is(err, projects.ErrImportsDraining) {
 		cancelMigration()
-		return nil, st.unreconciled("Finish the outstanding repository imports on the previous release before switching. No migration ran.")
+		return nil, st.unreconciled("On the previous release, finish or remove unfinished imports and let active saves and merges finish. Then restart the upgrade. No migration ran.")
 	}
 	if err == nil {
 		err = s.Migrate(migration, migrations()...)

@@ -10,7 +10,7 @@ import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@ope
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, localFill, placementCounts, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, localFill, measuredPaints, paintMatches, placementCounts, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
@@ -87,6 +87,16 @@ function ownPicture(graph, figma, node, own) {
 
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
+function placePaints(graph,node,box) {
+  for (const [target,field,colour] of measuredPaints(graph,node,box) ?? []) {
+    if (paintMatches(target,field,colour)) continue;
+    const paint = backgroundFills({solid:colour})[0];
+    const values = target[field].map(p=>p.visible && p.type==='SOLID' ? {...p,color:paint.color,opacity:paint.opacity} : p);
+    graph.updateNode(target.id,{[field]:values});
+    setLayerOverride(graph,target,field,values);
+  }
+}
+
 function placeBoxes(graph, figma, instance, boxes, measure, masters) {
   const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true,masters);
   if (problem) return; // The placement check reports the incompatible layer.
@@ -100,6 +110,7 @@ function placeBoxes(graph, figma, instance, boxes, measure, masters) {
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (box.t==='frame' && (box.rotate || node.rotation)) fields.rotation = box.rotate ?? 0;
+    placePaints(graph,node,box);
     const fills = localFill(node,box,backgroundFills);
     if (fills) fields.fills = fills;
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
@@ -431,6 +442,7 @@ async function edit(graph,job,exists,begin) {
         rescaleNodeTree(graph,copy.id,scale);
         graph.updateNode(copy.id,{width,height});
       }
+      placePaints(graph,copy,measurement);
       const fills = localFill(copy,measurement,backgroundFills);
       if (fills) {
         graph.updateNode(copy.id,{fills});

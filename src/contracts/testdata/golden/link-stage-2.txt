@@ -1376,6 +1376,7 @@ message lgtm.link.v1.ImportReviewAnswer
   1 assignment string
   2 reviewer string
   3 text string
+  4 observed_previews string repeated
 message lgtm.link.v1.ImportReviewAssignment
   1 id string
   2 reviewer string

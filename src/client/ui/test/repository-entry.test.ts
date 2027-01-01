@@ -18,6 +18,10 @@ it('offers an import only on a confirmed absence, independent of the source inve
   expect(entry({ inventory: { ...missing, branch: '' } }).kind).toBe('blocked');
   expect(entry({ inventory: { ...missing, head: '' } }).kind).toBe('blocked');
   expect(entry({ inventory: missing, state: 'ready', commit: head }).kind).toBe('blocked');
+  const reset = { inventory: missing, state: 'ready', commit: head, mainCheckout: true, directImport: true };
+  expect(entry(reset).kind).toBe('import');
+  expect(entry({ ...reset, mainCheckout: false }).kind).toBe('blocked');
+  expect(entry({ ...reset, inventory: { ...missing, changed: true } }).kind).toBe('blocked');
   expect(entry({ inventory: missing, state: 'ready' }).kind).toBe('ready');
 });
 

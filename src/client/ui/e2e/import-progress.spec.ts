@@ -307,3 +307,18 @@ test('one parallel review and the drawing evidence stay usable in a narrow colum
   await page.keyboard.press('Space');
   await expect(reuse.getByText('controls/Button.tsx')).toBeHidden();
 });
+
+test('an answered reviewer waits for the verdict and the owner can read the findings', async ({ page, studio }) => {
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'execute', SprintLane.IN_PROGRESS));
+  const problem = 'The setup still points to the previous guide.';
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    reviewProblem: problem,
+    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'answered' }],
+  }));
+  await (await openDiscovery(page, studio, false)).click();
+  const card = page.getByRole('region', { name: 'Independent review' });
+  await expect(card.getByText(problem)).toBeVisible();
+  await expect(card.getByText('Guide and sources')).toBeVisible();
+  await expect(card.getByText('Answered')).toBeVisible();
+  await expect(card.getByText('0 of 1 accepted')).toBeVisible();
+});

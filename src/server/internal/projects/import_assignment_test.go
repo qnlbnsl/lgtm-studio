@@ -19,7 +19,7 @@ func importLeaseStore(t *testing.T) (*store.Store, ImportInput) {
 	db := migrated.OpenSQLite(t, Migrations())
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE agents(id TEXT PRIMARY KEY,project_id TEXT,machine_id TEXT,state TEXT,permission_level INT,worktree_path TEXT,start_id TEXT,writer_fence INT,writer_closed INT);
-  CREATE TABLE ui_items(pending_save TEXT);
+  CREATE TABLE ui_items(pending_save TEXT,inventory_project TEXT DEFAULT 'p',repository_id TEXT DEFAULT 'repo');
   INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
   INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit)
   VALUES('p','repo','folder','runner','lead','Import','Goal','import','lead','main','request','source');
@@ -152,7 +152,7 @@ func TestPlannedImportCutover(t *testing.T) {
 		for _, sql := range []string{
 			"UPDATE agents SET state='stopped';UPDATE projects SET import_status=3",
 			"UPDATE projects SET import_status=2",
-			"UPDATE import_assignments SET expires_ms=0;INSERT INTO ui_items VALUES ('pending')",
+			"UPDATE import_assignments SET expires_ms=0;INSERT INTO ui_items(pending_save) VALUES ('pending')",
 			"DELETE FROM ui_items; INSERT INTO project_merges(project_id,state,target,requested_at) VALUES ('p','waiting','main',transaction_timestamp())",
 		} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
@@ -240,8 +240,12 @@ func TestImportUpgradeBeforeMigration(t *testing.T) {
 	check(ErrImportsDraining)
 	exec("UPDATE agents SET state='stopped'; UPDATE projects SET import_status=3")
 	check(ErrImportsDraining)
-	exec("UPDATE projects SET import_status=2; INSERT INTO ui_items VALUES ('pending')")
+	exec("UPDATE projects SET import_status=2; INSERT INTO ui_items(pending_save) VALUES ('pending')")
 	check(ErrImportsDraining)
+	exec("UPDATE projects SET deleted=true,archived=true")
+	check(nil)
+	exec("UPDATE projects SET archived=false,deleted=false; UPDATE ui_items SET inventory_project='old'")
+	check(nil)
 	exec("DELETE FROM ui_items")
 	check(nil)
 }
@@ -267,6 +271,32 @@ func TestImportGrantSurvivesRollback(t *testing.T) {
 			t.Error("reissued a lease already observed by the runner")
 		}
 		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPermissionChangeReissuesIdenticalImportOperation(t *testing.T) {
+	db, input := importLeaseStore(t)
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		first, err := AuthorizeImport(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level=2"); err != nil {
+			return err
+		}
+		next, err := AuthorizeImport(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		if first.OperationId == next.OperationId || first.ScopeRevision == next.ScopeRevision {
+			t.Fatal("old authority reused")
+		}
+		if err := GuardImport(ctx, tx, input.Runner, input.Checkout, first); !errors.Is(err, ErrImportAuthority) {
+			t.Fatal("previous grant survived", err)
+		}
+		return GuardImport(ctx, tx, input.Runner, input.Checkout, next)
 	}); err != nil {
 		t.Fatal(err)
 	}

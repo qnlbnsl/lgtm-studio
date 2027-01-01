@@ -45,6 +45,11 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	} else if len(request.Answers) == 2 && request.Answers[0].Reviewer != request.Answers[1].Reviewer {
 		for _, answer := range request.Answers {
+			if answer.Text == "many findings" {
+				status.Problem = "Resolve independent findings. " + strings.Repeat("修正", 8000)
+				status.Review = []byte("findings")
+				continue
+			}
 			if answer.Text == "malformed" {
 				status.Problem = "An answer was unusable."
 				status.Assignments = append(status.Assignments, &link.ImportReviewAssignment{Area: answer.Assignment, Reviewer: answer.Assignment, Id: answer.Assignment, Brief: "Inspect " + answer.Assignment + " at " + tip})
@@ -108,6 +113,9 @@ func (i *wholeImport) answerCandidateBatch(count int, malformed string) {
 	for _, start := range starts {
 		agent := start.GetStartAgent()
 		answer := "Checked " + tip
+		if malformed == "many findings" {
+			answer = malformed
+		}
 		if agent.AgentId == malformed {
 			answer = "malformed"
 		}
@@ -229,4 +237,71 @@ func TestImportReviewCanResumeAfterExhaustingAutomaticRetry(t *testing.T) {
 		retry()
 		i.stage("handover")
 	})
+}
+
+func TestCandidateAnswerSurvivesAutomaticDelivery(t *testing.T) {
+	for _, scenario := range []string{"pause", "refresh", "many findings", "ended lead"} {
+		t.Run(scenario, func(t *testing.T) {
+			wholeServers(t, func(t *testing.T, w wholeServer) {
+				i := startWholeImport(t, w)
+				i.mapped()
+				i.define(skipPreviews)
+				i.extras(web.ImportExtraChoice_TIMING_AS_YOU_GO, true)
+				i.approved(i.delivers("The guide describes the repository."))
+				i.build()
+				i.reviewAccount()
+				if scenario == "refresh" {
+					i.write("UPDATE import_options SET refresh_base=$2 WHERE project_id=$1", i.project, i.head)
+					for n := 0; n < 10; n++ {
+						var sent bool
+						i.read("SELECT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$1 AND text LIKE '%Reconcile the guide%')", []any{i.lead.GetStartAgent().AgentId}, &sent)
+						if sent {
+							break
+						}
+						i.rest(i.lead)
+					}
+				}
+				i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Check the candidate."}}})
+				for n := 0; n < 10 && i.rest(i.lead); n++ {
+				}
+				if scenario == "pause" {
+					_, err := i.f.web.PauseProject(t.Context(), projectRequest(&web.PauseProjectRequest{ProjectId: i.project}, i.key()))
+					sqliteCheck(t, err)
+				}
+				i.answerCandidateBatch(2, scenario)
+				var answers int
+				i.read("SELECT count(*) FROM import_review_workers WHERE project_id=$1 AND answer IS NOT NULL", []any{i.project}, &answers)
+				if answers != 2 {
+					t.Fatal("lost answers", answers)
+				}
+				switch scenario {
+				case "pause":
+					i.stage("import")
+				case "many findings":
+					var count int
+					i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE 'Resolve independent%'", []any{i.lead.GetStartAgent().AgentId}, &count)
+					if count != 1 {
+						t.Fatal("missing findings", count)
+					}
+					// A lead may dispute a false finding on the very same commit.
+					// Only a new set of authenticated answers may clear it.
+					i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Recheck the reported findings."}}})
+					i.answerCandidateReview()
+					i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Confirm the reviewed candidate."}}})
+					i.stage("handover")
+				case "refresh":
+					i.stage("handover")
+				case "ended lead":
+					i.stage("handover")
+					i.write("UPDATE project_stages SET phase_id='delivery',delivery_problem='Retry' WHERE project_id=$1", i.project)
+					for n := 0; n < 10 && i.rest(i.lead); n++ {
+					}
+					i.event(&link.Event{Report: &link.Event_AgentEnded{AgentEnded: &link.AgentEnded{AgentId: i.lead.GetStartAgent().AgentId, StartId: i.lead.Id, RunId: i.machine.RunID, Reason: link.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED}}})
+					_, err := i.work.MoveProject(t.Context(), projectRequest(&web.MoveProjectRequest{ProjectId: i.project, ToPhaseId: "handover"}, i.key()))
+					sqliteCheck(t, err)
+					i.stage("handover")
+				}
+			})
+		})
+	}
 }

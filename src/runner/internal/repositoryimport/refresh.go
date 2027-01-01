@@ -20,7 +20,7 @@ func outputsByID(c Candidate) map[string]ReviewOutput {
 func Affected(before, after Candidate) []string {
 	old, current := outputsByID(before), outputsByID(after)
 	all := func() []string { return slices.Sorted(maps.Keys(current)) }
-	if !before.valid() || !after.valid() || before.Project != after.Project || before.Scope != after.Scope || !slices.Equal(before.Authors, after.Authors) {
+	if !before.valid() || !after.valid() || before.Project != after.Project || before.Scope != after.Scope || before.Source != after.Source || before.SourceDelta != after.SourceDelta {
 		return all()
 	}
 	if before.Digest == after.Digest {

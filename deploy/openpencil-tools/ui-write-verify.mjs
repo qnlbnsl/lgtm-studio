@@ -5,7 +5,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { openDrawingReader } from './ui-read.mjs';
 import { readRecords, changedRecords } from './ui-records.mjs';
-import { editDrawing, verifyEdits } from './ui-write.mjs';
+import { editDrawing, verifyEdits, verifyUsers } from './ui-write.mjs';
 
 const encode = async graph => (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{ renderThumbnail:false })).data;
 const decode = data => readFigFile(new Blob([data]),{populate:'all'});
@@ -66,6 +66,7 @@ async function nested() {
   source.createInstance(icon.id,button.id);
   const screens = ['A','B','C'].map(name=>source.createNode('FRAME',source.addPage(name).id,{name}));
   const users = screens.map(frame=>source.createInstance(button.id,frame.id).id);
+  users.push(source.createInstance(button.id,library.id).id);
   const child = (graph,user) => graph.getChildren(graph.getChildren(user)[0].id)[0];
   const local = child(source,users[0]);
   source.updateNode(local.id,{opacity:0.35});
@@ -84,13 +85,15 @@ async function nested() {
   await assert.rejects(editDrawing(reader,jobs,edit,{groupSize:1,progress() { throw Error('Interrupted'); }}),/Interrupted/);
   assert(reader.matches(input));
   const result = await editDrawing(reader,jobs,edit,{groupSize:1,progress() { groups++; }});
-  assert.equal(groups,3);
+  assert.equal(groups,4);
   const checked = await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
   assert.deepEqual(checked.unchanged,[unrelated.id]);
   const saved = await decode(result.data);
-  assert.deepEqual(users.map(id=>Math.round(child(saved,id).opacity*100)),[35,60,60]);
-  assert.deepEqual(users.map(id=>child(saved,id).width),[15,15,15]);
+  assert.deepEqual(users.map(id=>Math.round(child(saved,id).opacity*100)),[35,60,60,60]);
+  assert.deepEqual(users.map(id=>child(saved,id).width),[15,15,15,15]);
   for (const id of users) assert.deepEqual(saved.getChildren(saved.getChildren(id)[0].id).map(n=>n.name),['Mark','Dot']);
+  saved.updateNode(child(saved,users[1]).id,{opacity:0.15});
+  assert.throws(()=>verifyUsers(saved,users),/differs from its component/);
   const changed = changedRecords(await records(input),await records(result.data));
   assert(changed && !changed.has(spare.id) && !changed.has(unrelated.id));
   await assert.rejects(verifyEdits(reader,result.proof,jobs),/candidate changed/);
