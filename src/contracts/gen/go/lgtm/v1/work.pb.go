@@ -5417,15 +5417,11 @@ func (x *ImportBuildWork) GetTasks() *ImportMeasure {
 // ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
 type ImportReviewProgress struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The sprint that builds the deliverable.
-	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
-	// The number of the deliverable that a person sees.
+	// The position of this assignment in the candidate review.
 	Number uint32 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
-	// The short title that stays the same for the whole import.
+	// The area of the candidate under review.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	// The team that submitted the work.
-	TeamId string `protobuf:"bytes,4,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
-	// The latest independent reviewer, even after the review ended.
+	// The independent reviewer, even after the review ended.
 	ReviewerId string `protobuf:"bytes,5,opt,name=reviewer_id,json=reviewerId,proto3" json:"reviewer_id,omitempty"`
 	// One of queued, running, blocked or done.
 	State string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
@@ -5465,13 +5461,6 @@ func (*ImportReviewProgress) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_work_proto_rawDescGZIP(), []int{43}
 }
 
-func (x *ImportReviewProgress) GetSprintId() string {
-	if x != nil {
-		return x.SprintId
-	}
-	return ""
-}
-
 func (x *ImportReviewProgress) GetNumber() uint32 {
 	if x != nil {
 		return x.Number
@@ -5482,13 +5471,6 @@ func (x *ImportReviewProgress) GetNumber() uint32 {
 func (x *ImportReviewProgress) GetTitle() string {
 	if x != nil {
 		return x.Title
-	}
-	return ""
-}
-
-func (x *ImportReviewProgress) GetTeamId() string {
-	if x != nil {
-		return x.TeamId
 	}
 	return ""
 }
@@ -10215,16 +10197,14 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0fImportBuildWork\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12,\n" +
-	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xd6\x01\n" +
-	"\x14ImportReviewProgress\x12\x1b\n" +
-	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x16\n" +
+	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xc0\x01\n" +
+	"\x14ImportReviewProgress\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\rR\x06number\x12\x14\n" +
-	"\x05title\x18\x03 \x01(\tR\x05title\x12\x17\n" +
-	"\ateam_id\x18\x04 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1f\n" +
 	"\vreviewer_id\x18\x05 \x01(\tR\n" +
 	"reviewerId\x12\x14\n" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12#\n" +
-	"\rassignment_id\x18\a \x01(\tR\fassignmentId\"\xad\x01\n" +
+	"\rassignment_id\x18\a \x01(\tR\fassignmentIdJ\x04\b\x01\x10\x02J\x04\b\x04\x10\x05R\tsprint_idR\ateam_id\"\xad\x01\n" +
 	"\x11ImportDrawingWork\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +

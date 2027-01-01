@@ -2385,35 +2385,21 @@ export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
  */
 export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress"> & {
   /**
-   * The sprint that builds the deliverable.
-   *
-   * @generated from field: string sprint_id = 1;
-   */
-  sprintId: string;
-
-  /**
-   * The number of the deliverable that a person sees.
+   * The position of this assignment in the candidate review.
    *
    * @generated from field: uint32 number = 2;
    */
   number: number;
 
   /**
-   * The short title that stays the same for the whole import.
+   * The area of the candidate under review.
    *
    * @generated from field: string title = 3;
    */
   title: string;
 
   /**
-   * The team that submitted the work.
-   *
-   * @generated from field: string team_id = 4;
-   */
-  teamId: string;
-
-  /**
-   * The latest independent reviewer, even after the review ended.
+   * The independent reviewer, even after the review ended.
    *
    * @generated from field: string reviewer_id = 5;
    */

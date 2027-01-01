@@ -866,15 +866,13 @@ message ImportBuildWork {
 
 // ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
 message ImportReviewProgress {
-  // The sprint that builds the deliverable.
-  string sprint_id = 1;
-  // The number of the deliverable that a person sees.
+  reserved 1, 4;
+  reserved "sprint_id", "team_id";
+  // The position of this assignment in the candidate review.
   uint32 number = 2;
-  // The short title that stays the same for the whole import.
+  // The area of the candidate under review.
   string title = 3;
-  // The team that submitted the work.
-  string team_id = 4;
-  // The latest independent reviewer, even after the review ended.
+  // The independent reviewer, even after the review ended.
   string reviewer_id = 5;
   // One of queued, running, blocked or done.
   string state = 6;

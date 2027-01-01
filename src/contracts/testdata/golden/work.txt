@@ -296,13 +296,15 @@ message lgtm.v1.AcceptedTestFailure
   5 base_run_id string
   6 run_id string
 message lgtm.v1.ImportReviewProgress
-  1 sprint_id string
   2 number uint32
   3 title string
-  4 team_id string
   5 reviewer_id string
   6 state string
   7 assignment_id string
+  reserved 1-1
+  reserved 4-4
+  reserved sprint_id
+  reserved team_id
 message lgtm.v1.ImportDrawingWork
   1 team_id string
   2 agent_id string
