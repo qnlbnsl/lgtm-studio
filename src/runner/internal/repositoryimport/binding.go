@@ -253,7 +253,7 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 			}
 		}
 		if o.Source != "" {
-			add("source:" + o.Source)
+			add("source:" + sourceKey(o.Source))
 		}
 		for _, a := range o.Anchors {
 			add("anchor:" + o.Tag + "\x00" + a)

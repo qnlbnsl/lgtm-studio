@@ -72,7 +72,7 @@ func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape
 // binding in the inventory can authorize a placement. A selector is a hint.
 func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool) {
 	if item.Component && o.Path == "0" {
-		if o.Source != "" && item.Source != o.Source {
+		if o.Source != "" && sourceKey(item.Source) != sourceKey(o.Source) {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
 		}
 		return
@@ -92,7 +92,14 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 		}
 		evidence = source + "\x00" + strings.Join(hints, "\x00")
 	}
-	candidates := p.masters[source]
+	candidates := p.masters[sourceKey(source)]
+	if len(candidates) > 1 && len(hints) == 1 {
+		key := hints[0]
+		if root := p.anchors.roots[key]; root != nil && sourceKey(p.anchors.sources[key]) == sourceKey(source) && shapeOf(root) == shapeOf(o) {
+			candidates = hints
+			anchor = "mapping"
+		}
+	}
 	switch {
 	case o.Atomic && (source != "" || len(hints) > 0):
 		p.question("atomic", evidence, item.Key, o.Path)
@@ -161,7 +168,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		if item.Component {
 			p.anchors.add(item)
 			if item.Source != "" {
-				p.masters[item.Source] = append(p.masters[item.Source], item.Key)
+				p.masters[sourceKey(item.Source)] = append(p.masters[sourceKey(item.Source)], item.Key)
 			}
 			for _, o := range item.Observations {
 				if o.Path == "0" {

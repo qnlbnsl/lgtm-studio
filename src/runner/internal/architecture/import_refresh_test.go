@@ -149,3 +149,16 @@ func TestImportRefreshRestoresFrameOverflow(t *testing.T) {
 		t.Fatal(full)
 	}
 }
+
+func TestImportRefreshSharedViewOutsideCell(t *testing.T) {
+	const file = "internal/views/page.go"
+	req := &link.ImportRefresh{
+		Request:    &link.ArchitectureProbe{ImportSince: "old", ImportDependencySources: []string{file}},
+		Selection:  &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}},
+		Items:      []*link.ImportRefreshItem{{Key: "page", SourcePath: file, Cell: "web", Route: "/home", SourceCommit: "old", Captured: true}},
+		Comparison: &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{{Paths: []string{file}}}},
+	}
+	if left := refreshImpact(req); len(left.Cells) != 1 || len(left.UnaffectedCells) > 0 || len(left.UnaffectedUiKeys) > 0 {
+		t.Fatal(left)
+	}
+}

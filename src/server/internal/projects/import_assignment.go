@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -34,6 +35,21 @@ type importAuthority struct {
 	grant, priorOwner, priorScope string
 	checkout, lease               uint64
 	expires                       int64
+}
+
+// A runner may persist a fence before the transaction issuing it commits.
+// Keep the high water mark outside that transaction. Seed from the server
+// clock across restarts and never go backwards from a committed generation.
+var issuedLease atomic.Uint64
+
+func nextLease(previous uint64) uint64 {
+	for {
+		last := issuedLease.Load()
+		next := max(previous+1, last+1, uint64(time.Now().UnixMicro()))
+		if issuedLease.CompareAndSwap(last, next) {
+			return next
+		}
+	}
 }
 
 func leaseNow() int64 { return time.Now().UnixMilli() }
@@ -128,7 +144,7 @@ func AuthorizeImport(ctx context.Context, tx *store.Tx, in ImportInput) (*link.I
 		if a.owner != a.priorOwner {
 			a.checkout++
 		}
-		a.lease++
+		a.lease = nextLease(a.lease)
 		a.grant, err = store.NewID()
 		if err != nil {
 			return nil, err

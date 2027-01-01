@@ -76,6 +76,7 @@ type Options struct {
 
 type Service struct {
 	StartImportReviewer func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error)
+	assignments         sync.Map // project and operation to completion channel
 	joins               sync.Map // join ID to *designJoin
 	previewLoads        previewFailures
 	sweepKey            string

@@ -129,3 +129,29 @@ func TestAutomaticScriptsMissingNavigation(t *testing.T) {
 		t.Fatalf("missing guidance for the unresolved state: %+v", l.progress)
 	}
 }
+
+func TestImportAssignmentCancelledDuplicate(t *testing.T) {
+	s := &Service{}
+	release, err := s.waitAssignment(t.Context(), "project", "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 2 {
+		if _, err := s.waitAssignment(ctx, "project", "plan"); err != context.Canceled {
+			t.Fatal("duplicate interrupted active attempt", err)
+		}
+	}
+	other, err := s.waitAssignment(t.Context(), "project", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	release()
+	next, err := s.waitAssignment(t.Context(), "project", "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next()
+}

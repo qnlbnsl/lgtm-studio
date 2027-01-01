@@ -96,7 +96,16 @@ func refreshImpact(in *link.ImportRefresh) *link.ImportRemainder {
 		}
 		left.UnaffectedUiKeys, affected = unaffectedUI(in, classified, independent)
 	}
-	outsideChanges(probe.ImportCommits, covered, extras, left, affected)
+	dependencies := map[string]bool{}
+	if affected == nil {
+		for _, file := range request.ImportDependencySources {
+			dependencies[file] = true
+		}
+		for _, item := range in.Items {
+			dependencies[item.SourcePath] = true
+		}
+	}
+	outsideChanges(probe.ImportCommits, covered, extras, left, affected, dependencies)
 	for _, cell := range extras.GetCells() {
 		if cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && !slices.Contains(left.Cells, cell) {
 			left.UnaffectedCells = append(left.UnaffectedCells, cell)
@@ -290,7 +299,7 @@ func ownsImportFile(extras *webv1.ImportExtras, cell *webv1.ImportExtraChoice, f
 }
 
 // outsideChanges adds the changed cells and paths to the remainder.
-func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder, affected map[string]bool) {
+func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder, affected, dependencies map[string]bool) {
 	seen := map[string]bool{}
 	for _, commit := range commits {
 		for _, file := range commit.Paths {
@@ -306,7 +315,7 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]b
 				if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW {
 					continue
 				}
-				shared := cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && (affected[cell.Component] || affected == nil && interfaceInput(file))
+				shared := cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && (affected[cell.Component] || affected == nil && (dependencies[file] || interfaceInput(file)))
 				if !shared && !ownsImportFile(extras, cell, file) {
 					continue
 				}

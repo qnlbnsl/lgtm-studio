@@ -702,7 +702,7 @@ func (s *Service) writeUIGroup(ctx context.Context, tx *store.Tx, first *uiPart,
 	if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
 		return e
 	}
-	switch s.applyDrawing(ctx, tx, &first.job, base, updated) {
+	switch s.applyDrawing(ctx, tx, &first.job, first.req, base, updated) {
 	case http.StatusNoContent:
 		return nil
 	case http.StatusPreconditionFailed:

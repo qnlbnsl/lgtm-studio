@@ -25,6 +25,10 @@ func TestUISourceMatches(t *testing.T) {
 		{"web/app/(group)/x/page.tsx", "/x", "", "export default X", true},
 		{"web/routes/settings._index.tsx", "/settings", "", "export default Settings", true},
 		{"web/routes/teams.$id.settings.tsx", "/teams/7/settings", "", "export default Settings", true},
+		{"web/app/docs/[...slug]/page.tsx", "/docs/a/b", "", "export default Page", true},
+		{"web/app/docs/[...slug]/page.tsx", "/docs", "", "export default Page", false},
+		{"web/app/docs/[[...slug]]/page.tsx", "/docs", "", "export default Page", true},
+		{"web/app/docs/[[...slug]]/page.tsx", "/other/a", "", "export default Page", false},
 		{"web/pages/index.tsx", "/", "", "export default App", true},
 	} {
 		if uiSourceMatches(&link.UiItem{SourcePath: tc.file, Route: tc.route, Name: tc.name}, []byte(tc.data)) != tc.want {

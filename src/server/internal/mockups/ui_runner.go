@@ -37,12 +37,44 @@ func (s *Service) drawingCall(ctx context.Context, tx *store.Tx, j *uiJob, in *p
 	}
 	return &out, nil
 }
+
+// A failed read revokes its attempt. Let an identical caller get a new
+// attempt after that cleanup, without blocking independent operations.
+func (s *Service) waitAssignment(ctx context.Context, project, operation string) (func(), error) {
+	key := [2]string{project, operation}
+	done := make(chan struct{})
+	for {
+		prior, loaded := s.assignments.LoadOrStore(key, done)
+		if !loaded {
+			return func() { s.assignments.Delete(key); close(done) }, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-prior.(chan struct{}):
+		}
+	}
+}
 func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in proto.Message, drawing, apply bool, out proto.Message) error {
 	data, err := (proto.MarshalOptions{Deterministic: true}).Marshal(in)
 	if err != nil {
 		return err
 	}
 	digest := sha256.Sum256(data)
+	key := fmt.Sprintf("import-%t-%t-%x", drawing, apply, digest)
+	if apply {
+		if j.applyIntent == "" {
+			return errInvalid
+		}
+		key += fmt.Sprintf("-%x", sha256.Sum256([]byte(j.applyIntent)))
+	}
+	if tx == nil {
+		unlock, err := s.waitAssignment(ctx, j.project, key)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	var op *pb.ImportOperation
 	write := func(f func(context.Context, *store.Tx) error) error {
 		if tx != nil {
@@ -53,7 +85,7 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 	err = write(func(ctx context.Context, t *store.Tx) error {
 		var e error
 		op, e = projects.AuthorizeImport(ctx, t, projects.ImportInput{Project: j.project, Runner: j.owner.machine, Checkout: j.owner.checkout,
-			Operation: fmt.Sprintf("import-%t-%t-%x", drawing, apply, digest), Size: uint64(len(data)), Digest: digest[:], Drawing: drawing, Apply: apply})
+			Operation: key, Size: uint64(len(data)), Digest: digest[:], Drawing: drawing, Apply: apply})
 		if errors.Is(e, projects.ErrImportAuthority) {
 			return errUIUnapproved
 		}
@@ -103,7 +135,13 @@ func (s *Service) renderDrawing(ctx context.Context, j *uiJob, base, args []byte
 	}
 	return out.Result, out.StagedSha256, nil
 }
-func (s *Service) applyDrawing(ctx context.Context, tx *store.Tx, j *uiJob, base, updated []byte) int {
+func (s *Service) applyDrawing(ctx context.Context, tx *store.Tx, j *uiJob, req *pb.CallToolRequest, base, updated []byte) int {
+	// The same bytes can be intentionally applied again after an owner undo.
+	// Retries of the same tool call retain their original receipt identity.
+	if req.GetCallId() == "" {
+		return http.StatusBadGateway
+	}
+	j.applyIntent = req.AgentId + "\x00" + req.StartId + "\x00" + req.CallId
 	if len(updated) != sha256.Size {
 		return http.StatusBadGateway
 	}

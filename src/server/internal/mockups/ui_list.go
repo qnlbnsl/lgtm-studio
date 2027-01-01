@@ -356,6 +356,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	}
 	// Persist a recovered cursor before staging another group. Its first
 	// call ID must still be current if the file write loses its reply.
+	planning := false
 	start := l.done()
 	l.recoverResults()
 	if start == l.done() && l.done() < len(l.input.States) {
@@ -363,6 +364,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		call := &drawingCall{project: l.project, list: l.id, running: true}
 		s.beginDrawing(call)
 		planned, e := s.automaticList(work, l)
+		planning = planned
 		err = e
 		if !planned && err == nil {
 			err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
@@ -400,7 +402,13 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	case err != nil:
 		slog.WarnContext(ctx, "Interface state interrupted.", "error", err)
 		l.progress.Retries++
-		if l.progress.Retries >= 3 {
+		if l.progress.Retries >= 3 && planning {
+			// Planning precedes every capture. Advancing a single state here
+			// would leave the remainder with no plan or required navigation.
+			for l.done() < len(l.input.States) {
+				l.record(l.input.States[l.done()].Key, previewUnavailable("The runner could not plan the capture list after three attempts. Retry with a smaller list or supply capture scripts."))
+			}
+		} else if l.progress.Retries >= 3 {
 			l.record(l.input.States[l.done()].Key, previewUnavailable("Studio could not complete this state after three attempts."))
 		} else {
 			delay = time.Second << l.progress.Retries

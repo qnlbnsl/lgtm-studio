@@ -56,6 +56,7 @@ var routeLiteral = regexp.MustCompile("['\"`](/[^'\"`\\s]*)['\"`]")
 // Only accept such suffixes from router path declarations.
 var relativeRoute = regexp.MustCompile("(?i)\\bpath['\"]?\\s*[:=]\\s*['\"`]([^/'\"`\\s][^'\"`\\s]*)['\"`]")
 
+var catchAll = regexp.MustCompile(`^\[\.\.\.[a-zA-Z0-9_-]+\]$`)
 var routeParameter = regexp.MustCompile(`^(?::.+|\$[a-zA-Z_][a-zA-Z0-9_]*|\$?\{[^{}]+\}|\[.+\])$`)
 
 func uiSourceMatches(item *link.UiItem, data []byte) bool {
@@ -73,6 +74,19 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 	matches := func(pattern string, relative bool) bool {
 		parts := strings.Split(strings.Trim(pattern, "/"), "/")
 		actual := strings.Split(want, "/")
+		last := parts[len(parts)-1]
+		optional := strings.HasPrefix(last, "[[") && strings.HasSuffix(last, "]]")
+		if optional {
+			last = last[1 : len(last)-1]
+		}
+		if !relative && catchAll.MatchString(last) {
+			prefix := len(parts) - 1
+			if len(actual) < prefix || !optional && (len(actual) == prefix || actual[prefix] == "") {
+				return false
+			}
+			actual = actual[:prefix]
+			parts = parts[:prefix]
+		}
 		if relative && len(parts) < len(actual) {
 			actual = actual[len(actual)-len(parts):]
 		}

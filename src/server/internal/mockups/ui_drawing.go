@@ -78,6 +78,7 @@ type uiCapture struct {
 	Task string `json:"task,omitempty"`
 }
 type uiJob struct {
+	applyIntent                             string
 	project                                 string
 	inventory                               []byte
 	permitted                               map[string]string
@@ -973,7 +974,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if recovered {
 				return nil
 			}
-			switch s.applyDrawing(ctx, tx, job, base, updated) {
+			switch s.applyDrawing(ctx, tx, job, req, base, updated) {
 			case http.StatusNoContent:
 				return nil
 			case http.StatusPreconditionFailed:

@@ -49,12 +49,27 @@ func navigation(item *link.ImportItem) *link.UiPageScript {
 		return s
 	}
 	s.Instances = nil
+	// A selector that matched several occurrences cannot carry different
+	// values to each of them. Preserve those local differences by path.
+	groups := map[[2]string]*link.UiInstance{}
+	scoped := map[[2]string]bool{}
+	for _, ref := range item.Script.Instances {
+		if ref.Selector == "" {
+			continue
+		}
+		id := [2]string{ref.Key, ref.Selector}
+		values := &link.UiInstance{Overrides: ref.Overrides}
+		if old := groups[id]; old != nil && !proto.Equal(old, values) {
+			scoped[id] = true
+		}
+		groups[id] = values
+	}
 	for _, ref := range item.Script.Instances {
 		if ref.Anchor != "mapping" && len(ref.Overrides) == 0 {
 			continue
 		}
 		selector := ref.Selector
-		if selector == "" {
+		if selector == "" || scoped[[2]string{ref.Key, ref.Selector}] {
 			selector = occurrenceSelector(s.Selector, ref.Path)
 			if selector == "" {
 				return nil
@@ -125,7 +140,7 @@ func (p *planner) captureScripts(keys []string, items map[string]*link.ImportIte
 					continue
 				}
 			}
-			keys := p.masters[source]
+			keys := p.masters[sourceKey(source)]
 			if len(keys) != 1 || keys[0] == key {
 				continue
 			}

@@ -40,6 +40,12 @@ func declarationSource(d *link.UiItem, root *link.ImportObservation) string {
 	return family
 }
 
+// A bare source and its default variant describe the same definition.
+// Keep the observed spelling on selectors so they still match the DOM.
+func sourceKey(source string) string {
+	return strings.TrimSuffix(source, "@default")
+}
+
 func rootOf(item *link.ImportItem) *link.ImportObservation {
 	for _, o := range item.GetObservations() {
 		if o.GetPath() == "0" {
@@ -81,7 +87,7 @@ func (a anchorIndex) add(item *link.ImportItem) {
 		}
 	}
 	root := rootOf(item)
-	if root == nil || root.Atomic || item.Source == "" || root.Source != "" && root.Source != item.Source {
+	if root == nil || root.Atomic || item.Source == "" || root.Source != "" && sourceKey(root.Source) != sourceKey(item.Source) {
 		return
 	}
 	a.roots[item.Key] = root

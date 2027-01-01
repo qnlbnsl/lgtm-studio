@@ -16,8 +16,10 @@ import (
 // Retain locations from the existing committed scan. No second file walk and
 // no script bodies, environment variables or package metadata leave the runner.
 func (s scanSource) discoveryFacts(inv *web.RepositoryInventory, packages previewpackages.Files, files []string, views map[string]int) {
+	const overflow = "The committed source has more evidence than fits in one discovery reply."
 	budget := min(24<<10, (58<<10)-proto.Size(inv)-8)
 	if budget < 128 {
+		inv.Discovery = &web.ImportDiscovery{Questions: []string{overflow}}
 		return
 	}
 	data := &web.ImportDiscovery{}
@@ -25,7 +27,7 @@ func (s scanSource) discoveryFacts(inv *web.RepositoryInventory, packages previe
 		fact := &web.ImportFact{Component: importpaths.Group(file), Kind: kind, Value: value, Source: file}
 		size := proto.Size(fact) + 4
 		if size > budget-96 {
-			data.Questions = []string{"The committed source has more evidence than fits in one discovery reply."}
+			data.Questions = []string{overflow}
 			return false
 		}
 		budget -= size

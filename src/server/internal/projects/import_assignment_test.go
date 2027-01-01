@@ -245,3 +245,29 @@ func TestImportUpgradeBeforeMigration(t *testing.T) {
 	exec("DELETE FROM ui_items")
 	check(nil)
 }
+
+func TestImportGrantSurvivesRollback(t *testing.T) {
+	db, input := importLeaseStore(t)
+	var prior *link.ImportOperation
+	rollback := errors.New("lost response")
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		prior, err = AuthorizeImport(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		return rollback
+	})
+	if err == nil || prior == nil {
+		t.Fatal(err)
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		next, err := AuthorizeImport(ctx, tx, input)
+		if err == nil && next.LeaseGeneration <= prior.LeaseGeneration {
+			t.Error("reissued a lease already observed by the runner")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
