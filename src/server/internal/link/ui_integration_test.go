@@ -424,7 +424,6 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
  CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
- CREATE TABLE import_reviews(worker_id text,sprint_id text);
  CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
  CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text,builder_assignment text,team_cleanup_at timestamptz,owner_started boolean NOT NULL DEFAULT false,team_retiring boolean NOT NULL DEFAULT false);

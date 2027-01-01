@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Upgrade an existing drawing and a successful observation from before
-// incremental imports. Neither should acquire evidence retroactively.
+// A drawing survives the cutover. Old sprint proofs cannot confer approval
+// on a new candidate, and only the candidate review tables should remain.
 func TestIncrementalImportUpgrade(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) { checkImportUpgrade(t, openLocalDB(t, filepath.Join(t.TempDir(), "import.db"))) })
 	t.Run("PostgreSQL", func(t *testing.T) {
@@ -77,9 +77,19 @@ INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('s',
 	}
 	var capture []byte
 	if err := db.Read(ctx, func(ctx context.Context, tx *ReadTx) error {
+		var count int
+		catalog := `SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('import_reviews','import_preview_observations','import_preview_passes','import_browser_waits')`
+		if db.sqlite != nil {
+			catalog = `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('import_reviews','import_preview_observations','import_preview_passes','import_browser_waits')`
+		}
+		if err := tx.QueryRow(ctx, catalog).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			t.Errorf("found %d obsolete review tables", count)
+		}
 		return tx.QueryRow(ctx, `SELECT capture FROM ui_items WHERE checked AND capture=$1 AND verified_through='' AND NOT prior_checked AND prior_capture IS NULL AND prior_digest IS NULL AND prior_source_commit=''
- AND EXISTS (SELECT 1 FROM import_preview_observations WHERE input_files IS NULL AND styled=0 AND outcome='viewed')
- AND NOT EXISTS (SELECT 1 FROM import_preview_passes)`, []byte("old")).Scan(&capture)
+ AND NOT EXISTS (SELECT 1 FROM import_candidate_reviews) AND NOT EXISTS (SELECT 1 FROM import_review_workers)`, []byte("old")).Scan(&capture)
 	}); err != nil {
 		t.Fatal(err)
 	}

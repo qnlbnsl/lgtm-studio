@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -17,8 +16,7 @@ func TestImportReleaseAfterSubmission(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture screens","Record artwork"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
- UPDATE agents SET role='team_lead' WHERE id='builder-1';
- UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';`)
 			if err != nil {
 				return err
 			}
@@ -55,27 +53,4 @@ func TestImportReleaseAfterSubmission(t *testing.T) {
 			return b.CheckTeamStart(ctx, tx, lead, second)
 		})
 	})
-}
-
-func TestVerificationProgress(t *testing.T) {
-	t.Parallel()
-	gap := func(n int) string {
-		return fmt.Sprintf("%sMissing browser observations for revision 8 (%d remaining). Open the next screen.", IncompleteReview, n)
-	}
-	malformed := IncompleteReview + "Invalid checklist."
-	for _, v := range []struct {
-		current string
-		past    []string
-		stalled bool
-	}{
-		{gap(83), []string{gap(85), gap(109)}, false},
-		{gap(83), []string{gap(83), gap(85)}, true},
-		{gap(83), []string{malformed, gap(85)}, false},
-		{malformed, []string{IncompleteReview + "a", IncompleteReview + "b"}, true},
-		{malformed, []string{verificationHold + "Try another runner.", malformed}, false},
-	} {
-		if got := verificationStalled(v.current, v.past); got != v.stalled {
-			t.Errorf("stalled=%v for %q after %q", got, v.current, v.past)
-		}
-	}
 }

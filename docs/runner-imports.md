@@ -55,7 +55,10 @@ A shared edit can take considerably longer than inspecting one screen.
 
 ## Independent reviewers check the saved candidate
 
+Each team submits the approved work and its evidence.
 The import prepares the setup and the selected files before the review.
+The import lead requests delivery to start the review.
+The reviewers inspect the same saved candidate.
 Specialists work in parallel.
 A separate integration reviewer checks the complete candidate.
 Each reply identifies the assignment, commit, candidate and observations.
@@ -64,7 +67,19 @@ An outstanding finding or proposed repair blocks approval.
 The lead integrates repairs and submits the changed candidate for verification.
 Unchanged evidence can carry forward.
 A changed candidate needs a fresh integration verdict.
+If a different vendor is unavailable, the import lead can request a one-use exception.
+The permission is tied to the blocked assignment, the candidate and the selected reviewer.
+The lead retries delivery to use the permission.
 The existing delivery permissions still apply.
+
+## What the upgrade removes
+
+The server checks for outstanding imports before running the migration.
+The migration removes the sprint review tables, the old browser evidence and two sprint fields.
+It leaves the saved drawings and ordinary task review results intact.
+After the switch, the import lead receives repair findings for the whole candidate.
+A team reports blockers to the import lead.
+Only the import lead asks the owner for an import decision.
 
 ## Where the work runs
 

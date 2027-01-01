@@ -34,16 +34,10 @@ type ReviewPermission struct {
 }
 
 // ReviewAsk is a lead's question for a same-vendor review, kept with the owner's request. A review
-// without a task names its subject and its classification.
+// without a task names the lead of a saved candidate.
 type ReviewAsk struct {
 	Lead, Project, Task, Subject string
-	Sprint, Label                string
-	Statement                    int32
-	WorkArea                     v1.ModelWorkArea
-	Complexity                   linkv1.WorkerComplexity
-	Capabilities                 []v1.ModelCapability
-	Commit                       string
-	ImageReview                  bool
+	Label, Commit                string
 	Permission                   ReviewPermission
 }
 
@@ -59,7 +53,7 @@ func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk,
 		if _, _, err = ReviewSubject(ctx, tx, ask.Project, ask.Task); err == nil {
 			r, err = s.TaskRequest(ctx, tx, ask.Task)
 		}
-	} else if r.Request, err = WorkRequest(v1.AgentRole_AGENT_ROLE_REVIEWER, ask.WorkArea, ask.Complexity, ask.Capabilities); err == nil {
+	} else if r.Request, err = WorkRequest(v1.AgentRole_AGENT_ROLE_REVIEWER, v1.ModelWorkArea_MODEL_WORK_AREA_ANY, linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH, nil); err == nil {
 		r.Request.ProjectID, r.Request.ReviewedSubjectID = ask.Project, ask.Subject
 		err = s.ReviewContext(ctx, tx, &r.Request, "")
 	}
@@ -69,7 +63,6 @@ func (s *Service) PermitReview(ctx context.Context, tx *store.Tx, ask ReviewAsk,
 	if err := tx.QueryRow(ctx, "SELECT coalesce(new_agents_machine_id, machine_id) FROM projects WHERE id = $1", ask.Project).Scan(&r.Request.TargetMachine); err != nil {
 		return ReviewPermission{}, err
 	}
-	r.Request.ImageReview = ask.ImageReview
 	r.Request.RunMode = "acp"
 	permission, err := s.permission(ctx, tx, r, work)
 	permission.Commit = ask.Commit

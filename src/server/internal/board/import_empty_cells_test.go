@@ -11,7 +11,6 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -49,7 +48,6 @@ func beginInterfaceImport(t *testing.T, ctx context.Context, tx *store.Tx, f *fi
  INSERT INTO repository_imports(repository_id,state,folder_id) VALUES('r1','importing','original');
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
  UPDATE agents SET role='team_lead',worktree_path='/team' WHERE id='builder-1';
- UPDATE agents SET role='reviewer' WHERE id='builder-2';
  DELETE FROM project_stages WHERE project_id='p1';
  UPDATE projects SET import_request_id='import',import_extras='` + selection + `' WHERE id='p1';` + progressItems)
 	if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables=$1 WHERE id='p1'", string(deliverables)); err != nil {
@@ -230,11 +228,8 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		if err := b.StartTeam(ctx, tx, lead, builder1, sprints[1], ""); err != nil {
 			return err
 		}
-		for _, second := range []string{"builder-1 second-team team_lead", "builder-2 second-reviewer reviewer"} {
-			who := strings.Fields(second)
-			exec(`INSERT INTO agents(id,project_id,name,role,state,machine_id,harness,started_by_agent_id,worktree_path)
- SELECT $2,project_id,$2,$3,state,machine_id,harness,started_by_agent_id,'/second' FROM agents WHERE id=$1`, who[0], who[1], who[2])
-		}
+		exec(`INSERT INTO agents(id,project_id,name,role,state,machine_id,harness,started_by_agent_id,worktree_path)
+ SELECT 'second-team',project_id,'second-team','team_lead',state,machine_id,harness,started_by_agent_id,'/second' FROM agents WHERE id='builder-1'`)
 		if err := b.StartTeam(ctx, tx, lead, "second-team", sprints[2], ""); err != nil {
 			return err
 		}
@@ -251,23 +246,6 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		}
 		exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,inventory_team,design_path,node_id,snapshot,checked,placement_ok,interaction_ok,visual_ok)
  VALUES('r1','lib','badge','lib/badge.ts','second-team','','','',false,false,false,false)`)
-		// The component of another team lost its check, and only the Import lead can restore that.
-		captured := func(master string) string {
-			t.Helper()
-			exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1 WHERE item_key='badge'`, []byte(`{"script":{"instances":[`+master+`]}}`))
-			gap, err := lastInterfaceGap(ctx, tx, "p1", sprints[2], acceptance.Checks("sprint/"+sprints[2], goals[1], ""))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return gap
-		}
-		if gap := captured(`{"key":"home"}`); gap != "" {
-			t.Fatal("the second team cannot check the component of the first team", gap)
-		}
-		if gap := captured(""); !strings.Contains(gap, "until each of these captured states passes: ") || !strings.Contains(gap, "(lib)") {
-			t.Fatal("the review misses a state that its team never checked", gap)
-		}
-		// A later edit of the shared drawing can take the check back. The team has passed it once.
 		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1,placement_ok=true,interaction_ok=true,visual_ok=true WHERE item_key='badge'`, digest)
 		// Each idle turn of the Import lead checks the delivery. The lead learns about the gap once.
 		before := len(f.told)
@@ -326,7 +304,8 @@ func TestEmptyCellContradictsTheRecords(t *testing.T) {
 
 // Studio refuses a declaration for a path of which it knows a screen or a component, and names it.
 func testEmptyCellContradictsTheRecords(t *testing.T, f *fixture) {
-	guide, sprint := f.plan(lead, "Guide"), f.plan(lead, "Interface")
+	f.plan(lead, "Guide")
+	sprint := f.plan(lead, "Interface")
 	const kind = web.ImportPart_IMPORT_PART_INTERFACE
 	now := web.ImportExtraChoice_TIMING_NOW
 	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
@@ -388,21 +367,19 @@ func testEmptyCellContradictsTheRecords(t *testing.T, f *fixture) {
 		exec("DELETE FROM ui_items")
 		declare("other", "lib", "No assignment")
 
-		// The review of the declaring sprint covers what no scan could decide.
-		scope := func(id string) [32]byte {
+		digest := func() string {
 			t.Helper()
-			sum, err := importSnapshot(ctx, tx, "p1", id, nil, "")
+			sum, err := CandidateInterfaceDigest(ctx, tx, "p1")
 			if err != nil {
 				t.Fatal(err)
 			}
 			return sum
 		}
-		before, other := scope(sprint.SprintId), scope(guide.SprintId)
+		before := digest()
 		declare("team", "lib", "")
-		if scope(sprint.SprintId) == before || scope(guide.SprintId) != other {
-			t.Fatal("the declaration is not bound to the review of its sprint alone")
+		if digest() == before {
+			t.Fatal("the empty declaration is not bound to the candidate")
 		}
-
 		// A refresh reopens the sprint of a changed path, because the change can bring a first screen.
 		exec("UPDATE sprints SET phase_id='done' WHERE project_id='p1'")
 		changed := []*web.ImportExtraChoice{{Component: "lib", Part: kind, Timing: now}}

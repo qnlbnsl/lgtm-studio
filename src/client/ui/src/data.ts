@@ -237,10 +237,6 @@ export function importActive(p: Project): boolean {
   return p.kind === 'import' && !p.archived && !p.archiving && !p.importEndRequested
     && (!p.importStatus || p.importStatus === ImportStatus.IN_PROGRESS);
 }
-export function importRetries(s: State, p: Project): Sprint[] {
-  return importActive(p)
-    ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
-}
 export function pendingProposals(s: State, p: Project): number[] {
   const pending = s.pendingProposals?.get(p.id);
   if (!pending || p.archived || p.archiving) return [];
@@ -258,15 +254,11 @@ export function importStep(s: State, p: Project): 'approval' | 'delivery' | unde
   return stage.unagreed && (stage.phaseId !== 'define' || p.importScopeReady) && !pendingProposals(s, p).length ? 'approval' : undefined;
 }
 /** A decision has a page of its own, and the contract gives it no time. Another request opens in place. */
-export const isDecision = (r: Request): boolean => r.proposalNumber !== undefined || !!r.importRetry || !!r.importStep;
+export const isDecision = (r: Request): boolean => r.proposalNumber !== undefined || !!r.importStep;
 // Combine only for navigation. Answer forms and agent controls must only see actual requests.
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.
 export function ownerDecisions(s: State, project?: Id): Request[] {
   const requests = answerableRequests(s, project ? { project } : {});
-  const retries = s.projects.flatMap(p => project && p.id !== project ? [] : importRetries(s, p).map((sp): Request => ({
-    id: `retry:${sp.id}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open', sprint: sp.id,
-    title: `Retry review of ${deliverableText(sprintDeliverable(s, sp))}?`, importRetry: true, createdAt: 0,
-  })));
   const proposals = s.projects.flatMap(p => project && p.id !== project ? [] : pendingProposals(s, p).map((number): Request => ({
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
     title: deliverableLabel(s, p.id, number) ?? `Review proposal ${number}`, proposalNumber: number, createdAt: 0,
@@ -277,16 +269,13 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
     return step ? [{ id: `${step}:${p.id}`, project: p.id, agent: p.lead, kind: step === 'delivery' ? 'merge' : 'approval', status: 'open',
       title: step === 'delivery' && count ? tx('import_plan.deliver', { count }) : tx('import_center.review.button'), importStep: step, createdAt: 0 }] : [];
   });
-  return [...retries, ...steps, ...proposals, ...requests];
+  return [...steps, ...proposals, ...requests];
 }
 /** The number and the short title of the deliverable that a statement names, in the words of the approval. */
 const deliverableLabel = (s: State, project: Id, statement: number): string | undefined => {
   const d = s.deliverables?.get(project)?.[statement];
   return d && deliverableText(d);
 };
-/** The deliverable that a sprint of an import builds. It keeps its title when the sprint gets another name. */
-export const sprintDeliverable = (s: State, sp: Sprint): Deliverable =>
-  Object.values(s.deliverables?.get(sp.project) ?? {}).find((d) => d.number === sp.number) ?? { number: sp.number, title: sp.name };
 const deliverableText = (d: Deliverable): string => `${d.number} · ${d.title}`;
 // ---- moving a sprint between lanes ---------------------------------------------
 export const requestsOfSprint = (s: State, sid: Id): ServerRequest[] => { const ids = new Set<Id | undefined>(tasksOfSprint(s, sid).map((t) => t.id)); return s.requests.filter((r) => r.status === 'open' && (r.sprint === sid || ids.has(r.task))); };
@@ -318,7 +307,7 @@ export function agentStatus(s: State, a: Agent): Status {
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
   const led = a.role === 'project-lead' && projectOf(s, a.project);
-  if (led && (pendingProposals(s, led).length || importRetries(s, led).length)) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
+  if (led && pendingProposals(s, led).length) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });
     if (scope.length) return { dot: 'waiting', word: tx('data.agent_status.waiting_on_requests', { count: scope.length }), tone: 'warn' };
@@ -332,7 +321,7 @@ export function projectStatus(s: State, p: Project): Status {
   if (p.archived) return { word: tx('data.project_status.archived'), tone: null };
   if (p.archiving) return { word: tx('data.project_status.archiving'), tone: 'warn' };
   const n = answerableRequests(s, { project: p.id }).length;
-  const decisions = pendingProposals(s, p).length + importRetries(s, p).length + (importStep(s, p) ? 1 : 0);
+  const decisions = pendingProposals(s, p).length + (importStep(s, p) ? 1 : 0);
   if (decisions) return { word: tx('chats.waiting'), tone: 'warn', n: decisions + n };
   if (n) return { word: tx('data.project_status.open_requests', { count: n }), tone: 'warn', n };
   if (p.runWord) return p.runWord;
@@ -397,5 +386,5 @@ export const questionRoute = (r: Request): string => `/p/${r.project}/questions/
 // Where a link to a request leads. A question or an approval opens in the Questions view,
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
-export const routeForRequest = (s: State, r: Request): string => r.importRetry || r.importStep ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
+export const routeForRequest = (s: State, r: Request): string => r.importStep ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

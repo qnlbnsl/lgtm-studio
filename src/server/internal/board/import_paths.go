@@ -18,7 +18,7 @@ const importDeliveryBase = "coalesce(nullif(o.refresh_base,'')," + importscope.S
 
 var importPathBrief = "Limit every import commit to " + importpaths.DeliveryPaths() + ". Moving a file in a later commit does not remove it from the history.\n"
 
-// Check the submitting agent's checkout before recording any review work.
+// Check the submitting agent's checkout before recording work for the candidate.
 // The runner observes the task head. Verify submits the integrated team head.
 func (b *Board) checkImportPaths(ctx context.Context, q querier, project, agent, commit string) error {
 	var source string

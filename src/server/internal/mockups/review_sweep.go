@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 )
 
@@ -93,7 +92,7 @@ func (s *Service) sweepStart(scope, cursor string) (sweepPosition, bool) {
 // Every slice must have a picture. Only the final link segment certifies
 // the state. Navigation never establishes a working non-link interaction.
 func sweepOutcome(report []byte, imagePresent bool, outcome, cursor string) string {
-	if outcome == "strict-console" || outcome == "runtime-failure" || outcome == "failed" {
+	if outcome == "runtime-failure" || outcome == "failed" {
 		return outcome
 	}
 	var r sweepReport
@@ -146,9 +145,13 @@ func sweepOutcome(report []byte, imagePresent bool, outcome, cursor string) stri
 	return "failed"
 }
 
+type reviewTarget struct {
+	Target, State, Entry, Viewport string
+}
+
 // A candidate can include pages from multiple teams. Its sweep follows the
 // saved record in order and pins the cursor to this independent assignment.
-func candidateSweep(ctx context.Context, q querier, project, agent string, saved mockRevision) ([]board.ReviewTarget, string, int64, error) {
+func candidateSweep(ctx context.Context, q querier, project, agent string, saved mockRevision) ([]reviewTarget, string, int64, error) {
 	var assignment, manifest string
 	var turn int64
 	err := q.QueryRow(ctx, `SELECT w.assignment_id,w.manifest,a.active_turn FROM import_review_workers w
@@ -159,9 +162,9 @@ func candidateSweep(ctx context.Context, q querier, project, agent string, saved
 	if err != nil {
 		return nil, "", 0, err
 	}
-	var pages []board.ReviewTarget
+	var pages []reviewTarget
 	for _, screen := range saved.record.Screens {
-		t := board.ReviewTarget{Target: "screen:" + screen.Id, Entry: screen.Path, Viewport: "desktop"}
+		t := reviewTarget{Target: "screen:" + screen.Id, Entry: screen.Path, Viewport: "desktop"}
 		if screen.Kind == pb.ScreenKind_SCREEN_KIND_PHONE {
 			t.Viewport = "phone"
 		}
@@ -173,7 +176,7 @@ func candidateSweep(ctx context.Context, q querier, project, agent string, saved
 	}
 	for _, component := range saved.record.Components {
 		if component.DemoPath != "" {
-			pages = append(pages, board.ReviewTarget{Target: "demo:" + component.Id, Entry: component.DemoPath, Viewport: "desktop"})
+			pages = append(pages, reviewTarget{Target: "demo:" + component.Id, Entry: component.DemoPath, Viewport: "desktop"})
 		}
 	}
 	h := sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%d", agent, assignment, manifest, saved.number)))
@@ -193,9 +196,6 @@ func (s *Service) reviewSweep(ctx context.Context, q querier, c caller, cursor s
 	}
 	targets, token, turn, err := candidateSweep(ctx, q, c.projectID, c.agent, saved)
 	if errors.Is(err, pgx.ErrNoRows) {
-		targets, token, turn, err = board.ReviewTargets(ctx, q, c.projectID, c.agent, saved.number)
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
 		return previewUnavailable("This assignment no longer matches the submitted mockups. Request a fresh review."), nil
 	}
 	if err != nil {
@@ -205,13 +205,8 @@ func (s *Service) reviewSweep(ctx context.Context, q querier, c caller, cursor s
 	if !ok || cursor != "" && pos.Page >= len(targets) {
 		return previewUnavailable("The submitted revision, sweep targets or cursor changed. Restart preview_review without a cursor."), nil
 	}
-	if cursor == "" {
-		for pos.Page < len(targets) && targets[pos.Page].Completed {
-			pos.Page++
-		}
-	}
 	if pos.Page == len(targets) {
-		return previewUnavailable("No fresh sweep observations are required. Use kind preview for any remaining interactions."), nil
+		return previewUnavailable("This candidate has no saved pages to inspect. Use kind preview for any remaining interactions."), nil
 	}
 	saved.place, err = previewCheckout(ctx, q, c.projectID, saved.place)
 	if err != nil {
@@ -258,9 +253,6 @@ func (s *Service) reviewSweep(ctx context.Context, q querier, c caller, cursor s
 				next.Manifest = report.Audit.Manifest
 			}
 			result.Observation = "partial"
-		}
-		for next.Page < len(targets) && next.Page > pos.Page && targets[next.Page].Completed {
-			next.Page++
 		}
 		if next.Page < len(targets) {
 			record.NextCursor = new(s.sweepCursor(token, next))

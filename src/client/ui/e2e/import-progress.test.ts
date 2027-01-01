@@ -309,7 +309,7 @@ test('a standalone component and a screen with the same identifier count separat
   const part = { sprintId: 'kit', component: 'kit', directory: 'kit/src', suite: '' };
   const demo = { ...part, componentId: 'search', componentsRecorded: done, componentsVerified: done };
   const input: ProgressInput = { ...empty, cells: [{ kind: 'interface', component: 'kit', timing: Timing.NOW }],
-    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'collect', stage: 'Integration' })),
     parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
       { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
   const result = buildProgress(input);
@@ -369,7 +369,7 @@ test('one assignment shares Home between two selected paths and keeps the button
     { title: 'Buttons', done: 2, total: 2, pct: 100 },
   ]);
   expect(result.overall).toMatchObject({ done: 2, total: 2, workPct: 100, deliverables: 2, deliverablesDone: 2 });
-  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'verify' }],
+  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'collect' }],
     parts: [demo, ...home.map(p => ({ ...p, screensVerified: { ...measure, count: 0 } }))] });
   expect(partial.overall).toMatchObject({ done: 1, total: 2, workPct: 75, deliverablesDone: 0 });
 });
@@ -380,7 +380,7 @@ test('shared pages and library demos with the same identifier each contribute on
   const input: ProgressInput = {
     ...empty,
     cells: owners.map(component => ({ kind: 'interface', component, timing: Timing.NOW })),
-    sprints: owners.map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    sprints: owners.map(id => ({ id, name: id, phaseId: 'collect', stage: 'Integration' })),
     parts: owners.flatMap((component, i) => {
       const part = { sprintId: component, component, directory: '', suite: '' };
       return [
@@ -414,9 +414,9 @@ test('the combined drawing counts a shared state once across a blocked and an ac
     ...empty,
     cells: ['web', 'kit', 'later'].map(component => ({ component, timing: Timing.NOW, kind: 'interface' })),
     leftOut: [{ kind: 'interface', label: 'later', answer: 'Skip previews' }],
-    sprints: ['verify', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Review' })),
+    sprints: ['collect', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Integration' })),
     parts: [
-      { ...screen, sprintId: 'verify' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
+      { ...screen, sprintId: 'collect' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
       { ...screen, sprintId: '', component: 'later', screenId: 'deferred' },
       { component: 'kit', directory: 'kit', suite: '', sprintId: '', componentId: 'button', componentsRecorded: one, componentsVerified: one },
     ],
@@ -434,7 +434,7 @@ test('empty screen assignments keep their board status even when their titles na
     sprints: [
       { id: 'web', name: 'Web', phaseId: 'done', stage: 'Verified' },
       { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } },
-      { id: 'register', name: 'Register retained screens', phaseId: 'verify', stage: 'Review' },
+      { id: 'register', name: 'Register retained screens', phaseId: 'collect', stage: 'Integration' },
     ],
     emptyScreenSprintIds: ['guide', 'register'],
     parts: [{ sprintId: 'web', component: 'apps/web', screenId: 'home', directory: '', suite: '', screensRecorded: verified, screensVerified: verified }],

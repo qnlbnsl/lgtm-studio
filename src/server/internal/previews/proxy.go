@@ -316,6 +316,10 @@ const importLaunchAccess = ` FROM import_preview_launches b
     LEFT JOIN teams t ON t.id=owner.id AND t.project_id=p.id AND NOT t.deleted
     LEFT JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id <> 'done'
     LEFT JOIN tasks task ON task.holder_agent_id=a.id AND task.sprint_id=sp.id AND task.state='claimed'
+    LEFT JOIN import_review_workers rw ON rw.worker_id=a.id AND rw.project_id=p.id
+      AND rw.answer IS NULL AND rw.area IN ('interface','integration')
+    LEFT JOIN import_candidate_reviews rc ON rc.project_id=rw.project_id AND rc.manifest=rw.manifest
+      AND rc.problem='' AND rc.verdict=''
     WHERE v.id=$1 AND b.builder_assignment IS NULL AND NOT b.superseded AND NOT b.owner_started AND a.id=$2
     AND owner.worktree_path=b.checkout AND owner.machine_id=v.machine_id
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
@@ -326,9 +330,9 @@ const importLaunchAccess = ` FROM import_preview_launches b
       OR (a.started_by_agent_id=owner.id AND task.id IS NOT NULL AND a.role IN ('builder','test_writer','reviewer'))
       OR (a.started_by_agent_id=owner.id AND a.role='team_lead' AND EXISTS (
           SELECT 1 FROM teams child WHERE child.id=a.id AND NOT child.deleted AND child.project_id=p.id AND cardinality(child.sprint_ids)>0))
-      OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND EXISTS(
-          SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`
-const importAssignment = `b.launch_id,b.source_commit,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text`
+      OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND rc.project_id IS NOT NULL))`
+const importAssignment = `b.launch_id,b.source_commit,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text
+    || coalesce('/' || rc.manifest || '/' || rw.assignment_id,'')`
 
 // FailedImportLaunch returns no details when the caller lost access or
 // the launch changed while the browser was waiting for startup.

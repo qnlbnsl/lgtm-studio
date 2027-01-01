@@ -14,7 +14,6 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -38,21 +37,20 @@ type stallState struct {
 type stallPlace struct {
 	Kind, ProjectLead, Team, Worker, Task, Sprint, Title string
 	TaskKind                                             int32
-	// Assignment counts the assignments of a task or the submissions of a sprint.
+	// Assignment identifies the current task assignment.
 	Assignment int64
 }
 
 func (p stallPlace) review() bool {
-	return p.Kind == "review" || p.TaskKind == int32(webv1.TaskKind_TASK_KIND_REVIEW)
+	return p.TaskKind == int32(webv1.TaskKind_TASK_KIND_REVIEW)
 }
 
-// lead is the agent that brings the work back: the team lead of its sprint, or the project lead, who alone
-// starts the reviewer of a deliverable of an import.
+// lead identifies the team or project lead responsible for this work.
 func (p stallPlace) lead() string {
 	switch {
 	case p.Kind == "lead" || p.Kind == "import":
 		return p.Worker
-	case p.Kind == "review" || p.Team == "":
+	case p.Team == "":
 		return p.ProjectLead
 	}
 	return p.Team
@@ -64,14 +62,12 @@ func readStallPlace(ctx context.Context, q machines.Querier, key string) (stallP
 	err := q.QueryRow(ctx, `
 SELECT p.lead_agent_id, coalesce(tm.id, ''), coalesce(CASE
     WHEN $1 = 'task' THEN t.holder_agent_id
-    WHEN $1 = 'review' THEN (SELECT r.worker_id FROM import_reviews r WHERE r.sprint_id = s.id
-        AND r.submission = (SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id = s.id AND o.phase_id = 'collect'))
     WHEN $1 = 'lead' THEN CASE WHEN s.phase_id = 'queued' THEN p.lead_agent_id ELSE coalesce(tm.id, p.lead_agent_id) END
     ELSE a.id END, ''), coalesce(t.id, ''), coalesce(s.id, ''), coalesce(t.title, s.name, p.name), coalesce(t.kind, 0),
     CASE $1 WHEN 'task' THEN (SELECT coalesce(max(e.number), 0) FROM task_events e WHERE e.task_id = t.id AND e.kind IN (3, 4, 8))
-        WHEN 'review' THEN (SELECT coalesce(max(o.number), 0) FROM sprint_outputs o WHERE o.sprint_id = s.id AND o.phase_id = 'collect') ELSE 0 END
+        ELSE 0 END
 FROM projects p LEFT JOIN tasks t ON $1 = 'task' AND t.id = $2
-LEFT JOIN sprints s ON s.id = CASE WHEN $1 IN ('lead', 'review') THEN $2 ELSE t.sprint_id END
+LEFT JOIN sprints s ON s.id = CASE WHEN $1 = 'lead' THEN $2 ELSE t.sprint_id END
 LEFT JOIN teams tm ON NOT tm.deleted AND s.id = ANY(tm.sprint_ids)
 LEFT JOIN agents a ON $1 IN ('import', 'start') AND a.id = $2
 WHERE p.id = coalesce(t.project_id, s.project_id, a.project_id)`, kind, id).Scan(&p.ProjectLead, &p.Team, &p.Worker, &p.Task, &p.Sprint, &p.Title, &p.TaskKind, &p.Assignment)
@@ -417,9 +413,6 @@ func (s *Service) wakeForStall(ctx context.Context, tx *store.Tx, lead, machine 
 	case place.Kind == "import":
 		text = "The project " + place.Title + " is unfinished."
 		more, err = importLeft(ctx, tx, lead)
-	case place.Kind == "review":
-		text = "The review of sprint " + place.Title + " (" + place.Sprint + ") is stalled."
-		more, err = board.StalledVerification(ctx, tx, place.Sprint)
 	case place.Task != "":
 		text = "Task " + place.Title + " (" + place.Task + ") is stalled."
 	default:
@@ -433,30 +426,17 @@ func (s *Service) wakeForStall(ctx context.Context, tx *store.Tx, lead, machine 
 
 // startForStall starts the agent that the work lacks, by the rules of the lead's own start_worker.
 func (s *Service) startForStall(ctx context.Context, tx *store.Tx, lead, machine string, place stallPlace) (string, error) {
-	if s.StartForLead == nil {
+	if s.StartForLead == nil || place.Task == "" {
 		return "", stallRefusal(stallNoStep)
 	}
-	request := &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER}
-	switch {
-	case place.Task != "":
-		request.TaskId = &place.Task
-		switch webv1.TaskKind(place.TaskKind) {
-		case webv1.TaskKind_TASK_KIND_REVIEW:
-		case webv1.TaskKind_TASK_KIND_TESTS:
-			request.Role = linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER
-		default:
-			request.Role = linkv1.WorkerRole_WORKER_ROLE_BUILDER
-		}
+	request := &linkv1.StartWorkerRequest{TaskId: &place.Task}
+	switch webv1.TaskKind(place.TaskKind) {
+	case webv1.TaskKind_TASK_KIND_REVIEW:
+		request.Role = linkv1.WorkerRole_WORKER_ROLE_REVIEWER
+	case webv1.TaskKind_TASK_KIND_TESTS:
+		request.Role = linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER
 	default:
-		// The review of a deliverable is as large as its largest task.
-		request.ReviewedSubjectId = place.Team
-		request.ComplexityReason = "The largest task of the deliverable has this size."
-		var size, area int32
-		err := tx.QueryRow(ctx, "SELECT complexity, work_area FROM tasks WHERE sprint_id = $1 AND state <> 'dropped' ORDER BY complexity DESC, number LIMIT 1", place.Sprint).Scan(&size, &area)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return "", err
-		}
-		request.Complexity, request.WorkArea = linkv1.WorkerComplexity(size), webv1.ModelWorkArea(area)
+		request.Role = linkv1.WorkerRole_WORKER_ROLE_BUILDER
 	}
 	return s.StartForLead(ctx, tx, machine, lead, request)
 }

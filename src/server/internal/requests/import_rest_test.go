@@ -158,30 +158,6 @@ func TestImportRestNotices(t *testing.T) {
 				t.Fatalf("Studio woke a lead that has nothing to do: %v", f.commands.commands)
 			}
 		},
-		"deliverablePaused": func(t *testing.T, f *stallFixture) {
-			f.output(t, "verify", "Independent review paused. The page is empty.", f.now)
-			f.exec(t, "UPDATE sprints SET phase_id='paused' WHERE id=$1", f.sprint)
-			// Other work of the import goes on.
-			other, _, _ := f.nextTeam(t, 2)
-			f.work(t, other.id)
-			f.writing, f.hung = []string{other.id}, []string{other.id}
-			f.sweep(t, 0)
-			f.want(t, 1, 1, "The pause of a deliverable")
-			f.wantStalled(t, "The pause of a deliverable", "owner/review/"+f.sprint)
-			f.wantState(t, "The pause of a deliverable", causeOther, actNone, "", "")
-			if text := f.text(t); !strings.Contains(text, "The page is empty.") {
-				t.Fatal(text)
-			}
-			f.quiet(t, time.Minute, time.Hour)
-			f.want(t, 1, 1, "The same pause")
-			f.exec(t, "UPDATE sprints SET phase_id='execute' WHERE id=$1", f.sprint)
-			f.sweep(t, 61*time.Minute)
-			f.want(t, 1, 0, "The owner allowed another repair")
-			f.output(t, "verify", "Independent review paused. The page is empty.", f.now)
-			f.exec(t, "UPDATE sprints SET phase_id='paused' WHERE id=$1", f.sprint)
-			f.sweep(t, 62*time.Minute)
-			f.want(t, 2, 1, "The next pause")
-		},
 		"publishing": func(t *testing.T, f *stallFixture) {
 			f.exec(t, "INSERT INTO project_merges(project_id,state,target,requested_at,delivery_phase,delivery_error) VALUES($1,'waiting','main',$2,'open','GitHub does not answer.')", f.project, f.now)
 			f.phase(t, "publishing", 0)
@@ -337,14 +313,9 @@ func TestImportRestsInNoPhase(t *testing.T) {
 					f.exec(t, "UPDATE tasks SET state='queued'")
 				}},
 				{"execute", "", func() { f.exec(t, "UPDATE sprints SET phase_id='execute'") }},
-				{"verify", "", func() {
+				{"candidate", "", func() {
 					f.exec(t, "UPDATE tasks SET state='done'")
-					f.output(t, "collect", "Evidence.", f.now.Add(at))
-					f.exec(t, "UPDATE sprints SET phase_id='verify'")
-				}},
-				{"paused", "", func() {
-					f.output(t, "verify", "Independent review paused. The page is empty.", f.now.Add(at))
-					f.exec(t, "UPDATE sprints SET phase_id='paused'")
+					f.exec(t, "UPDATE sprints SET phase_id='done'")
 				}},
 				{"verified", "", func() { f.phase(t, "import", at) }},
 				{"reopened", "wait for your approval.", func() {

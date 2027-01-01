@@ -59,9 +59,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
  UPDATE agents SET started_by_agent_id='builder-1' WHERE id='builder-2';
  INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES
- ('builder-3','p1','m1','Third builder','builder','builder-1','claude-code','sonnet','medium','idle'),
- ('reviewer-1','p1','m1','Task reviewer','reviewer','builder-1','codex','gpt','high','idle'),
- ('reviewer-2','p1','m1','Import reviewer','reviewer','lead-1','codex','gpt','high','idle');
+ ('builder-3','p1','m1','Third builder','builder','builder-1','claude-code','sonnet','medium','idle');
  CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);`)
 		if err != nil {
 			return err
@@ -117,10 +115,15 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		advanceImport(t, b, ctx, tx, id, "decompose", inventory)
 		if scenario == "shared" {
-			checkSharedProgress(t, ctx, tx, id, 0, 0, false)
+			checkSharedProgress(t, ctx, tx, id)
 		}
-		if err = move("verify", "Already done."); err == nil {
+		if err = move("done", "Already done."); err == nil {
 			t.Fatal("skipped task split")
+		}
+		review := build("Inspect", nil)
+		review.Kind = linkv1.TaskKind_TASK_KIND_REVIEW
+		if _, err := b.AddTasks(ctx, tx, builder1, &linkv1.AddTasksRequest{SprintId: id, Tasks: []*linkv1.TaskSpec{review}}); err == nil || !strings.Contains(err.Error(), "complete import candidate") {
+			t.Fatal("the import accepted an individual review task", err)
 		}
 		names := []string{"home", "settings"}
 		if scenario == "shared" {
@@ -199,7 +202,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			t.Fatal("inventory did not match the submitted states", gap, err)
 		}
 		if scenario == "shared" {
-			checkSharedProgress(t, ctx, tx, id, 1, 0, true)
+			checkSharedProgress(t, ctx, tx, id)
 		}
 		var approved bool
 		var completed int
@@ -283,53 +286,23 @@ func TestSQLiteImportStandaloneComponents(t *testing.T) {
 	testImportInventory(t, personalWorkflow(t), "library")
 }
 
-func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id string, recorded, verified uint32, stale bool) {
+func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id string) {
 	t.Helper()
-	var raw string
-	if err := tx.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id='p1'").Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	extras, err := importscope.DecodeExtras(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var out webv1.GetImportProgressResponse
-	if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
-		t.Fatal(err)
-	}
-	// The inventory maps Home to both cells immediately. The demo has no
-	// owner until the record supplies the component's source path.
-	if len(out.Parts) != 2+int(recorded) || out.ScreensRecorded.GetCount() != recorded || out.ScreensVerified.GetTotal() != 1 ||
-		!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Count != verified || out.ComponentsVerified.GetTotal() != recorded || out.ComponentsVerified.Count != verified {
-		t.Fatal("expected one shared screen and only mapped demos", &out)
-	}
-	owners := map[string]bool{}
-	for _, part := range out.Parts {
-		if part.SprintId != id || part.AcceptanceStale != stale {
-			t.Fatal("wrong assignment or review", part)
-		}
-		if part.ComponentId == "button" && recorded == 1 && part.Component == "packages/buttons" {
-			continue
-		}
-		if part.ScreenId != "home" || part.ScreensVerified.GetCount() != verified || part.ScreensRecorded.GetCount() != recorded {
-			t.Fatal("wrong shared measure", part)
-		}
-		owners[part.Component] = true
-	}
-	if len(owners) != 2 || !owners["apps/web"] || !owners["packages/buttons"] {
-		t.Fatal("missing Home owner", owners)
+	assigned, err := drawingAssignments(ctx, tx, "p1", &out)
+	if err != nil || len(assigned) != 1 || assigned[0].sprint != id || !assigned[0].screens["home"] || len(assigned[0].components) != 1 || assigned[0].components[0] != "button" {
+		t.Fatalf("the shared assignment lost its screen or component: %+v %v", assigned, err)
 	}
 }
-
-func TestReviewSkipsTheRecordsOfOtherTeams(t *testing.T) {
+func TestInventoryChecksTheAssignedRecords(t *testing.T) {
 	t.Parallel()
-	t.Run("SQLite", func(t *testing.T) { testReviewSkipsTheRecordsOfOtherTeams(t, personalWorkflow(t)) })
-	t.Run("PostgreSQL", func(t *testing.T) { testReviewSkipsTheRecordsOfOtherTeams(t, newFixture(t)) })
+	t.Run("SQLite", func(t *testing.T) { testInventoryChecksTheAssignedRecords(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testInventoryChecksTheAssignedRecords(t, newFixture(t)) })
 }
 
 // Two teams share one mockup record. The team of settings has not finished its part yet, which is no
-// finding against the team of home. Its own review still names the same gap.
-func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
+// finding against the team of home. The delivery check still identifies the missing records.
+func testInventoryChecksTheAssignedRecords(t *testing.T, f *fixture) {
 	const goal = "- [screens:1] The pages open.\n- [components:linked] The controls work."
 	home, settings := f.plan(lead, "Home"), f.plan(lead, "Settings")
 	f.write("review each part", func(ctx context.Context, tx *store.Tx) error {
@@ -380,11 +353,6 @@ func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
 		records(settings.SprintId, "Include the approved components")
 		record.Components = append(record.Components, &linkv1.MockComponentRecord{Id: "form", SourcePath: "form.ts", DemoPath: "form.html", ScreenIds: []string{"settings"}})
 		save()
-		gap, repair, err := browserGap(ctx, tx, "p1", home.SprintId, 1, []byte("scope"), checks)
-		if err != nil || repair || !strings.Contains(gap, "demo:header") || strings.Contains(gap, "demo:form") || strings.Contains(gap, "screen:settings") {
-			t.Fatalf("The review of home needs %q: %v", gap, err)
-		}
-
 		// A third team has the components that both screens share, and the screens belong to the other two.
 		shared, err := f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Shared", Goal: "- [components:linked] The controls work."})
 		if err != nil {
@@ -405,19 +373,10 @@ func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
 				t.Fatal(err)
 			}
 		}
-		demos := func(want bool) {
-			t.Helper()
-			gap, repair, err := browserGap(ctx, tx, "p1", shared.SprintId, 1, []byte("scope"), checks)
-			if err != nil || repair || strings.Contains(gap, "demo:header") != want || !want && gap != "" || strings.Contains(gap, "demo:form") || strings.Contains(gap, "screen:") {
-				t.Fatalf("The review of the shared components needs %q: %v", gap, err)
-			}
-		}
 		inventory("Screens: home, settings")
 		records(shared.SprintId, "")
-		demos(false)
 		inventory("Screens: home, settings\nComponents: header")
 		records(shared.SprintId, "")
-		demos(true)
 		record.Components[0].DemoPath = ""
 		save()
 		records(shared.SprintId, "separate interactive demo")
@@ -427,7 +386,6 @@ func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
 		record.Screens, record.Components[0].ScreenIds, record.Components[1].ScreenIds = nil, nil, nil
 		save()
 		records(shared.SprintId, "")
-		demos(true)
 		if gap, err := inventoryGap(ctx, tx, "p1", shared.SprintId, checks); err != nil || gap != "" {
 			t.Fatalf("The team of the components misses %q: %v", gap, err)
 		}

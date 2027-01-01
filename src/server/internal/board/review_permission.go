@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -87,14 +86,13 @@ FROM sprints s JOIN project_stages e ON e.project_id = s.project_id WHERE s.id =
 }
 
 // AskReview returns the permission that a lead asks the owner for: a reviewer of the author's
-// vendor for one review task.
+// vendor for one review task or candidate assignment.
 func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error) {
 	if b.modelPolicy == nil {
 		return nil, errors.New("board: a review permission needs the model policy")
 	}
 	ask := &modelpolicy.ReviewAsk{
 		Lead: agentID, Project: projectID, Task: req.GetTaskId(), Subject: req.GetReviewedSubjectId(),
-		WorkArea: req.GetWorkArea(), Complexity: req.GetComplexity(), Capabilities: req.GetRequiredCapabilities(),
 	}
 	if ask.Task != "" {
 		// Only the lead that can start the reviewer asks for it.
@@ -153,7 +151,7 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 	// Only the lead of a pending candidate can request this exception.
 	// Its assignment and classification are supplied by Studio at both checks.
 	changed := invalid("No matching import review is waiting for a vendor exception. Retry delivery.")
-	if ask.Subject != ask.Lead || len(ask.Capabilities) != 0 {
+	if ask.Subject != ask.Lead {
 		return "", changed
 	}
 	var assignment, key, commit, manifest string
@@ -177,7 +175,6 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 	for _, a := range review.Assignments {
 		if a.Id == assignment {
 			ask.Commit, ask.Label = commit, "candidate "+commit+" · "+a.Area
-			ask.WorkArea, ask.Complexity = web.ModelWorkArea_MODEL_WORK_AREA_ANY, linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH
 			return projects.CandidateReviewWork(ask.Project, ask.Lead, key, assignment, pending), nil
 		}
 	}

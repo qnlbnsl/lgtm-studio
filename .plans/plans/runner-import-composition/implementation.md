@@ -64,7 +64,7 @@ Waiting for capacity does not repeatedly wake the lead.
 ## What the tests establish
 
 The suite ran with SQLite and a disposable PostgreSQL database.
-The import selection covered 24 packages, including the whole import and interface scenarios.
+The final import selection covered 25 packages, including the whole import and interface scenarios.
 The reviewer integration fixtures use controlled agent answers.
 Separate Chromium and packaged worker tests observed a nested icon, button and panel.
 Deleting a placement from the expected result changed the replay even with identical pixels.
@@ -82,8 +82,8 @@ An actual switch needs approval.
 
 The lead still coordinates work after scope selection.
 The server still verifies scope and inventory statements, schedules list turns and checks registered evidence during delivery.
-Some older sprint recovery and browser observation readers remain.
-New candidate reviews use their own assignments.
+Candidate review uses its own assignments.
+The server has no sprint review or browser pass fallback for imports.
 The import integration tests do not establish that an entire import can run with only the independent review agents.
 The Windows guest recipe has fixture coverage.
 A real guest build, live provider import and rollout across machines remain unverified.
@@ -110,3 +110,32 @@ Five further Claude checks examined the combined fixes against the earlier findi
 The follow-up identified a distinction between missing component evidence and a known empty set of keys.
 It also highlighted the risk of suppressing a review notice across separate attempts.
 Both cases have regression tests.
+
+## What the final removal changed
+
+The import lead now owns candidate repair and permission requests.
+The website no longer synthesizes a review retry from a paused sprint.
+The runner no longer accepts an agent-supplied classification for a blocked reviewer.
+The browser returns observations only after checking the current assignment.
+The database migration removes four tables and the sprint repair and acceptance fields.
+The original migrations still describe the databases that can upgrade.
+
+Four focused Claude reviews checked recovery, browser observations, permission grants and the website.
+A fifth review traced the combined flow.
+The startup call in `src/server/internal/app/start.go` runs the upgrade check before migration.
+The exclusion of inventory from sprint recovery predates this removal.
+An import in inventory still has project recovery.
+
+The full board suite passed on both database engines.
+All 33 isolated review browser tests passed.
+The website selection passed 158 tests.
+A later run of the two suites with updated phase fixtures passed 66 tests.
+The scripted link tests verified the recorded commit of a completed import task and the absence of a separate task review.
+The recovery checks caught a lost reference to an earlier submission.
+The resumed task now names that commit only when the runner confirmed it at the checkout head.
+Two more Claude checks traced resumed work and the grant request after the final changes.
+The latter caught a missing instruction for ordinary team leads.
+The shared instructions now distinguish who may ask for a vendor exception in each workflow.
+The recovery tests also verify that capacity limits defer a replacement until a place opens.
+The installed drawing tests passed under Node.
+The reader suite passed all 11 tests in the editor image under Bun.

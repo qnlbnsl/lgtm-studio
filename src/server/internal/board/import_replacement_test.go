@@ -57,20 +57,20 @@ func testReplacementTakesInterface(t *testing.T, f *fixture) {
 			}
 			return out.String()
 		}
-		inventory := func(sprint string) string {
+		inventory := func() string {
 			t.Helper()
-			text, err := reviewUIInventory(ctx, tx, "p1", sprint)
+			view, err := readReviewedInterface(ctx, tx, "p1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			return text
+			return view.declaration
 		}
 		start(builder1, first)
 		for i, team := range []string{builder1, builder1, ""} {
 			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,component_name,route,state,inventory_team,node_id,snapshot,capture,checked,valid_digest,checked_digest,link_checks,placement_ok,interaction_ok,visual_ok)
  VALUES('r1','web',$1,'web/button.ts','Button','',$1,$2,'1:2','saved',$3,true,$3,$3,$3,true,true,true)`, fmt.Sprintf("state-%d", i), team, []byte("[]"))
 		}
-		before, shared, reviewed := saved(builder1), saved(""), inventory(first)
+		before, shared, reviewed := saved(builder1), saved(""), inventory()
 		if strings.Count(before, "\n") != 2 || !strings.Contains(reviewed, "state-0") {
 			t.Fatal("the first team holds no states", before, reviewed)
 		}
@@ -78,13 +78,13 @@ func testReplacementTakesInterface(t *testing.T, f *fixture) {
 		if saved(builder1) != "" || saved(builder2) != before || saved("") != shared {
 			t.Fatalf("the replacement did not take the states over:\n%s", saved(builder2))
 		}
-		// An accepted review of the sprint stays current.
-		if got := inventory(first); got != reviewed {
+		// The candidate declaration stays current.
+		if got := inventory(); got != reviewed {
 			t.Fatal("the replacement changed the reviewed declaration", got)
 		}
 		// A deleted team keeps its states for its sprint until another team takes the sprint.
 		exec("UPDATE teams SET deleted=true WHERE id=$1", builder2)
-		if got := inventory(first); got != reviewed {
+		if got := inventory(); got != reviewed {
 			t.Fatal("the deletion of the team changed the reviewed declaration", got)
 		}
 		start("third", first)
@@ -94,19 +94,13 @@ func testReplacementTakesInterface(t *testing.T, f *fixture) {
 		// The states do not name a sprint, so a team that still holds one keeps them.
 		exec("UPDATE teams SET sprint_ids=$1 WHERE id='third'", []string{first, second})
 		start("fourth", second)
-		if saved("third") != before || saved("fourth") != "" || inventory(first) != reviewed {
+		if saved("third") != before || saved("fourth") != "" || inventory() != reviewed {
 			t.Fatal("the states left a team that still holds a sprint")
 		}
-		// The review of the other sprint does not take the missing declaration for an empty interface.
-		exec("DELETE FROM ui_items WHERE inventory_team=''")
-		other, err := readReviewedInterface(ctx, tx, "p1", second)
-		if err != nil || other.declaration != missingDeclaration || strings.Contains(other.summary, "0 states") {
-			t.Fatalf("the review hides the declared states: %+v %v", other, err)
-		}
+		// Candidate scope includes all states, regardless of the current holder.
 		exec("UPDATE ui_items SET inventory_team=''")
-		other, err = readReviewedInterface(ctx, tx, "p1", second)
-		if err != nil || strings.Contains(other.declaration, missingDeclaration) || !strings.Contains(other.summary, "with 2 states") {
-			t.Fatalf("the states of the Import lead belong to every review: %+v %v", other, err)
+		if got := inventory(); got != reviewed {
+			t.Fatal("the lead's states left the candidate", got)
 		}
 		return nil
 	})

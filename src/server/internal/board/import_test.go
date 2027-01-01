@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -151,8 +150,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN folder_id text DEFAULT 'original';
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text DEFAULT '');
  INSERT INTO repository_imports(repository_id,state,folder_id) VALUES('r1','importing','original');
- UPDATE agents SET role='team_lead',worktree_path='/team' WHERE id='builder-1';
- UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+ UPDATE agents SET role='team_lead',worktree_path='/team' WHERE id='builder-1';`)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -498,15 +496,6 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 	}
 }
 
-func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
-	t.Parallel()
-	for _, s := range []string{"all good", `{"pass":true}`, `{"pass":true,"evidence":"yes","findings":[]}`, `{"pass":true,"required":1,"passed":1,"findings":["missing"],"evidence":"oops"}`, `{"pass":true,"required":1,"passed":1,"findings":[],"evidence":"checked","unchecked":4}`} {
-		if pass, _, _ := reviewVerdict(acceptance.Checks("s", "Check all", ""), s); pass {
-			t.Errorf("accepted %q", s)
-		}
-	}
-}
-
 func TestImportRegistrationStatements(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ item, tag, seed, outcome string }{
@@ -574,8 +563,7 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record pages: workspace","Record pages: project"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
- UPDATE agents SET role='team_lead' WHERE id='builder-1';
- UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';`)
 		if err != nil {
 			return err
 		}
@@ -648,34 +636,5 @@ func TestManualImportBlocked(t *testing.T) {
 				return nil
 			})
 		})
-	}
-}
-
-func TestImportVerdictAtEndOfProse(t *testing.T) {
-	t.Parallel()
-	checks := acceptance.Checks("s", "- Open dialog.", "")
-	result := fmt.Sprintf(`{"checks":[{"id":"%s","evidence":"Observed {dialog} with a \"}\" button."}],"findings":[],"pass":true}`, checks[0].Id)
-	for _, prefix := range []string{
-		"", "Verified. ", "Verified.", "The `dialog` reads \"OK\". ",
-		"First sentence. Second sentence! ", "Example:\n```json\n{}\n```\nConfirmed. ",
-		"It’s open.\n", "I checked `{dialog}`. ", "Example: `" + result + "`. Verified. ",
-		"A 13\" laptop.\n", "The code is in a `<pre>` block.\n", "The <code> element is styled.\n",
-		"I check the '90s sample.\n", "Example: `\n", "He said “\n", "Example: `\nVerified. ",
-		"    ", "\t", "> quoted\n", "\n~~~json\n", "```json\n", "<pre>\n", "<blockquote>\n",
-		"**Verdict:** ", "(final) ", "/p/{id} works. ", result + " ",
-	} {
-		if pass, why, retry := reviewVerdict(checks, prefix+result+" \r\n"); !pass || retry {
-			t.Errorf("%q: %s", prefix, why)
-		}
-	}
-	for _, answer := range []string{
-		result + "\nMore", result + " later", "Verified. " + result + ".",
-		"~~~json\nVerified. " + result, "```json\nVerdict: " + result,
-		"`" + result + "`", "Example: `value " + result, "He said “yes. " + result,
-		"Quote: \"" + result + "\"", "Quoted: '" + result, "Quoted: \"" + result,
-	} {
-		if pass, _, retry := reviewVerdict(checks, answer); pass || !retry {
-			t.Errorf("accepted %q", answer)
-		}
 	}
 }

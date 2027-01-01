@@ -393,7 +393,7 @@ INSERT INTO task_events (task_id, number, kind, agent_id, by_owner) VALUES ($1, 
 	return task
 }
 
-func TestImportVerificationKeepsIdleTeam(t *testing.T) {
+func TestImportCollectionKeepsIdleTeam(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
@@ -405,7 +405,7 @@ func TestImportVerificationKeepsIdleTeam(t *testing.T) {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sprints (id, project_id, repository_id, number, name, goal, priority, phase_id, lane, rank, depends_on, plan, workflow_sha256)
-VALUES ($1,$2,$3,1,'Review','Check.',2,'verify',2,1,'{}','',decode(repeat('00',32),'hex'))`, id, team.project, f.leadReport.repository); err != nil {
+VALUES ($1,$2,$3,1,'Submit','Collect.',2,'collect',2,1,'{}','',decode(repeat('00',32),'hex'))`, id, team.project, f.leadReport.repository); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO teams (id,project_id,number,name,sprint_ids) VALUES ($1,$2,1,'Team',ARRAY[$3::text])`, team.agent, team.project, id)
@@ -418,6 +418,43 @@ VALUES ($1,$2,$3,1,'Review','Check.',2,'verify',2,1,'{}','',decode(repeat('00',3
 	})
 	f.sweepAt(t, now.Add(61*time.Minute))
 	if f.ownerStopped(t, team.agent) {
-		t.Fatal("ended the preview owner during verification")
+		t.Fatal("ended the import team before its submission")
+	}
+}
+
+// A completed start can still generate a late crash. Only the import
+// coordinator may retry these workers against the frozen assignment.
+func TestCandidateReviewerCrashStaysWithImport(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 4)
+	installStallWatch(t, f, mockStallWatch(nil))
+	reviewer := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_REVIEWER)
+	f.apply(t, reviewer.machine, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id=$1", reviewer.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest) VALUES($1,'tip','input','scope','manifest')", reviewer.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_review_workers(project_id,assignment_id,manifest,area,worker_id) VALUES($1,'flow','manifest','integration',$2)", reviewer.project, reviewer.agent); err != nil {
+			return err
+		}
+		return f.service.ApplyAgentEnded(ctx, tx, reviewer.machine, reviewer.ended(reviewer.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED))
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	inQueue := func() bool {
+		return storetest.Scalar[bool](t, f.observer, "SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id=$1 AND "+crashCandidates("statement_timestamp()", true)+")", reviewer.agent)
+	}
+	if inQueue() {
+		t.Fatal("the generic crash queue claimed a candidate reviewer")
+	}
+	// The coordinator releases the old assignment when starting a replacement.
+	storetest.Exec(t, f.observer, "DELETE FROM import_review_workers WHERE worker_id=$1", reviewer.agent)
+	if inQueue() {
+		t.Fatal("the generic crash queue reclaimed a replaced reviewer")
+	}
+	f.sweepAt(t, now.Add(time.Minute))
+	if got := f.record(t, reviewer.agent).GetState(); got != webv1.AgentState_AGENT_STATE_FAILED {
+		t.Fatalf("the crash watch restarted the import reviewer: %v", got)
 	}
 }

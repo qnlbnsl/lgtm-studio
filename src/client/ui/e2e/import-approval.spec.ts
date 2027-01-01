@@ -200,14 +200,14 @@ test('Deliverables shows the state, the tasks and the evidence of each deliverab
   const sprint = (number: number, name: string, phaseId: string, lane: SprintLane, outputs: object[] = []) =>
     studio.server.save(WorkService.method.watchSprints, { id: 'deliverable-' + number, projectId: id, number, name, goal: name, phaseId, lane, statements: [number],
       label: 'LS-A04-' + number, projectCode: 'A04', repositoryLetters: 'LS', taskCounts: {}, outputs } as { id: string });
-  sprint(1, 'Repository guide', 'done', SprintLane.DONE, [{ phaseId: 'verify', text: 'The guide names the entry point of each product.' }]);
+  sprint(1, 'Repository guide', 'done', SprintLane.DONE, [{ phaseId: 'collect', text: 'The guide names the entry point of each product.' }]);
   sprint(2, 'Website screens', 'execute', SprintLane.IN_PROGRESS);
-  sprint(3, 'Component library', 'verify', SprintLane.REVIEW);
+  sprint(3, 'Component library', 'collect', SprintLane.IN_PROGRESS);
   for (const n of [1, 2, 3, 4, 5]) studio.server.save(WorkService.method.watchTasks, { id: 'screens-' + n, projectId: id, sprintId: 'deliverable-2', number: n, title: 'Screens ' + n,
     state: n < 3 ? TaskState.DONE : TaskState.QUEUED, label: 'LS-A04-T' + n } as { id: string });
   await open(page, studio, '/deliverables');
   const view = page.getByRole('complementary', { name: 'Import deliverables', ...exact });
-  await expect(view.locator('.mc-st-state')).toHaveText(['Holds', 'Being built', 'In review', 'Not started']);
+  await expect(view.locator('.mc-st-state')).toHaveText(['Holds', 'Being built', 'Being built', 'Not started']);
   await expect(view.locator('.mc-doc-head')).toContainText('approved by Extras at');
   await expect(view.locator('.mc-st').nth(1)).toContainText('2 of 5 tasks done.');
   await view.getByRole('button', { name: 'Evidence', ...exact }).click();
@@ -250,8 +250,7 @@ test('every other decision of the owner has its place in the header', async ({ p
   await expect(status(page).getByRole('link', { name: 'Waiting for your decision', ...exact })).toHaveAttribute('href', `#${root}/deliverables?proposal=6`);
   stage(studio, 'import', { ...written, agreed: true, agreedRevision: 2 });
   await expect(status(page)).toHaveText('Import in progress');
-  studio.server.save(WorkService.method.watchSprints, { id: 'paused', projectId: id, number: 1, name: 'Repository guide', goal: 'Guide', phaseId: 'paused', lane: SprintLane.IN_PROGRESS,
-    statements: [1], label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: {} } as { id: string });
+  stage(studio, 'delivery', { ...written, agreed: true, agreedRevision: 2 });
   await expect(status(page).getByRole('link', { name: 'Waiting for your decision', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
   await expect(tab(page)).toHaveText(/Deliverables\s*1/);
 });
@@ -350,8 +349,8 @@ test('a measured import keeps its percentage in the tree and marks what waits', 
   await open(page, studio, '/center/import');
   await expect(tree(page)).toHaveText('43%');
   await expect(tree(page).getByRole('img')).toHaveCount(0);
-  studio.server.save(WorkService.method.watchSprints, { ...sprint, phaseId: 'paused' } as { id: string });
-  await expect(tree(page).getByRole('img', { name: 'Waiting for your decision', ...exact })).toBeVisible();
+  stage(studio, 'import', { ...written, statements: statements.slice(0, 1), revision: 3, agreed: false });
+  await expect(tree(page).getByRole('img', { name: 'Waiting for your approval', ...exact })).toBeVisible();
   await expect(tree(page)).toHaveText('43%');
   await shoot(page, '9-percentage-and-wait');
 });

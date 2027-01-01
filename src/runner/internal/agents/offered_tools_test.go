@@ -34,7 +34,7 @@ type testScope struct {
 }
 
 func (s testScope) scope() toolScope {
-	return toolScope{toolSet: s.toolSet, tools: s.names(), repositoryChat: s.repositoryChat, importLead: s.importLead, teamLead: s.teamLead}
+	return toolScope{toolSet: s.toolSet, tools: s.names(), repositoryChat: s.repositoryChat, importLead: s.importLead}
 }
 
 func (s testScope) definitions() []map[string]any { return s.scope().definitions() }
@@ -73,9 +73,7 @@ func (s testScope) names() []string {
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 		case "start_review_round", "close_review_round":
 			return s.importLead
-		case "ask_owner":
-			return s.importWorker
-		case "run_tests", "read_test_run":
+		case "ask_owner", "run_tests", "read_test_run":
 			return s.importWorker || (s.importLead && s.teamLead)
 		case browserTabTool:
 			return s.importLead || s.importWorker

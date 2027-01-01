@@ -287,7 +287,7 @@ func checkSeriesPhase(ctx context.Context, q board.Querier, sprintID string, kin
 		return err
 	}
 	if workflow.Phase(w, "import") != nil {
-		return invalid("Studio records import rounds automatically. Submit the deliverable to Verify for independent review.")
+		return invalid("Studio reviews the saved import candidate when the import lead requests delivery.")
 	}
 	name := phaseID
 	if phase := workflow.Phase(w, phaseID); phase != nil {

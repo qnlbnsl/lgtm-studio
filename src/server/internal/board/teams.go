@@ -247,15 +247,13 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		}
 		head.WriteString(open)
 		if sprint.PhaseID == "queued" {
-			sprint.PhaseID = importStartPhase(w)
+			sprint.PhaseID = "inventory"
 		}
-		if importStartPhase(w) == "inventory" {
-			history, err := executionBrief(ctx, q, sprint.ID)
-			if err != nil {
-				return "", err
-			}
-			head.WriteString("Follow the current phase. Move the sprint from inventory to decompose, execute, collect and done. Resume unfinished tasks under their original task_id. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, maxInventoryBytes+maxOutputBytes+80) + "\n")
+		history, err := executionBrief(ctx, q, sprint.ID)
+		if err != nil {
+			return "", err
 		}
+		head.WriteString("Follow the current phase. Move the sprint from inventory to decompose, execute, collect and done. Resume unfinished tasks under their original task_id. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, maxInventoryBytes+maxOutputBytes+80) + "\n")
 		preview, err := importPreviewInstructions(ctx, q, sprint.ProjectID)
 		if err != nil {
 			return "", err
@@ -315,11 +313,7 @@ func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID,
 		return errSprintUnkown
 	}
 	if p.Import && sprint.PhaseID == "queued" {
-		w, err := workflow.Kept(ctx, tx, sprint.Workflow)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id=$3, lane=$2, phase_entered_at=transaction_timestamp() WHERE id=$1", sprint.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), importStartPhase(w)); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id=$3, lane=$2, phase_entered_at=transaction_timestamp() WHERE id=$1", sprint.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), "inventory"); err != nil {
 			return err
 		}
 		if err := recordSprint(tx, p, sprint.ID); err != nil {

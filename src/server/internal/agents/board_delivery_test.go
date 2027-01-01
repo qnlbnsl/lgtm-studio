@@ -119,7 +119,7 @@ func TestBoardDeliveryBoundary(t *testing.T) {
 	storetest.Exec(t, f.observer, `INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256)
     VALUES($1,'repo','import',$2)`, lead.project, make([]byte, 32))
 	storetest.Exec(t, f.observer, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
-    VALUES('slice',$1,'repo',1,'Slice','Import',1,'verify',1,1,'{}','',$2)`, lead.project, make([]byte, 32))
+    VALUES('slice',$1,'repo',1,'Slice','Import',1,'done',1,1,'{}','',$2)`, lead.project, make([]byte, 32))
 	event := func(key string, kind linkv1.PostKind) {
 		t.Helper()
 		for range 2 {
@@ -128,7 +128,7 @@ func TestBoardDeliveryBoundary(t *testing.T) {
 			})
 		}
 	}
-	event("import/slice/verify/0", linkv1.PostKind_POST_KIND_HANDOFF)
+	event("import/slice/done/0", linkv1.PostKind_POST_KIND_HANDOFF)
 	counts(3, 1, 0)
 	f.commands.disconnect(f.connected)
 	event("recovery/"+worker.agent+"/1", linkv1.PostKind_POST_KIND_BLOCKED)
@@ -142,7 +142,7 @@ func TestBoardDeliveryBoundary(t *testing.T) {
 	counts(4, 1, 0)
 	if n := storetest.Scalar[int](t, f.observer, `SELECT count(*) FROM posts p JOIN thread_items i ON i.post_id=p.id
         WHERE p.event_key IS NOT NULL AND i.agent_id=$1 AND i.origin_agent_id=$2`, lead.agent, worker.agent); n != 2 {
-		t.Fatalf("Got %d linked verification and recovery messages", n)
+		t.Fatalf("Got %d linked submission and recovery messages", n)
 	}
 }
 

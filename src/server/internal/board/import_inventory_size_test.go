@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -154,21 +152,14 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		if gap, err := inventoryGap(ctx, tx, "p1", id, nil); err != nil || gap != "" {
 			t.Fatal(gap, err)
 		}
-		selected, err := importscope.DecodeExtras(extras)
-		if err != nil {
-			return err
-		}
 		var out webv1.GetImportProgressResponse
-		if err := screenMeasures(ctx, tx, "p1", selected, &out); err != nil {
-			return err
+		assigned, err := drawingAssignments(ctx, tx, "p1", &out)
+		if err != nil || len(assigned) != 1 || len(assigned[0].screens) != len(ids) {
+			t.Fatal("lost a shared screen in the recorded assignment", assigned, err)
 		}
-		if len(out.Parts) != 68 || out.ScreensRecorded.GetCount() != 66 || out.ScreensVerified.GetTotal() != 66 {
-			t.Fatal("lost or double-counted shared screens", len(out.Parts), out.ScreensRecorded, out.ScreensVerified)
-		}
-		for _, part := range out.Parts {
-			if part.Component == "packages/button kit" && part.ScreenId != ids[0] && part.ScreenId != ids[65] {
-				t.Fatal("wrong shared screen", part)
-			}
+		paths, err := inventoryScreenPaths(saved)
+		if err != nil || len(paths[ids[0]]) != 2 || len(paths[ids[65]]) != 2 {
+			t.Fatal("lost a shared path", paths, err)
 		}
 		advanceImport(t, f.board, ctx, tx, id, "execute", "Solo: only one worker is available.")
 		advanceImport(t, f.board, ctx, tx, id, "collect", "Integrated the existing record.")
@@ -203,10 +194,6 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 			}
 		}
 	}
-	// One line per state, as the freshness hash holds them, is longer than a whole brief.
-	if rows, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || len(rows) <= 32768 {
-		t.Fatal(len(rows), err)
-	}
 	// Longer names do not fit any brief. The reviewer reads them in pages.
 	states[5] += strings.Repeat(" with unsaved work", 20)
 	if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=$1 WHERE state='Offline after a change'", states[5]); err != nil {
@@ -216,8 +203,8 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(interfaceSummary(nil, text), digest) {
-		t.Fatal("the brief is not bound to the whole inventory")
+	if len(text) < 32768 {
+		t.Fatal("the fixture must cover a paged review")
 	}
 	for _, id := range ids {
 		want := fmt.Sprintf("route %q shows %s: ", "/workspace/"+id, id)
@@ -246,8 +233,7 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 
 }
 
-// The reviewer of 1,006 states reads what Studio found for each of them. An accepted review stays
-// bound to the declaration alone.
+// The review covers the declarations and saved checks for all 1,006 states.
 func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, inventory string) {
 	t.Helper()
 	exec := func(sql string, args ...any) {
@@ -259,7 +245,7 @@ func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, invent
 	for i := range 1006 - 396 {
 		exec(`INSERT INTO ui_items(item_key,repository_id,cell,source_path,component_name,route,state) VALUES($1,'r1','apps/web','apps/web/src/kit.tsx',$1,'','Default')`, fmt.Sprintf("part-%d", i))
 	}
-	declared, err := reviewUIInventory(ctx, tx, "p1", "")
+	declared, err := CandidateInterfaceDigest(ctx, tx, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,25 +259,17 @@ func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, invent
 	exec("INSERT INTO ui_evidence VALUES('r1','a','defect',$1),('r1','b','review',''),('r1','c','false_positive','Only the font smoothing differs.')", "The border is missing. "+strings.Repeat("x", 1000))
 	exec("INSERT INTO ui_regions VALUES('r1','part-4','a'),('r1','part-4','b'),('r1','part-6','c'),('r1','part-1','a')")
 
-	if again, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || again != declared {
-		t.Fatal("a check changed the text that an accepted review is bound to", err)
-	}
-	review, err := readReviewedInterface(ctx, tx, "p1", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"with 1006 states", "1005 are drawn, 1003 have a check of the current drawing, 1000 passed, 1 have open picture differences and 1 have link problems",
-		"evidence for matching frames and prototype links", "The border is missing.", `\"Save\" landed`, "The label moved."} {
-		if !strings.Contains(review.summary+review.evidence+review.problems, want) {
-			t.Error("the record lacks", want)
-		}
+	if after, err := CandidateInterfaceDigest(ctx, tx, "p1"); err != nil || after == declared {
+		t.Fatal("a change to the checks must invalidate the candidate", err)
 	}
 	text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
 	if err != nil || len(results) != 1006 {
 		t.Fatal(len(results), err)
 	}
-	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.summary, digest) {
-		t.Fatal("the summary is not bound to the declaration")
+	if digest, err := workVersion(text, results); err != nil {
+		t.Fatal(err)
+	} else if actual, err := CandidateInterfaceDigest(ctx, tx, "p1"); err != nil || digest != actual {
+		t.Fatal("the candidate excludes reviewed results", err)
 	}
 	whole := strings.Join(results, "") + "\n"
 	for _, want := range []string{`"part-0" "Default" not drawn`, `"part-1" "Default" drawn, without a check of the current drawing`, `"part-2" "Default" drawn, without a check of the current drawing`,

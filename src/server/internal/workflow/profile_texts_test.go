@@ -80,6 +80,7 @@ func TestShippedImportAndCheckoutTools(t *testing.T) {
 	}
 	check("import-builder", false, "browser_tab", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up")
 	check("import-lead", true, "write_end_result", "ask_owner", "start_worker")
+	check("import-team-lead", false, "ask_owner")
 	for _, id := range []string{"import-lead", "lead"} {
 		check(id, id == "import-lead", "start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up")
 	}

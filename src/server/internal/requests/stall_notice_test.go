@@ -2,7 +2,6 @@ package requests
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -249,16 +248,6 @@ func (f *stallFixture) repeat(t *testing.T, from, to time.Duration, again func(n
 		}
 		f.idle(t)
 	}
-}
-
-// verifying puts the sprint of an import into a verification that stalled for a reason.
-func (f *stallFixture) verifying(t *testing.T, reason string) {
-	t.Helper()
-	f.importing(t)
-	f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
-	f.exec(t, "UPDATE sprints SET phase_id='verify' WHERE id=$1", f.sprint)
-	f.output(t, "collect", "Evidence.", f.now)
-	f.output(t, "verify", board.IncompleteReview+"Verification stalled. "+reason, f.now)
 }
 
 func (f *stallFixture) output(t *testing.T, phase, text string, at time.Time) {
@@ -643,19 +632,21 @@ func TestStallNotice(t *testing.T) {
 				t.Fatalf("Notice: %q, wakes: %v", f.text(t), f.commands.commands)
 			}
 		}},
-		scenario{"stalledVerification", func(t *testing.T, f *stallFixture) {
-			f.verifying(t, "The page did not load.")
+		scenario{"candidateNeedsRepair", func(t *testing.T, f *stallFixture) {
+			f.importing(t)
+			f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
+			f.exec(t, "UPDATE sprints SET phase_id='done' WHERE id=$1", f.sprint)
+			f.exec(t, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest,problem)
+                VALUES($1,'head','candidate','scope','manifest','The button lost its link.')`, f.project)
 			f.quiet(t, 0, 25*time.Minute)
 			f.want(t, 0, 0, "Before the time of the leads passed")
-			f.move(t, f.lead.id, 26*time.Minute)
-			f.quiet(t, 27*time.Minute, 3*time.Hour)
-			if len(f.wakes(f.lead.id)) != 1 || len(f.wakes(f.team.id)) != 0 {
-				t.Fatalf("Wakes for a stalled verification: %v", f.commands.commands)
+			// With no response or progress, keep one reminder for the candidate.
+			f.quiet(t, 26*time.Minute, 3*time.Hour)
+			wakes := f.wakes(f.lead.id)
+			if len(wakes) != 1 || len(f.wakes(f.team.id)) != 0 || !strings.Contains(wakes[0], "The button lost its link.") || !strings.Contains(wakes[0], "retry delivery") {
+				t.Fatalf("expected a single project repair notice, got %q", wakes)
 			}
-			if text := f.wakes(f.lead.id)[0]; !strings.Contains(text, "The page did not load.") || !strings.Contains(text, "Resolve the verification issue before retrying.") {
-				t.Fatalf("The reminder does not say what to resolve: %q", text)
-			}
-			f.want(t, 1, 1, "A stalled verification that the lead ignores")
+			f.want(t, 1, 1, "An unanswered candidate repair")
 		}},
 		scenario{"define", func(t *testing.T, f *stallFixture) {
 			f.defining(t)
@@ -681,14 +672,6 @@ func TestStallNotice(t *testing.T) {
 			f.want(t, 1, 1, "A lead that repeats itself")
 		}})
 	}
-	repeats("verification", 1, func(t *testing.T, f *stallFixture) { f.verifying(t, "The decoder is missing.") },
-		func(t *testing.T, f *stallFixture, _ int, at time.Time) {
-			f.output(t, "verify", board.IncompleteReview+"Verification stalled. The decoder is missing.", at)
-		})
-	repeats("otherFailures", 2, func(t *testing.T, f *stallFixture) { f.verifying(t, "Failure 0.") },
-		func(t *testing.T, f *stallFixture, n int, at time.Time) {
-			f.output(t, "verify", fmt.Sprintf("%sVerification stalled. Failure %d.", board.IncompleteReview, n), at)
-		})
 	repeats("define", 1, func(t *testing.T, f *stallFixture) { f.defining(t) }, func(t *testing.T, f *stallFixture, _ int, _ time.Time) {
 		f.exec(t, "UPDATE project_stages SET end_result_revision=end_result_revision+1 WHERE project_id=$1", f.project)
 	})
@@ -765,7 +748,7 @@ func TestStallNotice(t *testing.T) {
 			}
 		}})
 	}
-	for _, state := range []string{"paused", "delivered", "draft", "ended", "question", "heldReview"} {
+	for _, state := range []string{"paused", "delivered", "draft", "ended", "question"} {
 		scenarios = append(scenarios, scenario{"importWaits/" + state, func(t *testing.T, f *stallFixture) {
 			f.importing(t)
 			f.exec(t, "DELETE FROM tasks WHERE id=$1", f.task)
@@ -783,8 +766,7 @@ func TestStallNotice(t *testing.T) {
 				if _, err := f.askOwner(t, f.lead, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
 					t.Fatal(err)
 				}
-			case "heldReview":
-				f.exec(t, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'verify','Independent review paused. Check the input.',false)", f.sprint)
+
 			}
 			f.quiet(t, 0, 2*time.Hour)
 			f.want(t, 0, 0, "An import that waits for a person")
@@ -900,18 +882,6 @@ func TestStallNotice(t *testing.T) {
 			f.exec(t, "DELETE FROM project_pauses")
 			f.quiet(t, 3*time.Hour, 4*time.Hour)
 			f.want(t, 1, 1, "After the pause")
-		}},
-		scenario{"reviewBrowser", func(t *testing.T, f *stallFixture) {
-			f.verifying(t, "The browser is away.")
-			f.exec(t, "INSERT INTO import_browser_waits(sprint_id,submission,attempts,waiting) VALUES($1,1,1,1)", f.sprint)
-			f.quiet(t, 0, 29*time.Minute)
-			f.want(t, 0, 0, "Less than half an hour")
-			f.quiet(t, 30*time.Minute, 3*time.Hour)
-			f.want(t, 1, 1, "The review browser stays away")
-			f.wantStalled(t, "The review browser stays away", "browser/"+f.sprint)
-			f.exec(t, "UPDATE import_browser_waits SET waiting=0")
-			f.sweep(t, 3*time.Hour+time.Minute)
-			f.want(t, 1, 0, "The review browser is back")
 		}},
 		scenario{"runnerAway", func(t *testing.T, f *stallFixture) {
 			w := f.agent(t, f.team.id, levelAsk)
@@ -1077,16 +1047,6 @@ func TestStalledWorkActions(t *testing.T) {
 			f.exec(t, "UPDATE agents SET state='stopped' WHERE id=$1", w.id)
 			_, err := f.act(t, actWake, "one")
 			refusal(t, err, "The work moved in the meantime.")
-		},
-		"deliverable": func(t *testing.T, f *stallFixture) {
-			f.verifying(t, "The reviewer gave no verdict.")
-			f.quiet(t, 0, 50*time.Minute)
-			f.wantState(t, "No reviewer of the deliverable", causeNoReviewer, actReviewer, "", "")
-			_, err := f.act(t, actReviewer, "one")
-			done(t, f, err)
-			if len(f.starts) != 1 || f.starts[0] != f.lead.id+" WORKER_ROLE_REVIEWER "+f.team.id {
-				t.Fatalf("the starts are %v", f.starts)
-			}
 		},
 		"paused": func(t *testing.T, f *stallFixture) {
 			f.quiet(t, 0, 50*time.Minute)

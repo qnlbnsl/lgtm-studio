@@ -14,7 +14,6 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -337,30 +336,11 @@ func (r interfaceRemainder) addTo(left *link.ImportRemainder) {
 	}
 }
 
-// lastInterfaceGap names what the team of the reviewed sprint has to add to the interface, when it is the
-// last sprint that can do so. Without this finding, a delivery would ask for the same review again and again.
-func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
-	var number int
-	var last bool
-	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT number FROM sprints WHERE id=$2),0),
- NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND id<>$2 AND phase_id<>'done')`, project, sprint).Scan(&number, &last); err != nil || !last {
-		return "", err
-	}
-	gap, err := sprintInterfaceGap(ctx, q, project, sprint, number, checks)
-	if gap != "" || err != nil {
-		return gap, err
-	}
-	return uncheckedByTeam(ctx, q, project, sprint)
-}
-
 // sprintInterfaceGap names the open interface work that only the team of one sprint can finish: its declared
 // states and the agreed screens and states of its inventory without a capture, and the paths that nobody
 // declared. A path belongs to the sprints whose requirement covers it, and without one to every sprint that
 // draws. What another team or the Import lead declared is no finding against this team, and neither is a
 // captured state that lost its check after a change to the drawing. The Import lead checks the final drawing.
-//
-// The delivery reopens a review only for such a gap, and the same function decides the review. So a
-// reopened review never passes unchanged.
 func sprintInterfaceGap(ctx context.Context, q querier, project, sprint string, number int, checks []*acceptance.Check) (string, error) {
 	extras, err := capturedInterface(ctx, q, project)
 	if err != nil || extras == nil {
@@ -417,64 +397,6 @@ func sprintInterfaceGap(ctx context.Context, q querier, project, sprint string, 
 		}
 	}
 	return "", nil
-}
-
-// uncheckedByTeam names the captured states that the team of a sprint never brought to a passed check,
-// although it can check them now. A state with a component of another team waits for the check of that
-// component, so it stays with the Import lead.
-func uncheckedByTeam(ctx context.Context, q querier, project, sprint string) (string, error) {
-	extras, err := capturedInterface(ctx, q, project)
-	if err != nil || extras == nil {
-		return "", err
-	}
-	items, err := interfaceItems(ctx, q, project, extras)
-	if err != nil {
-		return "", err
-	}
-	holds, err := declaringTeams(ctx, q, project, sprint)
-	if err != nil {
-		return "", err
-	}
-	open := map[string]bool{}
-	byKey := map[string]interfaceItem{}
-	for _, item := range items {
-		byKey[item.key] = item
-	}
-	for _, item := range items {
-		if !holds.own[item.team] || !item.drawn || item.passedOnce {
-			continue
-		}
-		var raw []byte
-		if err := q.QueryRow(ctx, "SELECT i.capture FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id WHERE p.id=$1 AND i.item_key=$2", project, item.key).Scan(&raw); err != nil {
-			return "", err
-		}
-		var capture struct {
-			Script *struct {
-				Instances []struct {
-					Key string `json:"key"`
-				} `json:"instances"`
-			}
-		}
-		if json.Unmarshal(raw, &capture) != nil || capture.Script == nil {
-			continue
-		}
-		open[item.key] = !slices.ContainsFunc(capture.Script.Instances, func(i struct {
-			Key string `json:"key"`
-		}) bool {
-			master := byKey[i.Key]
-			return !holds.own[master.team] && !(master.checked && master.passedOnce)
-		})
-	}
-	gap := stateList("Run check_ui_item with a list_id and states with key only until each of these captured states passes: ", items, func(i interfaceItem) bool { return open[i.key] })
-	if gap == "" {
-		return "", nil
-	}
-	// Without a running preview the team cannot check anything.
-	failure, err := previews.SprintFailure(ctx, q, project, sprint)
-	if err != nil || failure != nil {
-		return "", err
-	}
-	return gap, nil
 }
 
 // capturedInterface returns the saved Extras when they select an interface that agents can capture. It is

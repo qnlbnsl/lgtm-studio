@@ -411,7 +411,7 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 					}
 				}
 			}
-			// The brief of a task, of its reviewer and of the import reviewer use the same text.
+			// The team and task briefs describe the same selection.
 			shared, err := importPreviewInstructions(ctx, tx, "p1")
 			if err != nil {
 				return err
@@ -527,7 +527,7 @@ func TestImportDeliverableIdentity(t *testing.T) {
 func TestImportSubmissionsAwaitOneReview(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
-		f.write("review two submissions of one team", func(ctx context.Context, tx *store.Tx) error {
+		f.write("record two submissions from one team", func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN assignment_sprint_id text;

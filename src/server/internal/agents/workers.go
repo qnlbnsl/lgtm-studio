@@ -123,8 +123,7 @@ var (
 	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
 		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
 	errWorkerAskSameVendorImport = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
-		"the author's can review this deliverable now. Ask the owner with ask_owner, the same reviewed_subject_id, work_area, complexity and "+
-		"required_capabilities, and same_vendor_review true.")
+		"the author's can review this candidate now. Ask the owner with ask_owner, the same reviewed_subject_id and same_vendor_review true.")
 	errWorkerReviewChanged = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "The review or the chosen reviewer "+
 		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
@@ -660,7 +659,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
-				// Only the review of an import deliverable has no task.
+				// The import candidate is reviewed independently of tasks.
 				cause = errWorkerAskSameVendorImport
 				if request.TaskID != "" {
 					cause = errWorkerAskSameVendor

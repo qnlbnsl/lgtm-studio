@@ -8,22 +8,11 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
-
-// A project's pinned workflow decides which transitions apply. Never require
-// a new phase of a team already working under the earlier import workflow.
-func importStartPhase(w *webv1.Workflow) string {
-	if workflow.Phase(w, "inventory") != nil {
-		return "inventory"
-	}
-	return "collect"
-}
 
 func importStageOutput(ctx context.Context, q querier, id, phase string) (string, error) {
 	var text string
@@ -146,7 +135,7 @@ func inventoryGap(ctx context.Context, q querier, project, id string, checks []*
 		return "", err
 	}
 	for _, key := range ids {
-		// The review of the sprint that names a screen misses it there.
+		// A screen shared by two inventories is checked in its assigned team.
 		if !seen[key] && assigned[key] {
 			return "The integrated record is missing inventory screen " + key + ". Restore it and verify its states.", nil
 		}
@@ -182,10 +171,10 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 		return invalid("Record the division of work or the verified results of this phase in output.")
 	}
 	var total, verified, open, missing int
-	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind<>$2 AND state<>'dropped' AND trim(done_when)<>''),
- count(*) FILTER (WHERE kind<>$2 AND state='done' AND completed_by_agent_id IS NOT NULL AND trim(summary)<>'' AND trim(done_when)<>''),
+	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state<>'dropped' AND trim(done_when)<>''),
+ count(*) FILTER (WHERE state='done' AND completed_by_agent_id IS NOT NULL AND trim(summary)<>'' AND trim(done_when)<>''),
  count(*) FILTER (WHERE state NOT IN ('done','dropped')),
- count(*) FILTER (WHERE kind<>$2 AND state<>'dropped' AND trim(done_when)='') FROM tasks WHERE sprint_id=$1`, s.ID, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&total, &verified, &open, &missing)
+ count(*) FILTER (WHERE state<>'dropped' AND trim(done_when)='') FROM tasks WHERE sprint_id=$1`, s.ID).Scan(&total, &verified, &open, &missing)
 	if err != nil {
 		return err
 	}

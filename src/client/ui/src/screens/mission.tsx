@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, update, clock, useMedia, useQuery } from '../lib';
-import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord, sprintDeliverable } from '../data';
+import { ROLES, importActive, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord } from '../data';
 import { Avatar, Resizer, Menu } from '../ui';
 import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
@@ -270,16 +270,6 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <h3 class="mc-label">{tx('acceptance.title')}</h3>
         <ProjectAcceptance key={project.id} s={s} projectId={project.id} />
       </section>}
-      {importRetries(s, project).map(sp => {
-        const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
-        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sprintDeliverable(s, sp).title })}>
-          <div class="mc-decide"><DeliverableTag d={sprintDeliverable(s, sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
-          <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
-          {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
-          <button type="button" class="btn sm" disabled={work.workBusy('sprint:' + sp.id)}
-            onClick={() => void work.moveSprint(sp.id, 'execute')}>{tx('mission.result_revision.allow_one_more_fix_and_review')}</button>
-        </section>;
-      })}
       {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? tx('mission.result_revision.each_proposal_needs_a_decision_before') : tx('board.end_result.choose')}</p>

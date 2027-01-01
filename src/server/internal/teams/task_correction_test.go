@@ -311,10 +311,11 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	reader := must(lead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, TaskId: &review}).GetStartWorker()
 	exec("UPDATE agents SET state='working' WHERE id=$1", reader.WorkerId)
 
-	exec("UPDATE projects SET import_request_id='import'")
 	// The author's account is unavailable when the verdict tries to wake it.
 	author.SignedIn = false
 	must(reader.WorkerId, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Fix the icon size.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Grade: proto.Uint32(4)})
+	// Exercise import recovery on the blocked task only after the ordinary review has closed.
+	exec("UPDATE projects SET import_request_id='import'")
 	if got := must(lead, &linkv1.ReadTaskRequest{TaskId: task}).GetReadTask().Task; got.State != linkv1.TaskState_TASK_STATE_BLOCKED || got.GetHolderAgentId() != builder.WorkerId {
 		t.Fatal(got)
 	}
@@ -461,7 +462,7 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	}
 	got := must(lead, assign).GetAssignTask()
 	if !proto.Equal(got.ModelResolution, builder.ModelResolution) || len(workers.messages) != 1 || !strings.Contains(workers.messages[0], commit) {
-		t.Fatalf("Lost the original assignment or submission: %v", got)
+		t.Fatalf("Original assignment retained %t, worker messages %q", proto.Equal(got.ModelResolution, builder.ModelResolution), workers.messages)
 	}
 
 	post.Text = "Check the icon size on the sample."

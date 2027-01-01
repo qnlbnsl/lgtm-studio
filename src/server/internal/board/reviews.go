@@ -299,15 +299,6 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		return err
 	} else if holds {
 		state = stateBlocked
-	} else if p.Import {
-		// A sibling task may have taken the files during independent review.
-		if err := checkReady(ctx, tx, subject); err != nil {
-			var refusal *Refusal
-			if !errors.As(err, &refusal) {
-				return err
-			}
-			state = stateBlocked
-		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = $2 WHERE id = $1", subject.ID, state); err != nil {
 		return err
@@ -339,13 +330,6 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		}
 		kind = linkv1.PostKind_POST_KIND_BLOCKED
 		text = "Review " + review.label() + " requested changes to task " + subject.label() + ". Recover the claim.\n"
-		if p.Import {
-			open, err := importOpenTasks(ctx, tx, subject.SprintID, holder, 4096)
-			if err != nil {
-				return err
-			}
-			text += open
-		}
 	}
 	recipient, err := ReadAgent(ctx, tx, target)
 	if err != nil {

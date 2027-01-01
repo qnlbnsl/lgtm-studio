@@ -835,7 +835,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			map[string]any{"worker_id": str("Optional direct worker ID. Omit to repair your own checkout.")})},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Give task_id for a board task: Studio supplies its brief and classification, and any task text follows the brief. "+
-			"For work outside the board give task, work_area, complexity and complexity_reason. For an import deliverable reviewer, task is optional advice on using the tools. "+
+			"For work outside the board give task, work_area, complexity and complexity_reason. Studio assigns import candidate reviewers when the lead requests delivery. "+
 			"For a team lead give sprint_id and no task; only a project lead starts one. "+
 			"Returns state started, failed or waiting. When waiting, expect a message on start or failure. Do not repeat the request. "+
 			"An assigned worker has an identifier, a name, the branch of its worktree, and the harness, "+
@@ -851,7 +851,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
 				"description": "Required for role explorer during import Define. Use read_only, in_lead_checkout, read_only_boundary and read_only_scouting. Omit on other roles."},
 			"sprint_id": str("The sprint of a team lead, in a workflow with sprints. Absent for another role."),
-			"task":      map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's first message. With task_id or for an import deliverable review, optional text follows Studio's brief."},
+			"task":      map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's first message. With task_id, optional text follows Studio's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
 				"Absent for a worker without a task."),
 			"harness": str("Omit. Studio chooses the harness."),
@@ -1245,8 +1245,6 @@ func askToolDefinitions(str func(string) map[string]any,
 				"refused because no other vendor can review: true asks the owner to allow a reviewer of the author's vendor for the " +
 				"review task in task_id. For a blocked import candidate assignment set reviewed_subject_id to the import lead. " +
 				"Studio supplies the assignment requirements and applies the owner's one-use grant when you retry delivery."},
-			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"},
-				"description": "The complexity of the import review. Only with same_vendor_review and reviewed_subject_id."},
 		}, "question")},
 		{"request_personal_file", object("Ask the owner for a copy of a file of your repository that the owner "+
 			"labelled Personal, which reads as missing in your folder. The owner allows or denies the request. When "+
@@ -1485,7 +1483,6 @@ type toolScope struct {
 	tools              []string
 	repositoryChat     bool
 	importLead         bool
-	teamLead           bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
@@ -1495,7 +1492,6 @@ func startToolScope(start *linkv1.StartAgent) toolScope {
 		worktreeStartPoint: start.GetWorktreeStartPoint(),
 		tools:              start.GetTools(),
 		importLead:         start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		teamLead:           start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		repositoryChat:     start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
 	}
 }
@@ -1541,22 +1537,6 @@ func (s toolScope) definitions() []map[string]any {
 			if s.importLead && name == "ask_owner" {
 				schema := definition["inputSchema"].(map[string]any)
 				properties := schema["properties"].(map[string]any)
-				if s.teamLead {
-					// The Import lead alone asks the owner everything else.
-					definition["description"] = "Ask the owner to allow a reviewer of the author's vendor for one review task of your sprint, " +
-						"after start_worker found no other vendor. The owner's answer reaches you in a message, with the user_model_grant_id " +
-						"of one start. Send every other question to your lead with post."
-					properties["same_vendor_review"] = map[string]any{"type": "boolean", "const": true}
-					properties["task_id"].(map[string]any)["description"] = "The review task that start_worker refused."
-					for key := range properties {
-						if !slices.Contains([]string{"question", "header", "rationale", "references", "task_id", "same_vendor_review"}, key) {
-							delete(properties, key)
-						}
-					}
-					schema["required"] = []string{"question", "task_id", "same_vendor_review"}
-					list = append(list, definition)
-					continue
-				}
 				for _, key := range []string{"options", "active_products"} {
 					properties[key].(map[string]any)["maxItems"] = 32
 				}

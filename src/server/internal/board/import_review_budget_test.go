@@ -111,7 +111,7 @@ func testLargeSubmission(t *testing.T, f *fixture) {
 		exec(`UPDATE ui_items SET node_id='1:2',snapshot='saved',capture=$1,checked=true,valid_digest=$1,
  placement_ok=true,interaction_ok=true,visual_ok=true`, make([]byte, 32))
 
-		view, err := readReviewedInterface(ctx, tx, "p1", "")
+		view, err := readReviewedInterface(ctx, tx, "p1")
 		if err != nil || len(view.results) != 1006 {
 			t.Fatal("missing state evidence", len(view.results), err)
 		}

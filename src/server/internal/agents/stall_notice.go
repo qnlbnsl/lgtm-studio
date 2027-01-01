@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -88,8 +87,6 @@ func (s *Service) listWork(ctx context.Context, tx *store.Tx, w stalledWork, tex
 		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_TASK
 	case "lead":
 		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_SPRINT
-	case "review":
-		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW
 	case "import":
 		item.Kind = webv1.StalledWorkKind_STALLED_WORK_KIND_PROJECT
 	case "start":
@@ -129,20 +126,15 @@ func (s *Service) waitsOnPurpose(ctx context.Context, tx *store.Tx, w stalledWor
 		} else if circle {
 			continue
 		}
-		if held, err := board.ReviewOnHold(ctx, tx, at.Sprint); err != nil || held {
-			return held, err
-		}
 		var goes bool
 		if err := tx.QueryRow(ctx, `SELECT s.phase_id = 'paused'
  OR EXISTS (SELECT 1 FROM work_waits o WHERE o.sprint_id = s.id AND (o.task_id = '' OR $3 = '' OR o.task_id = $3))
  OR EXISTS (SELECT 1 FROM sprints d WHERE d.id = ANY(s.depends_on) AND d.phase_id <> 'done')
  OR EXISTS (SELECT 1 FROM requests r WHERE r.open AND r.sprint_id = s.id)
  OR EXISTS (SELECT 1 FROM review_series r WHERE r.sprint_id = s.id AND r.state IN (3, 4))
- OR EXISTS (SELECT 1 FROM import_browser_waits b WHERE b.sprint_id = s.id AND b.waiting > 0 AND s.phase_id = 'verify')
  OR EXISTS (SELECT 1 FROM agents a WHERE a.project_id = s.project_id
   AND (`+movingAgent("a")+` OR a.resume_mark IS NOT NULL OR a.holds_folder AND a.state IN ('failed', 'stopped'))
-  AND (a.id = team.id OR a.started_by_agent_id = team.id AND a.role <> 'team_lead' OR EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.holder_agent_id = a.id)
-   OR EXISTS (SELECT 1 FROM import_reviews i WHERE i.sprint_id = s.id AND i.worker_id = a.id)))
+  AND (a.id = team.id OR a.started_by_agent_id = team.id AND a.role <> 'team_lead' OR EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.holder_agent_id = a.id)))
  OR EXISTS (SELECT 1 FROM (`+recoveryWork+`) c WHERE c.sprint = s.id AND ($3 = '' OR c.task IN ('', $3)))
  FROM sprints s JOIN projects p ON p.id = s.project_id
  JOIN agents team ON team.id = coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND s.id = ANY(tm.sprint_ids) LIMIT 1), p.lead_agent_id)
@@ -180,17 +172,15 @@ func (s *Service) notConnected(ctx context.Context, q machines.Querier, ids []st
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return presence[id].Held }), nil
 }
 
-// longWait is something outside the work of a project that the project waits for: the owner, GitHub, a machine,
-// the review browser or a folder.
+// longWait is something outside the work of a project that the project waits for: the owner, GitHub, a machine or a folder.
 type longWait struct {
 	Project, Lead, Machine string
 	Kind                   webv1.StalledWorkKind
 	Title, Sprint, Agent   string
 	Task                   string
 	Stopped                bool
-	// Phase is set for an import: the phase of its paused deliverable, or the phase of the import itself.
+	// Phase is the import phase that needs attention.
 	Phase, Reason string
-	Number        int64
 	At            *time.Time
 }
 
@@ -198,7 +188,7 @@ type longWait struct {
 const ownerKey = "owner/"
 
 // recovered holds for work w of a notice that the sweep recovers.
-const recovered = "(w.kind < 6 AND w.work_key NOT LIKE '" + ownerKey + "%')"
+const recovered = "(w.kind IN (1, 2, 4, 5) AND w.work_key NOT LIKE '" + ownerKey + "%')"
 
 // owners reports whether only the owner can go on, so that no time can help.
 func (w longWait) owners() bool { return strings.HasPrefix(w.key(), ownerKey) }
@@ -208,14 +198,10 @@ func (w longWait) key() string {
 	case "":
 	case "publishing":
 		return "publishing/" + w.Project
-	case "paused":
-		return ownerKey + "review/" + w.Sprint
 	default:
 		return ownerKey + w.Phase + "/" + w.Project
 	}
 	switch w.Kind {
-	case webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER:
-		return "browser/" + w.Sprint
 	case webv1.StalledWorkKind_STALLED_WORK_KIND_MACHINE:
 		return "machine/" + w.Project + "/" + w.Machine
 	}
@@ -224,14 +210,12 @@ func (w longWait) key() string {
 
 func (w longWait) item() stallItem {
 	item := stallItem{Key: w.key(), Kind: w.Kind, Title: w.Title, Task: w.Task, Sprint: w.Sprint, Agent: w.Agent,
-		State: stallState{Cause: webv1.StalledWorkCause_STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE}}
+		State: stallState{Cause: webv1.StalledWorkCause_STALLED_WORK_CAUSE_OTHER, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_NONE}}
 	if w.Phase != "" {
-		item.State.Cause, item.Text = webv1.StalledWorkCause_STALLED_WORK_CAUSE_OTHER, w.Reason
+		item.Text = w.Reason
 		return item
 	}
 	switch w.Kind {
-	case webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER:
-		item.Text = fmt.Sprintf("The review of sprint %s waits for the review browser. The review starts when the browser answers.", w.Title)
 	case webv1.StalledWorkKind_STALLED_WORK_KIND_MACHINE:
 		item.Runner = w.Machine
 		item.State = stallState{Cause: webv1.StalledWorkCause_STALLED_WORK_CAUSE_MACHINE_OFFLINE, Action: webv1.StalledWorkAction_STALLED_WORK_ACTION_OPEN_MACHINES}
@@ -246,15 +230,12 @@ func (w longWait) item() stallItem {
 	return item
 }
 
-// longWaits finds the reviews that wait for the browser, and the agents with work that ended with their
+// longWaits finds the agents with work that ended with their
 // folder or whose machine, or the machine of their run, can be away. An idle lead needs its machine only in an
 // import, which goes on by itself. Nobody needs a machine while the owner has the next step, or after a person
 // stopped the agent or the lead of the project. Of an import, it also finds the decisions of the owner and the publication.
 var longWaits = `
-SELECT p.id, p.lead_agent_id, '', 6, s.name, s.id, '', '', false, '', '', 0, CAST(NULL AS timestamptz) FROM import_browser_waits w JOIN sprints s ON s.id = w.sprint_id JOIN projects p ON p.id = s.project_id
-WHERE w.waiting > 0 AND s.phase_id = 'verify' AND NOT ` + pausedSprint + ` AND ` + goesOn + `
-UNION ALL
-SELECT p.id, p.lead_agent_id, m.id, 7, coalesce(NULLIF(m.name, ''), m.host_name), '', '', '', false, '', '', 0, NULL
+SELECT p.id, p.lead_agent_id, m.id, 7, coalesce(NULLIF(m.name, ''), m.host_name), '', '', '', false, '', '', CAST(NULL AS timestamptz)
 FROM (SELECT a.project_id, a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id
     WHERE (a.state IN ('starting', 'working') OR a.resume_mark IS NOT NULL OR ` + hasWork + ` OR a.id = p.lead_agent_id AND p.import_request_id IS NOT NULL) AND NOT coalesce(a.owner_stopped_start = a.start_id, false) AND NOT ` + projects.PausedAgent("a") + `
     UNION SELECT a.project_id, r.machine_id FROM action_runs r JOIN agents a ON a.id = r.starter_agent_id WHERE r.ended_at IS NULL AND NOT ` + projects.PausedAgent("a") + `
@@ -263,33 +244,28 @@ FROM (SELECT a.project_id, a.machine_id FROM agents a JOIN projects p ON p.id = 
 JOIN projects p ON p.id = needs.project_id JOIN machines m ON m.id = needs.machine_id WHERE NOT ` + ownerStep + `
     AND NOT EXISTS (SELECT 1 FROM agents l WHERE l.id = p.lead_agent_id AND l.owner_stopped_start = l.start_id) AND ` + goesOn + `
 UNION ALL
-SELECT p.id, p.lead_agent_id, a.machine_id, 8, a.name, coalesce(held.sprint_id, (SELECT i.sprint_id FROM import_reviews i JOIN sprints s ON s.id = i.sprint_id WHERE i.worker_id = a.id AND s.phase_id = 'verify' ORDER BY i.sprint_id LIMIT 1), ''),
-    a.id, coalesce(held.id, ''), a.state = 'stopped', '', '', 0, NULL FROM agents a JOIN projects p ON p.id = a.project_id
+SELECT p.id, p.lead_agent_id, a.machine_id, 8, a.name, coalesce(held.sprint_id, ''),
+    a.id, coalesce(held.id, ''), a.state = 'stopped', '', '', NULL FROM agents a JOIN projects p ON p.id = a.project_id
 LEFT JOIN tasks held ON held.id = (SELECT t.id FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed' ORDER BY t.number, t.id LIMIT 1)
 WHERE a.state IN ('failed', 'stopped') AND a.holds_folder AND a.chat_id IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND (` + hasWork + ` OR a.role = 'lead' AND (p.import_request_id IS NOT NULL
     OR EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id NOT IN ('paused', 'done')))) AND ` + goesOn + `
 UNION ALL
-SELECT p.id, p.lead_agent_id, '', 3, s.name, s.id, '', '', false, 'paused', o.text, o.number, NULL FROM sprints s JOIN projects p ON p.id = s.project_id
-JOIN sprint_outputs o ON o.sprint_id = s.id AND o.number = (SELECT max(x.number) FROM sprint_outputs x WHERE x.sprint_id = s.id)
-WHERE p.import_request_id IS NOT NULL AND s.phase_id = 'paused' AND NOT ` + pausedSprint + ` AND ` + goesOn + `
-UNION ALL
-SELECT p.id, p.lead_agent_id, '', 9, p.name, '', '', '', false, 'delivery', ps.delivery_problem, 0, ps.phase_entered_at FROM projects p JOIN project_stages ps ON ps.project_id = p.id
+SELECT p.id, p.lead_agent_id, '', 9, p.name, '', '', '', false, 'delivery', ps.delivery_problem, ps.phase_entered_at FROM projects p JOIN project_stages ps ON ps.project_id = p.id
 WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'delivery' AND ps.delivery_problem <> '' AND ` + goesOn + `
 UNION ALL
-SELECT p.id, p.lead_agent_id, '', 4, p.name, '', '', '', false, 'handover', 'The import is delivered. The previews that the owner refused are still selected.', 0, ps.phase_entered_at
+SELECT p.id, p.lead_agent_id, '', 4, p.name, '', '', '', false, 'handover', 'The import is delivered. The previews that the owner refused are still selected.', ps.phase_entered_at
 FROM projects p JOIN project_stages ps ON ps.project_id = p.id JOIN import_options o ON o.project_id = p.id
 WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'handover' AND o.setup_policy = 'skip' AND ` + goesOn + `
 UNION ALL
 SELECT p.id, p.lead_agent_id, CASE WHEN m.delivery_phase IN ('open', 'merge') THEN '' ELSE l.machine_id END, 9, p.name, '', '', '', false, 'publishing',
-    coalesce(NULLIF(m.delivery_error, ''), 'The publication of the import has had no result for a long time.'), 0, ps.phase_entered_at
+    coalesce(NULLIF(m.delivery_error, ''), 'The publication of the import has had no result for a long time.'), ps.phase_entered_at
 FROM projects p JOIN project_stages ps ON ps.project_id = p.id JOIN agents l ON l.id = p.lead_agent_id LEFT JOIN project_merges m ON m.project_id = p.id
 WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'publishing' AND ` + goesOn
 
-// ownerStep holds while only the owner can continue an import: with Extras, the approval of the deliverables, a
-// rejected deliverable, or the delivery.
+// ownerStep holds while only the owner can continue an import: with Extras, the approval of the deliverables,
+// or the delivery.
 const ownerStep = `(p.import_request_id IS NOT NULL AND EXISTS (SELECT 1 FROM project_stages ps WHERE ps.project_id = p.id AND (ps.phase_id = 'delivery'
-    OR ps.phase_id = 'import' AND (NOT ps.end_result_agreed OR EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id = 'paused')
-        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id NOT IN ('paused', 'done')))
+    OR ps.phase_id = 'import' AND NOT ps.end_result_agreed
     OR ps.phase_id = 'define' AND NOT ps.end_result_agreed AND (p.import_scope_ready OR p.import_extras = ''
         AND EXISTS (SELECT 1 FROM import_discovery d WHERE d.project_id = p.id AND d.part = 'architecture' AND (d.waived OR d.state IN ('mapped', 'reused')))
         AND (EXISTS (SELECT 1 FROM import_discovery d WHERE d.project_id = p.id AND d.single_product)
@@ -304,11 +280,10 @@ const goesOn = `NOT p.deleted AND NOT p.archived AND (p.import_request_id IS NUL
 
 const hasWork = `EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed')
     OR EXISTS (SELECT 1 FROM import_review_workers w WHERE w.worker_id = a.id AND w.answer IS NULL)
-    OR EXISTS (SELECT 1 FROM import_reviews i JOIN sprints s ON s.id = i.sprint_id WHERE i.worker_id = a.id AND s.phase_id = 'verify')
     OR EXISTS (SELECT 1 FROM teams tm JOIN sprints s ON s.id = ANY(tm.sprint_ids) WHERE tm.id = a.id AND NOT tm.deleted AND s.phase_id NOT IN ('paused', 'done'))`
 
 // watchProjects ends the waits on purpose whose awaited work is done, and lists what a project waited for
-// longer than the time of a stall: the review browser, a machine, or the folder of an ended agent. A decision
+// longer than the time of a stall: a machine or the folder of an ended agent. A decision
 // of the owner is listed at once. It needs no machine, so it also sees a project whose runner stays away.
 func (s *Service) watchProjects(ctx context.Context, now time.Time) error {
 	var ended []endedWait
@@ -508,15 +483,9 @@ func (s *Service) listLongWait(ctx context.Context, tx *store.Tx, w longWait, la
 	var progress string
 	var err error
 	if w.Phase != "" {
-		// Each refusal and each pause is a new one.
-		progress = strconv.FormatInt(w.Number, 10)
 		if w.At != nil {
 			progress = w.At.UTC().Format(time.RFC3339Nano)
 		}
-	} else if w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER {
-		// Another failure of the same submission is no progress.
-		progress, err = stalledWork{Kind: "review", Sprint: w.Sprint}.progress(ctx, tx)
-		progress, _, _ = strings.Cut(progress, "|")
 	} else {
 		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.project_id = $1 AND e.kind = 5 AND e.outcome = 1)::text
  || '/' || (SELECT count(*) FROM sprints s WHERE s.project_id = $1 AND s.phase_id = 'done')::text

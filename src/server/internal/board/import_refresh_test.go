@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"testing"
 
@@ -10,7 +9,6 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -174,155 +172,6 @@ func TestRefreshFollowsDeclaredComponents(t *testing.T) {
 				if want := []string{cart.SprintId, demos.SprintId, mixed.SprintId, unknown.SprintId}; !slices.Equal(got, want) {
 					t.Fatalf("reopened %v, want %v", got, want)
 				}
-				return nil
-			})
-		})
-	}
-}
-
-func TestRefreshOfLeadComponentKeepsIndependentReview(t *testing.T) {
-	for name, makeFixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
-		t.Run(name, func(t *testing.T) {
-			f := makeFixture(t)
-			login, cart := f.plan(lead, "Login"), f.plan(lead, "Cart")
-			f.write("refresh lead-owned Cart", func(ctx context.Context, tx *store.Tx) error {
-				exec := func(sql string, args ...any) {
-					t.Helper()
-					if _, err := tx.Exec(ctx, sql, args...); err != nil {
-						t.Fatal(err)
-					}
-				}
-				exec(progressItems + `
- CREATE TABLE mockup_revisions(scope text,revision integer,record bytea);
- UPDATE projects SET import_start_commit='start',import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}' WHERE id='p1';
- INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- INSERT INTO ui_items(repository_id,cell,item_key,screen_ids,inventory_team,source_path,component_name,route) VALUES
- ('r1','web','master','','','web/kit.ts','Cart',''),
- ('r1','web','login','login,sign-in','login','web/routes.ts','','/login'),
- ('r1','web','cart','cart','cart','web/routes.ts','','/cart');
- DELETE FROM end_result_statements WHERE project_id='p1'`)
-				exec("UPDATE ui_items SET capture=$1,checked=true,placement_ok=true,interaction_ok=true,visual_ok=true,valid_digest=$2", []byte(`{"script":{"route":"/login"}}`), make([]byte, 32))
-				record := &link.RecordMocksRequest{Screens: []*link.MockScreenRecord{{Id: "cart", Path: "cart.html"}, {Id: "login", Path: "login.html"}, {Id: "sign-in", Path: "sign-in.html"}}, Components: []*link.MockComponentRecord{{Id: "cart-demo", SourcePath: "web/kit.ts", Name: "Cart", ScreenIds: []string{"cart"}}}}
-				save := func() {
-					raw, err := proto.Marshal(record)
-					if err != nil {
-						t.Fatal(err)
-					}
-					exec("DELETE FROM mockup_revisions")
-					exec("INSERT INTO mockup_revisions VALUES('project:p1',1,$1)", raw)
-				}
-				save()
-				for i, sp := range []struct{ id, name string }{{login.SprintId, "login"}, {cart.SprintId, "cart"}} {
-					goal := "- [screen:" + sp.name + "] Verify the screen."
-					screens := sp.name
-					if sp.name == "login" {
-						screens += ",sign-in"
-						goal += "\n- [screen:sign-in] Verify sign in."
-					}
-					exec("INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES($1,'p1',$2,$1,$3)", sp.name, i+1, []string{sp.id})
-					exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'inventory',$2,false)", sp.id, "Screens: "+screens+"\nScreen path: * = web")
-					exec("INSERT INTO end_result_statements(project_id,number,text,exclusion,revision,proposed,pending,failure_prevented,owner_work,can_defer) SELECT project_id,number,$2,false,1,false,false,'','',false FROM sprints WHERE id=$1", sp.id, goal)
-					checks := acceptance.Checks("sprint/"+sp.id, goal, "")
-					for _, c := range checks {
-						c.State = "verified"
-						c.VerifierAgentId = "reviewer"
-						c.Evidence = "Checked this screen."
-					}
-					saved, err := json.Marshal(checks)
-					if err != nil {
-						return err
-					}
-					digest, err := importSnapshot(ctx, tx, "p1", sp.id, checks, "")
-					if err != nil {
-						return err
-					}
-					exec("UPDATE sprints SET phase_id='done',goal=$2,accepted_sha256=$3,acceptance_result=$4 WHERE id=$1", sp.id, goal, digest[:], string(saved))
-				}
-				exec("UPDATE projects SET import_checked_commit='next' WHERE id='p1'")
-				exec("UPDATE ui_items SET source_commit='next' WHERE item_key='master'")
-				check := func(want string) {
-					t.Helper()
-					// Compare the scoped evidence here. The runner makes the actual
-					// candidate decision after the combined drawing is saved.
-					var got string
-					for _, id := range []string{login.SprintId, cart.SprintId} {
-						var goal string
-						var digest []byte
-						if err := tx.QueryRow(ctx, "SELECT goal,accepted_sha256 FROM sprints WHERE id=$1", id).Scan(&goal, &digest); err != nil {
-							t.Fatal(err)
-						}
-						current, err := importSnapshot(ctx, tx, "p1", id, acceptance.Checks("sprint/"+id, goal, ""), "")
-						if err != nil {
-							t.Fatal(err)
-						}
-						if !slices.Equal(current[:], digest) {
-							got = id
-							break
-						}
-					}
-					if got != want {
-						t.Fatalf("got %s, want %s", got, want)
-					}
-				}
-				check(login.SprintId)
-				exec("UPDATE ui_items SET verified_through='next' WHERE item_key='login'")
-				check(cart.SprintId)
-				exec("UPDATE ui_items SET capture=$1 WHERE item_key='login'", []byte(`{"script":{"route":"/login","instances":[{"key":"master"}]}}`))
-				check(login.SprintId)
-				exec("UPDATE ui_items SET capture=$1 WHERE item_key='login'", []byte(`{"script":{"route":"/login"}}`))
-				record.Components[0].ScreenIds = nil
-				save()
-				check(login.SprintId)
-
-				exec("CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea,design_path text)")
-				design, err := proto.Marshal(&link.RecordDesignRequest{File: "design.fig", Commit: "next"})
-				if err != nil {
-					return err
-				}
-				exec("INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", design, make([]byte, 32))
-				exec("UPDATE ui_items SET design_path='design.fig',node_id=item_key,snapshot='checked'")
-				acceptBoth := func() {
-					t.Helper()
-					for _, id := range []string{login.SprintId, cart.SprintId} {
-						var goal string
-						if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", id).Scan(&goal); err != nil {
-							t.Fatal(err)
-						}
-						digest, err := importSnapshot(ctx, tx, "p1", id, acceptance.Checks("sprint/"+id, goal, ""), "")
-						if err != nil {
-							t.Fatal(err)
-						}
-						exec("UPDATE sprints SET accepted_sha256=$2 WHERE id=$1", id, digest[:])
-					}
-				}
-				// A screen in the record alone does not assign its component to a reviewer.
-				record.Screens = append(record.Screens, &link.MockScreenRecord{Id: "orphan", Path: "orphan.html"})
-				record.Components[0].ScreenIds = []string{"orphan"}
-				save()
-				exec("UPDATE ui_items SET source_commit='start' WHERE item_key='master'")
-				exec("UPDATE ui_items SET verified_through='next',capture=$1 WHERE item_key='cart'", []byte(`{"script":{"route":"/cart"}}`))
-				acceptBoth()
-				check("")
-				exec("UPDATE ui_items SET source_commit='next' WHERE item_key='master'")
-				check(login.SprintId)
-
-				// A check made at the current commit and a check carried across
-				// a map-only change describe exactly the same screen.
-				record.Screens = record.Screens[:3]
-				record.Components[0].ScreenIds = []string{"cart"}
-				save()
-				exec("UPDATE ui_items SET verified_through='',source_commit='next'")
-				acceptBoth()
-				check("")
-				// A check is a separate delivery requirement. Completing it
-				// must not rewrite an otherwise unchanged review declaration.
-				exec("UPDATE ui_items SET checked=false,valid_digest=NULL WHERE item_key='login'")
-				check("")
-				exec("UPDATE ui_items SET checked=true,valid_digest=$1 WHERE item_key='login'", make([]byte, 32))
-				check("")
-				exec("UPDATE projects SET import_checked_commit='map' WHERE id='p1'")
-				exec("UPDATE ui_items SET verified_through='map'")
-				check("")
 				return nil
 			})
 		})

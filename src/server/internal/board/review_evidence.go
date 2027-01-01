@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -83,33 +82,6 @@ func recordEvidence(ctx context.Context, q querier, worker string, work reviewed
 		}
 	}
 	return problems, nil
-}
-
-// evidenceProblem finds the check and the kind of each refusal of recordEvidence.
-var evidenceProblem = regexp.MustCompile(`Check [a-f0-9]{16}-[0-9]+: (?:The evidence has|Studio has|Studio recorded run|Studio recorded the result|Run) `)
-
-// repeatedFailure counts the earlier results of a submission with the same failure as text. The
-// reviewer chooses the runs that a refusal names, so a refusal counts by its check and its kind.
-func repeatedFailure(text string, earlier []string) int {
-	same := func(old, problem string) bool { return strings.Contains(old, problem) }
-	problems := evidenceProblem.FindAllString(text, -1)
-	if problems == nil {
-		problems = []string{text}
-		same = func(old, text string) bool {
-			return old == text || old == cut(verificationHold+strings.TrimPrefix(text, IncompleteReview), 3000)
-		}
-	}
-	most := 0
-	for _, problem := range problems {
-		count := 0
-		for _, old := range earlier {
-			if same(old, problem) {
-				count++
-			}
-		}
-		most = max(most, count)
-	}
-	return most
 }
 
 type evidenceRun struct{ ID, Result, Commit string }
@@ -244,26 +216,6 @@ WHERE r.id=$1 AND r.class<>'mutation' AND r.comparison_suite=''`, id, work.Proje
 	return &run, nil
 }
 
-// recordPreviews marks the checks whose views Studio itself saw on this submission. A check that
-// names no view stays the reviewer's report, because no record says which preview it means.
-func recordPreviews(checks []*acceptance.Check, seen browserResult) {
-	for _, c := range checks {
-		screen := acceptance.Tag(c, "screen")
-		if !(screen != "" && seen.screens[screen] || acceptance.Tag(c, "screens") != "" && len(seen.screens) > 0 ||
-			acceptance.Tag(c, "components") != "" && len(seen.components) > 0) {
-			continue
-		}
-		o := c.Observation
-		if o.Method == "reading" {
-			o.Method = "preview"
-		}
-		o.PreviewConfirmed = true
-		if o.RunId == "" {
-			o.Commit = seen.commit
-		}
-	}
-}
-
 // RecordProductEvidence returns the checks of a product review with what backs its verdict. A pass
 // also needs a result for each of them.
 func RecordProductEvidence(ctx context.Context, q Querier, worker Agent, sprintID string, req *linkv1.FinishTaskRequest) ([]*acceptance.Check, error) {
@@ -299,7 +251,7 @@ func SaveProductEvidence(ctx context.Context, tx *store.Tx, taskID string, check
 	if err := json.Unmarshal([]byte(saved), &own); err != nil {
 		return err
 	}
-	return saveChecks(ctx, tx, taskID, append(own, checks...), false)
+	return saveChecks(ctx, tx, taskID, append(own, checks...))
 }
 
 // splitReview separates the result of a review task's own check from the product checks after it.

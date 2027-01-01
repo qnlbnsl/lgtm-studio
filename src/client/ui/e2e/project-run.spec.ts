@@ -606,29 +606,30 @@ test('C an errored lead shows in every phase of the delivery', async ({ page, st
 
 test('A work of an import that waits for the owner says the reason and leads to the deliverables', async ({ page, studio }) => {
   importing(studio, { reviewers: [] });
-  sprints(studio, ['done', 'paused', 'done']);
+  sprints(studio, ['done', 'done', 'done']);
   const waits = (id: string, title: string, text: string, fields: object) => stalled(id, title, Cause.OTHER, Action.NONE, 40, { text, ...fields });
   const delivery = waits('owner/delivery/' + IMPORT, 'Import lgtm-studio', refusal, { kind: Kind.DELIVERY });
-  const paused = waits('owner/paused/d2', titles[1]!, 'The review paused after three rejections.', { kind: Kind.REVIEW, sprintId: 'd2' });
+  const waiting = waits('sprint/d2', titles[1]!, 'The team needs a sign-in.', { kind: Kind.SPRINT, sprintId: 'd2' });
   change(studio, IMPORT, stall([delivery]));
   await openImport(page, studio);
   const one = page.locator('.pn.one');
   await expect(one.locator('.pn-cause')).toHaveText(delivery.text);
   await expect(one.getByRole('button')).toHaveCount(0);
   await expect(one.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
-  change(studio, IMPORT, stall([delivery, paused]));
+  change(studio, IMPORT, stall([delivery, waiting]));
   const rows = page.locator('.pn-list li');
-  await expect(rows.locator('.pn-cause')).toHaveText([delivery.text, paused.text]);
+  await expect(rows.locator('.pn-cause')).toHaveText([delivery.text, waiting.text]);
   await expect(rows.getByRole('button')).toHaveCount(0);
-  for (const row of await rows.all()) await expect(row.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
-  // Other work with the same cause keeps its own place: a review that waits for a sign-in, and previews that are still selected.
-  const signIn = waits('review/d3', titles[2]!, 'The Claude Code sign-in expired. A new sign-in lets the work go on.', { kind: Kind.REVIEW, sprintId: 'd3', agentId: 'website-lead' });
+  await expect(rows.first().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
+  await expect(rows.last().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/sprint/d2`);
+  // Other work with the same cause keeps its own place: a team that waits for a sign-in, and previews that are still selected.
+  const signIn = waits('sprint/d3', titles[2]!, 'The Claude Code sign-in expired. A new sign-in lets the work go on.', { kind: Kind.SPRINT, sprintId: 'd3', agentId: 'website-lead' });
   const previews = waits('owner/handover/' + IMPORT, 'Import lgtm-studio', 'The import is delivered. The previews that the owner refused are still selected.', { kind: Kind.PROJECT });
   change(studio, IMPORT, stall([signIn, previews]));
   await expect(rows.first().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/sprint/d3`);
   await expect(rows.last().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}`);
-  change(studio, IMPORT, stall([delivery, paused]));
-  await expect(rows.last().locator('.pn-cause')).toHaveText(paused.text);
+  change(studio, IMPORT, stall([delivery, waiting]));
+  await expect(rows.last().locator('.pn-cause')).toHaveText(waiting.text);
   // No reason is cut off.
   expect(await rows.locator('.pn-cause').evaluateAll((all) => all.every((x) => x.scrollWidth <= x.clientWidth))).toBe(true);
   await shoot(page, 'A9-waits-for-owner');
@@ -657,7 +658,7 @@ test('C an import without work, and one with many long names', async ({ page, st
   await shoot(page, 'C5-no-work');
   const names = Array.from({ length: 11 }, (_, i) => i % 3 ? titles[i % 5]! : longTitle);
   importing(studio, { reviewers: [2, 4, 6] });
-  sprints(studio, names.map((_, i) => ['verify', 'execute', 'done'][i % 3]!), names);
+  sprints(studio, names.map((_, i) => ['collect', 'execute', 'done'][i % 3]!), names);
   names.forEach((_, i) => task(studio, i + 1, `Build ${longTitle.toLowerCase()} ${i + 1}`, i % 2 ? TaskState.QUEUED : TaskState.CLAIMED, 9 + i * 41));
   studio.server.change(WorkService.method.watchTeams, 'website', { name: 'Administration console and permission dialogs' });
   answer(studio, { parts: [...pages(44, 31), suite(412)], buildWork, delivery: 'queued', reviews: names.map((_, i) => review(i + 1, ['running', 'blocked', 'done', 'queued'][i % 4]!, names)),
@@ -694,20 +695,6 @@ test('D every approval names the number and the title of its deliverable', async
   await expect(page.getByRole('menuitem', { name: /7 · Example pages/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await shoot(page, 'D1-approvals');
-});
-
-test('D a paused review names its deliverable in the chat and on the page', async ({ page, studio }) => {
-  building(studio);
-  // The sprint got another name, and the deliverable keeps its title.
-  studio.server.change(WorkService.method.watchSprints, 'd2', { phaseId: 'paused', name: 'Screens of the website', outputs: [{ phaseId: 'verify', text: 'Two links of the settings screen are missing.' }] });
-  await openImport(page, studio, '/deliverables');
-  await expect(page.locator('.chat-decision')).toContainText('2Website screensReview paused');
-  await expect(page.locator('.mc-proposals .mc-decide')).toHaveText('2Website screensReview paused');
-  await expect(page.getByRole('region', { name: 'Review paused for Website screens', exact: true })).toBeVisible();
-  await goTo(page, '/home');
-  await expect(page.getByText('Retry review of 2 · Website screens?')).toBeVisible();
-  await goTo(page, `/p/${IMPORT}/deliverables`);
-  await shoot(page, 'D2-review-paused');
 });
 
 test('E the reviewers are one team with a row for each candidate assignment', async ({ page, studio }) => {

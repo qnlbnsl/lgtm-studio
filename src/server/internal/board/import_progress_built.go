@@ -171,10 +171,10 @@ func builtPages(ctx context.Context, q querier, project string) (map[string]bool
 	return pages, demos, sources, nil
 }
 
-// buildTasks counts the tasks of each sprint without its reviews, because a review builds no screen.
+// Only active assignments count toward the build.
 func buildTasks(ctx context.Context, q querier, project string) (map[string]*web.ImportMeasure, error) {
 	rows, err := q.Query(ctx, `SELECT sprint_id,count(*),count(*) FILTER (WHERE state='done') FROM tasks
- WHERE project_id=$1 AND kind<>$2 AND state<>'dropped' GROUP BY sprint_id`, project, int32(web.TaskKind_TASK_KIND_REVIEW))
+ WHERE project_id=$1 AND state<>'dropped' GROUP BY sprint_id`, project)
 	if err != nil {
 		return nil, err
 	}

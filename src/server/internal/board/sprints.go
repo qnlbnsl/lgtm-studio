@@ -789,7 +789,7 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
     s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
-    s.statements, p.code, r.letters, coalesce(s.acceptance_result,''),
+    s.statements, p.code, r.letters,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped')
@@ -803,10 +803,8 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 	if err != nil {
 		return nil, err
 	}
-	results := map[string]string{}
 	imports := map[string]bool{}
 	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Sprint, error) {
-		var savedChecks string
 		var s webv1.Sprint
 		var counts webv1.TaskCounts
 		var number, priority, lane int32
@@ -814,8 +812,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &s.ProjectCode, &s.RepositoryLetters, &savedChecks, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
-		results[s.Id] = savedChecks
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
 		s.TaskCounts, s.CreatedAt, s.PhaseEnteredAt = &counts, timestamppb.New(created), timestamppb.New(entered)
@@ -898,7 +895,7 @@ ORDER BY sprint_id, number`, ids)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return sprints, sprintChecks(ctx, q, sprints, results, imports)
+	return sprints, sprintChecks(ctx, q, sprints, imports)
 }
 
 // finalMove reports whether a move closes the review of a sprint or completes it.

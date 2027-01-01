@@ -18,7 +18,6 @@ func TestReviewSweepOutcome(t *testing.T) {
 		{report, "diagnostic:blocked:2:interactive", "diagnostic:blocked:2:viewed", true},
 		{report, "viewed", "failed", false},
 		{report, "runtime-failure", "runtime-failure", true},
-		{report, "strict-console", "strict-console", false},
 		{`{}`, "viewed", "failed", true},
 		{`{"audit":{}}`, "viewed", "failed", true},
 		{`{"audit":{"total":0,"checked":0,"changed":true}}`, "viewed", "failed", true},
@@ -55,11 +54,11 @@ func TestReviewSweepSegments(t *testing.T) {
 	if sweepOutcome([]byte(report), true, "interactive", "") != "failed" || sweepOutcome([]byte(report), true, "interactive", `{"Offset":32}`) != "viewed" {
 		t.Fatal("an unchecked prefix was credited or an inspected suffix was lost")
 	}
-	if got := previewOutcome([]byte(`{"before":{"elements":1,"controls":["a Next"]}}`), 0, "", true); got != "viewed" {
+	if got := previewOutcome([]byte(`{"before":{"elements":1,"controls":["a Next"]}}`), 0, true); got != "viewed" {
 		t.Fatal("opening a page of audited links invented a required button interaction", got)
 	}
 	const clicked = `{"linkOnly":true,"before":{"elements":3,"text":"Save"},"after":{"elements":4,"text":"Page"},"completed":1,"changes":[true]}`
-	if got := previewOutcome([]byte(clicked), 1, "Click Save", true); got != "navigated" {
+	if got := previewOutcome([]byte(clicked), 1, true); got != "navigated" {
 		t.Fatal("navigation excused a dead button", got)
 	}
 }

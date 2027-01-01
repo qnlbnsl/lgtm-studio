@@ -12,7 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestImportPathsBeforeReview(t *testing.T) {
+func TestImportPathsBeforeSubmission(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
 		f.exec(`ALTER TABLE projects ADD COLUMN import_deliverables text;
@@ -25,9 +25,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
  UPDATE projects SET import_request_id='import',import_deliverables='["Record the guide"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  UPDATE agents SET role='team_lead',worktree_path='/team',branch='team' WHERE id='builder-1';
- UPDATE agents SET started_by_agent_id='builder-1',worktree_path='/worker',branch='worker' WHERE id='builder-2';
- INSERT INTO agents(id,project_id,machine_id,name,role,started_by_agent_id,harness,model_id,effort_id,state) VALUES
- ('reviewer-1','p1','m1','Reviewer','reviewer','builder-1','codex','gpt','high','idle')`)
+ UPDATE agents SET started_by_agent_id='builder-1',worktree_path='/worker',branch='worker' WHERE id='builder-2';`)
 		brief := func(text string) {
 			t.Helper()
 			for _, path := range []string{"design/", "docs/", "src/frontend/mockups/"} {

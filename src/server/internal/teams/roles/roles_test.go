@@ -157,8 +157,8 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`",
-		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now", "inputs for writing", "reserve review capacity", "approved base", "shared reference", "Never integrate before review"} {
+	for _, rule := range []string{"Decompose", "During an import, report questions to the import lead", "For ordinary projects only. When `start_worker` finds no other vendor", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`",
+		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now", "inputs for writing", "complete candidate in parallel", "approved base", "shared reference", "Integrate saved work before the independent review"} {
 		if !strings.Contains(team.Text, rule) {
 			t.Errorf("missing team rule %q", rule)
 		}
@@ -172,7 +172,7 @@ func TestImportTeamAssignments(t *testing.T) {
 			t.Errorf("missing builder rule %q", rule)
 		}
 	}
-	for _, stale := range []string{"single limited installation", "ask your team lead for the running preview", "A builder installs"} {
+	for _, stale := range []string{"generated review task", "Never integrate before review", "independent verdict in Verify", "single limited installation", "ask your team lead for the running preview", "A builder installs"} {
 		if strings.Contains(builder.Text+team.Text, stale) {
 			t.Errorf("obsolete import instruction %q", stale)
 		}

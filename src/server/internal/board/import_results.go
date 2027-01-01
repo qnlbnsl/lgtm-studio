@@ -168,51 +168,26 @@ func quoted(text string) string {
 // label identifies a state in a result.
 func (s declaredState) label() string { return fmt.Sprintf("%q %q", s.name+s.route, s.state) }
 
-// missingDeclaration names no count, so that a declaration of another team does not change this text.
-const missingDeclaration = "No team declared a state for this sprint, but other teams of this import declared states of the selected interface. Do not take this for an interface without states. If the approved requirement covers interface paths without a state here, report the missing declaration of this sprint as a finding."
-
-// A reviewedInterface is what the reviewer of a sprint learns about its declared interface.
+// A reviewedInterface is the complete interface record for a candidate review.
 type reviewedInterface struct {
 	// declaration is the text that the brief is bound to. results holds one text for each state and
 	// changes with every check. Joined they form a list.
 	declaration string
 	results     []string
-	// The rest is for the brief alone. evidence says what the results prove, and problems names some
-	// states that did not pass.
-	summary, evidence, problems string
 }
 
-func readReviewedInterface(ctx context.Context, q querier, project, sprint string) (reviewedInterface, error) {
+func readReviewedInterface(ctx context.Context, q querier, project string) (reviewedInterface, error) {
 	var out reviewedInterface
-	states, _, found, err := interfaceStates(ctx, q, project, sprint)
+	states, err := interfaceStates(ctx, q, project)
 	if err != nil {
 		return out, err
 	}
-	empty, err := emptyCells(ctx, q, project, sprint)
+	empty, err := emptyCells(ctx, q, project, "")
 	if err != nil {
 		return out, err
 	}
 	out.declaration = interfaceText(states)
-	missing := sprint != "" && found && !slices.ContainsFunc(states, func(s declaredState) bool { return s.team != "" })
-	if missing {
-		extras, err := capturedInterface(ctx, q, project)
-		if err != nil {
-			return out, err
-		}
-		items, err := interfaceItems(ctx, q, project, extras)
-		if err != nil {
-			return out, err
-		}
-		missing = slices.ContainsFunc(items, func(i interfaceItem) bool { return i.team != "" })
-	}
-	if missing {
-		// The declaration can belong to another sprint, or to a team that lost its sprint.
-		out.declaration = strings.TrimSpace(missingDeclaration + "\n" + out.declaration)
-	}
 	out.declaration += emptyText(empty)
-	if found && (len(states) > 0 || !missing) {
-		out.summary = interfaceSummary(states, out.declaration)
-	}
 	if len(states) == 0 {
 		return out, nil
 	}
@@ -220,8 +195,6 @@ func readReviewedInterface(ctx context.Context, q querier, project, sprint strin
 	if err != nil {
 		return out, err
 	}
-	var drawn, checked, passed, open, links, failed int
-	var problems strings.Builder
 	for i, r := range results {
 		s := states[i]
 		text := s.label() + " " + r.String()
@@ -234,36 +207,14 @@ func readReviewedInterface(ctx context.Context, q querier, project, sprint strin
 			text = "\n " + text
 		}
 		out.results = append(out.results, text)
-		count := func(n *int, yes bool) {
-			if yes {
-				*n++
-			}
-		}
-		count(&drawn, r.drawn)
-		count(&checked, r.checked)
-		count(&passed, r.passed)
-		count(&open, r.open > 0)
-		count(&links, r.links > 0)
-		if r.checked && !r.passed {
-			if failed++; failed <= maxResultProblems {
-				fmt.Fprintf(&problems, "\n%s %s", s.label(), r.text(1))
-			}
-		}
 	}
-	if failed > maxResultProblems {
-		fmt.Fprintf(&problems, "\nand %d more states that did not pass.", failed-maxResultProblems)
-	}
-	out.problems = problems.String()
-	out.summary += " A later edit can invalidate a check. A captured state without a current check is no finding against this team. The Import lead checks the states without a valid pass on the registered drawing."
-	out.evidence = fmt.Sprintf(" For each checked state Studio compared the captured frame with the drawing and followed its prototype links. Of these states %d are drawn, %d have a check of the current drawing, %d passed, %d have open picture differences and %d have link problems. This record is the evidence for matching frames and prototype links, so you need no other tool for them.",
-		drawn, checked, passed, open, links)
 	return out, nil
 }
 
 // CandidateInterfaceDigest covers the same evidence that reviewers can page
 // through, including changes to checks that leave the drawing bytes intact.
 func CandidateInterfaceDigest(ctx context.Context, q querier, project string) (string, error) {
-	view, err := readReviewedInterface(ctx, q, project, "")
+	view, err := readReviewedInterface(ctx, q, project)
 	if err != nil {
 		return "", err
 	}
@@ -279,6 +230,6 @@ func ReviewedInterface(ctx context.Context, q querier, project, worker string) (
 	if err != nil || !active {
 		return "", nil, err
 	}
-	reviewed, err := readReviewedInterface(ctx, q, project, "")
+	reviewed, err := readReviewedInterface(ctx, q, project)
 	return reviewed.declaration, reviewed.results, err
 }

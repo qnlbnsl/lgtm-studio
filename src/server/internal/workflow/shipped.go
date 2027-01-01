@@ -126,7 +126,7 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 	importWorker := without(workerTools, "ask_owner", "run_tests", "read_test_run", "browser_tab")
 	importLead := append(append(without(leadTools, "start_review_round", "close_review_round", "browser_tab"), inventoryTools...),
 		"set_read_up", "defer_import_baseline", "read_import_extras", "finish_import")
-	importTeamLead := append(without(teamLeadTools, "start_review_round", "close_review_round", "browser_tab", "run_tests", "read_test_run"), inventoryTools...)
+	importTeamLead := append(without(teamLeadTools, "ask_owner", "start_review_round", "close_review_round", "browser_tab", "run_tests", "read_test_run"), inventoryTools...)
 	list := []*webv1.AgentProfile{
 		{Id: "lead", Name: "Project lead", Purpose: "Plans a project, starts its teams and moves it to its end", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD), Tools: append(slices.Clone(leadTools), mapTools...)},
 		{Id: "team-lead", Name: "Team lead", Purpose: "Leads one sprint and its workers", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD), Tools: append(slices.Clone(teamLeadTools), mapTools...)},

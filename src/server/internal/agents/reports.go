@@ -1019,7 +1019,7 @@ func (s *Service) markFinished(ctx context.Context, tx *store.Tx, agentID string
 }
 
 // workDone is the SQL condition that an agent, a row of the table agents, that stops has done its work: a
-// team lead whose sprints are done or wait only for their review, and a worker that filed a result
+// team lead whose assigned work is closed, and a worker that filed a result
 // or handed in its report and holds no task. An agent that a person stopped is stopped.
 const workDone = `agents.owner_stopped_start IS DISTINCT FROM agents.start_id AND CASE
     WHEN agents.role = 'team_lead' THEN EXISTS (SELECT 1 FROM teams tm WHERE tm.id = agents.id AND cardinality(tm.sprint_ids) > 0

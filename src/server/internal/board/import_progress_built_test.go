@@ -64,18 +64,12 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
  VALUES($1,'p1',$2,$3,'Settings pages','Work.',$4,$6,$6,'',1,$5,false)`, fmt.Sprintf("%s-%d", sprint, first+i), sprint, first+i, int32(kind), state, []string{})
 			}
 		}
-		const work, review = web.TaskKind_TASK_KIND_BUILD, web.TaskKind_TASK_KIND_REVIEW
+		const work = web.TaskKind_TASK_KIND_BUILD
 		tasks(kit, work, stateDone, 1, 13)
-		tasks(kit, review, stateDone, 14, 13)
-		tasks(kit, review, stateQueued, 27, 1)
 		tasks(website, work, stateDone, 1, 18)
 		tasks(website, work, stateQueued, 19, 3)
-		tasks(website, review, stateDone, 22, 17)
-		tasks(website, review, stateQueued, 39, 3)
 		tasks(website, work, stateDropped, 42, 2)
 		tasks(desktop, work, stateDone, 1, 9)
-		tasks(desktop, review, stateDone, 10, 9)
-		tasks(desktop, review, stateQueued, 19, 1)
 
 		read := func() *web.GetImportProgressResponse {
 			t.Helper()
@@ -102,7 +96,7 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
 			t.Fatal(components, captured, unknown, out.ComponentsVerified, out.ScreensRecorded)
 		}
 		// Every assignment stays named, so that the first step on the website never loses its finished tasks.
-		// The reviews and the dropped tasks build nothing, and the components have their own record.
+		// Dropped tasks build nothing, and the components have their own record.
 		assignments := func(moment string, out *web.GetImportProgressResponse) {
 			t.Helper()
 			want := &web.GetImportProgressResponse{BuildWork: []*web.ImportBuildWork{

@@ -15,7 +15,7 @@ import (
 )
 
 // The setup choice controls preparation by the runner. Builders check their own edits,
-// while a team preview can show an earlier revision until the task passes review.
+// while a team preview can show an earlier revision until integration.
 const importPrivatePreview = "Builders may use a private preview for a claimed build task in their writable checkout. Capture from the team preview. It is a shared reference until its revision is verified.\n"
 
 const importPictureLimits = "On every page, accept text one pixel higher or lower, slightly different shading at the edges of letters, icons and lines, slightly softer previews, complete lines, icons and dots one pixel off, and tiny differences at corners as known limits. Never excuse missing items, wrong text, wrong colour, wrong position or broken links."

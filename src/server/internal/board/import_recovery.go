@@ -35,21 +35,20 @@ FOR UPDATE OF t SKIP LOCKED FOR SHARE OF a SKIP LOCKED`, task.ID, task.State, ta
 	return checkReady(ctx, q, task)
 }
 
-const importRecoverySteps = "Use list_tasks and read_task before adding work. Keep each original task_id. For a released claim, use start_worker with task_id or assign_task. Wait for any current writer to finish or stop and release the checkout. If only evidence is missing, check the existing work and resubmit it for independent review without rebuilding it."
+const importRecoverySteps = "Use list_tasks and read_task before adding work. Keep each original task_id. For a released claim, use start_worker with task_id or assign_task. Wait for any current writer to finish or stop and release the checkout. If only evidence is missing, check the existing work and submit its evidence."
 
 // Read live records so that a team taking over an existing import also sees
-// claims left behind before an upgrade. Keep these ahead of long inventories.
+// claims left by previous workers. Keep these ahead of long inventories.
 func importOpenTasks(ctx context.Context, q querier, sprintID, workerID string, limit int) (string, error) {
 	rows, err := q.Query(ctx, `
 SELECT s.number, t.number, t.id, t.title, t.state, coalesce(t.holder_agent_id,''),
-       coalesce(`+importHolderReleased+`, false), coalesce(a.branch,l.branch,''), coalesce(t.commit,''),
-       coalesce((SELECT r.id FROM tasks r WHERE r.subject_task_id=t.id AND r.state='done' AND r.verdict=$2 ORDER BY r.number DESC LIMIT 1),'')
+       coalesce(`+importHolderReleased+`, false), coalesce(a.branch,l.branch,''), coalesce(t.commit,'')
 FROM tasks t JOIN sprints s ON s.id=t.sprint_id
 LEFT JOIN agents a ON a.id=t.holder_agent_id LEFT JOIN agents l ON l.id=a.started_by_agent_id
 WHERE t.sprint_id=$1 AND t.state NOT IN ('done','dropped')
-  AND ($3='' OR t.holder_agent_id=$3)
+  AND ($2='' OR t.holder_agent_id=$2)
 ORDER BY (t.state IN ('claimed','blocked')) DESC,coalesce(`+importHolderReleased+`, false) DESC,t.number LIMIT 32`,
-		sprintID, int32(linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES), workerID)
+		sprintID, workerID)
 	if err != nil {
 		return "", err
 	}
@@ -57,9 +56,9 @@ ORDER BY (t.state IN ('claimed','blocked')) DESC,coalesce(`+importHolderReleased
 	var text strings.Builder
 	for rows.Next() {
 		var sprint, number int
-		var id, title, state, holder, branch, commit, changes string
+		var id, title, state, holder, branch, commit string
 		var released bool
-		if err := rows.Scan(&sprint, &number, &id, &title, &state, &holder, &released, &branch, &commit, &changes); err != nil {
+		if err := rows.Scan(&sprint, &number, &id, &title, &state, &holder, &released, &branch, &commit); err != nil {
 			return "", err
 		}
 		if text.Len() == 0 {
@@ -72,9 +71,6 @@ ORDER BY (t.state IN ('claimed','blocked')) DESC,coalesce(`+importHolderReleased
 				status = "released"
 			}
 			fmt.Fprintf(&text, " by %s (%s)", holder, status)
-		}
-		if changes != "" && state != stateReview {
-			text.WriteString(", read_task for changes requested in " + changes)
 		}
 		if commit != "" {
 			text.WriteString(", commit " + commit)
@@ -111,16 +107,15 @@ ORDER BY (t.state='claimed') DESC,t.number LIMIT 1`, workerID).Scan(&sprint)
 	return lead, text, err
 }
 
-func importRepairBrief(ctx context.Context, q querier, task taskRow) (string, error) {
+func importTakeoverBrief(ctx context.Context, q querier, task taskRow) (string, error) {
 	if task.State != stateClaimed && task.State != stateBlocked {
 		return "", nil
 	}
 	var previous string
-	if task.HolderEnded && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
+	if task.HolderEnded {
 		var branch string
 		var counted bool
-		// The review counts a holder that delivered work or shares the checkout. The unsubmitted work of
-		// another holder is reused only on its own branch, where the review counts that holder too.
+		// Retain the provenance of unsubmitted changes when the checkout changes hands.
 		if err := q.QueryRow(ctx, `SELECT coalesce(a.branch,l.branch,''), a.branch IS NULL OR $3 NOT IN (1,4) OR EXISTS (SELECT FROM task_events e
     WHERE e.task_id=$2 AND e.agent_id=a.id AND e.kind=5 AND (e.outcome=1 OR e.commit IS NOT NULL))
 FROM agents a LEFT JOIN agents l ON l.id=a.started_by_agent_id WHERE a.id=$1`, task.Holder, task.ID, int32(task.Kind)).Scan(&branch, &counted); err != nil {
@@ -131,21 +126,12 @@ FROM agents a LEFT JOIN agents l ON l.id=a.started_by_agent_id WHERE a.id=$1`, t
 		case counted:
 			previous = "Inspect the previous holder's branch " + branch + " for work to reuse before making changes.\n"
 		default:
-			previous = "The previous holder submitted no work. If you do not work on its branch " + branch + ", take nothing from it, because the review would not know its author. Your lead can start a builder on that branch.\n"
+			previous = "The previous holder submitted no work. If you do not work on its branch " + branch + ", take nothing from it, so the handoff keeps its original author. Your lead can start a builder on that branch.\n"
 		}
 	}
-	var review, summary string
-	err := q.QueryRow(ctx, `SELECT id,summary FROM tasks WHERE subject_task_id=$1 AND state='done' AND verdict=$2
-ORDER BY number DESC LIMIT 1`, task.ID, int32(linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES)).Scan(&review, &summary)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return previous, nil
+	// Only name work that the runner observed at the checkout head.
+	if task.Commit != nil && task.HeadCommit != nil && *task.Commit == *task.HeadCommit && commitForm.MatchString(*task.Commit) {
+		previous += "Check the saved work at commit " + *task.Commit + " before continuing this task.\n"
 	}
-	if err != nil {
-		return "", err
-	}
-	submission := "the existing work"
-	if task.Commit != nil {
-		submission = "commit " + *task.Commit
-	}
-	return previous + "Check " + submission + " against the requested changes. If only evidence is missing, collect it and resubmit the same work for independent review. Read the full findings with read_task on " + review + ".\n" + cut(summary, 2048) + "\n", nil
+	return previous, nil
 }

@@ -1162,7 +1162,6 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
     </>}
   </div>;
   const series = all.find((x) => x.id === sid) ?? all[0]!;
-  const importing = p.kind === 'import';
   const plan = series.kind === work.ReviewSeriesKind.PLAN;
   const sprint = work.wireSprint(series.sprintId);
   const last = series.rounds.at(-1);
@@ -1175,31 +1174,26 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
   const top = Math.max(1, ...series.rounds.map((r) => r.scores.reduce((sum, x) => sum + x.points, 0)));
   const reviewers = round ? work.reviewTasksOf(series, round.number) : [];
   const reviewerName = (task?: work.WireTask) => agentName(s, task?.holderAgentId ?? task?.history.at(-1)?.agentId);
-  const passedWithNotes = importing && series.state === work.ReviewSeriesState.CLEAN && !!last?.findings.length;
   const stuckIn = new Set(series.stuck.filter((x) => x.round === n).map((x) => x.statement));
-  if (importing) for (const score of round?.scores ?? []) if (score.stuck) stuckIn.add(score.statement);
   const findings = round ? [...round.findings].sort((a, b) => work.findingPoints(b) - work.findingPoints(a) || a.finding!.statement.localeCompare(b.finding!.statement)) : [];
   return <div class="wf-body">
     {all.length > 1 && <div class="seg" role="group" aria-label={tx('board.reviews.series')} style="justify-self:start">
       {all.map((x) => <button type="button" key={x.id} aria-pressed={x.id === series.id} onClick={() => { setSid(x.id); setRq(null); }}>
-        {importing ? tx('board.reviews.import_series', { label: work.wireSprint(x.sprintId)?.number ?? '?' }) : tx('board.reviews.series_button', { label: work.wireSprint(x.sprintId)?.label ?? '?', kind: KIND_WORD[x.kind] ?? '' })}
+        {tx('board.reviews.series_button', { label: work.wireSprint(x.sprintId)?.label ?? '?', kind: KIND_WORD[x.kind] ?? '' })}
       </button>)}
     </div>}
     <header class="wf-rvhead">
       <div class="grow">
         <h2>
-          {importing ? tx('board.reviews.import_heading', { label: sprint?.number ?? '?' }) : tx('board.reviews.heading', { kind: KIND_WORD[series.kind] ?? '', label: sprint?.label ?? '?' })}
+          {tx('board.reviews.heading', { kind: KIND_WORD[series.kind] ?? '', label: sprint?.label ?? '?' })}
           {sprint && <>{' '}<a class="link" href={href(`/p/${p.id}/sprint/${sprint.id}`)}>{sprint.name}</a></>}
         </h2>
         <p class="muted">
           {last ? tx('board.reviews.round_of', { round: last.number, mode: reviewMode(last.mode) }) : tx('board.reviews.no_rounds')}
         </p>
       </div>
-      <span class={cx('badge', state[0])}>{passedWithNotes ? tx('board.reviews.with_notes') : state[1]}</span>
+      <span class={cx('badge', state[0])}>{state[1]}</span>
     </header>
-    {importing && series.state === work.ReviewSeriesState.STUCK && <p>
-      <a class="link" href={href(resultRoute(p.id))}>{tx('board.reviews.import_pause')}</a>
-    </p>}
     <ServerStuckCard series={series} all />
     <ServerApprovalCard key={series.id + ':' + (work.roundWaiting(series) ?? 0)} series={series} />
     {series.rounds.length > 0 && <div class="wf-rounds" role="tablist" aria-label={tx('workflow.review.review_rounds')}>
@@ -1290,7 +1284,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
                 <td class="wrap">{f.finding?.text}</td>
                 <td class="wrap">{reviewerName(work.wireTask(f.reviewTaskId))}</td>
                 <td class="wrap">
-                  {f.repeatsFindingId ? tx('board.reviews.outcome.repeats') : importing && f.settled === work.FindingSeverity.MINOR ? tx('board.reviews.note') : tx('board.reviews.outcome.counted')}
+                  {f.repeatsFindingId ? tx('board.reviews.outcome.repeats') : tx('board.reviews.outcome.counted')}
                   {!f.repeatsFindingId && statement && stuckIn.has(statement) && <> · <span class="warn-text">{decision ? decisionWords(decision) : tx('board.reviews.stuck_mark')}</span></>}
                 </td>
               </tr>; })}

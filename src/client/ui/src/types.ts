@@ -183,7 +183,6 @@ export interface MergeDelivery { mode: 'github' | string; url?: string; number?:
 export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
-  importRetry?: boolean;
   /** The step of an import that waits for the owner on the page of its deliverables. */
   importStep?: 'approval' | 'delivery';
   /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
