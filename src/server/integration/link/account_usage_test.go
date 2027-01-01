@@ -280,10 +280,10 @@ func testAccountUsageFallback(t *testing.T) {
 		t.Fatal("The worker's start did not carry the Claude Code account whose usage was checked.")
 	}
 
-	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {95, accountUsageHours(2)}}))
+	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {99, accountUsageHours(2)}}))
 	f.rescan(t)
 	f.account(t, "claude", "the Claude Code account above the threshold", func(account *webv1.AccountUsage) bool {
-		return accountUsageLimit(account, "five_hour").GetUsedBasisPoints() == 9500
+		return accountUsageLimit(account, "five_hour").GetUsedBasisPoints() == 9900
 	})
 	f.release(t, leadStart, "claude-over")
 	fallback := f.startedWorker(t, leadStart, "fallback")
@@ -296,10 +296,10 @@ func testAccountUsageFallback(t *testing.T) {
 	}
 	f.log.wait(t, sprintSixWait, "the fallback worker to answer its task", second.GetId(), sprintFiveIdle)
 
-	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 96, accountUsageHours(2), 55, accountUsageHours(120))))
+	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 99, accountUsageHours(2), 55, accountUsageHours(120))))
 	f.rescan(t)
 	f.account(t, "codex", "the Codex account above the threshold", func(account *webv1.AccountUsage) bool {
-		return accountUsageLimit(account, "codex.primary").GetUsedBasisPoints() == 9600
+		return accountUsageLimit(account, "codex.primary").GetUsedBasisPoints() == 9900
 	})
 	f.release(t, leadStart, "all-over")
 	record := f.record(t, leadStart, "refused")
@@ -396,10 +396,10 @@ func testAccountUsageReviewer(t *testing.T) {
 	}
 	review := board.reviewOf(t, project, tests)
 
-	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 95, accountUsageHours(2), 55, accountUsageHours(120))))
+	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 99, accountUsageHours(2), 55, accountUsageHours(120))))
 	f.rescan(t)
 	f.account(t, "codex", "the Codex account above the threshold", func(account *webv1.AccountUsage) bool {
-		return accountUsageLimit(account, "codex.primary").GetUsedBasisPoints() == 9500
+		return accountUsageLimit(account, "codex.primary").GetUsedBasisPoints() == 9900
 	})
 	board.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
 		partThreeBSetReviewVendor(t, workflow, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED)

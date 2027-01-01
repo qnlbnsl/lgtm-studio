@@ -33252,6 +33252,18 @@ A check whose processes still run keeps refusing the start, and the log names it
 The behaviour is the same in all four deployment modes.
 See `proveGroupGone` in `src/runner/internal/agents/describe.go`.
 
+## 2951. New agents stop starting while an account still has a tenth of its usage
+
+Priority: P1. Area: server.
+Found on 2026-12-31 during an import. State: closed on 2026-12-31.
+Studio started no new agent on an account from 90 percent of a usage window.
+Codex had built the work, so only Claude could review it, and at least twelve finished pieces would have waited almost six hours for the reset.
+The owner decided on 2026-12-31 that new agents start until 99 percent.
+The bell still warns from 90 percent.
+An agent that uses up the rest keeps its messages and goes on after the reset.
+The behaviour is the same in all four deployment modes.
+See `SkipBasisPoints` in `src/server/internal/usage/accounts.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

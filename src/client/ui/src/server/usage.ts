@@ -17,7 +17,7 @@ import { agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { expireSession, type SessionScope } from './sync';
 
-/** The share of a window that warns, and that the server skips for a new worker: 90 percent. */
+/** The share of a window that warns: 90 percent. The server starts new agents until 99 percent. */
 export const WARN_BASIS_POINTS = USAGE_WARN_PERCENT * 100;
 /** A percentage or a warning without a reset is no longer known after this long, and a reading this old is stale. */
 export const FRESH_FOR = 30 * MIN;

@@ -77,11 +77,11 @@ func TestAccountBlocks(t *testing.T) {
 		blocks  bool
 	}{
 		{"no reading", Account{SignedIn: true}, "", false},
-		{"below the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(8999), ResetsAt: &later, ObservedAt: now}}}, "", false},
-		{"at the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(9000), ResetsAt: &later, ObservedAt: now}}}, "", true},
+		{"below the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(9899), ResetsAt: &later, ObservedAt: now}}}, "", false},
+		{"at the threshold", Account{Limits: []Limit{{UsedBasisPoints: points(9900), ResetsAt: &later, ObservedAt: now}}}, "", true},
 		{"after its reset", Account{Limits: []Limit{{UsedBasisPoints: points(10000), ResetsAt: &earlier, ObservedAt: now.Add(-2 * time.Hour)}}}, "", false},
-		{"no reset, fresh", Account{Limits: []Limit{{UsedBasisPoints: points(9500), ObservedAt: now.Add(-29 * time.Minute)}}}, "", true},
-		{"no reset, unread", Account{Limits: []Limit{{UsedBasisPoints: points(9500), ObservedAt: now.Add(-31 * time.Minute)}}}, "", false},
+		{"no reset, fresh", Account{Limits: []Limit{{UsedBasisPoints: points(9950), ObservedAt: now.Add(-29 * time.Minute)}}}, "", true},
+		{"no reset, unread", Account{Limits: []Limit{{UsedBasisPoints: points(9950), ObservedAt: now.Add(-31 * time.Minute)}}}, "", false},
 		{"warning only", Account{Limits: []Limit{{Signal: linkv1.LimitSignal_LIMIT_SIGNAL_WARNING, UsedBasisPoints: points(8000), ResetsAt: &later, ObservedAt: now}}}, "", false},
 		{"rejection without reset", Account{Limits: []Limit{{Signal: linkv1.LimitSignal_LIMIT_SIGNAL_REJECTED, ObservedAt: now.Add(-24 * time.Hour)}}}, "", true},
 		{"other model's bucket", Account{Limits: []Limit{{ModelID: "opus", UsedBasisPoints: points(10000), ResetsAt: &later, ObservedAt: now}}}, "sonnet", false},
@@ -94,6 +94,12 @@ func TestAccountBlocks(t *testing.T) {
 	for _, c := range cases {
 		if got := c.account.Blocks(now, c.model); got != c.blocks {
 			t.Errorf("%s: Blocks returned %v, want %v.", c.name, got, c.blocks)
+		}
+	}
+	for used, warns := range map[uint32]bool{8999: false, 9000: true} {
+		near := Account{Limits: []Limit{{UsedBasisPoints: points(used), ResetsAt: &later, ObservedAt: now}}}
+		if near.Warns(now, "") != warns || near.Blocks(now, "") {
+			t.Errorf("An account at %d basis points does not warn from 90 percent and start below 99 percent.", used)
 		}
 	}
 }
@@ -221,24 +227,24 @@ func TestAccountReadings(t *testing.T) {
 
 	f.observe(t, &linkv1.AccountUsageObserved{
 		Harness: "codex", AccountId: first, ObservedAt: timestamppb.New(sampled.Add(time.Second)),
-		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 9200, resets)},
+		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 9950, resets)},
 	})
 	account = f.account(t, "codex")
-	if used, _ := usedOf(account, "codex:primary"); used != 9200 {
+	if used, _ := usedOf(account, "codex:primary"); used != 9950 {
 		t.Errorf("A sparse update left the primary window at %d.", used)
 	}
 	if used, ok := usedOf(account, "codex:secondary"); !ok || used != 1000 {
 		t.Error("A sparse update did not preserve the other window.")
 	}
 	if !account.Blocks(time.Now(), "") {
-		t.Error("A window at 92 percent did not block a new start.")
+		t.Error("A window at 99.5 percent did not block a new start.")
 	}
 
 	f.observe(t, &linkv1.AccountUsageObserved{
 		Harness: "codex", AccountId: first, Complete: true, ObservedAt: timestamppb.New(sampled.Add(-time.Hour)),
 		Limits: []*linkv1.AccountLimitReading{window("codex:primary", 100, resets)},
 	})
-	if used, _ := usedOf(f.account(t, "codex"), "codex:primary"); used != 9200 {
+	if used, _ := usedOf(f.account(t, "codex"), "codex:primary"); used != 9950 {
 		t.Error("An older sample replaced a newer reading.")
 	}
 
