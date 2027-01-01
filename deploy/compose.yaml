@@ -7,10 +7,22 @@ services:
   postgres:
     image: *postgres-image
     user: "70:70"
+    # With LGTM_DATABASE_ADDRESS the database runs on another computer, and this service only passes
+    # the connections on. The server and the vault then keep their own addresses and settings.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        address=$$LGTM_DATABASE_ADDRESS
+        [ -n "$$address" ] || exec docker-entrypoint.sh postgres
+        trap 'exit 0' INT TERM
+        nc -lk -p 5432 -e nc "$${address%:*}" "$${address##*:}" &
+        wait
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
     environment:
+      LGTM_DATABASE_ADDRESS: ${LGTM_DATABASE_ADDRESS:-}
       PGDATA: /var/lib/postgresql/data/pgdata
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
       POSTGRES_HOST_AUTH_METHOD: scram-sha-256
@@ -35,7 +47,9 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks: [data]
+    # Without an address of its own the database has no route out. Its second network is then the
+    # vault's, whose members use the database anyway.
+    networks: [data, "${LGTM_DATABASE_NETWORK:-vault}"]
     healthcheck:
       test:
         - CMD-SHELL
