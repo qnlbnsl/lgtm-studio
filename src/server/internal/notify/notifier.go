@@ -363,7 +363,7 @@ func postAll(ctx context.Context, q Querier, _ time.Time) ([]candidate, error) {
 // harnessNames are the names of the harnesses whose accounts the Usage part keeps.
 var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI"}
 
-// accountOne makes a candidate of an account that a new start of a worker would skip: a used-up
+// accountOne makes a candidate of an account that is close to a limit or restricted: a used-up
 // share of 90 percent or more, a refusal, or an account that the provider denied. Each window of
 // the limit makes its own notification.
 func accountOne(ctx context.Context, q Querier, key string, now time.Time) ([]candidate, error) {
@@ -382,7 +382,7 @@ func accountOne(ctx context.Context, q Querier, key string, now time.Time) ([]ca
 			account, found, err = usage.ReadAccount(ctx, q, machineID, harness)
 		}
 	}
-	if err != nil || !found || !account.Blocks(now, "") {
+	if err != nil || !found || !account.Warns(now, "") {
 		return nil, err
 	}
 	window := now.UTC().Format(time.DateOnly)

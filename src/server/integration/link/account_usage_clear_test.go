@@ -40,16 +40,16 @@ func TestAccountUsageOwnerClear(t *testing.T) {
 		return config
 	}
 	lead, start, _ := f.createLead(t, goal)
-	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {95, reset}}))
+	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{"five_hour": {99, reset}}))
 	// Keep the fallback above its limit throughout. Only clearing Claude
 	// should make it possible for the worker to start.
-	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 96, reset, 55, accountUsageHours(120))))
+	f.setCodex(t, codexLimits(accountUsageCodexA, codexBucket("codex", 99, reset, 55, accountUsageHours(120))))
 	f.rescan(t)
 	f.account(t, "codex", "the fallback restriction", func(row *webv1.AccountUsage) bool {
-		return accountUsageLimit(row, "codex.primary").GetUsedBasisPoints() == 9600
+		return accountUsageLimit(row, "codex.primary").GetUsedBasisPoints() == 9900
 	})
 	blocked := f.account(t, "claude", "the restriction before the owner's clear", func(row *webv1.AccountUsage) bool {
-		return accountUsageLimit(row, "five_hour").GetUsedBasisPoints() == 9500
+		return accountUsageLimit(row, "five_hour").GetUsedBasisPoints() == 9900
 	})
 	f.release(t, start, "account-restricted")
 	if record := f.record(t, start, "refused"); !record.refused() {
@@ -85,7 +85,7 @@ func TestAccountUsageOwnerClear(t *testing.T) {
 		return nil
 	}
 	blocked = next(func(row *webv1.AccountUsage) bool {
-		return accountUsageLimit(row, "five_hour").GetUsedBasisPoints() == 9500
+		return accountUsageLimit(row, "five_hour").GetUsedBasisPoints() == 9900
 	})
 	clear := func(key string) (*webv1.ClearAccountUsageRestrictionResponse, error) {
 		req := connect.NewRequest(&webv1.ClearAccountUsageRestrictionRequest{

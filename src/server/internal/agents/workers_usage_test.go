@@ -139,17 +139,17 @@ func TestStartWorkerUsageFallback(t *testing.T) {
 	future := time.Now().Add(2 * time.Hour)
 
 	// Below the skip point, the named harness starts.
-	f.limit(t, "claude", "five_hour", "", 8999, future)
+	f.limit(t, "claude", "five_hour", "", 9899, future)
 	expect(t, builder(medium, "codex"), "claude", "opus", claudeAccount)
 
 	// A model-specific bucket skips that model and the adapter's default, but not another model.
-	f.limit(t, "claude", "weekly_opus", "opus", 9500, future)
+	f.limit(t, "claude", "weekly_opus", "opus", 9950, future)
 	expect(t, builder(linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW, "codex"), "claude", "sonnet", claudeAccount)
 	expect(t, builder(medium, "codex"), "codex", "gpt-6.2-sol", codexAccount)
-	f.limit(t, "claude", "weekly_opus", "opus", 9500, time.Now().Add(-time.Minute))
+	f.limit(t, "claude", "weekly_opus", "opus", 9950, time.Now().Add(-time.Minute))
 
 	// At the skip point of the whole account, the first fallback starts.
-	f.limit(t, "claude", "five_hour", "", 9000, future)
+	f.limit(t, "claude", "five_hour", "", 9900, future)
 	expect(t, builder(medium, "codex"), "codex", "gpt-6.2-sol", codexAccount)
 
 	// Without a fallback, or with every fallback close to its limit, the lead gets the usage refusal.
@@ -222,7 +222,7 @@ func TestStartReviewerUsageRefusal(t *testing.T) {
 		}
 	}
 
-	f.limit(t, "codex", "primary", "", 9500, time.Now().Add(2*time.Hour))
+	f.limit(t, "codex", "primary", "", 9950, time.Now().Add(2*time.Hour))
 	refused(t, review(required, ""))
 	refused(t, review(required, "codex", "claude"))
 	worker, err := f.start(t, review(webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED, ""))
@@ -231,7 +231,7 @@ func TestStartReviewerUsageRefusal(t *testing.T) {
 	}
 
 	// After the reset, the reviewer under "other required" runs on Codex.
-	f.limit(t, "codex", "primary", "", 9500, time.Now().Add(-time.Minute))
+	f.limit(t, "codex", "primary", "", 9950, time.Now().Add(-time.Minute))
 	if worker, err := f.start(t, review(required, "")); err != nil || worker.Harness != "codex" || worker.SameVendor {
 		t.Fatalf("The reviewer after the reset started %+v with %v, want codex.", worker, err)
 	}

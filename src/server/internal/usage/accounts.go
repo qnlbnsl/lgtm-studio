@@ -21,8 +21,11 @@ const (
 	accountTopic      = "usage_accounts"
 	accountRefreshKey = "!refresh"
 
-	// SkipBasisPoints is the share of a window, 90 percent, at which a new worker skips the account.
-	SkipBasisPoints = 9000
+	// warnBasisPoints is the share of a window, 90 percent, at which the bell names the account.
+	warnBasisPoints = 9000
+	// SkipBasisPoints is the share of a window, 99 percent, at which a new start skips the account. An
+	// agent that uses up the rest waits for the reset with its messages kept (usage_hold.go of agents).
+	SkipBasisPoints = 9900
 	// exhaustedBasisPoints is a window that is used up.
 	exhaustedBasisPoints = 10_000
 	// UnreadAfter is how long a percentage or a warning without a reset time applies.
@@ -143,6 +146,11 @@ func (a Account) Blocks(now time.Time, modelID string) bool {
 	return a.blocksAt(now, modelID, SkipBasisPoints)
 }
 
+// Warns reports whether the account is close to a limit or restricted, for the bell and for Clear.
+func (a Account) Warns(now time.Time, modelID string) bool {
+	return a.blocksAt(now, modelID, warnBasisPoints)
+}
+
 // BlocksContinuation leaves the remaining allowance available to an existing session.
 func (a Account) BlocksContinuation(now time.Time, modelID string) bool {
 	return a.blocksAt(now, modelID, exhaustedBasisPoints)
@@ -163,8 +171,8 @@ func (a Account) blocksAt(now time.Time, modelID string, threshold uint32) bool 
 	return false
 }
 
-func (limit Limit) blocks(now time.Time) bool {
-	return limit.blocksAt(now, SkipBasisPoints)
+func (limit Limit) warns(now time.Time) bool {
+	return limit.blocksAt(now, warnBasisPoints)
 }
 
 func (limit Limit) blocksAt(now time.Time, threshold uint32) bool {

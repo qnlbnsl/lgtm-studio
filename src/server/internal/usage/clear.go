@@ -89,7 +89,7 @@ WHERE id = $1 AND account_id = $2 AND signed_in FOR NO KEY UPDATE`, rowID, accou
 		return err
 	}
 	account, now := accounts[0], time.Now()
-	if !account.Blocks(now, "") {
+	if !account.Warns(now, "") {
 		return errNoRestriction
 	}
 	if _, err := tx.Exec(ctx, `
@@ -98,7 +98,7 @@ UPDATE usage_accounts SET denied = false,
 		return err
 	}
 	for _, limit := range account.Limits {
-		if !limit.blocks(now) {
+		if !limit.warns(now) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE usage_limits SET restriction_cleared = true

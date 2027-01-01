@@ -36,7 +36,7 @@ func TestStartReviewerUnderAny(t *testing.T) {
 
 	// Usage excludes the lead's Claude Code. The reviewer of a Claude Code builder runs on Codex, and
 	// the reviewer of a Codex builder runs on Codex too, with the mark of the same vendor.
-	f.limit(t, "claude", "primary", "", 9500, time.Now().Add(2*time.Hour))
+	f.limit(t, "claude", "primary", "", 9950, time.Now().Add(2*time.Hour))
 	if worker, err = f.start(t, review("anthropic")); err != nil || worker.Harness != "codex" || worker.SameVendor {
 		t.Fatalf("With the lead's harness out of usage, the reviewer started %+v with %v, want codex.", worker, err)
 	}
