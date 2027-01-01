@@ -33239,6 +33239,19 @@ Callers that wait together share one reading that began after all of them asked.
 The behaviour is the same in all four deployment modes.
 See `readAntigravitySecrets` in `src/runner/internal/agents/signin_antigravity.go` and `lockSecrets` in `src/runner/internal/link/filter.go`.
 
+## 2950. An agent errors before its start when the processes of its account check end late
+
+Priority: P1. Area: runner.
+Found on 2026-12-31 during two imports. State: closed on 2026-12-31.
+The runner checks the account of a new agent with a short run of its harness.
+It waited about seven seconds for the proof that the processes of this check were gone.
+On a busy machine they ended later, and the runner then refused the start without a reason.
+All eight such starts within twenty minutes had left the record of their check behind, and every process of them was gone.
+The runner now waits up to twenty seconds more and takes the proof from the record of the check.
+A check whose processes still run keeps refusing the start, and the log names it as `agent_account_check_unproved`.
+The behaviour is the same in all four deployment modes.
+See `proveGroupGone` in `src/runner/internal/agents/describe.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

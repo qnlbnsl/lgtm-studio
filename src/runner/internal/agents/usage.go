@@ -638,6 +638,10 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		}
 		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED
 	}
+	if errors.Is(err, errGuardUnproved) && r.opts.Logger != nil {
+		r.opts.Logger.WarnContext(ctx, "agent_account_check_unproved", "message", "The processes of the account check did not end in time.",
+			"agent", l.agent, "start", l.id, "harness", usageHarness(harness))
+	}
 	if errors.Is(err, errGuardAdapter) {
 		l.accountRefusal = guardAdapterRefusal(err)
 		if l.accountRefusal == "" {
