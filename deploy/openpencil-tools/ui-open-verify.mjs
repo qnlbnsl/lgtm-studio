@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
 import { checkedRoots, snapshot } from './ui-spec.mjs';
@@ -30,8 +31,13 @@ export async function verifyOpenDrawing(request, close) {
   const masters = { one:buttons[0].Node,two:buttons[1].Node };
   const screens = [screen('Orders',masters,'one'),screen('Receipts',masters,'two'),screen('Billing',masters,'two')];
   for (const s of screens) await save('capture',[s]);
-  let graph = await read();
+  const graph = await read();
   for (const s of screens) assert.equal(graph.getChildren(s.Node)[0].componentId,masters[s.Capture.script.instances[0].key]);
+  // A page that stays unloaded also keeps its variable.
+  const variable = graph.createVariable('Opacity','FLOAT',graph.createCollection('Values').id,100);
+  graph.bindVariable(screens[1].Node,'opacity',variable.id);
+  file = new Blob([(await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{ renderThumbnail:false })).data]);
+  screens[1].Snapshot = snapshot(await read(),(await read()).getNode(screens[1].Node));
 
   const flow = { ...screens[0],LayerCounts:{ Picture:1 },Targets:{ there:screens[2].Node },Flow:{ links:[{ layer_name:'Picture',destination_key:'there' }] } };
   const kept = async (action,jobs,changed) => {
@@ -44,6 +50,8 @@ export async function verifyOpenDrawing(request, close) {
     assert.deepEqual(knownRoots(is,new Set()).sort(),[...now.keys()].sort());
     const pages = graph => graph.getPages().filter(p => !changed.includes(p.name)).map(p => [p.name,...p.childIds.flatMap(id => [id,snapshot(graph,graph.getNode(id))])]);
     assert.deepEqual(pages(after),pages(before));
+    assert.ok(Object.keys(after.getNode(screens[1].Node).boundVariables).length,'The page lost its variable.');
+    assert.deepEqual([after.variables,after.variableCollections],[before.variables,before.variableCollections]);
     for (const [id,r] of was.all) if (!changed.includes(before.getNode(was.pageOf(id))?.name)) assert.deepEqual(is.all.get(id)?.value,r.value);
     return result;
   };
