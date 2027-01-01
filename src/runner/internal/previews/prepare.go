@@ -264,6 +264,7 @@ func packageSteps(dir string, manifests, approved []string, whole bool) ([]strin
 		return nil, errInputs
 	}
 	steps := []string{`checkout=$(pwd -P)`}
+	stored := false
 	cd := func(folder string) {
 		target := `"$checkout"`
 		if folder != "." {
@@ -287,6 +288,10 @@ func packageSteps(dir string, manifests, approved []string, whole bool) ([]strin
 			command, err := nodeInstall(step.files, step.folder, step.apps, whole)
 			if err != nil {
 				return nil, err
+			}
+			if strings.HasPrefix(command, "pnpm install ") {
+				command += ` --store-dir "$HOME/package-store"`
+				stored = true
 			}
 			steps = append(steps, command)
 		case "go.mod":
@@ -325,6 +330,12 @@ func packageSteps(dir string, manifests, approved []string, whole bool) ([]strin
 			}
 			steps = append(steps, `test -x "$VIRTUAL_ENV/bin/python"`, `export PATH="$VIRTUAL_ENV/bin:$PATH"`)
 		}
+	}
+	if stored {
+		// pnpm copies every package out of the preview's own store, because the checkout is another
+		// mount. The store would stay as a second copy while the preview runs. Only a global virtual
+		// store, which node_modules links to, keeps the folder "links" there and is still needed.
+		steps = append(steps, `for links in "$HOME"/package-store/v*/links; do test -e "$links" || rm -rf "$HOME/package-store"; done`)
 	}
 	return append(steps, `cd -P "$checkout"`), nil
 }

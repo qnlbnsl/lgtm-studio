@@ -33275,6 +33275,17 @@ The projects now take turns, and the order inside a project is as before.
 The behaviour is the same in all four deployment modes.
 See `chooseUIList` in `src/server/internal/mockups/ui_list_schedule.go`.
 
+## 2953. Every running preview keeps a second copy of its packages
+
+Priority: P1. Area: runner.
+Found on 2027-01-01 when the disk of a machine with two imports was almost full. State: closed on 2027-01-01.
+A preview that installed packages with pnpm kept the download store until it stopped.
+For one repository that was 764 MB beside 882 MB of installed packages, for every builder.
+The preview now removes the store after the installation.
+A store that the installed packages link to stays.
+The behaviour is the same in all four deployment modes.
+See `packageSteps` in `src/runner/internal/previews/prepare.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".
