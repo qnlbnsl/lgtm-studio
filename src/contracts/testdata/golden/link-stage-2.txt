@@ -745,6 +745,8 @@ message lgtm.link.v1.HttpExchange
   7 compare_ui bool
   8 link_click string
   9 component_capture bool
+  10 inventory lgtm.link.v1.ImportItem repeated
+  11 item_key string
   120 websocket bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
@@ -1017,6 +1019,7 @@ message lgtm.link.v1.ListTests
   10 changed_paths_known bool
   11 changed_paths string repeated
   12 max_parallel uint32
+  13 import_selection lgtm.v1.ImportExtras
 message lgtm.link.v1.RunTestPart
   1 run_id string
   2 job_id string
@@ -1034,6 +1037,7 @@ message lgtm.link.v1.RunTestPart
   14 exceptions lgtm.link.v1.TestBudgetException repeated
   15 solo_rerun bool
   16 max_parallel uint32
+  17 import_selection lgtm.v1.ImportExtras
 message lgtm.link.v1.TestBudgetException
   1 item string
   2 budget_milliseconds uint32
@@ -1186,6 +1190,8 @@ message lgtm.link.v1.RepositoryScan
   2 import_snapshot bool
   283 contains_commit string
   284 setup_commit string
+  285 import_selection lgtm.v1.ImportExtras
+  286 import_parts string repeated
 message lgtm.link.v1.CommitSetup
   130 action_triggers lgtm.v1.StudioActionTrigger repeated
   131 trigger_branch string
@@ -1224,6 +1230,8 @@ message lgtm.link.v1.UiPageScript
   6 instances lgtm.link.v1.UiInstance repeated
   7 defaults lgtm.link.v1.UiText repeated
   8 observe bool
+  9 root_anchor string
+  10 root_shape string
 message lgtm.link.v1.UiInstance
   1 selector string
   2 key string
@@ -1231,6 +1239,7 @@ message lgtm.link.v1.UiInstance
   4 path string
   5 source string
   6 shape string
+  7 anchor string
 message lgtm.link.v1.UiText
   1 property string
   2 value string
@@ -1280,17 +1289,37 @@ message lgtm.link.v1.ImportOperation
   7 scope_revision string
   8 inventory_size uint64
   9 inventory_sha256 bytes
+  10 runner_id string
+  11 checkout_generation uint64
+  12 attempt_id string
+  13 expires_unix_ms int64
+  14 prerequisites bytes repeated
+  15 drawing bool
+  16 apply bool
+  17 review bool
+message lgtm.link.v1.ImportDrawing
+  1 path string
+  2 base_sha256 bytes
+  3 arguments bytes
+  4 can_save bool
+  5 staged_sha256 bytes
+message lgtm.link.v1.ImportDrawingResult
+  1 result bytes
+  2 staged_sha256 bytes
 message lgtm.link.v1.ImportReceipt
   1 operation lgtm.link.v1.ImportOperation
   2 plan_size uint64
   3 plan_sha256 bytes
 message lgtm.link.v1.ImportInventory
   1 items lgtm.link.v1.ImportItem repeated
+  2 chunk bool
 message lgtm.link.v1.ImportItem
   1 key string
   2 component bool
   3 source string
   4 observations lgtm.link.v1.ImportObservation repeated
+  5 declaration lgtm.link.v1.UiItem
+  6 script lgtm.link.v1.UiPageScript
 message lgtm.link.v1.ImportObservation
   1 path string
   2 tag string
@@ -1299,6 +1328,7 @@ message lgtm.link.v1.ImportObservation
   5 hints string repeated
   6 clipped bool
   7 atomic bool
+  8 anchors string repeated
 message lgtm.link.v1.ImportPlan
   1 tasks lgtm.link.v1.ImportTask repeated
   2 questions lgtm.link.v1.ImportQuestion repeated
@@ -1307,6 +1337,7 @@ message lgtm.link.v1.ImportTask
   2 requires string repeated
   3 bindings lgtm.link.v1.UiInstance repeated
   4 blocked bool
+  5 script lgtm.link.v1.UiPageScript
 message lgtm.link.v1.ImportQuestion
   1 id string
   2 reason string
@@ -1314,3 +1345,35 @@ message lgtm.link.v1.ImportQuestion
 message lgtm.link.v1.ImportOccurrence
   1 item string
   2 path string
+message lgtm.link.v1.ImportReviewRequest
+  1 commit string
+  2 outputs lgtm.link.v1.ImportReviewOutput repeated
+  3 authors string repeated
+  4 reviewers string repeated
+  5 answers lgtm.link.v1.ImportReviewAnswer repeated
+  6 previous_review bytes
+message lgtm.link.v1.ImportReviewOutput
+  1 id string
+  2 area string
+  3 files string repeated
+  4 depends_on string repeated
+  5 evidence lgtm.link.v1.ImportReviewOutput.EvidenceEntry
+  6 omission string
+  7 incomplete bool
+  8 authors string repeated
+message lgtm.link.v1.ImportReviewAnswer
+  1 assignment string
+  2 reviewer string
+  3 text string
+message lgtm.link.v1.ImportReviewAssignment
+  1 id string
+  2 reviewer string
+  3 area string
+  4 brief string
+message lgtm.link.v1.ImportReviewProgress
+  1 commit string
+  2 manifest string
+  3 assignments lgtm.link.v1.ImportReviewAssignment repeated
+  4 verdict string
+  5 problem string
+  6 review bytes

@@ -21,7 +21,15 @@ func ValidOperation(op *link.ImportOperation) bool {
 	if op.GetVersion() != PlanVersion || op.LeaseGeneration == 0 || op.InventorySize == 0 || op.InventorySize > InventoryBytes || len(op.InventorySha256) != sha256.Size || len(op.ProtoReflect().GetUnknown()) != 0 {
 		return false
 	}
-	for _, id := range []string{op.ProjectId, op.AssignmentId, op.OperationId, op.ScopeRevision, op.SourceCommit} {
+	if op.Review && op.Drawing || op.Apply && !op.Drawing || op.CheckoutGeneration == 0 || op.ExpiresUnixMs <= 0 || len(op.Prerequisites) > 1024 {
+		return false
+	}
+	for _, sum := range op.Prerequisites {
+		if len(sum) != sha256.Size {
+			return false
+		}
+	}
+	for _, id := range []string{op.ProjectId, op.AttemptId, op.RunnerId, op.AssignmentId, op.OperationId, op.ScopeRevision, op.SourceCommit} {
 		if id == "" || len(id) > 256 || strings.TrimSpace(id) != id || strings.IndexFunc(id, unicode.IsControl) >= 0 {
 			return false
 		}

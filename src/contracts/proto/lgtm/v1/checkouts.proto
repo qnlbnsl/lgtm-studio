@@ -975,6 +975,42 @@ message RepositoryInventory {
   uint32 screen_files = 29;
   // Set by the server on a reply to the website. The runner does not send it.
   repeated ImportPartEstimate estimates = 30;
+  ImportDiscovery discovery = 31;
+}
+
+message ImportDiscovery {
+  repeated ImportFact facts = 1;
+  repeated string questions = 2;
+  repeated string suites = 3;
+  string guide = 4;
+  string test_definition_sha256 = 5;
+  repeated string missing_tools = 6;
+  repeated ImportSuiteScope suite_scopes = 7;
+  repeated ImportDiscoveryAssignment assignments = 8;
+}
+
+message ImportDiscoveryAssignment {
+  string part = 1;
+  string state = 2;
+  string detail = 3;
+  bool single_product = 4;
+}
+
+message ImportSuiteScope {
+  string key = 1;
+  repeated ImportPackageScope packages = 2;
+}
+
+message ImportPackageScope {
+  repeated string owners = 1;
+  repeated string below = 2;
+}
+
+message ImportFact {
+  string component = 1;
+  string kind = 2;
+  string value = 3;
+  string source = 4;
 }
 
 message ImportLeadChoice {

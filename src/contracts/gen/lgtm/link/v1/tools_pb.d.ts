@@ -41,7 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
-import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
+import type { ArchitectureProbe, ArchitectureProbeReply, ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { ImportPreviewFailure } from "../../v1/preview_pb.js";
 import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
@@ -52,7 +52,7 @@ import type { ImportPart, RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
-import type { UiPageScript } from "./serve_pb.js";
+import type { UiItem, UiPageScript } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -7400,61 +7400,6 @@ export declare type UiAgreedState = Message<"lgtm.link.v1.UiAgreedState"> & {
 export declare const UiAgreedStateSchema: GenMessage<UiAgreedState>;
 
 /**
- * A stable inventory entry in this repository.
- *
- * @generated from message lgtm.link.v1.UiItem
- */
-export declare type UiItem = Message<"lgtm.link.v1.UiItem"> & {
-  /**
-   * The stable key returned by inventory.
-   *
-   * @generated from field: string key = 1;
-   */
-  key: string;
-
-  /**
-   * The repository-relative source of the component or screen.
-   *
-   * @generated from field: string source_path = 2;
-   */
-  sourcePath: string;
-
-  /**
-   * The component name in the source.
-   *
-   * @generated from field: string name = 3;
-   */
-  name: string;
-
-  /**
-   * The root-relative preview route.
-   *
-   * @generated from field: string route = 4;
-   */
-  route: string;
-
-  /**
-   * The named state for this entry.
-   *
-   * @generated from field: string state = 5;
-   */
-  state: string;
-
-  /**
-   * The OpenPencil node identifier, empty before drawing.
-   *
-   * @generated from field: string node_id = 6;
-   */
-  nodeId: string;
-};
-
-/**
- * Describes the message lgtm.link.v1.UiItem.
- * Use `create(UiItemSchema)` to create a new message.
- */
-export declare const UiItemSchema: GenMessage<UiItem>;
-
-/**
  * The entries in request order.
  *
  * @generated from message lgtm.link.v1.RecordUiInventoryResult
@@ -8658,6 +8603,158 @@ export declare type MockPreviewSite = Message<"lgtm.link.v1.MockPreviewSite"> & 
  * Use `create(MockPreviewSiteSchema)` to create a new message.
  */
 export declare const MockPreviewSiteSchema: GenMessage<MockPreviewSite>;
+
+/**
+ * ImportRefresh carries pinned evidence to the runner for a dependency check.
+ *
+ * @generated from message lgtm.link.v1.ImportRefresh
+ */
+export declare type ImportRefresh = Message<"lgtm.link.v1.ImportRefresh"> & {
+  /**
+   * The committed probe request.
+   *
+   * @generated from field: lgtm.link.v1.ArchitectureProbe request = 1;
+   */
+  request?: ArchitectureProbe | undefined;
+
+  /**
+   * The runner's comparison of committed revisions.
+   *
+   * @generated from field: lgtm.link.v1.ArchitectureProbeReply comparison = 2;
+   */
+  comparison?: ArchitectureProbeReply | undefined;
+
+  /**
+   * The scope authorized by the owner.
+   *
+   * @generated from field: lgtm.v1.ImportExtras selection = 3;
+   */
+  selection?: ImportExtras | undefined;
+
+  /**
+   * The paths already covered by the import.
+   *
+   * @generated from field: repeated string covered_paths = 4;
+   */
+  coveredPaths: string[];
+
+  /**
+   * The dependency records without screenshots or fonts.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportRefreshItem items = 5;
+   */
+  items: ImportRefreshItem[];
+
+  /**
+   * The recorded screens and component definitions.
+   *
+   * @generated from field: lgtm.link.v1.RecordMocksRequest mocks = 6;
+   */
+  mocks?: RecordMocksRequest | undefined;
+
+  /**
+   * True when some required evidence is unavailable.
+   *
+   * @generated from field: bool incomplete = 7;
+   */
+  incomplete: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportRefresh.
+ * Use `create(ImportRefreshSchema)` to create a new message.
+ */
+export declare const ImportRefreshSchema: GenMessage<ImportRefresh>;
+
+/**
+ * ImportRefreshItem identifies one declaration and its outgoing references.
+ *
+ * @generated from message lgtm.link.v1.ImportRefreshItem
+ */
+export declare type ImportRefreshItem = Message<"lgtm.link.v1.ImportRefreshItem"> & {
+  /**
+   * The stable declaration key.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The owning inventory cell.
+   *
+   * @generated from field: string cell = 2;
+   */
+  cell: string;
+
+  /**
+   * The path relative to the repository root.
+   *
+   * @generated from field: string source_path = 3;
+   */
+  sourcePath: string;
+
+  /**
+   * The recorded component name.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+
+  /**
+   * The recorded screen route.
+   *
+   * @generated from field: string route = 5;
+   */
+  route: string;
+
+  /**
+   * The associated screen identifiers.
+   *
+   * @generated from field: repeated string screen_ids = 6;
+   */
+  screenIds: string[];
+
+  /**
+   * The revision the declaration came from.
+   *
+   * @generated from field: string source_commit = 7;
+   */
+  sourceCommit: string;
+
+  /**
+   * The latest verified revision.
+   *
+   * @generated from field: string verified_through = 8;
+   */
+  verifiedThrough: string;
+
+  /**
+   * The keys of placed components.
+   *
+   * @generated from field: repeated string instances = 9;
+   */
+  instances: string[];
+
+  /**
+   * The destinations of interactions.
+   *
+   * @generated from field: repeated string destinations = 10;
+   */
+  destinations: string[];
+
+  /**
+   * True when a saved capture exists.
+   *
+   * @generated from field: bool captured = 11;
+   */
+  captured: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportRefreshItem.
+ * Use `create(ImportRefreshItemSchema)` to create a new message.
+ */
+export declare const ImportRefreshItemSchema: GenMessage<ImportRefreshItem>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

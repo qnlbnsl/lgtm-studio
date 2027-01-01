@@ -927,6 +927,24 @@ message GetImportProgressResponse {
   string delivery = 12;
   // The lists that run or wait in the drawing, and the last finished one.
   repeated ImportDrawingWork drawing = 13;
+  // The number of linked component placements.
+  uint32 linked_occurrences = 14;
+  // The number of placements with local changes.
+  uint32 local_overrides = 15;
+  // The outstanding component questions across selected screens.
+  repeated ImportUnresolvedFamily unresolved_families = 16;
+}
+
+// ImportUnresolvedFamily groups one question across the affected screens.
+message ImportUnresolvedFamily {
+  // The stable identifier assigned by the runner.
+  string id = 1;
+  // The reason the runner needs a decision.
+  string reason = 2;
+  // The source binding when one is available.
+  string source = 3;
+  // The keys of affected screens.
+  repeated string screens = 4;
 }
 
 // EndImportRequest names the import and optionally confirms the current preview.

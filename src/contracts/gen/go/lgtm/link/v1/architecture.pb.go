@@ -610,8 +610,12 @@ type ArchitectureProbe struct {
 	ImportComponents []*ImportComponent `protobuf:"bytes,5,rep,name=import_components,json=importComponents,proto3" json:"import_components,omitempty"`
 	// Distinct tracked sources that declare saved routes or components.
 	ImportDependencySources []string `protobuf:"bytes,6,rep,name=import_dependency_sources,json=importDependencySources,proto3" json:"import_dependency_sources,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Number of bytes in the separate refresh request.
+	RefreshSize uint64 `protobuf:"varint,7,opt,name=refresh_size,json=refreshSize,proto3" json:"refresh_size,omitempty"`
+	// The expected digest of the refresh request.
+	RefreshSha256 []byte `protobuf:"bytes,8,opt,name=refresh_sha256,json=refreshSha256,proto3" json:"refresh_sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureProbe) Reset() {
@@ -682,6 +686,20 @@ func (x *ArchitectureProbe) GetImportComponents() []*ImportComponent {
 func (x *ArchitectureProbe) GetImportDependencySources() []string {
 	if x != nil {
 		return x.ImportDependencySources
+	}
+	return nil
+}
+
+func (x *ArchitectureProbe) GetRefreshSize() uint64 {
+	if x != nil {
+		return x.RefreshSize
+	}
+	return 0
+}
+
+func (x *ArchitectureProbe) GetRefreshSha256() []byte {
+	if x != nil {
+		return x.RefreshSha256
 	}
 	return nil
 }
@@ -840,8 +858,10 @@ type ArchitectureProbeReply struct {
 	AnalyzedPaths []string `protobuf:"bytes,16,rep,name=analyzed_paths,json=analyzedPaths,proto3" json:"analyzed_paths,omitempty"`
 	// Requested source files whose dependencies exclude the changed components.
 	IndependentSources []string `protobuf:"bytes,17,rep,name=independent_sources,json=independentSources,proto3" json:"independent_sources,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The digest of the original refresh request.
+	RefreshSha256 []byte `protobuf:"bytes,18,opt,name=refresh_sha256,json=refreshSha256,proto3" json:"refresh_sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureProbeReply) Reset() {
@@ -989,6 +1009,13 @@ func (x *ArchitectureProbeReply) GetAnalyzedPaths() []string {
 func (x *ArchitectureProbeReply) GetIndependentSources() []string {
 	if x != nil {
 		return x.IndependentSources
+	}
+	return nil
+}
+
+func (x *ArchitectureProbeReply) GetRefreshSha256() []byte {
+	if x != nil {
+		return x.RefreshSha256
 	}
 	return nil
 }
@@ -3860,7 +3887,7 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\x04poll\x18\x03 \x01(\v2$.lgtm.link.v1.ArchitectureScanStatusH\x00R\x04poll\x128\n" +
 	"\x04read\x18\x04 \x01(\v2\".lgtm.link.v1.ArchitectureScanPartH\x00R\x04read\x12>\n" +
 	"\x06cancel\x18\x05 \x01(\v2$.lgtm.link.v1.ArchitectureScanStatusH\x00R\x06cancelB\b\n" +
-	"\x06result\"\xbd\x02\n" +
+	"\x06result\"\x87\x03\n" +
 	"\x11ArchitectureProbe\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\tR\vfingerprint\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12!\n" +
@@ -3868,7 +3895,9 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\vimport_tips\x18\x04 \x03(\v2\x1e.lgtm.link.v1.ImportHistoryTipR\n" +
 	"importTips\x12J\n" +
 	"\x11import_components\x18\x05 \x03(\v2\x1d.lgtm.link.v1.ImportComponentR\x10importComponents\x12:\n" +
-	"\x19import_dependency_sources\x18\x06 \x03(\tR\x17importDependencySources\"F\n" +
+	"\x19import_dependency_sources\x18\x06 \x03(\tR\x17importDependencySources\x12!\n" +
+	"\frefresh_size\x18\a \x01(\x04R\vrefreshSize\x12%\n" +
+	"\x0erefresh_sha256\x18\b \x01(\fR\rrefreshSha256\"F\n" +
 	"\x0fImportComponent\x12\x1f\n" +
 	"\vsource_path\x18\x01 \x01(\tR\n" +
 	"sourcePath\x12\x12\n" +
@@ -3876,7 +3905,7 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\x10ImportHistoryTip\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12#\n" +
 	"\rdelivery_base\x18\x02 \x01(\tR\fdeliveryBase\x12#\n" +
-	"\rproject_merge\x18\x03 \x01(\bR\fprojectMerge\"\xe1\x05\n" +
+	"\rproject_merge\x18\x03 \x01(\bR\fprojectMerge\"\x88\x06\n" +
 	"\x16ArchitectureProbeReply\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x14\n" +
@@ -3895,7 +3924,8 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\x14unchanged_components\x18\x0e \x03(\v2\x1d.lgtm.link.v1.ImportComponentR\x13unchangedComponents\x12L\n" +
 	"\x12changed_components\x18\x0f \x03(\v2\x1d.lgtm.link.v1.ImportComponentR\x11changedComponents\x12%\n" +
 	"\x0eanalyzed_paths\x18\x10 \x03(\tR\ranalyzedPaths\x12/\n" +
-	"\x13independent_sources\x18\x11 \x03(\tR\x12independentSources\"\xca\x01\n" +
+	"\x13independent_sources\x18\x11 \x03(\tR\x12independentSources\x12%\n" +
+	"\x0erefresh_sha256\x18\x12 \x01(\fR\rrefreshSha256\"\xca\x01\n" +
 	"\x12ArchitectureLimits\x12\x1b\n" +
 	"\tmax_files\x18\x01 \x01(\rR\bmaxFiles\x12$\n" +
 	"\x0emax_file_bytes\x18\x02 \x01(\rR\fmaxFileBytes\x12&\n" +

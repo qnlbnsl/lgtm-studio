@@ -21,3 +21,18 @@ func TestImportPlanningCall(t *testing.T) {
 		t.Fatal("the observation mode must be explicit")
 	}
 }
+
+func TestRunnerCompositionEvidence(t *testing.T) {
+	for _, want := range []struct {
+		owner, field string
+		number       protoreflect.FieldNumber
+	}{
+		{"ImportObservation", "anchors", 8}, {"UiInstance", "anchor", 7}, {"HttpExchange", "inventory", 10}, {"HttpExchange", "item_key", 11},
+		{"ImportOperation", "runner_id", 10}, {"ImportOperation", "checkout_generation", 11}, {"ImportOperation", "attempt_id", 12}, {"ImportOperation", "expires_unix_ms", 13}, {"ImportOperation", "prerequisites", 14},
+	} {
+		f := newMessage(t, "lgtm.link.v1."+want.owner).Descriptor().Fields().ByName(protoreflect.Name(want.field))
+		if f == nil || f.Number() != want.number {
+			t.Errorf("missing %s.%s", want.owner, want.field)
+		}
+	}
+}

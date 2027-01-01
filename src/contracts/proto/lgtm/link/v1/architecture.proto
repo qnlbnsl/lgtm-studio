@@ -67,6 +67,10 @@ message ArchitectureProbe {
   repeated ImportComponent import_components = 5;
   // Distinct tracked sources that declare saved routes or components.
   repeated string import_dependency_sources = 6;
+  // Number of bytes in the separate refresh request.
+  uint64 refresh_size = 7;
+  // The expected digest of the refresh request.
+  bytes refresh_sha256 = 8;
 }
 
 // A component identity in the source inventory. Neither field can be empty.
@@ -121,6 +125,8 @@ message ArchitectureProbeReply {
   repeated string analyzed_paths = 16;
   // Requested source files whose dependencies exclude the changed components.
   repeated string independent_sources = 17;
+  // The digest of the original refresh request.
+  bytes refresh_sha256 = 18;
 }
 
 // ArchitectureLimits bounds one scan. Zero means the runner's default.

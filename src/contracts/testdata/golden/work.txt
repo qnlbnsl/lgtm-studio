@@ -351,6 +351,14 @@ message lgtm.v1.GetImportProgressResponse
   11 reviews lgtm.v1.ImportReviewProgress repeated
   12 delivery string
   13 drawing lgtm.v1.ImportDrawingWork repeated
+  14 linked_occurrences uint32
+  15 local_overrides uint32
+  16 unresolved_families lgtm.v1.ImportUnresolvedFamily repeated
+message lgtm.v1.ImportUnresolvedFamily
+  1 id string
+  2 reason string
+  3 source string
+  4 screens string repeated
 message lgtm.v1.EndImportRequest
   270 project_id string
   271 confirmation string

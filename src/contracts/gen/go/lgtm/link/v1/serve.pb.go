@@ -7073,6 +7073,9 @@ type HttpExchange struct {
 	LinkClick string `protobuf:"bytes,8,opt,name=link_click,json=linkClick,proto3" json:"link_click,omitempty"`
 	// The assigned inventory root is a component, including a composite component.
 	ComponentCapture bool `protobuf:"varint,9,opt,name=component_capture,json=componentCapture,proto3" json:"component_capture,omitempty"`
+	// The authorized inventory can travel separately in an ImportInventory byte stream.
+	Inventory []*ImportItem `protobuf:"bytes,10,rep,name=inventory,proto3" json:"inventory,omitempty"`
+	ItemKey   string        `protobuf:"bytes,11,opt,name=item_key,json=itemKey,proto3" json:"item_key,omitempty"`
 	// A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
 	Websocket     bool `protobuf:"varint,120,opt,name=websocket,proto3" json:"websocket,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -7170,6 +7173,20 @@ func (x *HttpExchange) GetComponentCapture() bool {
 		return x.ComponentCapture
 	}
 	return false
+}
+
+func (x *HttpExchange) GetInventory() []*ImportItem {
+	if x != nil {
+		return x.Inventory
+	}
+	return nil
+}
+
+func (x *HttpExchange) GetItemKey() string {
+	if x != nil {
+		return x.ItemKey
+	}
+	return ""
 }
 
 func (x *HttpExchange) GetWebsocket() bool {
@@ -8255,9 +8272,11 @@ type RepositoryScan struct {
 	// Refuse the scan as changed when the checkout's branch does not contain this commit.
 	ContainsCommit string `protobuf:"bytes,283,opt,name=contains_commit,json=containsCommit,proto3" json:"contains_commit,omitempty"`
 	// Read only the saved setup at this exact local commit, without switching branches.
-	SetupCommit   string `protobuf:"bytes,284,opt,name=setup_commit,json=setupCommit,proto3" json:"setup_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SetupCommit     string           `protobuf:"bytes,284,opt,name=setup_commit,json=setupCommit,proto3" json:"setup_commit,omitempty"`
+	ImportSelection *v1.ImportExtras `protobuf:"bytes,285,opt,name=import_selection,json=importSelection,proto3" json:"import_selection,omitempty"`
+	ImportParts     []string         `protobuf:"bytes,286,rep,name=import_parts,json=importParts,proto3" json:"import_parts,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RepositoryScan) Reset() {
@@ -8330,6 +8349,20 @@ func (x *RepositoryScan) GetSetupCommit() string {
 		return x.SetupCommit
 	}
 	return ""
+}
+
+func (x *RepositoryScan) GetImportSelection() *v1.ImportExtras {
+	if x != nil {
+		return x.ImportSelection
+	}
+	return nil
+}
+
+func (x *RepositoryScan) GetImportParts() []string {
+	if x != nil {
+		return x.ImportParts
+	}
+	return nil
 }
 
 // CommitSetup is limited to the versioned Studio document.
@@ -8677,7 +8710,9 @@ type UiPageScript struct {
 	// Component text properties in text layer order.
 	Defaults []*UiText `protobuf:"bytes,7,rep,name=defaults,proto3" json:"defaults,omitempty"`
 	// Retain editable nodes and their observed occurrences before placing any instances.
-	Observe       bool `protobuf:"varint,8,opt,name=observe,proto3" json:"observe,omitempty"`
+	Observe       bool   `protobuf:"varint,8,opt,name=observe,proto3" json:"observe,omitempty"`
+	RootAnchor    string `protobuf:"bytes,9,opt,name=root_anchor,json=rootAnchor,proto3" json:"root_anchor,omitempty"`
+	RootShape     string `protobuf:"bytes,10,opt,name=root_shape,json=rootShape,proto3" json:"root_shape,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8768,6 +8803,20 @@ func (x *UiPageScript) GetObserve() bool {
 	return false
 }
 
+func (x *UiPageScript) GetRootAnchor() string {
+	if x != nil {
+		return x.RootAnchor
+	}
+	return ""
+}
+
+func (x *UiPageScript) GetRootShape() string {
+	if x != nil {
+		return x.RootShape
+	}
+	return ""
+}
+
 // A component placement on the captured screen.
 type UiInstance struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -8780,8 +8829,10 @@ type UiInstance struct {
 	// A planned placement addresses one observed occurrence instead of a selector.
 	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
 	// Recheck the source and shape before any nested placements collapse into their parent.
-	Source        string `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
-	Shape         string `protobuf:"bytes,6,opt,name=shape,proto3" json:"shape,omitempty"`
+	Source string `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
+	Shape  string `protobuf:"bytes,6,opt,name=shape,proto3" json:"shape,omitempty"`
+	// The previously checked source anchor for an unannotated element.
+	Anchor        string `protobuf:"bytes,7,opt,name=anchor,proto3" json:"anchor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8854,6 +8905,13 @@ func (x *UiInstance) GetSource() string {
 func (x *UiInstance) GetShape() string {
 	if x != nil {
 		return x.Shape
+	}
+	return ""
+}
+
+func (x *UiInstance) GetAnchor() string {
+	if x != nil {
+		return x.Anchor
 	}
 	return ""
 }
@@ -9333,8 +9391,17 @@ type ImportOperation struct {
 	ScopeRevision   string                 `protobuf:"bytes,7,opt,name=scope_revision,json=scopeRevision,proto3" json:"scope_revision,omitempty"`
 	InventorySize   uint64                 `protobuf:"varint,8,opt,name=inventory_size,json=inventorySize,proto3" json:"inventory_size,omitempty"`
 	InventorySha256 []byte                 `protobuf:"bytes,9,opt,name=inventory_sha256,json=inventorySha256,proto3" json:"inventory_sha256,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The exact grant and prerequisite receipts are part of the operation.
+	RunnerId           string   `protobuf:"bytes,10,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	CheckoutGeneration uint64   `protobuf:"varint,11,opt,name=checkout_generation,json=checkoutGeneration,proto3" json:"checkout_generation,omitempty"`
+	AttemptId          string   `protobuf:"bytes,12,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	ExpiresUnixMs      int64    `protobuf:"varint,13,opt,name=expires_unix_ms,json=expiresUnixMs,proto3" json:"expires_unix_ms,omitempty"`
+	Prerequisites      [][]byte `protobuf:"bytes,14,rep,name=prerequisites,proto3" json:"prerequisites,omitempty"`
+	Drawing            bool     `protobuf:"varint,15,opt,name=drawing,proto3" json:"drawing,omitempty"`
+	Apply              bool     `protobuf:"varint,16,opt,name=apply,proto3" json:"apply,omitempty"`
+	Review             bool     `protobuf:"varint,17,opt,name=review,proto3" json:"review,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ImportOperation) Reset() {
@@ -9430,6 +9497,192 @@ func (x *ImportOperation) GetInventorySha256() []byte {
 	return nil
 }
 
+func (x *ImportOperation) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *ImportOperation) GetCheckoutGeneration() uint64 {
+	if x != nil {
+		return x.CheckoutGeneration
+	}
+	return 0
+}
+
+func (x *ImportOperation) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *ImportOperation) GetExpiresUnixMs() int64 {
+	if x != nil {
+		return x.ExpiresUnixMs
+	}
+	return 0
+}
+
+func (x *ImportOperation) GetPrerequisites() [][]byte {
+	if x != nil {
+		return x.Prerequisites
+	}
+	return nil
+}
+
+func (x *ImportOperation) GetDrawing() bool {
+	if x != nil {
+		return x.Drawing
+	}
+	return false
+}
+
+func (x *ImportOperation) GetApply() bool {
+	if x != nil {
+		return x.Apply
+	}
+	return false
+}
+
+func (x *ImportOperation) GetReview() bool {
+	if x != nil {
+		return x.Review
+	}
+	return false
+}
+
+// ImportDrawing carries one guarded edit or a request to install a staged file.
+// Only the runner has the file. A missing base identifies a new file.
+type ImportDrawing struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	BaseSha256    []byte                 `protobuf:"bytes,2,opt,name=base_sha256,json=baseSha256,proto3" json:"base_sha256,omitempty"`
+	Arguments     []byte                 `protobuf:"bytes,3,opt,name=arguments,proto3" json:"arguments,omitempty"`
+	CanSave       bool                   `protobuf:"varint,4,opt,name=can_save,json=canSave,proto3" json:"can_save,omitempty"`
+	StagedSha256  []byte                 `protobuf:"bytes,5,opt,name=staged_sha256,json=stagedSha256,proto3" json:"staged_sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportDrawing) Reset() {
+	*x = ImportDrawing{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportDrawing) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportDrawing) ProtoMessage() {}
+
+func (x *ImportDrawing) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportDrawing.ProtoReflect.Descriptor instead.
+func (*ImportDrawing) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *ImportDrawing) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ImportDrawing) GetBaseSha256() []byte {
+	if x != nil {
+		return x.BaseSha256
+	}
+	return nil
+}
+
+func (x *ImportDrawing) GetArguments() []byte {
+	if x != nil {
+		return x.Arguments
+	}
+	return nil
+}
+
+func (x *ImportDrawing) GetCanSave() bool {
+	if x != nil {
+		return x.CanSave
+	}
+	return false
+}
+
+func (x *ImportDrawing) GetStagedSha256() []byte {
+	if x != nil {
+		return x.StagedSha256
+	}
+	return nil
+}
+
+type ImportDrawingResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Result        []byte                 `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	StagedSha256  []byte                 `protobuf:"bytes,2,opt,name=staged_sha256,json=stagedSha256,proto3" json:"staged_sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportDrawingResult) Reset() {
+	*x = ImportDrawingResult{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportDrawingResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportDrawingResult) ProtoMessage() {}
+
+func (x *ImportDrawingResult) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportDrawingResult.ProtoReflect.Descriptor instead.
+func (*ImportDrawingResult) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *ImportDrawingResult) GetResult() []byte {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *ImportDrawingResult) GetStagedSha256() []byte {
+	if x != nil {
+		return x.StagedSha256
+	}
+	return nil
+}
+
 // ImportReceipt identifies the assignment and the exact plan returned on the stream.
 type ImportReceipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -9442,7 +9695,7 @@ type ImportReceipt struct {
 
 func (x *ImportReceipt) Reset() {
 	*x = ImportReceipt{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[104]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9454,7 +9707,7 @@ func (x *ImportReceipt) String() string {
 func (*ImportReceipt) ProtoMessage() {}
 
 func (x *ImportReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[104]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9467,7 +9720,7 @@ func (x *ImportReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportReceipt.ProtoReflect.Descriptor instead.
 func (*ImportReceipt) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{104}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *ImportReceipt) GetOperation() *ImportOperation {
@@ -9495,13 +9748,14 @@ func (x *ImportReceipt) GetPlanSha256() []byte {
 type ImportInventory struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*ImportItem          `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Chunk         bool                   `protobuf:"varint,2,opt,name=chunk,proto3" json:"chunk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportInventory) Reset() {
 	*x = ImportInventory{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[105]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9513,7 +9767,7 @@ func (x *ImportInventory) String() string {
 func (*ImportInventory) ProtoMessage() {}
 
 func (x *ImportInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[105]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9526,7 +9780,7 @@ func (x *ImportInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportInventory.ProtoReflect.Descriptor instead.
 func (*ImportInventory) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{105}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *ImportInventory) GetItems() []*ImportItem {
@@ -9536,20 +9790,121 @@ func (x *ImportInventory) GetItems() []*ImportItem {
 	return nil
 }
 
+func (x *ImportInventory) GetChunk() bool {
+	if x != nil {
+		return x.Chunk
+	}
+	return false
+}
+
+// A stable inventory entry in this repository.
+type UiItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The stable key returned by inventory.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The repository-relative source of the component or screen.
+	SourcePath string `protobuf:"bytes,2,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
+	// The component name in the source.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// The root-relative preview route.
+	Route string `protobuf:"bytes,4,opt,name=route,proto3" json:"route,omitempty"`
+	// The named state for this entry.
+	State string `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	// The OpenPencil node identifier, empty before drawing.
+	NodeId        string `protobuf:"bytes,6,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UiItem) Reset() {
+	*x = UiItem{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[108]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UiItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UiItem) ProtoMessage() {}
+
+func (x *UiItem) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[108]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UiItem.ProtoReflect.Descriptor instead.
+func (*UiItem) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{108}
+}
+
+func (x *UiItem) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *UiItem) GetSourcePath() string {
+	if x != nil {
+		return x.SourcePath
+	}
+	return ""
+}
+
+func (x *UiItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UiItem) GetRoute() string {
+	if x != nil {
+		return x.Route
+	}
+	return ""
+}
+
+func (x *UiItem) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *UiItem) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
 type ImportItem struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Key       string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	Component bool                   `protobuf:"varint,2,opt,name=component,proto3" json:"component,omitempty"`
 	// The repository path, exported symbol and optional state of a component.
-	Source        string               `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
-	Observations  []*ImportObservation `protobuf:"bytes,4,rep,name=observations,proto3" json:"observations,omitempty"`
+	Source       string               `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Observations []*ImportObservation `protobuf:"bytes,4,rep,name=observations,proto3" json:"observations,omitempty"`
+	// The checked inventory entry in a managed capture, before source resolution.
+	Declaration   *UiItem       `protobuf:"bytes,5,opt,name=declaration,proto3" json:"declaration,omitempty"`
+	Script        *UiPageScript `protobuf:"bytes,6,opt,name=script,proto3" json:"script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportItem) Reset() {
 	*x = ImportItem{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[106]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9561,7 +9916,7 @@ func (x *ImportItem) String() string {
 func (*ImportItem) ProtoMessage() {}
 
 func (x *ImportItem) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[106]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9574,7 +9929,7 @@ func (x *ImportItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportItem.ProtoReflect.Descriptor instead.
 func (*ImportItem) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{106}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ImportItem) GetKey() string {
@@ -9605,6 +9960,20 @@ func (x *ImportItem) GetObservations() []*ImportObservation {
 	return nil
 }
 
+func (x *ImportItem) GetDeclaration() *UiItem {
+	if x != nil {
+		return x.Declaration
+	}
+	return nil
+}
+
+func (x *ImportItem) GetScript() *UiPageScript {
+	if x != nil {
+		return x.Script
+	}
+	return nil
+}
+
 type ImportObservation struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Path    string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -9614,14 +9983,16 @@ type ImportObservation struct {
 	Hints   []string               `protobuf:"bytes,5,rep,name=hints,proto3" json:"hints,omitempty"`
 	Clipped bool                   `protobuf:"varint,6,opt,name=clipped,proto3" json:"clipped,omitempty"`
 	// The observed element has no separate editable layer.
-	Atomic        bool `protobuf:"varint,7,opt,name=atomic,proto3" json:"atomic,omitempty"`
+	Atomic bool `protobuf:"varint,7,opt,name=atomic,proto3" json:"atomic,omitempty"`
+	// Source anchors that can be checked again on the managed preview.
+	Anchors       []string `protobuf:"bytes,8,rep,name=anchors,proto3" json:"anchors,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportObservation) Reset() {
 	*x = ImportObservation{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[107]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9633,7 +10004,7 @@ func (x *ImportObservation) String() string {
 func (*ImportObservation) ProtoMessage() {}
 
 func (x *ImportObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[107]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9646,7 +10017,7 @@ func (x *ImportObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportObservation.ProtoReflect.Descriptor instead.
 func (*ImportObservation) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{107}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ImportObservation) GetPath() string {
@@ -9698,6 +10069,13 @@ func (x *ImportObservation) GetAtomic() bool {
 	return false
 }
 
+func (x *ImportObservation) GetAnchors() []string {
+	if x != nil {
+		return x.Anchors
+	}
+	return nil
+}
+
 // ImportPlan orders ready tasks after their prerequisites and lists unresolved evidence.
 type ImportPlan struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -9709,7 +10087,7 @@ type ImportPlan struct {
 
 func (x *ImportPlan) Reset() {
 	*x = ImportPlan{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[108]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9721,7 +10099,7 @@ func (x *ImportPlan) String() string {
 func (*ImportPlan) ProtoMessage() {}
 
 func (x *ImportPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[108]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9734,7 +10112,7 @@ func (x *ImportPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportPlan.ProtoReflect.Descriptor instead.
 func (*ImportPlan) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{108}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ImportPlan) GetTasks() []*ImportTask {
@@ -9757,13 +10135,14 @@ type ImportTask struct {
 	Requires      []string               `protobuf:"bytes,2,rep,name=requires,proto3" json:"requires,omitempty"`
 	Bindings      []*UiInstance          `protobuf:"bytes,3,rep,name=bindings,proto3" json:"bindings,omitempty"`
 	Blocked       bool                   `protobuf:"varint,4,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	Script        *UiPageScript          `protobuf:"bytes,5,opt,name=script,proto3" json:"script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportTask) Reset() {
 	*x = ImportTask{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[109]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9775,7 +10154,7 @@ func (x *ImportTask) String() string {
 func (*ImportTask) ProtoMessage() {}
 
 func (x *ImportTask) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[109]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9788,7 +10167,7 @@ func (x *ImportTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportTask.ProtoReflect.Descriptor instead.
 func (*ImportTask) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{109}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *ImportTask) GetKey() string {
@@ -9819,6 +10198,13 @@ func (x *ImportTask) GetBlocked() bool {
 	return false
 }
 
+func (x *ImportTask) GetScript() *UiPageScript {
+	if x != nil {
+		return x.Script
+	}
+	return nil
+}
+
 type ImportQuestion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -9830,7 +10216,7 @@ type ImportQuestion struct {
 
 func (x *ImportQuestion) Reset() {
 	*x = ImportQuestion{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[110]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9842,7 +10228,7 @@ func (x *ImportQuestion) String() string {
 func (*ImportQuestion) ProtoMessage() {}
 
 func (x *ImportQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[110]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9855,7 +10241,7 @@ func (x *ImportQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportQuestion.ProtoReflect.Descriptor instead.
 func (*ImportQuestion) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{110}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ImportQuestion) GetId() string {
@@ -9889,7 +10275,7 @@ type ImportOccurrence struct {
 
 func (x *ImportOccurrence) Reset() {
 	*x = ImportOccurrence{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[111]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9901,7 +10287,7 @@ func (x *ImportOccurrence) String() string {
 func (*ImportOccurrence) ProtoMessage() {}
 
 func (x *ImportOccurrence) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[111]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9914,7 +10300,7 @@ func (x *ImportOccurrence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportOccurrence.ProtoReflect.Descriptor instead.
 func (*ImportOccurrence) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{111}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ImportOccurrence) GetItem() string {
@@ -9931,11 +10317,410 @@ func (x *ImportOccurrence) GetPath() string {
 	return ""
 }
 
+// ImportReviewRequest freezes the committed tree or evaluates the returned
+// reviews against the same manifest. The runner determines review coverage.
+type ImportReviewRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Commit         string                 `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	Outputs        []*ImportReviewOutput  `protobuf:"bytes,2,rep,name=outputs,proto3" json:"outputs,omitempty"`
+	Authors        []string               `protobuf:"bytes,3,rep,name=authors,proto3" json:"authors,omitempty"`
+	Reviewers      []string               `protobuf:"bytes,4,rep,name=reviewers,proto3" json:"reviewers,omitempty"`
+	Answers        []*ImportReviewAnswer  `protobuf:"bytes,5,rep,name=answers,proto3" json:"answers,omitempty"`
+	PreviousReview []byte                 `protobuf:"bytes,6,opt,name=previous_review,json=previousReview,proto3" json:"previous_review,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ImportReviewRequest) Reset() {
+	*x = ImportReviewRequest{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[115]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewRequest) ProtoMessage() {}
+
+func (x *ImportReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[115]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewRequest.ProtoReflect.Descriptor instead.
+func (*ImportReviewRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{115}
+}
+
+func (x *ImportReviewRequest) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *ImportReviewRequest) GetOutputs() []*ImportReviewOutput {
+	if x != nil {
+		return x.Outputs
+	}
+	return nil
+}
+
+func (x *ImportReviewRequest) GetAuthors() []string {
+	if x != nil {
+		return x.Authors
+	}
+	return nil
+}
+
+func (x *ImportReviewRequest) GetReviewers() []string {
+	if x != nil {
+		return x.Reviewers
+	}
+	return nil
+}
+
+func (x *ImportReviewRequest) GetAnswers() []*ImportReviewAnswer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+func (x *ImportReviewRequest) GetPreviousReview() []byte {
+	if x != nil {
+		return x.PreviousReview
+	}
+	return nil
+}
+
+type ImportReviewOutput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Area          string                 `protobuf:"bytes,2,opt,name=area,proto3" json:"area,omitempty"`
+	Files         []string               `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	DependsOn     []string               `protobuf:"bytes,4,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
+	Evidence      map[string]string      `protobuf:"bytes,5,rep,name=evidence,proto3" json:"evidence,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Omission      string                 `protobuf:"bytes,6,opt,name=omission,proto3" json:"omission,omitempty"`
+	Incomplete    bool                   `protobuf:"varint,7,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
+	Authors       []string               `protobuf:"bytes,8,rep,name=authors,proto3" json:"authors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportReviewOutput) Reset() {
+	*x = ImportReviewOutput{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewOutput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewOutput) ProtoMessage() {}
+
+func (x *ImportReviewOutput) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewOutput.ProtoReflect.Descriptor instead.
+func (*ImportReviewOutput) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *ImportReviewOutput) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImportReviewOutput) GetArea() string {
+	if x != nil {
+		return x.Area
+	}
+	return ""
+}
+
+func (x *ImportReviewOutput) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ImportReviewOutput) GetDependsOn() []string {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *ImportReviewOutput) GetEvidence() map[string]string {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *ImportReviewOutput) GetOmission() string {
+	if x != nil {
+		return x.Omission
+	}
+	return ""
+}
+
+func (x *ImportReviewOutput) GetIncomplete() bool {
+	if x != nil {
+		return x.Incomplete
+	}
+	return false
+}
+
+func (x *ImportReviewOutput) GetAuthors() []string {
+	if x != nil {
+		return x.Authors
+	}
+	return nil
+}
+
+// The answer comes only from the worker holding this assignment.
+type ImportReviewAnswer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Assignment    string                 `protobuf:"bytes,1,opt,name=assignment,proto3" json:"assignment,omitempty"`
+	Reviewer      string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportReviewAnswer) Reset() {
+	*x = ImportReviewAnswer{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewAnswer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewAnswer) ProtoMessage() {}
+
+func (x *ImportReviewAnswer) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewAnswer.ProtoReflect.Descriptor instead.
+func (*ImportReviewAnswer) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *ImportReviewAnswer) GetAssignment() string {
+	if x != nil {
+		return x.Assignment
+	}
+	return ""
+}
+
+func (x *ImportReviewAnswer) GetReviewer() string {
+	if x != nil {
+		return x.Reviewer
+	}
+	return ""
+}
+
+func (x *ImportReviewAnswer) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type ImportReviewAssignment struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Reviewer      string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
+	Area          string                 `protobuf:"bytes,3,opt,name=area,proto3" json:"area,omitempty"`
+	Brief         string                 `protobuf:"bytes,4,opt,name=brief,proto3" json:"brief,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportReviewAssignment) Reset() {
+	*x = ImportReviewAssignment{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewAssignment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewAssignment) ProtoMessage() {}
+
+func (x *ImportReviewAssignment) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewAssignment.ProtoReflect.Descriptor instead.
+func (*ImportReviewAssignment) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *ImportReviewAssignment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ImportReviewAssignment) GetReviewer() string {
+	if x != nil {
+		return x.Reviewer
+	}
+	return ""
+}
+
+func (x *ImportReviewAssignment) GetArea() string {
+	if x != nil {
+		return x.Area
+	}
+	return ""
+}
+
+func (x *ImportReviewAssignment) GetBrief() string {
+	if x != nil {
+		return x.Brief
+	}
+	return ""
+}
+
+type ImportReviewProgress struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Commit        string                    `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	Manifest      string                    `protobuf:"bytes,2,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	Assignments   []*ImportReviewAssignment `protobuf:"bytes,3,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	Verdict       string                    `protobuf:"bytes,4,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	Problem       string                    `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	Review        []byte                    `protobuf:"bytes,6,opt,name=review,proto3" json:"review,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportReviewProgress) Reset() {
+	*x = ImportReviewProgress{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewProgress) ProtoMessage() {}
+
+func (x *ImportReviewProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewProgress.ProtoReflect.Descriptor instead.
+func (*ImportReviewProgress) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *ImportReviewProgress) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *ImportReviewProgress) GetManifest() string {
+	if x != nil {
+		return x.Manifest
+	}
+	return ""
+}
+
+func (x *ImportReviewProgress) GetAssignments() []*ImportReviewAssignment {
+	if x != nil {
+		return x.Assignments
+	}
+	return nil
+}
+
+func (x *ImportReviewProgress) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *ImportReviewProgress) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *ImportReviewProgress) GetReview() []byte {
+	if x != nil {
+		return x.Review
+	}
+	return nil
+}
+
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x15lgtm/v1/preview.proto\x1a\x17lgtm/v1/terminals.proto\"\xd6\x02\n" +
+	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x15lgtm/v1/preview.proto\x1a\x17lgtm/v1/terminals.proto\x1a\x16lgtm/v1/projects.proto\"\xd6\x02\n" +
 	"\fServeRequest\x12-\n" +
 	"\x04open\x18\x01 \x01(\v2\x17.lgtm.link.v1.ServeOpenH\x00R\x04open\x12/\n" +
 	"\x05reply\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallReplyH\x00R\x05reply\x12/\n" +
@@ -10392,7 +11177,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10GitDiffStatReply\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\x04R\x05added\x12\x18\n" +
-	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xa1\x03\n" +
+	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xf4\x03\n" +
 	"\fHttpExchange\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x16\n" +
@@ -10405,7 +11190,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"compare_ui\x18\a \x01(\bR\tcompareUi\x12\x1d\n" +
 	"\n" +
 	"link_click\x18\b \x01(\tR\tlinkClick\x12+\n" +
-	"\x11component_capture\x18\t \x01(\bR\x10componentCapture\x12\x1c\n" +
+	"\x11component_capture\x18\t \x01(\bR\x10componentCapture\x126\n" +
+	"\tinventory\x18\n" +
+	" \x03(\v2\x18.lgtm.link.v1.ImportItemR\tinventory\x12\x19\n" +
+	"\bitem_key\x18\v \x01(\tR\aitemKey\x12\x1c\n" +
 	"\twebsocket\x18x \x01(\bR\twebsocket\"t\n" +
 	"\x16BrowserDevelopmentSite\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -10471,7 +11259,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\xf6\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xdd\x02\n" +
 	"\x0eRepositoryScan\x12&\n" +
 	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
 	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
@@ -10479,7 +11267,9 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
 	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\x12(\n" +
 	"\x0fcontains_commit\x18\x9b\x02 \x01(\tR\x0econtainsCommit\x12\"\n" +
-	"\fsetup_commit\x18\x9c\x02 \x01(\tR\vsetupCommit\"\xa8\x05\n" +
+	"\fsetup_commit\x18\x9c\x02 \x01(\tR\vsetupCommit\x12A\n" +
+	"\x10import_selection\x18\x9d\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x0fimportSelection\x12\"\n" +
+	"\fimport_parts\x18\x9e\x02 \x03(\tR\vimportParts\"\xa8\x05\n" +
 	"\vCommitSetup\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12&\n" +
 	"\x0etrigger_branch\x18\x83\x01 \x01(\tR\rtriggerBranch\x12\x12\n" +
@@ -10511,7 +11301,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\fTerminalView\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12'\n" +
-	"\x04view\x18\x02 \x01(\v2\x13.lgtm.v1.StudioViewR\x04view\"\x88\x02\n" +
+	"\x04view\x18\x02 \x01(\v2\x13.lgtm.v1.StudioViewR\x04view\"\xc8\x02\n" +
 	"\fUiPageScript\x12\x14\n" +
 	"\x05route\x18\x01 \x01(\tR\x05route\x12\x1a\n" +
 	"\bselector\x18\x02 \x01(\tR\bselector\x12\x16\n" +
@@ -10520,7 +11310,12 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x05focus\x18\x05 \x01(\tR\x05focus\x126\n" +
 	"\tinstances\x18\x06 \x03(\v2\x18.lgtm.link.v1.UiInstanceR\tinstances\x120\n" +
 	"\bdefaults\x18\a \x03(\v2\x14.lgtm.link.v1.UiTextR\bdefaults\x12\x18\n" +
-	"\aobserve\x18\b \x01(\bR\aobserve\"\xb0\x01\n" +
+	"\aobserve\x18\b \x01(\bR\aobserve\x12\x1f\n" +
+	"\vroot_anchor\x18\t \x01(\tR\n" +
+	"rootAnchor\x12\x1d\n" +
+	"\n" +
+	"root_shape\x18\n" +
+	" \x01(\tR\trootShape\"\xc8\x01\n" +
 	"\n" +
 	"UiInstance\x12\x1a\n" +
 	"\bselector\x18\x01 \x01(\tR\bselector\x12\x10\n" +
@@ -10528,7 +11323,8 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\toverrides\x18\x03 \x03(\v2\x14.lgtm.link.v1.UiTextR\toverrides\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x05 \x01(\tR\x06source\x12\x14\n" +
-	"\x05shape\x18\x06 \x01(\tR\x05shape\":\n" +
+	"\x05shape\x18\x06 \x01(\tR\x05shape\x12\x16\n" +
+	"\x06anchor\x18\a \x01(\tR\x06anchor\":\n" +
 	"\x06UiText\x12\x1a\n" +
 	"\bproperty\x18\x01 \x01(\tR\bproperty\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\xc8\x01\n" +
@@ -10564,7 +11360,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\tread_only\x18\x03 \x01(\bR\breadOnly\"\x12\n" +
 	"\x10DesignRoomJoined\"O\n" +
 	"\fFindPreviews\x12?\n" +
-	"\rfolder_target\x18\x01 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"\xdb\x02\n" +
+	"\rfolder_target\x18\x01 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"\xde\x04\n" +
 	"\x0fImportOperation\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
 	"\n" +
@@ -10575,20 +11371,51 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rsource_commit\x18\x06 \x01(\tR\fsourceCommit\x12%\n" +
 	"\x0escope_revision\x18\a \x01(\tR\rscopeRevision\x12%\n" +
 	"\x0einventory_size\x18\b \x01(\x04R\rinventorySize\x12)\n" +
-	"\x10inventory_sha256\x18\t \x01(\fR\x0finventorySha256\"\x8a\x01\n" +
+	"\x10inventory_sha256\x18\t \x01(\fR\x0finventorySha256\x12\x1b\n" +
+	"\trunner_id\x18\n" +
+	" \x01(\tR\brunnerId\x12/\n" +
+	"\x13checkout_generation\x18\v \x01(\x04R\x12checkoutGeneration\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\f \x01(\tR\tattemptId\x12&\n" +
+	"\x0fexpires_unix_ms\x18\r \x01(\x03R\rexpiresUnixMs\x12$\n" +
+	"\rprerequisites\x18\x0e \x03(\fR\rprerequisites\x12\x18\n" +
+	"\adrawing\x18\x0f \x01(\bR\adrawing\x12\x14\n" +
+	"\x05apply\x18\x10 \x01(\bR\x05apply\x12\x16\n" +
+	"\x06review\x18\x11 \x01(\bR\x06review\"\xa2\x01\n" +
+	"\rImportDrawing\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1f\n" +
+	"\vbase_sha256\x18\x02 \x01(\fR\n" +
+	"baseSha256\x12\x1c\n" +
+	"\targuments\x18\x03 \x01(\fR\targuments\x12\x19\n" +
+	"\bcan_save\x18\x04 \x01(\bR\acanSave\x12#\n" +
+	"\rstaged_sha256\x18\x05 \x01(\fR\fstagedSha256\"R\n" +
+	"\x13ImportDrawingResult\x12\x16\n" +
+	"\x06result\x18\x01 \x01(\fR\x06result\x12#\n" +
+	"\rstaged_sha256\x18\x02 \x01(\fR\fstagedSha256\"\x8a\x01\n" +
 	"\rImportReceipt\x12;\n" +
 	"\toperation\x18\x01 \x01(\v2\x1d.lgtm.link.v1.ImportOperationR\toperation\x12\x1b\n" +
 	"\tplan_size\x18\x02 \x01(\x04R\bplanSize\x12\x1f\n" +
 	"\vplan_sha256\x18\x03 \x01(\fR\n" +
-	"planSha256\"A\n" +
+	"planSha256\"W\n" +
 	"\x0fImportInventory\x12.\n" +
-	"\x05items\x18\x01 \x03(\v2\x18.lgtm.link.v1.ImportItemR\x05items\"\x99\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.lgtm.link.v1.ImportItemR\x05items\x12\x14\n" +
+	"\x05chunk\x18\x02 \x01(\bR\x05chunk\"\x94\x01\n" +
+	"\x06UiItem\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1f\n" +
+	"\vsource_path\x18\x02 \x01(\tR\n" +
+	"sourcePath\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x14\n" +
+	"\x05route\x18\x04 \x01(\tR\x05route\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x12\x17\n" +
+	"\anode_id\x18\x06 \x01(\tR\x06nodeId\"\x85\x02\n" +
 	"\n" +
 	"ImportItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\bR\tcomponent\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12C\n" +
-	"\fobservations\x18\x04 \x03(\v2\x1f.lgtm.link.v1.ImportObservationR\fobservations\"\xaf\x01\n" +
+	"\fobservations\x18\x04 \x03(\v2\x1f.lgtm.link.v1.ImportObservationR\fobservations\x126\n" +
+	"\vdeclaration\x18\x05 \x01(\v2\x14.lgtm.link.v1.UiItemR\vdeclaration\x122\n" +
+	"\x06script\x18\x06 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"\xc9\x01\n" +
 	"\x11ImportObservation\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x14\n" +
@@ -10596,24 +11423,66 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06source\x18\x04 \x01(\tR\x06source\x12\x14\n" +
 	"\x05hints\x18\x05 \x03(\tR\x05hints\x12\x18\n" +
 	"\aclipped\x18\x06 \x01(\bR\aclipped\x12\x16\n" +
-	"\x06atomic\x18\a \x01(\bR\x06atomic\"x\n" +
+	"\x06atomic\x18\a \x01(\bR\x06atomic\x12\x18\n" +
+	"\aanchors\x18\b \x03(\tR\aanchors\"x\n" +
 	"\n" +
 	"ImportPlan\x12.\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x18.lgtm.link.v1.ImportTaskR\x05tasks\x12:\n" +
-	"\tquestions\x18\x02 \x03(\v2\x1c.lgtm.link.v1.ImportQuestionR\tquestions\"\x8a\x01\n" +
+	"\tquestions\x18\x02 \x03(\v2\x1c.lgtm.link.v1.ImportQuestionR\tquestions\"\xbe\x01\n" +
 	"\n" +
 	"ImportTask\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1a\n" +
 	"\brequires\x18\x02 \x03(\tR\brequires\x124\n" +
 	"\bbindings\x18\x03 \x03(\v2\x18.lgtm.link.v1.UiInstanceR\bbindings\x12\x18\n" +
-	"\ablocked\x18\x04 \x01(\bR\ablocked\"z\n" +
+	"\ablocked\x18\x04 \x01(\bR\ablocked\x122\n" +
+	"\x06script\x18\x05 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"z\n" +
 	"\x0eImportQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12@\n" +
 	"\voccurrences\x18\x03 \x03(\v2\x1e.lgtm.link.v1.ImportOccurrenceR\voccurrences\":\n" +
 	"\x10ImportOccurrence\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path*\xb9\x04\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x86\x02\n" +
+	"\x13ImportReviewRequest\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12:\n" +
+	"\aoutputs\x18\x02 \x03(\v2 .lgtm.link.v1.ImportReviewOutputR\aoutputs\x12\x18\n" +
+	"\aauthors\x18\x03 \x03(\tR\aauthors\x12\x1c\n" +
+	"\treviewers\x18\x04 \x03(\tR\treviewers\x12:\n" +
+	"\aanswers\x18\x05 \x03(\v2 .lgtm.link.v1.ImportReviewAnswerR\aanswers\x12'\n" +
+	"\x0fprevious_review\x18\x06 \x01(\fR\x0epreviousReview\"\xcc\x02\n" +
+	"\x12ImportReviewOutput\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04area\x18\x02 \x01(\tR\x04area\x12\x14\n" +
+	"\x05files\x18\x03 \x03(\tR\x05files\x12\x1d\n" +
+	"\n" +
+	"depends_on\x18\x04 \x03(\tR\tdependsOn\x12J\n" +
+	"\bevidence\x18\x05 \x03(\v2..lgtm.link.v1.ImportReviewOutput.EvidenceEntryR\bevidence\x12\x1a\n" +
+	"\bomission\x18\x06 \x01(\tR\bomission\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\a \x01(\bR\n" +
+	"incomplete\x12\x18\n" +
+	"\aauthors\x18\b \x03(\tR\aauthors\x1a;\n" +
+	"\rEvidenceEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"d\n" +
+	"\x12ImportReviewAnswer\x12\x1e\n" +
+	"\n" +
+	"assignment\x18\x01 \x01(\tR\n" +
+	"assignment\x12\x1a\n" +
+	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"n\n" +
+	"\x16ImportReviewAssignment\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
+	"\x04area\x18\x03 \x01(\tR\x04area\x12\x14\n" +
+	"\x05brief\x18\x04 \x01(\tR\x05brief\"\xde\x01\n" +
+	"\x14ImportReviewProgress\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x1a\n" +
+	"\bmanifest\x18\x02 \x01(\tR\bmanifest\x12F\n" +
+	"\vassignments\x18\x03 \x03(\v2$.lgtm.link.v1.ImportReviewAssignmentR\vassignments\x12\x18\n" +
+	"\averdict\x18\x04 \x01(\tR\averdict\x12\x18\n" +
+	"\aproblem\x18\x05 \x01(\tR\aproblem\x12\x16\n" +
+	"\x06review\x18\x06 \x01(\fR\x06review*\xb9\x04\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -10707,7 +11576,7 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 112)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 121)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(CallErrorKind)(0),                    // 0: lgtm.link.v1.CallErrorKind
 	(EntryKind)(0),                        // 1: lgtm.link.v1.EntryKind
@@ -10823,25 +11692,35 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*DesignRoomJoined)(nil),              // 111: lgtm.link.v1.DesignRoomJoined
 	(*FindPreviews)(nil),                  // 112: lgtm.link.v1.FindPreviews
 	(*ImportOperation)(nil),               // 113: lgtm.link.v1.ImportOperation
-	(*ImportReceipt)(nil),                 // 114: lgtm.link.v1.ImportReceipt
-	(*ImportInventory)(nil),               // 115: lgtm.link.v1.ImportInventory
-	(*ImportItem)(nil),                    // 116: lgtm.link.v1.ImportItem
-	(*ImportObservation)(nil),             // 117: lgtm.link.v1.ImportObservation
-	(*ImportPlan)(nil),                    // 118: lgtm.link.v1.ImportPlan
-	(*ImportTask)(nil),                    // 119: lgtm.link.v1.ImportTask
-	(*ImportQuestion)(nil),                // 120: lgtm.link.v1.ImportQuestion
-	(*ImportOccurrence)(nil),              // 121: lgtm.link.v1.ImportOccurrence
-	(*ArchitectureCall)(nil),              // 122: lgtm.link.v1.ArchitectureCall
-	(*v1.RepositoryInventory)(nil),        // 123: lgtm.v1.RepositoryInventory
-	(*v1.ReportTerminalViewResponse)(nil), // 124: lgtm.v1.ReportTerminalViewResponse
-	(*v1.FindPreviewsResponse)(nil),       // 125: lgtm.v1.FindPreviewsResponse
-	(*ArchitectureCallReply)(nil),         // 126: lgtm.link.v1.ArchitectureCallReply
-	(*timestamppb.Timestamp)(nil),         // 127: google.protobuf.Timestamp
-	(*v1.ModelLaunchPolicy)(nil),          // 128: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil),     // 129: lgtm.v1.ModelObservedSelection
-	(*structpb.Value)(nil),                // 130: google.protobuf.Value
-	(*v1.StudioActionTrigger)(nil),        // 131: lgtm.v1.StudioActionTrigger
-	(*v1.StudioView)(nil),                 // 132: lgtm.v1.StudioView
+	(*ImportDrawing)(nil),                 // 114: lgtm.link.v1.ImportDrawing
+	(*ImportDrawingResult)(nil),           // 115: lgtm.link.v1.ImportDrawingResult
+	(*ImportReceipt)(nil),                 // 116: lgtm.link.v1.ImportReceipt
+	(*ImportInventory)(nil),               // 117: lgtm.link.v1.ImportInventory
+	(*UiItem)(nil),                        // 118: lgtm.link.v1.UiItem
+	(*ImportItem)(nil),                    // 119: lgtm.link.v1.ImportItem
+	(*ImportObservation)(nil),             // 120: lgtm.link.v1.ImportObservation
+	(*ImportPlan)(nil),                    // 121: lgtm.link.v1.ImportPlan
+	(*ImportTask)(nil),                    // 122: lgtm.link.v1.ImportTask
+	(*ImportQuestion)(nil),                // 123: lgtm.link.v1.ImportQuestion
+	(*ImportOccurrence)(nil),              // 124: lgtm.link.v1.ImportOccurrence
+	(*ImportReviewRequest)(nil),           // 125: lgtm.link.v1.ImportReviewRequest
+	(*ImportReviewOutput)(nil),            // 126: lgtm.link.v1.ImportReviewOutput
+	(*ImportReviewAnswer)(nil),            // 127: lgtm.link.v1.ImportReviewAnswer
+	(*ImportReviewAssignment)(nil),        // 128: lgtm.link.v1.ImportReviewAssignment
+	(*ImportReviewProgress)(nil),          // 129: lgtm.link.v1.ImportReviewProgress
+	nil,                                   // 130: lgtm.link.v1.ImportReviewOutput.EvidenceEntry
+	(*ArchitectureCall)(nil),              // 131: lgtm.link.v1.ArchitectureCall
+	(*v1.RepositoryInventory)(nil),        // 132: lgtm.v1.RepositoryInventory
+	(*v1.ReportTerminalViewResponse)(nil), // 133: lgtm.v1.ReportTerminalViewResponse
+	(*v1.FindPreviewsResponse)(nil),       // 134: lgtm.v1.FindPreviewsResponse
+	(*ArchitectureCallReply)(nil),         // 135: lgtm.link.v1.ArchitectureCallReply
+	(*timestamppb.Timestamp)(nil),         // 136: google.protobuf.Timestamp
+	(*v1.ModelLaunchPolicy)(nil),          // 137: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil),     // 138: lgtm.v1.ModelObservedSelection
+	(*structpb.Value)(nil),                // 139: google.protobuf.Value
+	(*v1.ImportExtras)(nil),               // 140: lgtm.v1.ImportExtras
+	(*v1.StudioActionTrigger)(nil),        // 141: lgtm.v1.StudioActionTrigger
+	(*v1.StudioView)(nil),                 // 142: lgtm.v1.StudioView
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -10900,7 +11779,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	109, // 53: lgtm.link.v1.MachineCall.discard_design:type_name -> lgtm.link.v1.CommitDesign
 	112, // 54: lgtm.link.v1.MachineCall.find_previews:type_name -> lgtm.link.v1.FindPreviews
 	110, // 55: lgtm.link.v1.MachineCall.join_design_room:type_name -> lgtm.link.v1.JoinDesignRoom
-	122, // 56: lgtm.link.v1.MachineCall.architecture:type_name -> lgtm.link.v1.ArchitectureCall
+	131, // 56: lgtm.link.v1.MachineCall.architecture:type_name -> lgtm.link.v1.ArchitectureCall
 	113, // 57: lgtm.link.v1.MachineCall.plan_import:type_name -> lgtm.link.v1.ImportOperation
 	16,  // 58: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
 	21,  // 59: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
@@ -10938,24 +11817,24 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	34,  // 91: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
 	96,  // 92: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
 	98,  // 93: lgtm.link.v1.CallReply.addon_folder:type_name -> lgtm.link.v1.AddonFolderReply
-	123, // 94: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
+	132, // 94: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
 	49,  // 95: lgtm.link.v1.CallReply.commit_setup:type_name -> lgtm.link.v1.GitCommitReply
 	102, // 96: lgtm.link.v1.CallReply.terminal_image:type_name -> lgtm.link.v1.TerminalImageReply
-	124, // 97: lgtm.link.v1.CallReply.terminal_view:type_name -> lgtm.v1.ReportTerminalViewResponse
+	133, // 97: lgtm.link.v1.CallReply.terminal_view:type_name -> lgtm.v1.ReportTerminalViewResponse
 	108, // 98: lgtm.link.v1.CallReply.prepare_design:type_name -> lgtm.link.v1.PreparedDesign
 	28,  // 99: lgtm.link.v1.CallReply.commit_design:type_name -> lgtm.link.v1.WriteFileReply
 	62,  // 100: lgtm.link.v1.CallReply.discard_design:type_name -> lgtm.link.v1.EntryDone
-	125, // 101: lgtm.link.v1.CallReply.find_previews:type_name -> lgtm.v1.FindPreviewsResponse
+	134, // 101: lgtm.link.v1.CallReply.find_previews:type_name -> lgtm.v1.FindPreviewsResponse
 	111, // 102: lgtm.link.v1.CallReply.join_design_room:type_name -> lgtm.link.v1.DesignRoomJoined
-	126, // 103: lgtm.link.v1.CallReply.architecture:type_name -> lgtm.link.v1.ArchitectureCallReply
-	114, // 104: lgtm.link.v1.CallReply.plan_import:type_name -> lgtm.link.v1.ImportReceipt
+	135, // 103: lgtm.link.v1.CallReply.architecture:type_name -> lgtm.link.v1.ArchitectureCallReply
+	116, // 104: lgtm.link.v1.CallReply.plan_import:type_name -> lgtm.link.v1.ImportReceipt
 	0,   // 105: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
 	16,  // 106: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
 	22,  // 107: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
 	1,   // 108: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
 	2,   // 109: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
 	3,   // 110: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	127, // 111: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	136, // 111: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
 	35,  // 112: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
 	36,  // 113: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
 	31,  // 114: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
@@ -10965,7 +11844,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	5,   // 118: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
 	6,   // 119: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
 	41,  // 120: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	127, // 121: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	136, // 121: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	41,  // 122: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
 	35,  // 123: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
 	47,  // 124: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
@@ -10976,44 +11855,53 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	56,  // 129: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
 	8,   // 130: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
 	1,   // 131: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	128, // 132: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	129, // 133: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	137, // 132: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	138, // 133: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	93,  // 134: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	73,  // 135: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
 	75,  // 136: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
 	74,  // 137: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	130, // 138: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	139, // 138: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
 	76,  // 139: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
 	83,  // 140: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
 	81,  // 141: lgtm.link.v1.HttpExchange.development_site:type_name -> lgtm.link.v1.BrowserDevelopmentSite
 	104, // 142: lgtm.link.v1.HttpExchange.capture:type_name -> lgtm.link.v1.UiPageScript
-	83,  // 143: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	93,  // 144: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	89,  // 145: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	127, // 146: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	93,  // 147: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	9,   // 148: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	63,  // 149: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
-	93,  // 150: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	131, // 151: lgtm.link.v1.CommitSetup.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
-	47,  // 152: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
-	132, // 153: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
-	105, // 154: lgtm.link.v1.UiPageScript.instances:type_name -> lgtm.link.v1.UiInstance
-	106, // 155: lgtm.link.v1.UiPageScript.defaults:type_name -> lgtm.link.v1.UiText
-	106, // 156: lgtm.link.v1.UiInstance.overrides:type_name -> lgtm.link.v1.UiText
-	93,  // 157: lgtm.link.v1.FindPreviews.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	113, // 158: lgtm.link.v1.ImportReceipt.operation:type_name -> lgtm.link.v1.ImportOperation
-	116, // 159: lgtm.link.v1.ImportInventory.items:type_name -> lgtm.link.v1.ImportItem
-	117, // 160: lgtm.link.v1.ImportItem.observations:type_name -> lgtm.link.v1.ImportObservation
-	119, // 161: lgtm.link.v1.ImportPlan.tasks:type_name -> lgtm.link.v1.ImportTask
-	120, // 162: lgtm.link.v1.ImportPlan.questions:type_name -> lgtm.link.v1.ImportQuestion
-	105, // 163: lgtm.link.v1.ImportTask.bindings:type_name -> lgtm.link.v1.UiInstance
-	121, // 164: lgtm.link.v1.ImportQuestion.occurrences:type_name -> lgtm.link.v1.ImportOccurrence
-	165, // [165:165] is the sub-list for method output_type
-	165, // [165:165] is the sub-list for method input_type
-	165, // [165:165] is the sub-list for extension type_name
-	165, // [165:165] is the sub-list for extension extendee
-	0,   // [0:165] is the sub-list for field type_name
+	119, // 143: lgtm.link.v1.HttpExchange.inventory:type_name -> lgtm.link.v1.ImportItem
+	83,  // 144: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
+	93,  // 145: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	89,  // 146: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	136, // 147: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	93,  // 148: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 149: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	63,  // 150: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
+	93,  // 151: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	140, // 152: lgtm.link.v1.RepositoryScan.import_selection:type_name -> lgtm.v1.ImportExtras
+	141, // 153: lgtm.link.v1.CommitSetup.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
+	47,  // 154: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
+	142, // 155: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
+	105, // 156: lgtm.link.v1.UiPageScript.instances:type_name -> lgtm.link.v1.UiInstance
+	106, // 157: lgtm.link.v1.UiPageScript.defaults:type_name -> lgtm.link.v1.UiText
+	106, // 158: lgtm.link.v1.UiInstance.overrides:type_name -> lgtm.link.v1.UiText
+	93,  // 159: lgtm.link.v1.FindPreviews.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	113, // 160: lgtm.link.v1.ImportReceipt.operation:type_name -> lgtm.link.v1.ImportOperation
+	119, // 161: lgtm.link.v1.ImportInventory.items:type_name -> lgtm.link.v1.ImportItem
+	120, // 162: lgtm.link.v1.ImportItem.observations:type_name -> lgtm.link.v1.ImportObservation
+	118, // 163: lgtm.link.v1.ImportItem.declaration:type_name -> lgtm.link.v1.UiItem
+	104, // 164: lgtm.link.v1.ImportItem.script:type_name -> lgtm.link.v1.UiPageScript
+	122, // 165: lgtm.link.v1.ImportPlan.tasks:type_name -> lgtm.link.v1.ImportTask
+	123, // 166: lgtm.link.v1.ImportPlan.questions:type_name -> lgtm.link.v1.ImportQuestion
+	105, // 167: lgtm.link.v1.ImportTask.bindings:type_name -> lgtm.link.v1.UiInstance
+	104, // 168: lgtm.link.v1.ImportTask.script:type_name -> lgtm.link.v1.UiPageScript
+	124, // 169: lgtm.link.v1.ImportQuestion.occurrences:type_name -> lgtm.link.v1.ImportOccurrence
+	126, // 170: lgtm.link.v1.ImportReviewRequest.outputs:type_name -> lgtm.link.v1.ImportReviewOutput
+	127, // 171: lgtm.link.v1.ImportReviewRequest.answers:type_name -> lgtm.link.v1.ImportReviewAnswer
+	130, // 172: lgtm.link.v1.ImportReviewOutput.evidence:type_name -> lgtm.link.v1.ImportReviewOutput.EvidenceEntry
+	128, // 173: lgtm.link.v1.ImportReviewProgress.assignments:type_name -> lgtm.link.v1.ImportReviewAssignment
+	174, // [174:174] is the sub-list for method output_type
+	174, // [174:174] is the sub-list for method input_type
+	174, // [174:174] is the sub-list for extension type_name
+	174, // [174:174] is the sub-list for extension extendee
+	0,   // [0:174] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -11163,7 +12051,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   112,
+			NumMessages:   121,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

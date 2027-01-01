@@ -72,7 +72,11 @@ func ParseUIList(op *pb.OpenPencilRequest) (UIList, bool) {
 		return l, false
 	}
 	seen := map[string]bool{}
-	for _, state := range l.States {
+	for i, state := range l.States {
+		if capture && state.Script == nil {
+			state.Script = &pb.UiPageScript{}
+			l.States[i] = state
+		}
 		if state.Key == "" || len(state.Key) > 128 || strings.ContainsRune(state.Key, 0) || seen[state.Key] || capture != (state.Script != nil) {
 			return l, false
 		}

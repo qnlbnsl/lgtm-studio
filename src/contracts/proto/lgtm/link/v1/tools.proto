@@ -2690,21 +2690,6 @@ message UiAgreedState {
   string state = 3;
 }
 
-// A stable inventory entry in this repository.
-message UiItem {
-  // The stable key returned by inventory.
-  string key = 1;
-  // The repository-relative source of the component or screen.
-  string source_path = 2;
-  // The component name in the source.
-  string name = 3;
-  // The root-relative preview route.
-  string route = 4;
-  // The named state for this entry.
-  string state = 5;
-  // The OpenPencil node identifier, empty before drawing.
-  string node_id = 6;
-}
 // The entries in request order.
 message RecordUiInventoryResult {
   // The inventoried component and screen states, at most 128. The states of one component or route
@@ -3060,4 +3045,48 @@ message MockPreviewSite {
   string command = 1;
   // The listening port, from 1 to 65535.
   uint32 port = 2;
+}
+
+// ImportRefresh carries pinned evidence to the runner for a dependency check.
+message ImportRefresh {
+  // The committed probe request.
+  ArchitectureProbe request = 1;
+  // The runner's comparison of committed revisions.
+  ArchitectureProbeReply comparison = 2;
+  // The scope authorized by the owner.
+  lgtm.v1.ImportExtras selection = 3;
+  // The paths already covered by the import.
+  repeated string covered_paths = 4;
+  // The dependency records without screenshots or fonts.
+  repeated ImportRefreshItem items = 5;
+  // The recorded screens and component definitions.
+  RecordMocksRequest mocks = 6;
+  // True when some required evidence is unavailable.
+  bool incomplete = 7;
+}
+
+// ImportRefreshItem identifies one declaration and its outgoing references.
+message ImportRefreshItem {
+  // The stable declaration key.
+  string key = 1;
+  // The owning inventory cell.
+  string cell = 2;
+  // The path relative to the repository root.
+  string source_path = 3;
+  // The recorded component name.
+  string name = 4;
+  // The recorded screen route.
+  string route = 5;
+  // The associated screen identifiers.
+  repeated string screen_ids = 6;
+  // The revision the declaration came from.
+  string source_commit = 7;
+  // The latest verified revision.
+  string verified_through = 8;
+  // The keys of placed components.
+  repeated string instances = 9;
+  // The destinations of interactions.
+  repeated string destinations = 10;
+  // True when a saved capture exists.
+  bool captured = 11;
 }

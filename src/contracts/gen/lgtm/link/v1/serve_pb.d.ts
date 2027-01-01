@@ -18,6 +18,7 @@ import type { ReportTerminalViewResponse, StudioView } from "../../v1/terminals_
 import type { FindPreviewsResponse } from "../../v1/preview_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
+import type { ImportExtras } from "../../v1/projects_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/serve.proto.
@@ -3323,6 +3324,18 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
   componentCapture: boolean;
 
   /**
+   * The authorized inventory can travel separately in an ImportInventory byte stream.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportItem inventory = 10;
+   */
+  inventory: ImportItem[];
+
+  /**
+   * @generated from field: string item_key = 11;
+   */
+  itemKey: string;
+
+  /**
    * A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
    *
    * @generated from field: bool websocket = 120;
@@ -3924,6 +3937,16 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: string setup_commit = 284;
    */
   setupCommit: string;
+
+  /**
+   * @generated from field: lgtm.v1.ImportExtras import_selection = 285;
+   */
+  importSelection?: ImportExtras | undefined;
+
+  /**
+   * @generated from field: repeated string import_parts = 286;
+   */
+  importParts: string[];
 };
 
 /**
@@ -4170,6 +4193,16 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
    * @generated from field: bool observe = 8;
    */
   observe: boolean;
+
+  /**
+   * @generated from field: string root_anchor = 9;
+   */
+  rootAnchor: string;
+
+  /**
+   * @generated from field: string root_shape = 10;
+   */
+  rootShape: string;
 };
 
 /**
@@ -4223,6 +4256,13 @@ export declare type UiInstance = Message<"lgtm.link.v1.UiInstance"> & {
    * @generated from field: string shape = 6;
    */
   shape: string;
+
+  /**
+   * The previously checked source anchor for an unannotated element.
+   *
+   * @generated from field: string anchor = 7;
+   */
+  anchor: string;
 };
 
 /**
@@ -4519,6 +4559,48 @@ export declare type ImportOperation = Message<"lgtm.link.v1.ImportOperation"> & 
    * @generated from field: bytes inventory_sha256 = 9;
    */
   inventorySha256: Uint8Array;
+
+  /**
+   * The exact grant and prerequisite receipts are part of the operation.
+   *
+   * @generated from field: string runner_id = 10;
+   */
+  runnerId: string;
+
+  /**
+   * @generated from field: uint64 checkout_generation = 11;
+   */
+  checkoutGeneration: bigint;
+
+  /**
+   * @generated from field: string attempt_id = 12;
+   */
+  attemptId: string;
+
+  /**
+   * @generated from field: int64 expires_unix_ms = 13;
+   */
+  expiresUnixMs: bigint;
+
+  /**
+   * @generated from field: repeated bytes prerequisites = 14;
+   */
+  prerequisites: Uint8Array[];
+
+  /**
+   * @generated from field: bool drawing = 15;
+   */
+  drawing: boolean;
+
+  /**
+   * @generated from field: bool apply = 16;
+   */
+  apply: boolean;
+
+  /**
+   * @generated from field: bool review = 17;
+   */
+  review: boolean;
 };
 
 /**
@@ -4526,6 +4608,66 @@ export declare type ImportOperation = Message<"lgtm.link.v1.ImportOperation"> & 
  * Use `create(ImportOperationSchema)` to create a new message.
  */
 export declare const ImportOperationSchema: GenMessage<ImportOperation>;
+
+/**
+ * ImportDrawing carries one guarded edit or a request to install a staged file.
+ * Only the runner has the file. A missing base identifies a new file.
+ *
+ * @generated from message lgtm.link.v1.ImportDrawing
+ */
+export declare type ImportDrawing = Message<"lgtm.link.v1.ImportDrawing"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bytes base_sha256 = 2;
+   */
+  baseSha256: Uint8Array;
+
+  /**
+   * @generated from field: bytes arguments = 3;
+   */
+  arguments: Uint8Array;
+
+  /**
+   * @generated from field: bool can_save = 4;
+   */
+  canSave: boolean;
+
+  /**
+   * @generated from field: bytes staged_sha256 = 5;
+   */
+  stagedSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportDrawing.
+ * Use `create(ImportDrawingSchema)` to create a new message.
+ */
+export declare const ImportDrawingSchema: GenMessage<ImportDrawing>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportDrawingResult
+ */
+export declare type ImportDrawingResult = Message<"lgtm.link.v1.ImportDrawingResult"> & {
+  /**
+   * @generated from field: bytes result = 1;
+   */
+  result: Uint8Array;
+
+  /**
+   * @generated from field: bytes staged_sha256 = 2;
+   */
+  stagedSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportDrawingResult.
+ * Use `create(ImportDrawingResultSchema)` to create a new message.
+ */
+export declare const ImportDrawingResultSchema: GenMessage<ImportDrawingResult>;
 
 /**
  * ImportReceipt identifies the assignment and the exact plan returned on the stream.
@@ -4565,6 +4707,11 @@ export declare type ImportInventory = Message<"lgtm.link.v1.ImportInventory"> & 
    * @generated from field: repeated lgtm.link.v1.ImportItem items = 1;
    */
   items: ImportItem[];
+
+  /**
+   * @generated from field: bool chunk = 2;
+   */
+  chunk: boolean;
 };
 
 /**
@@ -4572,6 +4719,61 @@ export declare type ImportInventory = Message<"lgtm.link.v1.ImportInventory"> & 
  * Use `create(ImportInventorySchema)` to create a new message.
  */
 export declare const ImportInventorySchema: GenMessage<ImportInventory>;
+
+/**
+ * A stable inventory entry in this repository.
+ *
+ * @generated from message lgtm.link.v1.UiItem
+ */
+export declare type UiItem = Message<"lgtm.link.v1.UiItem"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The repository-relative source of the component or screen.
+   *
+   * @generated from field: string source_path = 2;
+   */
+  sourcePath: string;
+
+  /**
+   * The component name in the source.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 4;
+   */
+  route: string;
+
+  /**
+   * The named state for this entry.
+   *
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 6;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiItem.
+ * Use `create(UiItemSchema)` to create a new message.
+ */
+export declare const UiItemSchema: GenMessage<UiItem>;
 
 /**
  * @generated from message lgtm.link.v1.ImportItem
@@ -4598,6 +4800,18 @@ export declare type ImportItem = Message<"lgtm.link.v1.ImportItem"> & {
    * @generated from field: repeated lgtm.link.v1.ImportObservation observations = 4;
    */
   observations: ImportObservation[];
+
+  /**
+   * The checked inventory entry in a managed capture, before source resolution.
+   *
+   * @generated from field: lgtm.link.v1.UiItem declaration = 5;
+   */
+  declaration?: UiItem | undefined;
+
+  /**
+   * @generated from field: lgtm.link.v1.UiPageScript script = 6;
+   */
+  script?: UiPageScript | undefined;
 };
 
 /**
@@ -4646,6 +4860,13 @@ export declare type ImportObservation = Message<"lgtm.link.v1.ImportObservation"
    * @generated from field: bool atomic = 7;
    */
   atomic: boolean;
+
+  /**
+   * Source anchors that can be checked again on the managed preview.
+   *
+   * @generated from field: repeated string anchors = 8;
+   */
+  anchors: string[];
 };
 
 /**
@@ -4700,6 +4921,11 @@ export declare type ImportTask = Message<"lgtm.link.v1.ImportTask"> & {
    * @generated from field: bool blocked = 4;
    */
   blocked: boolean;
+
+  /**
+   * @generated from field: lgtm.link.v1.UiPageScript script = 5;
+   */
+  script?: UiPageScript | undefined;
 };
 
 /**
@@ -4754,6 +4980,201 @@ export declare type ImportOccurrence = Message<"lgtm.link.v1.ImportOccurrence"> 
  * Use `create(ImportOccurrenceSchema)` to create a new message.
  */
 export declare const ImportOccurrenceSchema: GenMessage<ImportOccurrence>;
+
+/**
+ * ImportReviewRequest freezes the committed tree or evaluates the returned
+ * reviews against the same manifest. The runner determines review coverage.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewRequest
+ */
+export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequest"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewOutput outputs = 2;
+   */
+  outputs: ImportReviewOutput[];
+
+  /**
+   * @generated from field: repeated string authors = 3;
+   */
+  authors: string[];
+
+  /**
+   * @generated from field: repeated string reviewers = 4;
+   */
+  reviewers: string[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewAnswer answers = 5;
+   */
+  answers: ImportReviewAnswer[];
+
+  /**
+   * @generated from field: bytes previous_review = 6;
+   */
+  previousReview: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewRequest.
+ * Use `create(ImportReviewRequestSchema)` to create a new message.
+ */
+export declare const ImportReviewRequestSchema: GenMessage<ImportReviewRequest>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewOutput
+ */
+export declare type ImportReviewOutput = Message<"lgtm.link.v1.ImportReviewOutput"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string area = 2;
+   */
+  area: string;
+
+  /**
+   * @generated from field: repeated string files = 3;
+   */
+  files: string[];
+
+  /**
+   * @generated from field: repeated string depends_on = 4;
+   */
+  dependsOn: string[];
+
+  /**
+   * @generated from field: map<string, string> evidence = 5;
+   */
+  evidence: { [key: string]: string };
+
+  /**
+   * @generated from field: string omission = 6;
+   */
+  omission: string;
+
+  /**
+   * @generated from field: bool incomplete = 7;
+   */
+  incomplete: boolean;
+
+  /**
+   * @generated from field: repeated string authors = 8;
+   */
+  authors: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewOutput.
+ * Use `create(ImportReviewOutputSchema)` to create a new message.
+ */
+export declare const ImportReviewOutputSchema: GenMessage<ImportReviewOutput>;
+
+/**
+ * The answer comes only from the worker holding this assignment.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewAnswer
+ */
+export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswer"> & {
+  /**
+   * @generated from field: string assignment = 1;
+   */
+  assignment: string;
+
+  /**
+   * @generated from field: string reviewer = 2;
+   */
+  reviewer: string;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewAnswer.
+ * Use `create(ImportReviewAnswerSchema)` to create a new message.
+ */
+export declare const ImportReviewAnswerSchema: GenMessage<ImportReviewAnswer>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewAssignment
+ */
+export declare type ImportReviewAssignment = Message<"lgtm.link.v1.ImportReviewAssignment"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string reviewer = 2;
+   */
+  reviewer: string;
+
+  /**
+   * @generated from field: string area = 3;
+   */
+  area: string;
+
+  /**
+   * @generated from field: string brief = 4;
+   */
+  brief: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewAssignment.
+ * Use `create(ImportReviewAssignmentSchema)` to create a new message.
+ */
+export declare const ImportReviewAssignmentSchema: GenMessage<ImportReviewAssignment>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewProgress
+ */
+export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewProgress"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string manifest = 2;
+   */
+  manifest: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewAssignment assignments = 3;
+   */
+  assignments: ImportReviewAssignment[];
+
+  /**
+   * @generated from field: string verdict = 4;
+   */
+  verdict: string;
+
+  /**
+   * @generated from field: string problem = 5;
+   */
+  problem: string;
+
+  /**
+   * @generated from field: bytes review = 6;
+   */
+  review: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewProgress.
+ * Use `create(ImportReviewProgressSchema)` to create a new message.
+ */
+export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.
