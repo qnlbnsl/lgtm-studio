@@ -33286,6 +33286,18 @@ A store that the installed packages link to stays.
 The behaviour is the same in all four deployment modes.
 See `packageSteps` in `src/runner/internal/previews/prepare.go`.
 
+## 2955. An update gives up an agent whose account is used up
+
+Priority: P1. Area: server.
+Found on 2027-01-01 during an import. State: closed on 2027-01-01.
+An update of the runner ended two team leads in the minute in which their account reached its weekly limit.
+Studio resumes such an agent by itself, but the account could not take a start, so Studio refused the resume for good.
+Both leads kept their saved sessions, and nothing started them again after the reset.
+The agent now keeps its mark, and the regular sweep resumes it in its saved session after the reset.
+Another refusal, such as a signed-out account, still ends the resume with its reason.
+The behaviour is the same in all four deployment modes.
+See `accountUsedUp` in `src/server/internal/agents/model_resume.go` and `startWaitingAgents` in `src/server/internal/agents/resume.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -53,9 +54,11 @@ var (
 	errResumeNotReady       = machines.ErrNotReady
 	errResumeChecking       = store.NewDomainError("The machine is checking the sign-in.")
 	errResumeSessionChanged = store.NewDomainError("The saved session cannot be resumed with the current agent choice.")
-	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
-	errResumeImportWork     = store.NewDomainError("This worker needs an approved import assignment before it can resume.")
-	errResumeArchived       = store.NewDomainError("The project is archived.")
+	// errResumeUsedUp says that only the usage limit of the saved session's account refused the resume.
+	errResumeUsedUp      = fmt.Errorf("account used up: %w", errResumeSessionChanged)
+	errResumeTransferred = store.NewDomainError("This conversation has moved to another project.")
+	errResumeImportWork  = store.NewDomainError("This worker needs an approved import assignment before it can resume.")
+	errResumeArchived    = store.NewDomainError("The project is archived.")
 )
 
 // accountStartBinding is the part of Link that binds an agent start to an account. Stage 1, part 4.
@@ -1087,8 +1090,9 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
-		case errors.Is(err, errChatCapacity) || agent.Paused && errors.Is(err, projects.ErrPaused):
-			// The sweep retries marked agents when room opens, also after a restart.
+		case errors.Is(err, errChatCapacity) || errors.Is(err, errResumeUsedUp) || agent.Paused && errors.Is(err, projects.ErrPaused):
+			// The sweep retries marked agents when room opens, also after a restart. A used-up account
+			// opens at its reset (issue 2955).
 			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}

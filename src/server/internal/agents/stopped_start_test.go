@@ -31,6 +31,8 @@ type stoppedStartFixture struct {
 	service                *Service
 	machine, lead, project string
 	exhausted              string
+	// account is the Studio sign-in of Claude Code. Empty means the machine's own sign-in.
+	account string
 }
 
 // eachStoppedStart runs a case on PostgreSQL and on SQLite, which personal mode uses.
@@ -93,7 +95,11 @@ func (f *stoppedStartFixture) exec(t *testing.T, sql string, args ...any) {
 func (f *stoppedStartFixture) prepare(t *testing.T) {
 	t.Helper()
 	place := func(harness, model string) md.Placement {
-		return md.Placement{MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1, Harness: harness, RunMode: "acp",
+		signIn := "local:" + f.machine + ":" + harness
+		if harness == "claude" && f.account != "" {
+			signIn = f.account
+		}
+		return md.Placement{MachineID: f.machine, SignInID: signIn, CredentialRevision: 1, Harness: harness, RunMode: "acp",
 			EligibleMachine: true, SignedIn: true, Authorized: true, QuotaExhausted: harness == f.exhausted,
 			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}
 	}
