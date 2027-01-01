@@ -39,7 +39,9 @@ type uiCheck struct {
 	Regions                []uiRegion
 	// The layer that breaks the placement, and the layers that are pictures instead of drawings.
 	Problem, Pictures string
-	blocked           string
+	// The state of the page, its masters and its link destinations in the drawing that was rendered.
+	Proof   string
+	blocked string
 }
 
 func frameLimitation(numbers []int) string {
@@ -75,6 +77,9 @@ func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []by
 	}
 	if check.Missing {
 		return uiCheck{Missing: true}, nil
+	}
+	if check.Proof != "" && len(check.Proof) != hex.EncodedLen(sha256.Size) {
+		return check, errMachineReply
 	}
 	check.Problem, check.Pictures = uiSentence(check.Problem), uiSentence(check.Pictures)
 	if len(check.Renders) == 0 || len(check.Renders) > 2 || check.Placement && j.Kind == "component" && len(check.Renders) != 2 {
@@ -358,7 +363,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10,checked_proof=$12 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest, check.Proof)
 	if err != nil {
 		return err
 	}
@@ -714,6 +719,9 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, digest []byte) error {
 	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		now, e := uiPlan(ctx, tx, c, role, req)
+		if e == errUIMaster {
+			return e
+		}
 		if e != nil || !sameUIPlan(now, j) {
 			return errUIScope
 		}

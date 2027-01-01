@@ -33298,6 +33298,26 @@ Another refusal, such as a signed-out account, still ends the resume with its re
 The behaviour is the same in all four deployment modes.
 See `accountUsedUp` in `src/server/internal/agents/model_resume.go` and `startWaitingAgents` in `src/server/internal/agents/resume.go`.
 
+## 2956. A design edit of one page removes the checks of all pages
+
+Priority: P1. Area: server and drawing engine.
+Found on 2027-01-01 during an import. State: closed on 2027-01-01.
+An import draws all pages into one drawing, and each page is checked against the real page.
+Studio keeps the checks of untouched pages when it saves a capture or a link itself.
+An edit with the design tool, in the editor or through Git changed the drawing without telling those checks.
+The next capture, link or check of any team then removed every check in the drawing.
+In one import with many such edits, only 3 of 350 items had a passed check.
+A check now records the state of the page, its components and the pages that its links open.
+After an edit from outside, Studio compares these records with the drawing before it continues.
+Pages that did not change keep their checks.
+An edited page, a page that places an edited component and a page that links to an edited page lose theirs.
+A drawing that cannot be compared gives no evidence, so its checks are removed.
+A check from before this change has no record, so the next outside edit still removes it.
+A check that runs during such an edit is repeated.
+The comparison of a drawing with 2,457 pages took about two minutes, and it runs only after an outside edit.
+The behaviour is the same in all four deployment modes, because the server and its drawing engine do the comparison.
+See `carryDesignEdits` in `src/server/internal/mockups/ui_drawing.go` and `checkProofs` in `deploy/openpencil-tools/ui-spec.mjs`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

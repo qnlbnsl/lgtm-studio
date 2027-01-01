@@ -644,7 +644,75 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob, calls ...*uiFlowCall
 	if err := s.recoverFlows(ctx, j, sum[:], calls); err != nil {
 		return nil, nil, err
 	}
+	if err := s.carryDesignEdits(ctx, j, doc, sum[:]); err != nil {
+		return nil, nil, err
+	}
 	return doc, sum[:], nil
+}
+
+// The design tool, the owner's editor and Git change the file without the proof that an import save
+// gives. Compare the drawing with what each check saw before any caller relies on the new digest, so
+// that only the edited pages and the pages that depend on them lose their checks.
+func (s *Service) carryDesignEdits(ctx context.Context, j *uiJob, doc, digest []byte) error {
+	var head []byte
+	proofs := map[string]string{}
+	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		e := tx.QueryRow(ctx, "SELECT digest FROM ui_drawing_heads WHERE repository_id=$1 AND design_path=$2", j.repo, j.Path).Scan(&head)
+		if errors.Is(e, pgx.ErrNoRows) || e == nil && bytes.Equal(head, digest) {
+			head = nil
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		rows, e := tx.Query(ctx, `SELECT i.node_id,i.checked_proof FROM ui_items i JOIN ui_item_proofs p ON p.repository_id=i.repository_id AND p.item_key=i.item_key
+ WHERE i.repository_id=$1 AND i.design_path=$2 AND i.checked_proof<>'' AND (p.current_digest=$3 OR p.baseline_digest=$3)`, j.repo, j.Path, head)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var node, proof string
+			if e = rows.Scan(&node, &proof); e != nil {
+				return e
+			}
+			proofs[node] = proof
+		}
+		return rows.Err()
+	})
+	if err != nil || head == nil {
+		return err
+	}
+	var result struct{ Unchanged []string }
+	if len(proofs) > 0 {
+		args, err := json.Marshal(map[string]any{"Action": "prove", "Proofs": proofs})
+		if err != nil || len(args) > uiBytes {
+			return errInvalid
+		}
+		raw, updated, err := s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args}, ".fig", doc)
+		switch {
+		case ctx.Err() != nil || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait):
+			return err
+		case err != nil:
+			// A drawing that cannot be compared gives no evidence. Its checks must not block the work.
+			result.Unchanged = nil
+		case updated != nil || json.Unmarshal(raw, &result) != nil:
+			return errMachineReply
+		}
+	}
+	moved := false
+	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// The lock covers one checkout. A save in another one can move the head during the comparison.
+		tag, e := tx.Exec(ctx, "UPDATE ui_drawing_heads SET digest=digest WHERE repository_id=$1 AND design_path=$2 AND digest=$3", j.repo, j.Path, head)
+		if moved = e == nil && tag.RowsAffected() == 0; e != nil || moved {
+			return e
+		}
+		return carryUIChecks(ctx, tx, j.repo, &uiJob{Path: j.Path}, head, digest, result.Unchanged)
+	})
+	if err == nil && moved {
+		return s.carryDesignEdits(ctx, j, doc, digest)
+	}
+	return err
 }
 
 type uiFile struct {
@@ -1281,7 +1349,10 @@ func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, bas
 	if len(base) == 0 || len(next) == 0 || len(unchanged) == 0 {
 		_, err := tx.Exec(ctx, `UPDATE ui_items SET checked=false,valid_digest=NULL,prior_digest=NULL
  WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL OR prior_digest IS NOT NULL)`, repo, j.Path)
-		return err
+		if err != nil || len(next) == 0 {
+			return err
+		}
+		return setDrawingHead(ctx, tx, repo, j.Path, next)
 	}
 	changed := append([]string{j.Key}, otherKeys...)
 	// Resolve both kinds of proof against the old head before advancing
@@ -1313,8 +1384,12 @@ func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, bas
  WHERE repository_id=$1 AND design_path=$2 AND (valid_digest=$3 OR prior_digest=$3)`, repo, j.Path, base, []byte{}); err != nil {
 		return err
 	}
+	return setDrawingHead(ctx, tx, repo, j.Path, next)
+}
+
+func setDrawingHead(ctx context.Context, tx *store.Tx, repo, path string, digest []byte) error {
 	_, err := tx.Exec(ctx, `INSERT INTO ui_drawing_heads (repository_id,design_path,digest) VALUES ($1,$2,$3)
- ON CONFLICT (repository_id,design_path) DO UPDATE SET digest=excluded.digest`, repo, j.Path, next)
+ ON CONFLICT (repository_id,design_path) DO UPDATE SET digest=excluded.digest`, repo, path, digest)
 	return err
 }
 
@@ -1333,7 +1408,7 @@ func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string
 	// A new check changes no master or capture. Only the states being checked lose their pass.
 	// A refusal or lost browser after this point cannot leave an earlier pass.
 	// A list supplies its rendering digest before it releases the file.
-	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false,checked_digest=$3,valid_digest=$3 WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys, base)
+	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false,checked_digest=$3,valid_digest=$3,checked_proof='' WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys, base)
 	return e
 }
 

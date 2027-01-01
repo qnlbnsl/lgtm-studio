@@ -888,3 +888,34 @@ export function checkedRoots(graph, jobs = []) {
   for (const frame of frames) proof(frame);
   return roots;
 }
+
+// What a check relies on: the whole page, every master below it, the pages its
+// links open, and the values that colours and sizes can be bound to. Unlike
+// checkedRoots this must catch any change that a person or a tool can make.
+export function checkProofs(graph, destinations) {
+  const layers = new Map();
+  const shared = JSON.stringify([[...graph.variables ?? []],[...graph.variableCollections ?? []],graph.documentColorSpace],
+    (_,value) => value instanceof Map ? [...value] : value);
+  function layer(node) {
+    let found = layers.get(node.id);
+    if (!found) {
+      const masters = [];
+      const visit = n => n.type==='INSTANCE' ? masters.push(n.componentId) : graph.getChildren(n.id).forEach(visit);
+      visit(node);
+      layers.set(node.id,found = { masters,hash:layerHash(graph,node,true) });
+    }
+    return found;
+  }
+  return root => {
+    const roots = new Set([root.id,...destinations(root.id)]), hash = createHash('sha256').update(shared);
+    // Masters join the set while it is read, so nested ones are included.
+    for (const id of roots) {
+      const node = graph.getNode(id);
+      if (!node) return { roots:[],proof:'' };
+      const { masters,hash:own } = layer(node);
+      hash.update(id+own);
+      for (const master of masters) roots.add(master);
+    }
+    return { roots:[...roots],proof:hash.digest('hex') };
+  };
+}
