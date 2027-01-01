@@ -12,7 +12,7 @@ import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks 
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, checkProofs, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
@@ -81,6 +81,7 @@ async function prepareCheck(graph,job) {
   };
 }
 
+const provePages = graph => checkProofs(graph,id=>listPrototypeLinks(graph,id).map(l=>l.destinationId).filter(Boolean));
 const pixels = data => Uint8Array.from(atob(data),c=>c.charCodeAt(0));
 
 // The picture of a layer has the size that the layer has in the component. A placed one of another size shows only its
@@ -547,6 +548,14 @@ function describe(graph,job,{id,clicks,expected,...changes},last) {
 
 async function main() {
   const start = performance.now();
+  if (input.Action==='prove') {
+    const graph = await load(), prove = provePages(graph);
+    const same = Object.entries(input.Proofs).flatMap(([id,saw]) => {
+      const root = graph.getNode(id), now = root && prove(root);
+      return now?.proof && now.proof===saw ? now.roots : [];
+    });
+    return { unchanged:[...new Set(same)] };
+  }
   const flow = input.Action==='flow';
   let jobs = flow ? input.Jobs : input.Jobs ?? [input];
   if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
@@ -609,7 +618,9 @@ async function main() {
     if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged,moved:result.moved};
   }
   if (input.Action==='check' || input.Check) {
-    const checks = [];
+    const checks = [], prove = provePages(graph);
+    // Measuring and rendering change the graph, so record every state first.
+    const proofs = jobs.map(job => { try { return prove(importedRoot(graph,job)).proof; } catch { return ''; } });
     for (const job of jobs) {
       try {
         if (input.Action==='check') markForeignText(job);
@@ -618,13 +629,14 @@ async function main() {
     }
     let bytes = Buffer.byteLength(JSON.stringify(result))+32;
     result.checks = [];
-    for (const check of checks) {
+    for (const [i,check] of checks.entries()) {
       // Captures beyond the checked prefix have durable receipts. Only
       // their checks need a later turn if time or response space runs out.
       if (result.checks.length && performance.now()-start>220_000) break;
       let answer;
       try { answer = typeof check==='function' ? await check() : check; }
       catch { answer = {error:'The saved layer could not be rendered.'}; }
+      answer.proof = proofs[i];
       bytes += Buffer.byteLength(JSON.stringify(answer))+1;
       if (input.Jobs && bytes>maxImport && result.checks.length) break;
       result.checks.push(answer);

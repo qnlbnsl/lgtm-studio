@@ -454,6 +454,12 @@ export async function verifyImport(request) {
   assert.ok(listPrototypeLinks(graph,source.node).some(l=>l.nodeId===instance &&
     l.trigger==='ON_CLICK' && l.destinationId===target.node));
   assert.equal(graph.getChildren(button.node)[0].fontFamily,'Capture Test');
+  // A page keeps its check across a design edit only if the edit left the
+  // page, its component and the page behind its link alone.
+  const saw = {};
+  for (const job of [home,master]) saw[job.Node]=(await run({...job,Action:'check'})).proof;
+  const proven = async () => JSON.parse((await request({operation:'ui_import',arguments:{Action:'prove',Proofs:saw},canSave:false},file)).get('result')).unchanged;
+  assert.deepEqual((await proven()).sort(),[source.node,button.node,target.node].sort());
   // Save an owner's text override separately from a change to the placement.
   const original = file;
   const edited = await readFigFile(file,{populate:'all'});
@@ -465,6 +471,7 @@ export async function verifyImport(request) {
   const override = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',edited,{renderThumbnail:false});
   file = new Blob([override.data]);
   const reopened = await readFigFile(file,{populate:'all'});
+  assert.deepEqual(await proven(),[button.node]);
   const hint = reopened.getChildren(instance).find(n=>n.name==='Hint');
   assert.equal(hint.text,'Owner label');
   assert.equal(getLayerOverride(reopened,hint,'text'),'Owner label');

@@ -274,7 +274,7 @@ func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlo
 	start := l.done()
 	capture := parts[0].plan.Action == "capture"
 	doc, base, err := s.uiDocument(ctx, parts[0].plan)
-	if !capture {
+	if !capture && drawingKnown(err) {
 		first := &parts[0]
 		if e := s.invalidateUI(ctx, first.c, l.role, first.req, first.plan, base); e != nil {
 			return e
