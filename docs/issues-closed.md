@@ -33330,6 +33330,43 @@ The page whose own check was interrupted still has to be checked again.
 The behaviour is the same in all four deployment modes, although a runner on another machine loses its connection more often.
 See `drawingKnown` in `src/server/internal/mockups/ui_check.go`.
 
+## 2958. A new start of a lead ends its queued screen lists
+
+Priority: P1. Area: server.
+Found on 2027-01-01 during two imports. State: closed on 2027-01-01.
+This entry first blamed the preview that a restart ends, and that was only a part of the fault (issue 2959).
+A list of captures or checks belongs to the start of the lead that queued it.
+Every new start of the lead therefore ended its queued lists without a word.
+Only the start after a pause took the lists over.
+A restart of Studio gives a lead a new start.
+A lead that waits for its lists is idle, so Studio also released its process after fifteen minutes, and the next message gave it a new start.
+About 110 lists ended in this way in two imports.
+The start that continues a lead now takes its queued lists over after a pause, a restart, a new runner program, a new secret of its sign-in and an idle release.
+The lists of a lead that waits for such a start stay in the queue.
+The lists of a released lead go on while it has no process, because only the notice of a finished list wakes it.
+A released lead does not keep its process for its lists, because the process would use memory for hours and would do nothing.
+A pause also holds the lists of a released lead.
+A lead that a person stopped, a lead that crashed and a lead that another one replaced hand nothing over.
+Every turn of a list still checks the team, the role and the task of its lead.
+The behaviour is the same in all four deployment modes.
+See `ContinuesByItself` in `src/server/internal/agents/pause.go` and `ContinueUILists` in `src/server/internal/mockups/ui_list.go`.
+
+## 2959. A stopped preview fails every page of the lists that need it
+
+Priority: P1. Area: server.
+Found on 2027-01-01 during two imports. State: closed on 2027-01-01.
+A list of captures or checks uses the sample-data preview of its team.
+A restart of the runner ends that preview, and nothing starts it again by itself.
+Each page of a running list then failed with the sentence "The sample-data preview stopped.".
+A list now waits while its preview is stopped or starts.
+Studio asks the lead that starts the preview once to start it again under the same name, and repeats this after about five minutes.
+A list of a team can use the preview of the Import lead, and then the Import lead is asked.
+The lists go on with their next page when the preview answers.
+After about fifteen minutes without a preview, a list ends and names the stopped preview as the reason for its remaining pages.
+A pause does not use up this time.
+The behaviour is the same in all four deployment modes.
+See `src/server/internal/mockups/ui_list_preview.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

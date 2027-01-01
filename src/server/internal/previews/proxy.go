@@ -366,6 +366,20 @@ func DrawingLaunch(ctx context.Context, q querier, id, agent string) (Launch, er
 	return importLaunch(ctx, q, id, agent, true)
 }
 
+// StoppedDrawingLaunch names the stop of a preview that DrawingLaunch would admit while it runs. A team can
+// draw from the preview of the Import lead, which is no failure of the team's own launch.
+func StoppedDrawingLaunch(ctx context.Context, q querier, id, agent string) (*web.ImportPreviewFailure, error) {
+	r := record{id: id}
+	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,'')`+importLaunchAccess+` AND a.state IN ('working','idle') AND v.state='stopped'`, id, agent).Scan(&r.port, &r.reason, &r.sprint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.importFailure(), nil
+}
+
 func importLaunch(ctx context.Context, q querier, id, agent string, queued bool) (Launch, error) {
 	var info Launch
 	var state string

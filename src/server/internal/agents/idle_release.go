@@ -129,6 +129,7 @@ ORDER BY a.id`, machineID, cutoff, modeACP, linkv1.ToolStatus_TOOL_STATUS_PENDIN
 		if waiting, err := s.requestWaiting(ctx, tx, agent.AgentID, cutoff); err != nil || waiting {
 			return err
 		}
+		// A queued list of drawings keeps no process. It goes on without one, and its notice wakes the agent.
 		if pending, err := s.runsPending(ctx, tx, []string{agent.AgentID}, nil); err != nil || pending {
 			return err
 		}
@@ -460,6 +461,11 @@ func (s *Service) undoIdleWake(ctx context.Context, tx *store.Tx, agentID, retry
 	}
 	if err = rebindWaitingMessages(ctx, tx, agentID, previous); err != nil {
 		return false, err
+	}
+	if s.Continued != nil {
+		if err = s.Continued(ctx, tx, agentID, start, previous); err != nil {
+			return false, err
+		}
 	}
 	if err = s.syncModelSelection(ctx, tx, agentID, previous); err != nil {
 		return false, err

@@ -379,7 +379,7 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	exec("INSERT INTO machines(id,public_key,host_name,name,approval,state_revision,token_id,approved_at) VALUES ($1,$2,'host','host','approved',1,'token',clock_timestamp())", uiMachineID, make([]byte, 32))
 	exec(`CREATE TABLE link_machines(machine_id text,admitted_run_id text);
  CREATE TABLE link_connections(machine_id text,stream_id text);
- CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer,failure_reason text,resume_mark text,name text NOT NULL);
+ CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer,failure_reason text,resume_mark text,name text NOT NULL,idle_release text,sign_in_renewal text);
  CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
  CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
@@ -400,7 +400,7 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	exec("UPDATE projects SET import_start_commit=$1", strings.Repeat("c", 40))
 	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
 	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")
-	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL,NULL,NULL,'Lead'),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL,NULL,NULL,'Team lead')`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
+	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL,NULL,NULL,'Lead',NULL,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL,NULL,NULL,'Team lead',NULL,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
 	exec(`INSERT INTO teams VALUES($1,'p',false,$2)`, uiTeam, []string{"s"})
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
 	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)

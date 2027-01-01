@@ -147,7 +147,7 @@ func TestProjectPause(t *testing.T) {
 			return nil
 		})
 		var continued []string
-		f.service.AfterPause = func(_ context.Context, _ *store.Tx, agentID, from, to string) error {
+		f.service.Continued = func(_ context.Context, _ *store.Tx, agentID, from, to string) error {
 			if from != map[string]string{lead.agent: lead.start, builder.agent: builder.start}[agentID] || to == from {
 				t.Errorf("The start %q continues %q of the agent %s.", to, from, agentID)
 			}

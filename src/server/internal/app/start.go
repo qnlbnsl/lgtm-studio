@@ -483,7 +483,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return board.WorkerChanged(ctx, tx, change.WorkerID, change.Kind == agents.WorkerEnded)
 	})
-	agentService.AfterPause = mockups.ContinueUILists
+	agentService.Continued = mockups.ContinueUILists
 	agentService.DrawingsPending = mockups.UIListPending
 	// The stall watch follows the service's settings, tells leads through the notices, and returns
 	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
