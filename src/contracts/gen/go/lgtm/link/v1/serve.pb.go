@@ -10676,11 +10676,13 @@ func (x *ImportReviewAnswer) GetText() string {
 }
 
 type ImportReviewAssignment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Reviewer      string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
-	Area          string                 `protobuf:"bytes,3,opt,name=area,proto3" json:"area,omitempty"`
-	Brief         string                 `protobuf:"bytes,4,opt,name=brief,proto3" json:"brief,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Reviewer string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
+	Area     string                 `protobuf:"bytes,3,opt,name=area,proto3" json:"area,omitempty"`
+	Brief    string                 `protobuf:"bytes,4,opt,name=brief,proto3" json:"brief,omitempty"`
+	// Large assignments carry a frozen JSON record for paged reads by this reviewer.
+	Evidence      []byte `protobuf:"bytes,5,opt,name=evidence,proto3" json:"evidence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10741,6 +10743,13 @@ func (x *ImportReviewAssignment) GetBrief() string {
 		return x.Brief
 	}
 	return ""
+}
+
+func (x *ImportReviewAssignment) GetEvidence() []byte {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
 }
 
 type ImportReviewProgress struct {
@@ -11592,12 +11601,13 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"assignment\x18\x01 \x01(\tR\n" +
 	"assignment\x12\x1a\n" +
 	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"n\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"\x8a\x01\n" +
 	"\x16ImportReviewAssignment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
 	"\x04area\x18\x03 \x01(\tR\x04area\x12\x14\n" +
-	"\x05brief\x18\x04 \x01(\tR\x05brief\"\xde\x01\n" +
+	"\x05brief\x18\x04 \x01(\tR\x05brief\x12\x1a\n" +
+	"\bevidence\x18\x05 \x01(\fR\bevidence\"\xde\x01\n" +
 	"\x14ImportReviewProgress\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x1a\n" +
 	"\bmanifest\x18\x02 \x01(\tR\bmanifest\x12F\n" +

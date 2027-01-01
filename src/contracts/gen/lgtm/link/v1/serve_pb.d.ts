@@ -5189,6 +5189,13 @@ export declare type ImportReviewAssignment = Message<"lgtm.link.v1.ImportReviewA
    * @generated from field: string brief = 4;
    */
   brief: string;
+
+  /**
+   * Large assignments carry a frozen JSON record for paged reads by this reviewer.
+   *
+   * @generated from field: bytes evidence = 5;
+   */
+  evidence: Uint8Array;
 };
 
 /**

@@ -1656,6 +1656,8 @@ message ImportReviewAssignment {
   string reviewer = 2;
   string area = 3;
   string brief = 4;
+  // Large assignments carry a frozen JSON record for paged reads by this reviewer.
+  bytes evidence = 5;
 }
 
 message ImportReviewProgress {
