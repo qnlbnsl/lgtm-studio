@@ -3442,13 +3442,6 @@ export enum StalledWorkCause {
   AGENT_HOLDS_FOLDER = 7,
 
   /**
-   * The review browser of the server does not answer. It belongs to no machine.
-   *
-   * @generated from enum value: STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE = 8;
-   */
-  REVIEW_BROWSER_OFFLINE = 8,
-
-  /**
    * The machine is offline.
    *
    * @generated from enum value: STALLED_WORK_CAUSE_MACHINE_OFFLINE = 9;
@@ -3553,14 +3546,6 @@ export enum StalledWorkKind {
   SPRINT = 2,
 
   /**
-   * A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
-   * paused after its reviews. Only the owner can go on, on the page of the deliverables.
-   *
-   * @generated from enum value: STALLED_WORK_KIND_REVIEW = 3;
-   */
-  REVIEW = 3,
-
-  /**
    * A project that is unfinished while its lead is idle.
    *
    * @generated from enum value: STALLED_WORK_KIND_PROJECT = 4;
@@ -3573,13 +3558,6 @@ export enum StalledWorkKind {
    * @generated from enum value: STALLED_WORK_KIND_START = 5;
    */
   START = 5,
-
-  /**
-   * A submitted sprint whose review waits for the review browser.
-   *
-   * @generated from enum value: STALLED_WORK_KIND_REVIEW_BROWSER = 6;
-   */
-  REVIEW_BROWSER = 6,
 
   /**
    * A machine of the project whose runner is not connected.

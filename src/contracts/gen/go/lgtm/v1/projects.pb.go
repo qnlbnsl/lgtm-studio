@@ -236,8 +236,6 @@ const (
 	StalledWorkCause_STALLED_WORK_CAUSE_AGENT_ERRORED StalledWorkCause = 6
 	// The agent errored and still holds its folder.
 	StalledWorkCause_STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER StalledWorkCause = 7
-	// The review browser of the server does not answer. It belongs to no machine.
-	StalledWorkCause_STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE StalledWorkCause = 8
 	// The machine is offline.
 	StalledWorkCause_STALLED_WORK_CAUSE_MACHINE_OFFLINE StalledWorkCause = 9
 	// The agent works on a turn and has written nothing for a long time.
@@ -255,22 +253,20 @@ var (
 		5:  "STALLED_WORK_CAUSE_LEAD_IDLE",
 		6:  "STALLED_WORK_CAUSE_AGENT_ERRORED",
 		7:  "STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER",
-		8:  "STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE",
 		9:  "STALLED_WORK_CAUSE_MACHINE_OFFLINE",
 		10: "STALLED_WORK_CAUSE_AGENT_SILENT",
 	}
 	StalledWorkCause_value = map[string]int32{
-		"STALLED_WORK_CAUSE_UNSPECIFIED":            0,
-		"STALLED_WORK_CAUSE_OTHER":                  1,
-		"STALLED_WORK_CAUSE_NO_REVIEWER":            2,
-		"STALLED_WORK_CAUSE_AGENT_STOPPED":          3,
-		"STALLED_WORK_CAUSE_AGENT_NO_RESULT":        4,
-		"STALLED_WORK_CAUSE_LEAD_IDLE":              5,
-		"STALLED_WORK_CAUSE_AGENT_ERRORED":          6,
-		"STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER":     7,
-		"STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE": 8,
-		"STALLED_WORK_CAUSE_MACHINE_OFFLINE":        9,
-		"STALLED_WORK_CAUSE_AGENT_SILENT":           10,
+		"STALLED_WORK_CAUSE_UNSPECIFIED":        0,
+		"STALLED_WORK_CAUSE_OTHER":              1,
+		"STALLED_WORK_CAUSE_NO_REVIEWER":        2,
+		"STALLED_WORK_CAUSE_AGENT_STOPPED":      3,
+		"STALLED_WORK_CAUSE_AGENT_NO_RESULT":    4,
+		"STALLED_WORK_CAUSE_LEAD_IDLE":          5,
+		"STALLED_WORK_CAUSE_AGENT_ERRORED":      6,
+		"STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER": 7,
+		"STALLED_WORK_CAUSE_MACHINE_OFFLINE":    9,
+		"STALLED_WORK_CAUSE_AGENT_SILENT":       10,
 	}
 )
 
@@ -378,15 +374,10 @@ const (
 	StalledWorkKind_STALLED_WORK_KIND_TASK StalledWorkKind = 1
 	// A sprint that is unfinished while its lead is idle or ended.
 	StalledWorkKind_STALLED_WORK_KIND_SPRINT StalledWorkKind = 2
-	// A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
-	// paused after its reviews. Only the owner can go on, on the page of the deliverables.
-	StalledWorkKind_STALLED_WORK_KIND_REVIEW StalledWorkKind = 3
 	// A project that is unfinished while its lead is idle.
 	StalledWorkKind_STALLED_WORK_KIND_PROJECT StalledWorkKind = 4
 	// An agent that could not start.
 	StalledWorkKind_STALLED_WORK_KIND_START StalledWorkKind = 5
-	// A submitted sprint whose review waits for the review browser.
-	StalledWorkKind_STALLED_WORK_KIND_REVIEW_BROWSER StalledWorkKind = 6
 	// A machine of the project whose runner is not connected.
 	StalledWorkKind_STALLED_WORK_KIND_MACHINE StalledWorkKind = 7
 	// An agent that ended and still holds its folder. Studio takes no folder away.
@@ -402,25 +393,21 @@ var (
 		0: "STALLED_WORK_KIND_UNSPECIFIED",
 		1: "STALLED_WORK_KIND_TASK",
 		2: "STALLED_WORK_KIND_SPRINT",
-		3: "STALLED_WORK_KIND_REVIEW",
 		4: "STALLED_WORK_KIND_PROJECT",
 		5: "STALLED_WORK_KIND_START",
-		6: "STALLED_WORK_KIND_REVIEW_BROWSER",
 		7: "STALLED_WORK_KIND_MACHINE",
 		8: "STALLED_WORK_KIND_HELD_FOLDER",
 		9: "STALLED_WORK_KIND_DELIVERY",
 	}
 	StalledWorkKind_value = map[string]int32{
-		"STALLED_WORK_KIND_UNSPECIFIED":    0,
-		"STALLED_WORK_KIND_TASK":           1,
-		"STALLED_WORK_KIND_SPRINT":         2,
-		"STALLED_WORK_KIND_REVIEW":         3,
-		"STALLED_WORK_KIND_PROJECT":        4,
-		"STALLED_WORK_KIND_START":          5,
-		"STALLED_WORK_KIND_REVIEW_BROWSER": 6,
-		"STALLED_WORK_KIND_MACHINE":        7,
-		"STALLED_WORK_KIND_HELD_FOLDER":    8,
-		"STALLED_WORK_KIND_DELIVERY":       9,
+		"STALLED_WORK_KIND_UNSPECIFIED": 0,
+		"STALLED_WORK_KIND_TASK":        1,
+		"STALLED_WORK_KIND_SPRINT":      2,
+		"STALLED_WORK_KIND_PROJECT":     4,
+		"STALLED_WORK_KIND_START":       5,
+		"STALLED_WORK_KIND_MACHINE":     7,
+		"STALLED_WORK_KIND_HELD_FOLDER": 8,
+		"STALLED_WORK_KIND_DELIVERY":    9,
 	}
 )
 
@@ -7223,7 +7210,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\rPlanGoalState\x12\x1f\n" +
 	"\x1bPLAN_GOAL_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PLAN_GOAL_STATE_OPEN\x10\x01\x12\x18\n" +
-	"\x14PLAN_GOAL_STATE_DONE\x10\x02*\xb5\x03\n" +
+	"\x14PLAN_GOAL_STATE_DONE\x10\x02*\xb7\x03\n" +
 	"\x10StalledWorkCause\x12\"\n" +
 	"\x1eSTALLED_WORK_CAUSE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18STALLED_WORK_CAUSE_OTHER\x10\x01\x12\"\n" +
@@ -7232,11 +7219,10 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\"STALLED_WORK_CAUSE_AGENT_NO_RESULT\x10\x04\x12 \n" +
 	"\x1cSTALLED_WORK_CAUSE_LEAD_IDLE\x10\x05\x12$\n" +
 	" STALLED_WORK_CAUSE_AGENT_ERRORED\x10\x06\x12)\n" +
-	"%STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER\x10\a\x12-\n" +
-	")STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE\x10\b\x12&\n" +
+	"%STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER\x10\a\x12&\n" +
 	"\"STALLED_WORK_CAUSE_MACHINE_OFFLINE\x10\t\x12#\n" +
 	"\x1fSTALLED_WORK_CAUSE_AGENT_SILENT\x10\n" +
-	"*\x93\x02\n" +
+	"\"\x04\b\b\x10\b*)STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE*\x93\x02\n" +
 	"\x11StalledWorkAction\x12#\n" +
 	"\x1fSTALLED_WORK_ACTION_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18STALLED_WORK_ACTION_NONE\x10\x01\x12&\n" +
@@ -7244,18 +7230,16 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1fSTALLED_WORK_ACTION_START_AGENT\x10\x03\x12!\n" +
 	"\x1dSTALLED_WORK_ACTION_WAKE_LEAD\x10\x04\x12$\n" +
 	" STALLED_WORK_ACTION_RESUME_AGENT\x10\x05\x12%\n" +
-	"!STALLED_WORK_ACTION_OPEN_MACHINES\x10\x06*\xd0\x02\n" +
+	"!STALLED_WORK_ACTION_OPEN_MACHINES\x10\x06*\xd4\x02\n" +
 	"\x0fStalledWorkKind\x12!\n" +
 	"\x1dSTALLED_WORK_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STALLED_WORK_KIND_TASK\x10\x01\x12\x1c\n" +
-	"\x18STALLED_WORK_KIND_SPRINT\x10\x02\x12\x1c\n" +
-	"\x18STALLED_WORK_KIND_REVIEW\x10\x03\x12\x1d\n" +
+	"\x18STALLED_WORK_KIND_SPRINT\x10\x02\x12\x1d\n" +
 	"\x19STALLED_WORK_KIND_PROJECT\x10\x04\x12\x1b\n" +
-	"\x17STALLED_WORK_KIND_START\x10\x05\x12$\n" +
-	" STALLED_WORK_KIND_REVIEW_BROWSER\x10\x06\x12\x1d\n" +
+	"\x17STALLED_WORK_KIND_START\x10\x05\x12\x1d\n" +
 	"\x19STALLED_WORK_KIND_MACHINE\x10\a\x12!\n" +
 	"\x1dSTALLED_WORK_KIND_HELD_FOLDER\x10\b\x12\x1e\n" +
-	"\x1aSTALLED_WORK_KIND_DELIVERY\x10\t*\xa4\x01\n" +
+	"\x1aSTALLED_WORK_KIND_DELIVERY\x10\t\"\x04\b\x03\x10\x03\"\x04\b\x06\x10\x06*\x18STALLED_WORK_KIND_REVIEW* STALLED_WORK_KIND_REVIEW_BROWSER*\xa4\x01\n" +
 	"\fImportStatus\x12\x1d\n" +
 	"\x19IMPORT_STATUS_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19IMPORT_STATUS_IN_PROGRESS\x10\x01\x12\x1a\n" +
