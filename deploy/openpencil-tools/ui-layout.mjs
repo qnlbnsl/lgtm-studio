@@ -94,14 +94,6 @@ function placeOf(job) {
   return {area,name,group:job.GroupKey || JSON.stringify([area,name])};
 }
 
-// The pages that decide where a new drawing goes. `roots` stand on a page or in a section, and each names its page.
-export function placingPages(pages,roots,job) {
-  const {area,group} = placeOf(job);
-  if (pages.length===1) return [pages[0].id];
-  return [...pages.filter(p=>p.name===area).map(p=>p.id),...roots.filter(r=>read(r,'area')===area ||
-    group && r.type==='SECTION' && [group,job.ScreenID].includes(read(r,'group'))).map(r=>r.page)];
-}
-
 export function importName(job) {
   const [base,state] = (job.Name || '').split(' · ');
   const label = words(job.State || state,'Default');

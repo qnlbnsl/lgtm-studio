@@ -4,7 +4,6 @@ import { installTextMeasurer, sizeAutoResizingText } from '@open-pencil/core/lay
 import { installTextInkMeasurer } from '@open-pencil/core/text';
 import { ALL_TOOLS } from '@open-pencil/core/tools';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
-import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
@@ -16,9 +15,6 @@ import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImpo
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
 
-async function save(graph) {
-  return (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false})).data;
-}
 const render = ALL_TOOLS.find(tool=>tool.name==='render');
 
 // The colour of a shape can be the number of a gradient, which the tool's own reader of icons does not know.
@@ -557,7 +553,7 @@ function describe(graph,job,{id,clicks,expected,...changes},last) {
   return { ...result,...changes };
 }
 
-/** Draws the jobs of one capture or changes the links of one flow. Without `data` in the answer, no drawing was changed. */
+/** Draws the jobs of one capture or changes the links of one flow. Without `changed` in the answer, no drawing was changed. */
 export async function draw(graph,input,jobs,exists) {
   const flow = input.Action==='flow', result = {}, edits = [];
   // Reserve the writer and reopen time before the five-minute limit.
@@ -583,7 +579,7 @@ export async function draw(graph,input,jobs,exists) {
   if (!input.Jobs && result.nextError) return { answer:{error:result.nextError} };
   if (flow) applyFlows(graph,edits);
   if (edits.every(e=>e.preserved || e.reused || e.error)) return { result:{...result,preserved:true},edits };
-  return { result,edits,data:await save(graph) };
+  return { result,edits,changed:true };
 }
 
 /** What the file holds now of each job that `draw` handled. */

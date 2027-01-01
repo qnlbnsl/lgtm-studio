@@ -62,7 +62,7 @@ RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 # Run the offline collaboration check where the upstream workspace dependencies resolve.
 RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
     && bun ./lgtm-shared-document.mjs
-COPY --from=openpencil_adapter adapter.mjs drawings.mjs editor.mjs fonts.mjs ui-check.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-open.mjs ui-open-verify.mjs ui-pages.mjs ui-read-index.mjs ui-read.mjs ui-read-verify.mjs ui-records.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter adapter.mjs drawings.mjs editor.mjs fonts.mjs ui-check.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-open.mjs ui-open-verify.mjs ui-write.mjs ui-write-verify.mjs ui-read-index.mjs ui-read.mjs ui-read-verify.mjs ui-records.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
 RUN --network=none mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
@@ -91,7 +91,7 @@ RUN bunx vite build && sha256sum --check /tmp/upstream-inputs.sha256 \
 
 # Ship the same tested bundle for every runner architecture.
 FROM build AS worker-build
-COPY --from=openpencil_adapter session.mjs room.mjs room.test.mjs tools.mjs markup.mjs session.test.mjs session-parity.mjs build-session.sh build-session.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter ui-worker.mjs ui-worker.test.mjs session.mjs room.mjs room.test.mjs tools.mjs markup.mjs session.test.mjs session-parity.mjs build-session.sh build-session.mjs /src/packages/mcp/
 RUN --network=none node --test packages/mcp/room.test.mjs \
     && sh packages/mcp/build-session.sh /tmp/worker \
     && bun packages/mcp/session-parity.mjs /tmp/worker/openpencil-worker.mjs \

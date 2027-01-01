@@ -42,7 +42,7 @@ const [, , entry, outfile] = process.argv;
 const css = createRequire(import.meta.url).resolve('css-tree', { paths: ['./packages/dom-css'] });
 await build({
   entryPoints: ['packages/mcp/' + entry + '.mjs'], outfile,
-  bundle: true, platform: 'node', format: 'esm', target: 'node22', minify: true,
+  loader: { '.kiwi':'text' }, bundle: true, platform: 'node', format: 'esm', target: 'node22', minify: true,
   define: { STUDIO_BUNDLED_WORKER: 'true' }, alias: { 'css-tree': css },
   logOverride: { 'ignored-bare-import': 'silent' },
   banner: { js: '#!/usr/bin/env node\nimport { createRequire as nodeRequire } from "node:module"; const require = nodeRequire(import.meta.url);' },

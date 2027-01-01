@@ -1,10 +1,9 @@
-// The records of a drawing file, without building its layers. A page that an import does not need stays in this form.
-// The records say where a layer is, which pages use a component, and whether a save kept everything else.
+// Independent archive reference for the packaged import tests. The drawing
+// worker only uses the bounded directory in ui-read-index.mjs.
 import { inflateRawSync } from 'node:zlib';
 import { ByteBuffer, compileSchema, decodeBinarySchema } from '../kiwi/src/schema-runtime/index.ts';
 import { readFigArchiveParts } from '../fig/src/archive/index.ts';
 import { scanMessage } from '../fig/src/record-patch/scan.ts';
-import { figComponentUsePages } from '../fig/src/record-patch/pages.ts';
 import { componentDependencies, slotContentDependencies } from '../fig/src/document/component/dependencies.ts';
 import { resolveRoots } from './ui-spec.mjs';
 
@@ -41,8 +40,6 @@ export function readRecords(bytes) {
   const pages = message.records.filter(r => r.type==='CANVAS');
   for (const page of pages) for (const child of children.get(page.id) ?? []) root(child,page.id);
   return { all,children,roots,pages:pages.map(p => ({ id:p.id,name:decode(p).name ?? '' })),pageOf,blobs:message.blobs,
-    // The pages with instances of these components, also inside another component.
-    usePages:ids => figComponentUsePages(message.records,ids),
     images:new Map([...parts.images,...parts.videos]) };
 }
 

@@ -102,3 +102,19 @@ test('a large proof request partitions by closure size and cannot attest an over
   assert.deepEqual(ids,['screen','other','iconDef']);
   await assert.rejects(proveSelections(reader,['other','missing'],prove),/Unknown drawing root/);
 });
+
+test('a write reserves sibling positions without visiting their children or following clicks', () => {
+  const d = directory();
+  const selected = d.select(['screen'],{layout:true,links:false});
+  assert(selected.includes('other'));
+  assert(!selected.includes('otherChild'));
+  assert.throws(()=>d.select(['button']),{code:'unsupported'});
+  const branch = d.select(['button'],{branches:true,links:'headers'});
+  assert(branch.includes('screen') && branch.includes('vector') && !branch.includes('link'));
+  assert.deepEqual(d.dependents(['iconDef']),{masters:['iconDef','buttonDef'],screens:['screen']});
+  assert.equal(d.owner('otherChild'),'other');
+  assert.deepEqual(d.select(['detail'],{links:false}).includes('screen'),false);
+  assert.deepEqual(d.select([],{layout:true}).includes('button'),false);
+  assert.throws(()=>directory([...rows,['loop','INSTANCE','iconDef','a','buttonDef']]).dependents(['iconDef']),
+    { code:'invalid' });
+});

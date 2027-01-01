@@ -12,6 +12,8 @@ if [ "${2:-}" = organize ]; then
     build_helper ui-organize openpencil-organize
 else
     build_helper session openpencil-worker
+    build_helper ui-worker ui-worker
+    build_helper ui-check ui-check
 fi
 cp -R packages/core/assets "$out/"
 # HarfBuzz locates the shaping binary beside its bundled import.
@@ -27,4 +29,5 @@ if [ "${2:-}" = organize ]; then
     node --test packages/mcp/ui-area-export.test.mjs packages/mcp/ui-organize.test.mjs packages/mcp/ui-catalog.test.mjs
 else
     SESSION_WORKER="$out/openpencil-worker.mjs" node --disallow-code-generation-from-strings --test packages/mcp/session.test.mjs
+    IMPORT_WORKER="$out" node --test packages/mcp/ui-worker.test.mjs
 fi

@@ -12,6 +12,13 @@ export function requireRead(ok, code, message) {
   if (!ok) throw new DrawingReadError(code, message);
 }
 
+// Both packaged workers can release a previous large projection before
+// reading the next one. The Node bundle enables its explicit collection hook.
+export function releaseProjection() {
+  if (globalThis.Bun) Bun.gc(true);
+  else globalThis.gc?.();
+}
+
 export function bound(value, maximum, reason) {
   requireRead(Number.isSafeInteger(value) && value > 0 && value <= maximum, 'limit', reason);
   return value;
@@ -29,6 +36,7 @@ export function recordDirectory(count, limits = {}) {
   const ids = [], types = [], positions = [], base = [], links = new Map(), reverse = new Map();
   const numbers = new Map();
   let rows = 0, document;
+  const sessions = new Set();
   function number(id) {
     let i = numbers.get(id);
     if (!i) {
@@ -50,6 +58,7 @@ export function recordDirectory(count, limits = {}) {
     const i = number(id);
     requireRead(type && !types[i] && end > start, 'invalid', 'Invalid or duplicate drawing record.');
     rows++;
+    sessions.add(Number.parseInt(id,10));
     types[i] = type;
     positions[i] = position;
     starts[i] = start;
@@ -98,11 +107,53 @@ export function recordDirectory(count, limits = {}) {
         positions[a] > positions[b] ? 1 : starts[a]-starts[b]).map(idOf);
     }
 
+    // Layout needs each board's direct children for positioning, including the
+    // last sibling's order key. Its neighbors' contents stay in the archive.
+    const headers = [];
+    for (const i of base) if (types[i]==='CANVAS') {
+      for (let r=first[i]; r; r=next[r]) {
+        headers.push(r);
+        if (types[r]==='SECTION') for (let c=first[r]; c; c=next[c]) headers.push(c);
+      }
+    }
+    const boards = new Set(headers);
+    function owner(id) {
+      for (let i=numbers.get(id); i; i=parent[i]) if (boards.has(i)) return ids[i];
+    }
+
+    // Walk from the inside out. References from prototype links do not
+    // inherit component changes. Reject a cycle even if no screen uses it.
+    function dependents(roots) {
+      const active = new Set(), done = new Set(), screens = new Set(), masters = [];
+      function walk(id,depth) {
+        if (done.has(id)) return;
+        bound(depth,maxDepth,'Component dependencies are too deep.');
+        requireRead(!active.has(id),'invalid','Cyclic component reference.');
+        const i = numbers.get(id);
+        requireRead(types[i]==='SYMBOL','invalid','Missing component definition.');
+        active.add(id);
+        for (const user of reverse.get(i) ?? []) {
+          if (master[user]!==i) continue;
+          const root = owner(ids[user]), type = types[numbers.get(root)];
+          if (type==='SYMBOL') walk(root,depth+1);
+          else {
+            requireRead(type==='FRAME','unsupported','Instance outside an import root.');
+            screens.add(root);
+          }
+        }
+        active.delete(id);
+        done.add(id);
+        masters.push(id);
+      }
+      for (const id of roots) walk(id,1);
+      return {masters:masters.reverse(),screens:[...screens]};
+    }
+
     // Count the expanded subtree even when another instance already selected
     // this definition. Navigation can cycle, so follow links in a separate queue.
-    function select(roots) {
-      requireRead(Array.isArray(roots) && roots.length, 'invalid', 'Expected drawing roots.');
-      bound(roots.length,maxSelected,'Too many requested roots.');
+    function select(roots,{layout=false,links:follow=true,branches=false} = {}) {
+      requireRead(Array.isArray(roots) && (roots.length || layout), 'invalid', 'Expected drawing roots.');
+      if (roots.length) bound(roots.length,maxSelected,'Too many requested roots.');
       const wanted = new Set(base), pending = new Set(), expanded = new Map();
       let total = 0;
       const include = i => {
@@ -137,7 +188,12 @@ export function recordDirectory(count, limits = {}) {
           for (let p=parent[i]; p; p=parent[p]) include(p);
           charge(size);
         }
-        for (const target of links.get(i) ?? []) pending.add(target);
+        if (follow) for (const target of links.get(i) ?? []) {
+          if (follow==='headers') {
+            requireRead(types[target]==='FRAME' && boards.has(target),'unsupported','Unsupported navigation destination.');
+            for (let p=target;p;p=parent[p]) include(p);
+          } else pending.add(target);
+        }
         node.size = size;
         return node;
       }
@@ -145,7 +201,7 @@ export function recordDirectory(count, limits = {}) {
       for (const id of roots) pending.add(numbers.get(id));
       for (const i of pending) {
         requireRead(i,'invalid','Unknown drawing root.');
-        requireRead(types[i] === 'FRAME' || types[i] === 'SYMBOL',
+        requireRead(types[i] === 'FRAME' || types[i] === 'SYMBOL' || branches && types[i]==='INSTANCE',
           'unsupported','Expected a screen or a component.');
         for (let p=parent[i]; p; p=parent[p]) include(p);
         const part = visit(i,1);
@@ -154,13 +210,19 @@ export function recordDirectory(count, limits = {}) {
       // Ancestors with layout or component semantics require their own siblings.
       // Do not cut a partial subtree out of such a container.
       for (const i of wanted) {
-        if (!expanded.has(i) && !baseTypes.has(types[i]) && types[i] !== 'SECTION') {
+        if (!expanded.has(i) && !baseTypes.has(types[i]) && types[i] !== 'SECTION' &&
+            !(types[i]==='FRAME' && (branches || follow==='headers' && boards.has(i)))) {
           throw new DrawingReadError('unsupported','Incomplete layout or component context.');
         }
       }
+      if (layout) for (const i of headers) {
+        requireRead(types[i]!=='INSTANCE','unsupported','Unsupported top-level instance.');
+        include(i);
+      }
       return [...wanted].sort((a,b)=>starts[a]-starts[b]).map(idOf);
     }
-    return {size:count, has:id=>numbers.has(id), record, children, select,
+    return {size:count, has:id=>numbers.has(id), record, children, select, owner, dependents,
+      ids:()=>numbers.keys(), headers:() => headers.map(idOf), sessionUsed:id=>sessions.has(id),
       users:id=>(reverse.get(numbers.get(id)) ?? []).map(idOf)};
   }
   return {add,finish};
@@ -182,7 +244,7 @@ export async function proveSelections(reader, roots, proofsFor) {
       if (ids.length === 1) return;
       const middle = Math.floor(ids.length / 2);
       await batch(ids.slice(0, middle));
-      globalThis.Bun?.gc(true);
+      releaseProjection();
       await batch(ids.slice(middle));
       return;
     }

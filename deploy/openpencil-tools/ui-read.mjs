@@ -1,13 +1,13 @@
-// Reader for Studio import checks. A projection has no ownership of omitted
-// records. Never pass it to the drawing writer. Each check gets its own graph.
+// A projection has no ownership of omitted records. Only a validated patch
+// against the original archive can become a saved file.
 import { createHash } from 'node:crypto';
-import { inflateRawSync, zstdDecompressSync } from 'node:zlib';
+import { inflateRawSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { figmaSchema } from '../kiwi/src/fig/index.ts';
 import { ByteBuffer, compileSchema, encodeBinarySchema } from '../kiwi/src/schema-runtime/index.ts';
 import { writeFigArchive } from '../fig/src/archive/index.ts';
 import { readZipCentralDirectory, zipDirectoryRange, zipEntryStoredBytes, ZIP_TAIL_BYTES } from '../fig/src/zip/directory.ts';
-import { DrawingReadError, bound, recordDirectory, requireRead } from './ui-read-index.mjs';
+import { DrawingReadError, bound, recordDirectory, releaseProjection, requireRead } from './ui-read-index.mjs';
 
 const MiB = 1024 * 1024;
 const invalid = (ok,message) => requireRead(ok,'invalid',message);
@@ -99,6 +99,8 @@ function indexRecord(cursor,table) {
         position = value.position;
         break;
       }
+      case 'componentPropDefs':
+      case 'componentPropAssignments':
       case 'symbolData':
       case 'prototypeInteractions': {
         const offset = cursor.offset;
@@ -106,8 +108,13 @@ function indexRecord(cursor,table) {
         invalid(cursor.offset<=cursor.length,'Incomplete drawing record.');
         bound(cursor.offset-offset,maxRecord,'Drawing reference field is too large.');
         const value = schema.read(field,new ByteBuffer(cursor.bytes.subarray(offset,cursor.offset)));
-        if (field.name==='symbolData') master = spelling(value.symbolID);
-        else links = destinations(value);
+        if (field.name==='prototypeInteractions') links = destinations(value);
+        else {
+          // A hidden instance swap could refer to the definition being
+          // changed. Check these small reference fields on omitted layers too.
+          dependencies({type:'INSTANCE',[field.name]:value},undefined,new Set());
+          if (field.name==='symbolData') master = spelling(value.symbolID);
+        }
         break;
       }
       default: schema.skip(field,cursor);
@@ -120,7 +127,7 @@ function indexRecord(cursor,table) {
 
 function scan(raw,limits) {
   const cursor = new ByteBuffer(raw), fields = schema.definition('Message').byId;
-  let start,end,table;
+  let start,body,end,table,blobs;
   for (let tag=cursor.readVarUint(); tag; tag=cursor.readVarUint()) {
     const field = fields[tag];
     invalid(field,'Invalid drawing field.');
@@ -128,23 +135,33 @@ function scan(raw,limits) {
       invalid(!table,'Repeated record list.');
       start = cursor.offset;
       const count = cursor.readVarUint();
+      body = cursor.offset;
       invalid(count && count<=raw.length-cursor.offset,'Invalid drawing record count.');
       table = recordDirectory(count,limits);
       for (let i=0; i<count; i++) {
         indexRecord(cursor,table);
         // A large stream of transient Kiwi headers can otherwise outlive the
         // entire scan on a host with a much larger heap than the job budget.
-        if ((i & 65535) === 65535) globalThis.Bun?.gc(true);
+        if ((i & 65535) === 65535) releaseProjection();
       }
       end = cursor.offset;
     } else {
-      supported(['type','sessionID','ackID','blobs'].includes(field.name),'Unsupported drawing message.');
-      schema.skip(field,cursor);
+      if (field.name==='blobs') {
+        supported(end && !blobs,'Unsupported blob table position.');
+        const count = cursor.readVarUint(), at = cursor.offset;
+        bound(count+1,500001,'Too many drawing resources.');
+        const entry = {...field,isArray:false};
+        for (let i=0;i<count;i++) schema.skip(entry,cursor);
+        blobs = {count,data:raw.subarray(at,cursor.offset)};
+      } else {
+        supported(!table && ['type','sessionID','ackID'].includes(field.name),'Unsupported drawing message.');
+        schema.skip(field,cursor);
+      }
     }
   }
   invalid(table && cursor.offset===raw.length,'Incomplete drawing message.');
   bound(start+raw.length-end,32*MiB,'Drawing resource table is too large.');
-  return {start,end,directory:table.finish()};
+  return {start,body,end,blobs,directory:table.finish()};
 }
 
 const plain = new Set(['DOCUMENT','CANVAS','SECTION','FRAME','SYMBOL','INSTANCE','RECTANGLE',
@@ -178,7 +195,7 @@ function dependencies(record,directory,images) {
         supported(child.hash?.length===20,'Unsupported image reference.');
         images.add('images/'+Buffer.from(child.hash).toString('hex'));
       }
-      if (field==='alias' || field==='variableSetID') {
+      if (directory && (field==='alias' || field==='variableSetID')) {
         invalid(child.guid && directory.has(spelling(child.guid)),'Missing variable or collection.');
       }
       if (value!==record && (field==='symbolData' || field==='prototypeInteractions')) {
@@ -190,34 +207,51 @@ function dependencies(record,directory,images) {
   visit(record,1);
 }
 
-function project(archive,scan,ids) {
+function project(archive,scan,ids,stage) {
   const {raw,files,schemaDeflated} = archive;
   const {start,end,directory} = scan;
   const count = new ByteBuffer();
-  count.writeVarUint(ids.length);
+  const rows = stage ? ids.filter(id=>stage.changes.get(id)!==null) : ids;
+  count.writeVarUint(rows.length);
   const chunks = [raw.subarray(0,start),count.toUint8Array()], assets = new Set();
   let size = 0;
-  for (const id of ids) {
+  for (const id of rows) {
     const range = directory.record(id);
-    const bytes = raw.subarray(range.start,range.end);
+    const bytes = stage?.changes.get(id) ?? raw.subarray(range.start,range.end);
     size += bytes.length;
     bound(size,16*MiB,'Selected records exceed the drawing limit.');
     dependencies(schema.decode(recordType,new ByteBuffer(bytes)),directory,assets);
     chunks.push(bytes);
   }
   // The blob table is indexed by ordinal. Keep its original order and bytes.
-  chunks.push(raw.subarray(end));
+  chunks.push(stage?.tail ?? raw.subarray(end));
   const images = [...assets].map(name => {
-    invalid(files.has(name),'Missing drawing image.');
-    return {name,data:files.get(name)()};
+    const data = stage?.images.get(name) ?? files.get(name)?.();
+    invalid(data,'Missing drawing image.');
+    return {name,data};
   });
-  return writeFigArchive({schemaDeflated, kiwiData:Buffer.concat(chunks), images,
+  return writeFigArchive({schemaDeflated, kiwiData:Buffer.concat(chunks), compress:zstdCompressSync, images,
     thumbnailPNG:new Uint8Array(), metaJSON:'{}'});
 }
 
 function readError(error) {
   return error instanceof DrawingReadError ? error :
     new DrawingReadError('invalid','Cannot read the selected drawing records.');
+}
+
+// Private to the reader and its transaction. Byte ranges are immutable views.
+const sources = new WeakMap();
+export const drawingSource = reader => sources.get(reader);
+
+export function decodeRecord(reader,id) {
+  const {raw} = drawingSource(reader);
+  const range = reader.record(id);
+  return schema.decode(recordType,new ByteBuffer(raw.subarray(range.start,range.end)));
+}
+
+export function workingArchive(reader,ids,stage) {
+  const source = drawingSource(reader);
+  return project(source,source,ids,stage);
 }
 
 /** One reader per digest. Discard on mismatch. Never reuse a returned graph. */
@@ -229,14 +263,14 @@ export function openDrawingReader(input,limits = {}) {
     const digest = digestOf(bytes);
     const archive = archiveParts(new Uint8Array(bytes),limits);
     const index = scan(archive.raw,limits);
-    if (index.directory.size>65535) globalThis.Bun?.gc(true);
+    if (index.directory.size>65535) releaseProjection();
     const {directory} = index;
-    return {...directory,digest,matches:value=>digest===digestOf(value instanceof ArrayBuffer?new Uint8Array(value):value),
-      async read(roots) {
+    const reader = {...directory,digest,matches:value=>digest===digestOf(value instanceof ArrayBuffer?new Uint8Array(value):value),
+      async read(roots,options) {
         try {
-          const selected = directory.select(roots);
+          const selected = directory.select(roots,options);
           const data = project(archive,index,selected);
-          if (data.length>MiB) globalThis.Bun?.gc(true);
+          if (data.length>MiB) releaseProjection();
           const graph = await readFigFile(new Blob([data]),{populate:'all'});
           for (const id of selected) {
             const type = directory.record(id).type;
@@ -248,6 +282,8 @@ export function openDrawingReader(input,limits = {}) {
         }
       }
     };
+    sources.set(reader,{...archive,...index});
+    return reader;
   } catch (error) {
     throw readError(error);
   }

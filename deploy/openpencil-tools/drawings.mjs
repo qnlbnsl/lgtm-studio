@@ -89,17 +89,11 @@ export function keepDrawings({ start = startTool, limit = limits, free = availab
       drawing = idle.findLast(d => d.key===key);
       if (drawing) remove(drawing);
       makeRoom();
-      const openInput = async () => {
+      if (!drawing) {
         if (bytes) await writeFile(path('document.fig'),bytes,{ mode:0o600 });
         await open(bytes && 'document.fig',key);
-      };
-      if (!drawing) await openInput();
-      reply = await use(drawing.process).ask('run',dir);
-      if (reply.whole) {
-        await discard(drawing.process);
-        await openInput();
-        reply = await use(drawing.process).ask('whole',dir);
       }
+      reply = await use(drawing.process).ask('run',dir);
       let document;
       if (reply.saved) {
         // The process that drew has its own state of the layers. What Studio records is read from the file.

@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
-import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
+import { verifyDrawingWriter } from './ui-write-verify.mjs';
+import { knownRoots, readRecords } from './ui-records.mjs';
 import { SceneGraph } from '@open-pencil/scene-graph';
 import { setLayerOverride } from '@open-pencil/scene-graph/instances';
 import { checkedRoots, checkProofs, snapshot } from './ui-spec.mjs';
 
 // A drawing that stays open answers as a new process does, and a save keeps the pages that it never loaded.
 export async function verifyOpenDrawing(request, close) {
+  await verifyDrawingWriter();
   const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const frame = { t:'frame',name:'Page',x:0,y:0,w:200,h:80 }, picture = { x:0,y:0,w:200,h:80,backdrop:pixel };
   const colour = bg => ({ ...frame,bg,w:40,h:20 });
@@ -66,16 +68,17 @@ export async function verifyOpenDrawing(request, close) {
   const { moved } = await kept('capture',[Object.assign(buttons[1],{ Capture:button('two','#0000ff').Capture })],['Components','Receipts','Billing']);
   assert.ok(!moved?.[screens[0].Node]);
 
-  // The library always writes a file whole when a picture in it has another name than its content gives.
+  // The exporter would rewrite this archive whole. Reject the unsupported image before editing it.
+  const original = file;
   const { unzipSync,zipSync } = createRequire(new URL('../fig/src/archive/index.ts',import.meta.url))('fflate');
   const parts = unzipSync(new Uint8Array(await file.arrayBuffer())), image = Object.keys(parts).find(name => name.startsWith('images/'));
   parts['images/'+'0'.repeat(40)] = parts[image];
   file = new Blob([zipSync(parts,{ level:0 })]);
-  const was = readRecords(await file.arrayBuffer()), all = await read();
-  await save('flow',[{ ...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links }]);
-  const is = readRecords(await file.arrayBuffer()), whole = await read();
-  assert.ok(!changedRecords(was,is),'The library kept the file.');
-  assert.deepEqual(screens.map(s => snapshot(whole,whole.getNode(s.Node))),screens.map(s => snapshot(all,all.getNode(s.Node))));
+  const malformed = file;
+  const rejected = await run('flow',[{...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links}]);
+  assert.match(rejected.error,/image.*name/);
+  assert.equal(file,malformed);
+  file = original;
 
   const checks = [[0],[1],[0,2],[2,1]].map(list => () => run('check',list.map(i => screens[i])));
   const fresh = [];

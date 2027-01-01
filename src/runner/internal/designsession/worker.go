@@ -45,6 +45,9 @@ func startWorker(command []string, key string) (*worker, error) {
 	if err != nil {
 		return nil, err
 	}
+	return startWorkerAt(command, key, dir)
+}
+func startWorkerAt(command []string, key, dir string) (*worker, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "XDG_CACHE_HOME=" + dir}
