@@ -121,7 +121,7 @@ func (s *acpSession) readElicitation(ctx context.Context, reader *bufio.Reader, 
 		return map[string]any{"jsonrpc": "2.0", "id": request.id, "result": map[string]any{"action": action}}
 	})
 	if unproved {
-		s.failTurnProof(ctx, pending, acpFolderChanged, true)
+		s.refuseFolder(ctx, pending, "request_before_start_report", "", true)
 	}
 	return err
 }

@@ -283,50 +283,73 @@ type reservedCheckoutBeforeVerifyKey struct{}
 // .git entry, the same Git folder and the same common folder, so that facts read from metadata
 // that the checkout no longer uses are refused. It also returns that association, and the root
 // commits that all local references and HEAD reach.
+//
+// Every worktree of a repository shares its references, so another agent's commit can move one while
+// they are read. Such a read says nothing about the folder, and it is repeated while the folder keeps
+// its Git association (issue 2954).
 func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool, checkoutAssociation, []string) {
+	for reads := 1; ; reads++ {
+		facts, unborn, association, roots, moved := readReservedCheckout(ctx, dir, path)
+		if facts != nil || !moved || reads == reservedCheckoutReads {
+			return facts, unborn, association, roots
+		}
+	}
+}
+
+// reservedCheckoutReads bounds the reads of a checkout whose Git files move under each of them.
+const reservedCheckoutReads = 10
+
+// readReservedCheckout reads the facts once. moved says that the read was refused, that a file which
+// it had read changed meanwhile, and that the folder still has the Git association of its start.
+func readReservedCheckout(ctx context.Context, dir *os.File, path string) (_ *linkv1.FolderFacts, unborn bool, association checkoutAssociation, roots []string, moved bool) {
 	if err := accessDirectory(dir, false); err != nil {
-		return nil, false, checkoutAssociation{}, nil
+		return nil, false, checkoutAssociation{}, nil, false
 	}
 	association, refusal := reservedCheckoutAssociation(ctx, dir, path)
 	if refusal != folderOK {
-		return nil, false, checkoutAssociation{}, nil
+		return nil, false, checkoutAssociation{}, nil, false
+	}
+	sameFolder := func() bool {
+		current, refusal := reservedCheckoutAssociation(ctx, dir, path)
+		return refusal == folderOK && association.sameAssociation(current) && reservedPathMatches(ctx, dir, path)
 	}
 	paths := association.checkoutPaths
 	view, err := newCheckoutView(ctx, paths)
 	if err != nil || view.bare {
-		return nil, false, association, nil
+		return nil, false, association, nil, false
 	}
 	if view.workTree != "" {
 		if folderWithin(paths.gitDir, path) {
-			return nil, false, association, nil
+			return nil, false, association, nil, false
 		}
 		view.paths.root = view.workTree
 	}
 	if view.paths.root != path || view.makeSnapshot() != nil {
-		return nil, false, association, nil
+		return nil, false, association, nil, false
 	}
 	defer view.snapshot.cleanup()
-	if err := view.prepare(); err != nil {
-		return nil, false, association, nil
+	var facts *linkv1.FolderFacts
+	var head string
+	if err = view.prepare(); err == nil {
+		facts, err = view.facts(path)
 	}
-	facts, err := view.facts(path)
-	if err != nil {
-		return nil, false, association, nil
+	if err == nil {
+		// A shallow checkout can lack first-commit evidence even when HEAD resolves.
+		head, err = view.resolveRef("HEAD")
 	}
-	// A shallow checkout can lack first-commit evidence even when HEAD resolves.
-	head, err := view.resolveRef("HEAD")
 	if err != nil {
-		return nil, false, association, nil
+		return nil, false, association, nil, !view.unchanged() && sameFolder()
 	}
 	if beforeVerify, ok := ctx.Value(reservedCheckoutBeforeVerifyKey{}).(func()); ok {
 		beforeVerify()
 	}
-	current, refusal := reservedCheckoutAssociation(ctx, dir, path)
-	if refusal != folderOK || !association.sameAssociation(current) || !view.unchanged() ||
-		!reservedPathMatches(ctx, dir, path) {
-		return nil, false, association, nil
+	if !sameFolder() {
+		return nil, false, association, nil, false
 	}
-	return facts, facts.CheckedOutBranch != nil && head == "", association, view.rootCommits
+	if !view.unchanged() {
+		return nil, false, association, nil, ctx.Err() == nil
+	}
+	return facts, facts.CheckedOutBranch != nil && head == "", association, view.rootCommits, false
 }
 
 // reservedCheckoutAssociation resolves the Git association from the held directory and leaves it open.

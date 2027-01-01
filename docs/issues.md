@@ -5165,7 +5165,18 @@ Every other agent of the machine loses its connection for about half a minute, a
 The log named only the store, so the cause of the stop on 2026-12-31 is unknown.
 The runner now logs the line `agent_command_fault` with the command and the cause.
 Some of these stops protect saved work, so each cause needs its own decision.
-See `commandError` in `src/runner/internal/link/session.go`.
+
+On 2027-01-01 the log named a cause for the first time: the runner could not confirm that the processes of a stopped agent had ended.
+The release of an agent checked this only once after its supervisor was gone, and on a busy machine the processes can end later.
+The runner kept that error and stopped.
+The release now waits for the proof, and it signals no process of the agent.
+Only that agent waits, and its folder stays held, so no other start can take the folder.
+The log names an agent whose processes stay longer than 20 seconds with the line `agent_exit_unproved`.
+A stop that arrives between the lost connection to an agent's keeper and the start of the release now waits too.
+A process record that cannot be read or written still stops the runner, because it protects saved work.
+The other local errors of a command, such as an error of the store, still stop the runner, so this issue stays open.
+The behaviour is the same in all four deployment modes.
+See `proveLateExit` in `src/runner/internal/agents/runner.go` and `commandError` in `src/runner/internal/link/session.go`.
 
 ## 2949. A new builder cannot take over the branch of a stopped builder
 
@@ -5176,4 +5187,28 @@ The folder of the stopped builder still holds the branch, and Git opens a branch
 The start ends with "The worktree could not be made.", and the lead does not learn why.
 Studio should hand over the folder, or name the builder whose folder holds the branch.
 See `preparePinnedWorktree` in `src/runner/internal/agents/worktree.go`.
+
+## 2954. An agent ends with "folder changed" although its folder did not change
+
+Priority: P1. Area: runner.
+Found on 2027-01-01 during two imports. State: open.
+Two starts and two leads in the middle of their work ended with this reason within seven hours.
+Nothing starts such a lead again, so one import stood still for six hours.
+
+The cause for a start is proved and repaired.
+The runner refused a folder when any branch of its repository moved while the runner read the folder.
+A commit in another worktree of the same repository was enough.
+The runner now reads the folder again, up to ten times, as long as it is the same folder with the same Git data.
+
+The log does not say which check ended the two leads, so their cause is open.
+Two cases that refuse a healthy folder are proved by tests and repaired.
+In the first case, the adapter sent the changed task list of the session before the start report of the turn.
+In the second case, Claude Code had begun work of its own, and it added the prompt to that work without a second start report.
+The start report of that work now proves the turn when it names the same session and the same folder.
+
+The log now names the check that refused, with the line `turn_folder_refused` for a turn and `start_folder_refused` for a start.
+Close this issue when the next such line names a repaired case, or when no agent ends this way during a large import.
+A folder that changed is still refused.
+The behaviour is the same in all four deployment modes.
+See `reservedCheckoutFacts` in `src/runner/internal/folders/reserved.go`, `acpSessionStateUpdate` in `src/runner/internal/agents/acp_session_update.go` and `joinOwnWork` in `src/runner/internal/agents/acp_wire.go`.
 

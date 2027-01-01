@@ -131,7 +131,12 @@ type acpSession struct {
 
 	// The session owner supplies the pinned adapter's built-ins before prompting.
 	builtins acpBuiltins
-	// logger receives the refusal of a start report. Nil writes nothing.
+	// ownWork says that Claude Code began work of its own after the last turn, and that the start
+	// report of that work proved the held folder and a clean session. turnBuiltins are the built-ins
+	// of the last proven turn, which such a report is read with. Only the reader uses both.
+	ownWork      bool
+	turnBuiltins *acpBuiltins
+	// logger receives the refusal of a start report or of a folder. Nil writes nothing.
 	logger *slog.Logger
 
 	// harness names the adapter's harness. Empty means Claude Code.
@@ -191,6 +196,9 @@ type acpPending struct {
 	cancelled bool
 	observed  func()
 	proved    bool
+	// joined says that the report of Claude Code's own work proved the turn. A start report that
+	// follows is still checked.
+	joined    bool
 	onProof   func(error)
 	builtins  acpBuiltins
 	turnModel string
@@ -564,6 +572,7 @@ func acpReportedDirectoryMatches(directory *os.File, path string) bool {
 
 func (s *acpSession) checkDirectory() error {
 	if !acpDirectoryMatches(s.dir) {
+		s.logFolderRefusal("checkout_replaced", "")
 		return acpFolderChanged
 	}
 	return nil
