@@ -245,11 +245,34 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
 		defer cancel()
 		if process.GroupGone(cleanup) != nil || stopErr != nil {
-			remove = false
-			result = errGuardUnproved
+			// On a busy machine the processes can end after the supervisor's own limit.
+			late, cancelLate := context.WithTimeout(context.WithoutCancel(ctx), lateProofLimit)
+			defer cancelLate()
+			if proveGroupGone(late, journal) != nil {
+				remove = false
+				result = errGuardUnproved
+			}
 		}
 	}()
 	return work(ctx, process, dir)
+}
+
+// lateProofLimit bounds the wait for processes that outlived their supervisor's limit.
+var lateProofLimit = 20 * time.Second
+
+// proveGroupGone asks the recovery of the record for the proof that the supervisor did not give,
+// until ctx ends. It signals nothing, and it accepts only a group without any process.
+func proveGroupGone(ctx context.Context, journal string) error {
+	for {
+		if err := recoverGuard(ctx, journal, nil); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errGuardUnproved
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (d *describer) describeChoices(ctx context.Context, session *acpSession, version string) (*linkv1.HarnessDescription, error) {
