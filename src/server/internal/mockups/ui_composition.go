@@ -155,7 +155,8 @@ func saveObservationKeys(ctx context.Context, tx *store.Tx, repo string, j *uiJo
 			return err
 		}
 	}
-	var encoded []byte
+	// A completed observation with no matching keys is distinct from missing evidence.
+	encoded := []byte(`[]`)
 	if len(j.Capture.Defines) > 0 {
 		encoded, _ = json.Marshal(j.Capture.Defines)
 	}
@@ -217,8 +218,8 @@ func sameCatalog(now, plan, work *uiJob) bool {
 		before := old.Items[i]
 		if work.Masters[item.Key] == "" && plan.Masters[item.Key] == "" {
 			if now.permitted[item.Key] != "" && !proto.Equal(item, before) {
-				keys := now.definitions[item.Key]
-				if len(keys) == 0 || slices.ContainsFunc(keys, func(key string) bool { return watches[key] }) {
+				keys, known := now.definitions[item.Key]
+				if !known || slices.ContainsFunc(keys, func(key string) bool { return watches[key] }) {
 					return false
 				}
 			}

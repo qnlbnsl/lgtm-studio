@@ -1,67 +1,112 @@
-# The first working part of runner-owned imports
+# The runner import implementation on 2027-01-01
 
-On 2027-01-01 the implementation started from the deployed open drawing change.
-The first code checkpoint is `580d0c1cb`.
-This branch has no deployment or live import changes.
-All four deployment modes use the same capture protocol and drawing worker.
+The isolated branch starts at the deployed open drawing change, `4c98ad6e9`.
+The combined build for the first engineering review was `86d73fde5`.
+The follow-up build was `cd6c53669`.
+No live import, installation, database or original drawing was changed.
 
-## What can run today
+## How to follow one import
 
-The runner accepts the read-only `plan_import` call on link revision 10.
-The request identifies the assignment, source commit, selected scope revision, operation and lease generation.
-The server checks the transfer size, digest and echoed assignment.
-A transfer receipt alone grants no write authority.
+The [import guide](../../../docs/runner-imports.md) describes the behavior in all four modes.
+The paths below refer to the repository root.
 
-A managed preview can collect occurrences before collapsing any component.
-An annotated source such as `web/app.ts#Button@primary` must match a unique inventory entry.
-The runner checks the repository path and the complete symbol token in committed bytes.
-Token presence alone cannot prove that a symbol defines the element.
-Source annotations and the checked inventory must agree.
-Styles, visible labels and shape hashes cannot establish identity.
-A plan can contain blocked tasks.
-The coordinator must submit only ready tasks and pass their typed bindings to the capture.
-The browser checks each path, source and shape again before capture.
-A nested state discrepancy, a conflicting selector or a dependency cycle needs resolution.
+1. The runner reads the committed source in `src/runner/internal/checkout`.
+   The assignments in `src/runner/internal/repositoryimport/assignments.go` distinguish missing evidence from completed discovery.
+   A full import of one unambiguous product can go directly to Extras.
+   A lead session still prepares its checkout.
+2. The server grants the runner an assignment through `src/server/internal/projects/import_assignment.go`.
+   The coordinator in `src/runner/internal/repositoryimport/coordinator.go` checks the checkout, request and lease against the journal before replying.
+   The record of a completed write cannot replace a check of the saved file.
+3. The runner can derive a script for a declared state.
+   The browser observes the same live document before and after the runner resolves placement.
+   The definition catalog keeps roots and their nested bindings.
+   An unmatched observation can invalidate a saved check when a matching definition becomes eligible.
+   See `binding.go`, `scripts.go` and `plan.go` in the runner's repository import package.
+4. The writer in `deploy/openpencil-tools/ui-write.mjs` groups the changed roots, updates dependent instances and verifies the saved bytes in a fresh process.
+   The owning runner replaces the file conditionally.
+   A failed isolated check leaves other results available.
+   An oversized check still needs a smaller selection.
+5. The runner binds files, checks and omissions to the saved candidate in `candidate.go` and `review_exchange.go`.
+   The server starts independent reviewers and retains their answers in `src/server/internal/mockups/import_review.go`.
+   An agent can propose a repair.
+   The lead integrates it before independent verification.
+   A reviewer cannot approve a changed candidate with an earlier verdict.
+6. Existing publication and local delivery permissions still apply.
+   The runner computes the scope of a refresh in `src/runner/internal/architecture/import_refresh.go`.
+   An unknown dependency broadens the check.
 
-The editor reads a selected group of roots and their dependencies for checks and proof requests.
-A proof request can split into smaller groups without splitting a screen from its dependencies.
-An oversized screen cannot receive a carried proof.
-The writer still uses the canvas loader.
+## What the engineering reviews changed
 
-## What was tested
+Nine focused Claude reviews covered component identity, styling, selective writes, concurrent saves, queues, reviewer independence, discovery and refresh, progress and runtime packaging.
+Three further Claude reviews traced capture through recheck, interrupted saving through recovery, and discovery through delivery.
+The checks covered repository source.
+They used no private drawing or imported project data.
 
-- The contract check regenerated the bindings and verified the freeze record.
-- The runner exchange tests rejected substituted bytes, stale assignments in replies, missing source files and missing symbol tokens.
-- The resolver grouped the same ambiguous evidence across 200 screens and returned the same plan after shuffling the inventory.
-- A managed Chromium test passed the runner's bindings directly into capture without manual placement selectors.
-- A separate editor replay exported and reopened a screen containing a panel, a restyled button and an inline vector component. Placement and visual comparison passed.
-- The default drawing suite passed 101 tests. Its 16 conditional cases passed separately in the prepared build and packaged reader.
-- All 14 observation and placement tests passed. Selected existing fidelity cases passed. The complete fidelity suite remains outstanding.
-- The focused server tests used an in-memory stream and disposable SQLite databases. PostgreSQL and the full application suite remain outstanding.
-- The packaged editor passed its verification with the branch modules mounted over the pinned image. This was not a new image build.
-- On the private copies, one cold screen read peaked at 418 mebibytes for Studio and 238 mebibytes for the sample repository. Each ran under a 512 mebibyte limit with swap disabled.
-- Six repeated Studio reads produced identical snapshots at a peak of 423 mebibytes. Separate runs under one gibibyte accepted correct proofs, rejected stale proofs and accepted the originals again on both copies.
+The review exposed a conflict between different overrides on a shared selector.
+The runner now preserves the mapping at each occurrence.
+A default annotation can match a bare source.
+An explicit mapping can select between checked compatible states of that source.
+The writer distinguishes inherited gradients from real changes, including transparency.
+The verifier checks generated shadows beside nested instances.
 
-## What still prevents the switch
+A rolled-back transaction can leave a lease in the runner's journal.
+The next grant advances beyond the last issued generation.
+A new capture after an undo has its own operation identity.
+A cancelled duplicate cannot revoke the other caller's attempt.
+The queue retries a changed base and retains an unconfirmed save.
 
-The shipped workflow still supplies manual selectors.
-It does not yet orchestrate observations, planning and application of ready tasks.
-Applications without source annotations still need source discovery and reusable confirmed mappings.
-The captured browser tree covers the light document tree and common rectangular clipping.
-Shadow trees and complex clipping need further coverage.
-A local solid fill difference has a working saved-file example.
-Other style differences need their own supported overrides or a reported conflict.
+Reviewer assignment also checks the identity of the answering worker.
+Large review evidence is available in pages.
+A malformed answer causes one automatic retry.
+A second failure requires a new delivery attempt.
+Waiting for capacity does not repeatedly wake the lead.
 
-The reader still decompresses the record stream within a fixed allowance.
-It does not construct every canvas.
-Unsupported formats and references fail conservatively.
-A large write can still expand whole canvases.
-Do not give an incomplete read projection to the writer.
-The sibling ordering and dependent update experiments in [the memory investigation](memory.md) remain necessary for the new writer.
+## What the tests establish
 
-The next integration is the assignment and restart path in [the implementation plan](plan.md).
-The runner still needs to own discovery, tests, the combined candidate, parallel independent review, delivery and refresh.
-Retire the superseded entry points at cutover.
-Run the scoped and end-to-end engineering reviews with Claude after the full build.
-Wait for active imports to finish or be removed before switching.
-Leave completed drawings alone until a fresh import.
+The suite ran with SQLite and a disposable PostgreSQL database.
+The import selection covered 24 packages, including the whole import and interface scenarios.
+The reviewer integration fixtures use controlled agent answers.
+Separate Chromium and packaged worker tests observed a nested icon, button and panel.
+Deleting a placement from the expected result changed the replay even with identical pixels.
+The runner recovered a live edit before rendering and a second edit before saving.
+The placement paging test read all 4,096 identifiers in order.
+An isolated 12,010-layer destination failed its check without discarding a verified save.
+The [memory investigation](memory.md) describes the earlier baseline.
+
+## What remains before rollout
+
+The branch has no conversion or repair path for earlier drawings.
+The upgrade check in `src/server/internal/projects/import_cutover.go` guards the transition from the previous release.
+Leave active and paused imports on that release until their owners finish or remove them.
+An actual switch needs approval.
+
+The lead still coordinates work after scope selection.
+The server still verifies scope and inventory statements, schedules list turns and checks registered evidence during delivery.
+Some older sprint recovery and browser observation readers remain.
+New candidate reviews use their own assignments.
+The import integration tests do not establish that an entire import can run with only the independent review agents.
+The Windows guest recipe has fixture coverage.
+A real guest build, live provider import and rollout across machines remain unverified.
+
+## What the last drawing probe measured
+
+On 2027-01-01 the writer from `cd6c53669` changed one master's opacity in each disposable copy.
+A separate process reopened the candidate and verified the changes.
+Both processes used Node 26.13.0 with a 1,280 mebibyte old generation limit.
+The table reports elapsed wall time and peak resident memory from the process monitor.
+It covers the writer and verifier individually.
+It does not measure the entire application or the browser.
+
+| Drawing | Archive records | Primary graph nodes | Updated uses | Unchanged roots | Write | Verify |
+|---|---:|---:|---:|---:|---:|---:|
+| Studio | 315,428 | 2,789 | 193 | 2,501 | 70.13 seconds, 722,836 kibibytes | 51.77 seconds, 628,560 kibibytes |
+| The sample repository | 30,032 | 503 | 52 | 350 | 16.00 seconds, 490,388 kibibytes | 6.58 seconds, 422,676 kibibytes |
+
+The Studio edit still took about two minutes including verification.
+The archive index avoids building every layer.
+Scanning the archive and verifying every affected use still cost time.
+
+Five further Claude checks examined the combined fixes against the earlier findings.
+The follow-up identified a distinction between missing component evidence and a known empty set of keys.
+It also highlighted the risk of suppressing a review notice across separate attempts.
+Both cases have regression tests.

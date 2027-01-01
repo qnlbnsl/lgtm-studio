@@ -186,6 +186,14 @@ func TestUIConcurrentMasterCheck(t *testing.T) {
 	if !sameUICapturePlan(&now, job, &work) {
 		t.Fatal("unrelated check rejected")
 	}
+	now.definitions["button"] = []string{}
+	if !sameUICapturePlan(&now, job, &work) {
+		t.Fatal("known empty definition was treated as missing evidence")
+	}
+	delete(now.definitions, "button")
+	if sameUICapturePlan(&now, job, &work) {
+		t.Fatal("missing evidence was treated as a known empty definition")
+	}
 	now.definitions["button"] = []string{"button"}
 	if sameUICapturePlan(&now, job, &work) {
 		t.Fatal("newly eligible matching master ignored")

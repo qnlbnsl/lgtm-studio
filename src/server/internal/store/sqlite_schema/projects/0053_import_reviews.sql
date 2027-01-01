@@ -8,6 +8,7 @@ CREATE TABLE import_candidate_reviews (
     manifest text NOT NULL,
     verdict text NOT NULL DEFAULT '',
     retried INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0,1)),
+    last_wait text NOT NULL DEFAULT '',
     blocked_assignment text NOT NULL DEFAULT '',
     reviewer_grant text NOT NULL DEFAULT '',
     pending BLOB,

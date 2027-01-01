@@ -458,9 +458,10 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		if errors.As(err, &wait) {
 			// A lead ending a turn can re-enter delivery immediately. An unchanged
 			// refusal must not schedule an unbounded series of paid turns.
-			var sent bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$1 AND text=$2)
-    OR EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1 AND text=$2)`, p.LeadID, wait.Message).Scan(&sent); err != nil || sent {
+			// Scope the notice to the frozen candidate and retry. The same
+			// explanation can be relevant again after a repair or explicit retry.
+			changed, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET last_wait=$2 WHERE project_id=$1 AND last_wait<>$2`, p.ID, wait.Message)
+			if err != nil || changed.RowsAffected() == 0 {
 				return err
 			}
 			return b.tellProjectLead(ctx, tx, p, wait.Message)

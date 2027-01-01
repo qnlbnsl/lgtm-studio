@@ -383,7 +383,7 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 				return "", projects.ErrImportReviewPending
 			}
 			explicitRetry = true
-			if _, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET problem='' WHERE project_id=$1`, project); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET problem='',last_wait='' WHERE project_id=$1`, project); err != nil {
 				return "", err
 			}
 		}
@@ -466,7 +466,7 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest,verdict,previous_review,review,problem,pending)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT(project_id) DO UPDATE SET commit_id=excluded.commit_id,input_key=excluded.input_key,scope_revision=excluded.scope_revision,manifest=excluded.manifest,
- verdict=excluded.verdict,previous_review=excluded.previous_review,review=excluded.review,problem=excluded.problem,pending=excluded.pending,retried=false,blocked_assignment='',reviewer_grant=''`,
+ verdict=excluded.verdict,previous_review=excluded.previous_review,review=excluded.review,problem=excluded.problem,pending=excluded.pending,retried=false,last_wait='',blocked_assignment='',reviewer_grant=''`,
 		project, inv.Head, key, scope, progress.Manifest, progress.Verdict, previous, progress.Review, progress.Problem, pending); err != nil {
 		return "", err
 	}

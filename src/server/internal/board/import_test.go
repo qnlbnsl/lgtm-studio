@@ -241,22 +241,20 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						return "", "", &projects.ReviewWait{Message: "Enable a reviewer."}
 					}, nil)
 					before := len(f.told)
-					for _, table := range []string{"agent_waiting_notices", "thread_items"} {
-						columns := "(lead_id,text)"
-						if table == "thread_items" {
-							columns = "(agent_id,text)"
-						}
-						if _, err := tx.Exec(ctx, "INSERT INTO "+table+columns+" VALUES($1,$2)", lead, "Enable a reviewer."); err != nil {
-							return err
+					if _, err := tx.Exec(ctx, "ALTER TABLE import_candidate_reviews ADD COLUMN last_wait text DEFAULT ''; INSERT INTO import_candidate_reviews(project_id) VALUES ('p1')"); err != nil {
+						return err
+					}
+					for _, want := range []int{1, 1, 2} {
+						if want == 2 {
+							if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET last_wait=''"); err != nil {
+								return err
+							}
 						}
 						if _, err := b.MoveProject(ctx, tx, lead, &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
 							return err
 						}
-						if len(f.told) != before {
-							t.Fatal("unchanged blocked reviewer woke the lead again")
-						}
-						if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices"); err != nil {
-							return err
+						if len(f.told) != before+want {
+							t.Fatalf("notice count %d, want %d", len(f.told)-before, want)
 						}
 					}
 				}
