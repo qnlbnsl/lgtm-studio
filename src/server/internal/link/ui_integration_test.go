@@ -6,12 +6,14 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups/mockupstest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -48,12 +51,13 @@ type uiPeer struct {
 	afterSave     func()
 	sendTool      func(context.Context, string, int, *pb.CallToolRequest) (*pb.CallToolResponse, error)
 	transfer      func()
-	blockEditor   func(context.Context)
+	blockEditor   func(context.Context, time.Time)
 	pencil        func(context.Context)
 	captures      int
 	dropAfterSave bool
 	dropOnStat    bool
-	reads         int
+	reads, plans  int
+	staging       mockupstest.Drawing
 	mu            sync.Mutex
 	comparator    string
 	render        []byte
@@ -95,6 +99,10 @@ func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Reques
 		}
 		return m.twin.Call(ctx, machine, r)
 	}
+	if op := r.Call.GetPlanImport(); op.GetDrawing() && !op.Apply && m.blockEditor != nil {
+		m.blockEditor(ctx, time.UnixMilli(op.ExpiresUnixMs))
+		return machinecalls.Result{}, io.ErrUnexpectedEOF
+	}
 	if r.Call.GetHttpExchange().GetCompareUi() && m.onCompare != nil {
 		m.onCompare()
 	}
@@ -114,6 +122,21 @@ func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Reques
 	sum := sha256.Sum256(m.doc)
 	info := &pb.FileInfo{Size: uint64(len(m.doc)), Sha256: sum[:]}
 	switch {
+	case r.Call.GetPlanImport().GetDrawing():
+		if r.Call.CheckoutPath != "/work" {
+			m.t.Fatalf("drawing outside import checkout %s", r.Call.CheckoutPath)
+		}
+		if m.unavailable {
+			return result, io.ErrUnexpectedEOF
+		}
+		if !r.Call.Changes {
+			m.plans++
+		}
+		result.Data = m.staging.Answer(r.Call, r.Upload, ans, &m.doc, m.renderDrawing)
+		if !r.Call.Changes || ans.GetError() != nil {
+			break
+		}
+		return result, m.saved()
 	case r.Call.GetHttpExchange() != nil:
 		ex := r.Call.GetHttpExchange()
 		if m.refusal != "" && !ex.CompareUi {
@@ -167,6 +190,17 @@ func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Reques
 			spec["children"] = []any{map[string]any{"t": "instance", "of": ex.Capture.Instances[0].Key, "locator": "button >> nth=0"}}
 		}
 		result.Data, _ = json.Marshal(map[string]any{"script": ex.Capture, "state": []string{"enabled"}, "landed": landed, "spec": spec, "browser": m.picture})
+	case len(r.Call.GetResolveObjects().GetDeclarations()) > 0:
+		source := r.Call.GetResolveObjects()
+		if source.Commit != strings.Repeat("c", 40) {
+			m.t.Fatal("wrong source commit")
+		}
+		got := &pb.ResolvedObjects{}
+		for _, d := range source.Declarations {
+			got.Objects = append(got.Objects, strings.Repeat("b", 40))
+			got.Matches = append(got.Matches, d.Name == "Button" || d.Route == "/" || strings.HasPrefix(d.Route, "/?") || d.Route == "/next" || strings.HasPrefix(d.Route, "/p"))
+		}
+		ans.Result = &pb.CallReply_ResolveObjects{ResolveObjects: got}
 	case r.Call.GetResolveObjects() != nil:
 		ans.Result = &pb.CallReply_ResolveObjects{ResolveObjects: &pb.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}
 	case r.Call.GetStatFile() != nil:
@@ -210,16 +244,8 @@ func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Reques
 			m.t.Fatal("bad base")
 		}
 		m.doc = r.Upload
-		m.writes++
-		if m.afterSave != nil {
-			m.afterSave()
-		}
-		if m.dropAfterSave {
-			m.offline = true
-			return result, machinecalls.NotConnected()
-		}
-		if m.loseReply {
-			return result, io.ErrUnexpectedEOF
+		if err := m.saved(); err != nil {
+			return result, err
 		}
 		digest := sha256.Sum256(r.Upload)
 		ans.Result = &pb.CallReply_WriteFile{WriteFile: &pb.WriteFileReply{Sha256: digest[:]}}
@@ -229,11 +255,23 @@ func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Reques
 	return result, nil
 }
 
-func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
-	if m.blockEditor != nil {
-		m.blockEditor(req.Context())
-		return nil, io.ErrUnexpectedEOF
+func (m *uiPeer) saved() error {
+	m.writes++
+	if m.afterSave != nil {
+		m.afterSave()
 	}
+	if m.dropAfterSave {
+		m.offline = true
+		return machinecalls.NotConnected()
+	}
+	if m.loseReply {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+// Only ordinary editor tools use the HTTP transport.
+func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if m.pencil != nil && !strings.Contains(req.FormValue("request"), `"operation":"ui_import"`) {
 		m.pencil(req.Context())
 		var b bytes.Buffer
@@ -245,37 +283,34 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		w.Close()
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
 	}
-	if m.unavailable {
-		return nil, io.ErrUnexpectedEOF
-	}
+	return nil, errors.New("unexpected HTTP editor operation")
+}
+
+func (m *uiPeer) renderDrawing(args []byte) (result, document []byte, err error) {
 	var meta struct {
-		Operation string
-		Arguments struct {
-			Action, Kind, Node string
-			Jobs               []struct{ Key, Kind, Node string }
-			Capture            struct{ Script *pb.UiPageScript }
-			Proofs             map[string]string
-		}
+		Action, Kind, Node string
+		Jobs               []struct{ Key, Kind, Node string }
+		Capture            struct{ Script *pb.UiPageScript }
+		Proofs             map[string]string
 	}
-	if err := json.Unmarshal([]byte(req.FormValue("request")), &meta); err != nil || meta.Operation != "ui_import" {
-		m.t.Fatal(err, meta)
+	if err := json.Unmarshal(args, &meta); err != nil {
+		return nil, nil, err
 	}
-	var b bytes.Buffer
-	w := multipart.NewWriter(&b)
-	if meta.Arguments.Action == "prove" {
+
+	if meta.Action == "prove" {
 		m.proves++
 		if m.refuseProof {
-			return &http.Response{StatusCode: http.StatusUnprocessableEntity, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"The drawing operation took too long."}`))}, nil
+			return nil, nil, errors.New("The drawing operation took too long.")
 		}
 		same := []string{}
-		for node, saw := range meta.Arguments.Proofs {
+		for node, saw := range meta.Proofs {
 			if saw == m.proof(node) {
 				same = append(same, node)
 			}
 		}
-		data, _ := json.Marshal(map[string]any{"unchanged": same})
-		w.WriteField("result", string(data))
-	} else if jobs := meta.Arguments.Jobs; meta.Arguments.Action == "flow" {
+		slices.Sort(same)
+		result, err = json.Marshal(map[string]any{"unchanged": same})
+	} else if jobs := meta.Jobs; meta.Action == "flow" {
 		if m.onEdit != nil {
 			m.onEdit()
 		}
@@ -289,9 +324,8 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 			layers := map[string][]string{"menu": {"1:6"}, "Next": {"1:7"}}
 			drawings = append(drawings, map[string]any{"node": job.Node, "snapshot": "saved", "layers": layers})
 		}
-		data, _ := json.Marshal(map[string]any{"drawings": drawings, "unchanged": unchanged})
-		w.WriteField("result", string(data))
-		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+		result, err = json.Marshal(map[string]any{"drawings": drawings, "unchanged": unchanged})
+		document = fmt.Appendf(nil, "drawing-%d", m.writes)
 	} else if len(jobs) > 0 {
 		m.groups = append(m.groups, len(jobs))
 		var drawings, checks []any
@@ -324,43 +358,39 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		if m.checkLimit > 0 && len(checks) > m.checkLimit {
 			checks = checks[:m.checkLimit]
 		}
-		data, _ := json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks, "nextError": nextError})
-		w.WriteField("result", string(data))
-		if meta.Arguments.Action != "check" && len(drawings) > 0 {
-			w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+		result, err = json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks, "nextError": nextError})
+		if meta.Action != "check" && len(drawings) > 0 {
+			document = fmt.Appendf(nil, "drawing-%d", m.writes)
 		}
-	} else if meta.Arguments.Action == "check" {
+	} else if meta.Action == "check" {
 		renders := [][]byte{m.picture}
 		if m.render != nil {
 			renders[0] = m.render
 		}
-		if meta.Arguments.Kind == "component" {
+		if meta.Kind == "component" {
 			renders = append(renders, m.picture)
 		}
-		data, _ := json.Marshal(map[string]any{"placement": true, "interaction": true, "renders": renders, "missing": m.missing, "proof": m.proof(meta.Arguments.Node)})
-		w.WriteField("result", string(data))
+		result, err = json.Marshal(map[string]any{"placement": true, "interaction": true, "renders": renders, "missing": m.missing, "proof": m.proof(meta.Node)})
 	} else {
 		node := "1:2"
 		var placements []*pb.UiInstanceNode
-		if meta.Arguments.Kind == "screen" {
+		if meta.Kind == "screen" {
 			node = "1:3"
-			if route := meta.Arguments.Capture.Script.Route; m.extraPages > 0 && strings.HasPrefix(route, "/p") {
+			if route := meta.Capture.Script.Route; m.extraPages > 0 && strings.HasPrefix(route, "/p") {
 				node = "9:" + route[2:]
-			} else if meta.Arguments.Capture.Script.Route == "/next" || meta.Arguments.Capture.Script.Route == "/?page=receipt#next" {
+			} else if meta.Capture.Script.Route == "/next" || meta.Capture.Script.Route == "/?page=receipt#next" {
 				node = "1:4"
-			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
-				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
+			} else if len(meta.Capture.Script.Instances) > 0 {
+				placements = []*pb.UiInstanceNode{{Key: meta.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
 			}
 		}
 		if m.missing {
 			node = "2:7"
 		}
-		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements})
-		w.WriteField("result", string(data))
-		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+		result, err = json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements})
+		document = fmt.Appendf(nil, "drawing-%d", m.writes)
 	}
-	w.Close()
-	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
+	return result, document, err
 }
 
 type uiCall func(string, int, *pb.CallToolRequest) *pb.CallToolResponse
@@ -389,12 +419,11 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	exec("INSERT INTO machines(id,public_key,host_name,name,approval,state_revision,token_id,approved_at) VALUES ($1,$2,'host','host','approved',1,'token',clock_timestamp())", uiMachineID, make([]byte, 32))
 	exec(`CREATE TABLE link_machines(machine_id text,admitted_run_id text);
  CREATE TABLE link_connections(machine_id text,stream_id text);
- CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer,failure_reason text,resume_mark text,name text NOT NULL,idle_release text,sign_in_renewal text);
+ CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer,failure_reason text,resume_mark text,name text NOT NULL,idle_release text,sign_in_renewal text, writer_closed boolean NOT NULL DEFAULT false,writer_fence bigint NOT NULL DEFAULT 0);
  CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
  CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
- CREATE TABLE import_reviews(worker_id text,sprint_id text);
  CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
  CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text,builder_assignment text,team_cleanup_at timestamptz,owner_started boolean NOT NULL DEFAULT false,team_retiring boolean NOT NULL DEFAULT false);
@@ -407,10 +436,10 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	exec("INSERT INTO link_connections VALUES ($1,'stream')", uiMachineID)
 	exec(`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id,import_extras)
  VALUES ('p','r','f',$1,$2,'Project','Import','work','import','main','request','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}')`, uiMachineID, uiLead)
-	exec("UPDATE projects SET import_start_commit=$1", strings.Repeat("c", 40))
+	exec("UPDATE projects SET import_status=1,import_start_commit=$1", strings.Repeat("c", 40))
 	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
 	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")
-	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL,NULL,NULL,'Lead',NULL,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL,NULL,NULL,'Team lead',NULL,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
+	exec(`INSERT INTO agents(id,project_id,machine_id,state,role,start_id,run_id,worktree_path,branch,started_by_agent_id,permission_level,requested_level,failure_reason,resume_mark,name,idle_release,sign_in_renewal) VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL,NULL,NULL,'Lead',NULL,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL,NULL,NULL,'Team lead',NULL,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
 	exec(`INSERT INTO teams VALUES($1,'p',false,$2)`, uiTeam, []string{"s"})
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
 	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)

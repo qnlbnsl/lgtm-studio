@@ -1,11 +1,11 @@
 package architecture
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"maps"
-	"path"
 	"slices"
 	"strings"
 
@@ -16,6 +16,8 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -63,220 +65,210 @@ func fitsImportProbe(checkout string, request *link.ArchitectureProbe) bool {
 	return proto.Size(&link.ServeResponse{Down: &link.ServeResponse_Call{Call: call}}) < linkrevision.MessageBytes
 }
 
-type component struct{ file, name string }
-
-// Require the entire comparison, including any paths beyond the display
-// limit. A name cannot occur in both partitions or on an unrequested path.
-func classifiedComponents(request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply, extras *webv1.ImportExtras) map[component]bool {
-	// The declaration analysis is local to one module. An apparently
-	// unchanged declaration in a second edited module can call the first.
-	if len(probe.AnalyzedPaths) == 0 || len(probe.AnalyzedPaths) > 1 && len(probe.ChangedComponents) > 0 {
-		return nil
-	}
-	files := map[string]bool{}
-	for _, commit := range probe.ImportCommits {
-		for _, file := range commit.Paths {
-			// An unrelated backend or documentation edit needs no analysis
-			// only outside the selected directories and recorded dependencies.
-			if interfaceInput(file) || slices.Contains(request.ImportDependencySources, file) || slices.ContainsFunc(extras.GetCells(), func(cell *webv1.ImportExtraChoice) bool {
-				return cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && ownsImportFile(extras, cell, file)
-			}) {
-				files[file] = true
-			}
-		}
-	}
-	for _, file := range probe.AnalyzedPaths {
-		if !files[file] {
-			return nil
-		}
-		files[file] = false
-	}
-	expected := map[component]bool{}
-	for _, c := range request.ImportComponents {
-		if missing, ok := files[c.SourcePath]; ok && !missing {
-			expected[component{c.SourcePath, c.Name}] = true
-		}
-	}
-	result := map[component]bool{}
-	for changed, group := range map[bool][]*link.ImportComponent{true: probe.ChangedComponents, false: probe.UnchangedComponents} {
-		for _, c := range group {
-			id := component{c.GetSourcePath(), c.GetName()}
-			if !expected[id] {
-				return nil
-			}
-			delete(expected, id)
-			result[id] = changed
-			delete(files, id.file)
-		}
-	}
-	if len(expected) != 0 || len(files) != 0 {
-		return nil
-	}
-	independent := map[string]bool{}
-	for _, file := range probe.IndependentSources {
-		if independent[file] || !slices.Contains(request.ImportDependencySources, file) {
-			return nil
-		}
-		independent[file] = true
-	}
-	return result
+// A refresh is calculated outside the write transaction. The digest binds
+// the result to the exact saved dependencies, flow destinations and consent.
+type refreshProof struct {
+	input  [sha256.Size]byte
+	result *link.ImportRemainder
 }
 
-// Treat unfamiliar files as potential shared inputs, including fonts,
-// data files and styles handled by custom loaders. A direct path match
-// inside a selected cell still counts for every type of file.
-func interfaceInput(file string) bool {
-	switch strings.ToLower(path.Base(file)) {
-	case "go.mod", "go.sum", "go.work", "go.work.sum":
-		return false
+func (s *Service) refreshInput(ctx context.Context, q querier, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply) (*link.ImportRefresh, []byte, error) {
+	var raw string
+	if err := q.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id=$1 AND repository_id=$2", w.Project, w.Repo).Scan(&raw); err != nil {
+		return nil, nil, err
 	}
-	return !strings.EqualFold(path.Ext(file), ".go")
-}
-
-// Placements alone are incomplete. A component can be drawn directly in
-// a screen. Require an explicit association for each changed symbol, and
-// do not trust a screen absent from the saved mockup record.
-func independentScreens(ctx context.Context, tx *store.Tx, project string, classified map[component]bool) (map[string]bool, error) {
-	var record link.RecordMocksRequest
-	var raw []byte
-	err := tx.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if proto.Unmarshal(raw, &record) != nil {
-		return nil, nil
-	}
-	safe := map[string]bool{}
-	for _, s := range record.Screens {
-		safe[s.Id] = true
-	}
-	unmapped := map[component]bool{}
-	for id, changed := range classified {
-		if changed {
-			unmapped[id] = true
-		}
-	}
-	for _, c := range record.Components {
-		id := component{c.SourcePath, c.Name}
-		if !classified[id] {
-			continue
-		}
-		if len(c.ScreenIds) == 0 {
-			return nil, nil
-		}
-		delete(unmapped, id)
-		for _, screen := range c.ScreenIds {
-			delete(safe, screen)
-		}
-	}
-	if len(unmapped) > 0 {
-		return nil, nil
-	}
-	return safe, nil
-}
-
-func independentCapture(raw []byte, ids string, safe, masters map[string]bool) bool {
-	for id := range strings.SplitSeq(ids, ",") {
-		if id == "" || !safe[id] {
-			return false
-		}
-	}
-	var capture struct {
-		Script     *link.UiPageScript
-		Placements []*link.UiInstanceNode
-	}
-	if json.Unmarshal(raw, &capture) != nil || capture.Script.GetRoute() == "" {
-		return false
-	}
-	for _, inst := range capture.Script.Instances {
-		if !masters[inst.GetKey()] {
-			return false
-		}
-	}
-	for _, inst := range capture.Placements {
-		if !masters[inst.GetKey()] {
-			return false
-		}
-	}
-	return true
-}
-
-// Read components first so every captured instance can be resolved. Read
-// the large captures only for screens and discard each before the next.
-func unaffectedUI(ctx context.Context, tx *store.Tx, w importWatch, classified map[component]bool, independent []string) ([]string, map[string]bool, error) {
-	safe, err := independentScreens(ctx, tx, w.Project, classified)
+	extras, err := importscope.DecodeExtras(raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT item_key,cell,source_path,component_name,route,screen_ids,source_commit,verified_through,
- CASE WHEN route<>'' AND source_path=ANY($3) THEN capture END FROM ui_items WHERE repository_id=$1 AND inventory_project=$2
- ORDER BY CASE WHEN route='' THEN 0 ELSE 1 END,item_key`, w.Repo, w.Project, independent)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	masters := map[string]bool{}
-	affected := map[string]bool{}
-	kept := map[string]string{}
-	for rows.Next() {
-		var key, cell, file, name, route, ids, commit, through string
-		var capture []byte
-		if err := rows.Scan(&key, &cell, &file, &name, &route, &ids, &commit, &through, &capture); err != nil {
+	in := &link.ImportRefresh{Request: request, Comparison: probe, Selection: extras}
+	if probe.ImportCompared && !probe.ImportCommitsTruncated && len(probe.ImportCommits) > 0 {
+		if err := s.refreshEvidence(ctx, q, w, in); err != nil {
 			return nil, nil, err
 		}
-		current := commit != "" && file != "" && (commit == w.Since || through == w.Since)
-		if route == "" {
-			changed, analyzed := classified[component{file, name}]
-			current = current && name != "" && !changed && (analyzed || slices.Contains(independent, file))
-			masters[key] = current
-		} else {
-			current = current && len(capture) > 0 && independentCapture(capture, ids, safe, masters)
+	}
+	if in.Incomplete || proto.Size(in) > importlimits.InventoryBytes {
+		in = &link.ImportRefresh{Request: request, Comparison: probe, Selection: extras, Incomplete: true}
+	}
+	data, err := (proto.MarshalOptions{Deterministic: true}).Marshal(in)
+	if len(data) > importlimits.InventoryBytes {
+		return nil, nil, errBadReply
+	}
+	return in, data, err
+}
+
+// Read only the small capture script. Neither the original image nor its
+// editable layer tree participates in a refresh dependency comparison.
+func (s *Service) refreshEvidence(ctx context.Context, q querier, w importWatch, in *link.ImportRefresh) error {
+	var data []byte
+	err := q.QueryRow(ctx, `SELECT g.scan FROM architecture_graphs g JOIN import_discovery d ON d.job_id=g.job_id
+ WHERE d.project_id=$1 AND d.part='architecture' AND g.repository_id=$2 AND g.scan IS NOT NULL ORDER BY g.seq DESC LIMIT 1`, w.Project, w.Repo).Scan(&data)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if len(data) > 0 {
+		scan, err := decodeScan(data, s.limits.MaxScanBytes)
+		if err != nil {
+			return err
 		}
-		if current {
-			kept[key] = cell
-		} else {
-			affected[cell] = true
+		changed := map[string]bool{}
+		for _, c := range in.Comparison.ImportCommits {
+			for _, name := range c.Paths {
+				changed[name] = true
+			}
 		}
+		for _, file := range scan.Files {
+			if changed[file.Path] {
+				in.CoveredPaths = append(in.CoveredPaths, file.Path)
+			}
+		}
+	}
+	data = nil
+	err = q.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+w.Project).Scan(&data)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if len(data) > 0 {
+		var record link.RecordMocksRequest
+		if proto.Unmarshal(data, &record) == nil {
+			in.Mocks = &link.RecordMocksRequest{}
+			for _, screen := range record.Screens {
+				in.Mocks.Screens = append(in.Mocks.Screens, &link.MockScreenRecord{Id: screen.Id})
+			}
+			for _, c := range record.Components {
+				in.Mocks.Components = append(in.Mocks.Components, &link.MockComponentRecord{SourcePath: c.SourcePath, Name: c.Name, ScreenIds: c.ScreenIds})
+			}
+		}
+	}
+	rows, err := q.Query(ctx, `SELECT item_key,cell,source_path,component_name,route,screen_ids,source_commit,verified_through,capture_script
+ FROM ui_items WHERE repository_id=$1 AND inventory_project=$2 ORDER BY item_key`, w.Repo, w.Project)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	entries := map[string]*link.ImportRefreshItem{}
+	size := proto.Size(in)
+	for rows.Next() {
+		row := new(link.ImportRefreshItem)
+		var ids string
+		var raw []byte
+		if err := rows.Scan(&row.Key, &row.Cell, &row.SourcePath, &row.Name, &row.Route, &ids, &row.SourceCommit, &row.VerifiedThrough, &raw); err != nil {
+			return err
+		}
+		if ids != "" {
+			row.ScreenIds = strings.Split(ids, ",")
+		}
+		var script link.UiPageScript
+		if len(raw) > 0 && json.Unmarshal(raw, &script) == nil && script.Route != "" {
+			row.Captured = true
+			for _, ref := range script.Instances {
+				row.Instances = append(row.Instances, ref.GetKey())
+			}
+			slices.Sort(row.Instances)
+			row.Instances = slices.Compact(row.Instances)
+		}
+		size += proto.Size(row) + 5
+		if size > importlimits.InventoryBytes {
+			in.Incomplete = true
+			return nil
+		}
+		entries[row.Key] = row
+		in.Items = append(in.Items, row)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return err
 	}
-
-	// A changed link destination invalidates its incoming clicks, including
-	// links in another cell. Walk each edge at most once, even in a cycle.
-	links, err := tx.Query(ctx, `SELECT screen_key,destination_key FROM ui_flows
- WHERE repository_id=$1`, w.Repo)
+	if len(entries) == 0 {
+		return nil
+	}
+	flows, err := q.Query(ctx, `SELECT DISTINCT f.screen_key,f.destination_key FROM ui_flows f JOIN ui_items i ON i.repository_id=f.repository_id AND i.item_key=f.screen_key
+ WHERE f.repository_id=$1 AND i.inventory_project=$2 ORDER BY f.screen_key,f.destination_key`, w.Repo, w.Project)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	defer links.Close()
-	incoming := map[string][]string{}
-	var queue []string
-	for links.Next() {
+	defer flows.Close()
+	for flows.Next() {
 		var from, to string
-		if err := links.Scan(&from, &to); err != nil {
-			return nil, nil, err
+		if err := flows.Scan(&from, &to); err != nil {
+			return err
 		}
-		if _, ok := kept[from]; !ok {
-			continue
+		size += len(to) + 5
+		if size > importlimits.InventoryBytes || entries[from] == nil {
+			in.Incomplete = true
+			return nil
 		}
-		incoming[to] = append(incoming[to], from)
-		if _, ok := kept[to]; !ok {
-			queue = append(queue, from)
+		entries[from].Destinations = append(entries[from].Destinations, to)
+	}
+	return flows.Err()
+}
+
+func (s *Service) refreshDecision(ctx context.Context, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply) (*refreshProof, error) {
+	var raw []byte
+	err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+		var err error
+		_, raw, err = s.refreshInput(ctx, q, w, request, probe)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(raw)
+	header := &link.ArchitectureProbe{ImportSince: w.Since, Revision: probe.Revision, RefreshSize: uint64(len(raw)), RefreshSha256: digest[:]}
+	action := &link.ArchitectureCall{Action: &link.ArchitectureCall_Probe{Probe: header}}
+	hub := s.hub()
+	if hub == nil {
+		return nil, errNoAnswer
+	}
+	result, err := hub.Call(ctx, w.Machine, machinecalls.Request{
+		Call:   &link.MachineCall{CheckoutPath: w.Path, Kind: &link.MachineCall_Architecture{Architecture: action}},
+		Upload: raw, Download: importlimits.PlanBytes,
+	})
+	if err != nil {
+		return nil, err
+	}
+	receipt := result.Reply.GetArchitecture().GetProbe()
+	sum := sha256.Sum256(result.Data)
+	var remaining link.ImportRemainder
+	if result.EndError != nil || receipt.GetRevision() != probe.Revision || receipt.Branch != probe.Branch || !bytes.Equal(receipt.RefreshSha256, sum[:]) || proto.Unmarshal(result.Data, &remaining) != nil || remaining.Revision != probe.Revision {
+		return nil, errBadReply
+	}
+	return &refreshProof{input: digest, result: &remaining}, nil
+}
+
+// The runner may return only the keys and choices that were granted.
+func acceptsRefresh(in *link.ImportRefresh, left *link.ImportRemainder) bool {
+	if left == nil || left.Revision != in.Comparison.Revision || len(left.ChangedPaths) > 20 {
+		return false
+	}
+	type scope struct {
+		part webv1.ImportPart
+		name string
+	}
+	offered := map[scope]bool{}
+	for _, c := range in.Selection.GetCells() {
+		if c.Timing == webv1.ImportExtraChoice_TIMING_NOW {
+			offered[scope{c.Part, c.Component}] = true
 		}
 	}
-	for len(queue) > 0 {
-		key := queue[0]
-		queue = queue[1:]
-		if cell, ok := kept[key]; ok {
-			affected[cell] = true
-			delete(kept, key)
-			queue = append(queue, incoming[key]...)
+	for _, group := range [][]*webv1.ImportExtraChoice{left.Cells, left.UnaffectedCells} {
+		for _, c := range group {
+			id := scope{c.Part, c.Component}
+			if !offered[id] || c.Timing != webv1.ImportExtraChoice_TIMING_NOW {
+				return false
+			}
+			delete(offered, id)
 		}
 	}
-	return slices.Sorted(maps.Keys(kept)), affected, links.Err()
+	entries := map[string]bool{}
+	for _, item := range in.Items {
+		entries[item.Key] = true
+	}
+	for _, key := range left.UnaffectedUiKeys {
+		if !entries[key] {
+			return false
+		}
+		delete(entries, key)
+	}
+	return true
 }

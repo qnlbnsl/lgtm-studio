@@ -188,18 +188,11 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 	if err = tx.QueryRow(ctx, "SELECT start_id FROM agents WHERE id=$1", recipient).Scan(&start); err != nil {
 		return err
 	}
-	// A repair may reopen the same reviewer, including for the same
-	// submission. Identify the actual launch, never the agent alone.
 	if p.Import && target.Role == "reviewer" && task == "" {
-		var number, submission int
-		err := tx.QueryRow(ctx, `SELECT s.number,r.submission FROM import_reviews r
-            JOIN sprints s ON s.id=r.sprint_id WHERE r.worker_id=$1 AND s.project_id=$2`, recipient, p.ID).Scan(&number, &submission)
+		var area, commit string
+		err := tx.QueryRow(ctx, `SELECT r.area,c.commit_id FROM import_review_workers r JOIN import_candidate_reviews c ON c.project_id=r.project_id AND c.manifest=r.manifest WHERE r.worker_id=$1 AND c.project_id=$2`, recipient, p.ID).Scan(&area, &commit)
 		if err == nil {
-			title, err := importTitle(ctx, tx, p.ID, number)
-			if err != nil {
-				return err
-			}
-			brief = fmt.Sprintf("Verify deliverable %d. %s, submission %d. Review start %s.", number, title, submission, start)
+			brief = fmt.Sprintf("Review %s on the saved import at %s.", area, commit)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

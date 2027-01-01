@@ -17,7 +17,13 @@ export interface Part {
 /** An assignment that owns a part of an interface path. Its finished tasks, without the reviews, stand for its built screens. */
 export interface BuildWork { sprintId: string; component: string; tasks?: MeasureInput }
 export interface Decision { suites: readonly string[] }
+export interface ComponentReuse {
+  linkedOccurrences: number;
+  localOverrides: number;
+  unresolvedFamilies: readonly { id: string; reason: string; source: string; screens: readonly string[] }[];
+}
 export interface Scope {
+  reuse?: ComponentReuse;
   reviews?: readonly Review[]; delivery?: string; drawing?: readonly DrawingWork[];
   decision?: Decision;
   emptyScreenSprintIds?: readonly string[];
@@ -71,8 +77,10 @@ function addSharedSuite(row: Work, part: Part, showCounts: boolean) {
     if (part.testsMapped) counts.mapped = (counts.mapped ?? 0) + part.testsMapped.count;
     if (part.testsRun) {
       counts.run = (counts.run ?? 0) + part.testsRun.count;
-      row.sharedRuns = merge(row.sharedRuns, part.testsRun);
     }
+    // Only the first owner contributes this run to the whole import.
+    // Missing measurements keep its total unknown until the runner reports.
+    row.sharedRuns = merge(row.sharedRuns, part.testsRun ?? { count: 0, total: 0, totalKnown: false });
   }
   row.sharedSuites.set(part.suite, counts);
 }

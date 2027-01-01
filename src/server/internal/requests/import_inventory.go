@@ -71,7 +71,7 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 			components = append(components, c.Name)
 		}
 	}
-	result.TestSuites, result.TestDefinitionSha256, err = testruns.ImportSuites(definition, components)
+	result.TestSuites, result.TestDefinitionSha256, err = testruns.ImportSuites(definition, components, result.Inventory.Discovery)
 	return result, err
 }
 

@@ -2,6 +2,7 @@ package mockups
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"testing"
 
@@ -52,6 +53,16 @@ type importBranch struct {
 func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
 	reply := new(link.CallReply)
 	switch {
+	case req.Call.GetPlanImport().GetReview():
+		op := req.Call.GetPlanImport()
+		progress := &link.ImportReviewProgress{Commit: b.inventory.Head, Manifest: strings.Repeat("a", 64), Verdict: strings.Repeat("b", 64), Review: []byte("checked")}
+		data, err := proto.Marshal(progress)
+		if err != nil {
+			return machinecalls.Result{}, err
+		}
+		sum := sha256.Sum256(data)
+		reply.Result = &link.CallReply_PlanImport{PlanImport: &link.ImportReceipt{Operation: op, PlanSize: uint64(len(data)), PlanSha256: sum[:]}}
+		return machinecalls.Result{Reply: reply, Data: data}, nil
 	case req.Call.GetRepositoryScan() != nil && req.Call.GetRepositoryScan().ContainsCommit != b.holds:
 		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
 	case req.Call.GetRepositoryScan() != nil:
@@ -90,6 +101,10 @@ func checkDeliveryAgain(t *testing.T, db *store.Store) {
 	start := strings.Repeat("a", 40)
 	branch := &importBranch{inventory: &web.RepositoryInventory{Branch: "lgtm-studio-import", Head: strings.Repeat("b", 40), RepositoryGuide: "The guide.", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
 	s := New(Options{Store: db, Machines: branch})
+	s.StartImportReviewer = func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error) {
+		t.Fatal("the runner had already returned a verdict")
+		return agents.StartedWorker{}, nil
+	}
 	s.SetImportGit(func(context.Context, settings.Querier, string) (settings.GitChoice, error) {
 		return settings.GitChoice{Identity: &link.GitIdentity{Name: "Author"}}, nil
 	})

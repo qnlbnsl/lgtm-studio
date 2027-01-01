@@ -135,11 +135,11 @@ func TestInstalledNode(t *testing.T) {
 	node := filepath.Join(home, ".nvm", "versions", "node", "v26.13.0", "bin", "node")
 	put(t, node, "#!/bin/sh\necho v26.13.0\n")
 	env := []string{"HOME=" + home, "PATH=" + old + string(os.PathListSeparator) + filepath.Dir(node)}
-	got, err := InstalledNode(t.Context(), env, t.TempDir(), "22.14.0")
-	if err != nil || got != node {
+	got, ok, err := InstalledNode(t.Context(), env, t.TempDir(), "22.14.0", "", nil)
+	if err != nil || !ok || got != node {
 		t.Fatal(got, err)
 	}
-	if _, err := InstalledNode(t.Context(), env, t.TempDir(), "999.0.0"); err == nil {
+	if _, _, err := InstalledNode(t.Context(), env, t.TempDir(), "999.0.0", "", nil); err == nil {
 		t.Fatal("accepted an incompatible Node.js")
 	}
 }

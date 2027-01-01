@@ -245,7 +245,12 @@ WHERE NOT tm.deleted AND a.state = 'idle'
 const usageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
     AND i.kind = 'note' AND i.note_kind = 3)`
 
-const undecidedStart = `a.start_id IS NOT NULL AND NOT EXISTS (
+// Only the coordinator can start a reviewer for the import lead. Use the
+// worker's origin because a replacement releases the previous assignment.
+const importReviewWorker = `(a.role = 'reviewer' AND EXISTS (SELECT 1 FROM projects origin
+    WHERE origin.id = a.project_id AND origin.import_request_id IS NOT NULL AND origin.lead_agent_id = a.started_by_agent_id))`
+
+const undecidedStart = `a.start_id IS NOT NULL AND NOT ` + importReviewWorker + ` AND NOT EXISTS (
     SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.failed_start_id = a.start_id)`
 
 const restartedStart = `EXISTS (
@@ -768,8 +773,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 			var sprint, task string
 			var before, stopped bool
 			err := tx.QueryRow(ctx, `SELECT coalesce(
- (SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),
- (SELECT r.sprint_id FROM import_reviews r WHERE r.worker_id=a.id LIMIT 1),''),
+ (SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),''),
  coalesce((SELECT t.id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),''),a.failure_before_start, a.owner_stopped_start IS NOT DISTINCT FROM a.start_id
  FROM agents a WHERE a.id=$1`, agent.ID).Scan(&sprint, &task, &before, &stopped)
 			if err != nil || stopped || sprint != "" && before {

@@ -866,18 +866,18 @@ message ImportBuildWork {
 
 // ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
 message ImportReviewProgress {
-  // The sprint that builds the deliverable.
-  string sprint_id = 1;
-  // The number of the deliverable that a person sees.
+  reserved 1, 4;
+  reserved "sprint_id", "team_id";
+  // The position of this assignment in the candidate review.
   uint32 number = 2;
-  // The short title that stays the same for the whole import.
+  // The area of the candidate under review.
   string title = 3;
-  // The team that submitted the work.
-  string team_id = 4;
-  // The latest independent reviewer, even after the review ended.
+  // The independent reviewer, even after the review ended.
   string reviewer_id = 5;
   // One of queued, running, blocked or done.
   string state = 6;
+  // A stable assignment for the complete frozen candidate.
+  string assignment_id = 7;
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
@@ -927,6 +927,24 @@ message GetImportProgressResponse {
   string delivery = 12;
   // The lists that run or wait in the drawing, and the last finished one.
   repeated ImportDrawingWork drawing = 13;
+  // The number of linked component placements.
+  uint32 linked_occurrences = 14;
+  // The number of placements with local changes.
+  uint32 local_overrides = 15;
+  // The outstanding component questions across selected screens.
+  repeated ImportUnresolvedFamily unresolved_families = 16;
+}
+
+// ImportUnresolvedFamily groups one question across the affected screens.
+message ImportUnresolvedFamily {
+  // The stable identifier assigned by the runner.
+  string id = 1;
+  // The reason the runner needs a decision.
+  string reason = 2;
+  // The source binding when one is available.
+  string source = 3;
+  // The keys of affected screens.
+  repeated string screens = 4;
 }
 
 // EndImportRequest names the import and optionally confirms the current preview.

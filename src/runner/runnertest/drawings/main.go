@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
 
 	"google.golang.org/protobuf/encoding/protodelim"
@@ -41,10 +43,14 @@ func (p *pipe) Receive() (*linkv1.ServeResponse, error) {
 // The arguments are the workspace, the state folder and the drawing worker.
 func main() {
 	loc := checkout.Locator{Workspace: os.Args[1], StateDir: os.Args[2]}
-	engine := designsession.New([]string{os.Args[3]})
+	node, err := exec.LookPath("node")
+	if err != nil {
+		panic(err)
+	}
+	engine := designsession.New([]string{node, os.Args[3]})
 	defer engine.Close()
 	rooms := designroom.New(engine, loc)
 	defer rooms.Close()
 	// The stream ends when the test closes the standard input.
-	_ = serve.New(serve.Options{Locator: loc, Designs: rooms}).Serve(context.Background(), &pipe{in: bufio.NewReader(os.Stdin)})
+	_ = serve.New(serve.Options{Locator: loc, Designs: rooms, RunnerID: "machine", ImportStateDir: filepath.Join(os.Args[2], "imports"), ImportEditor: engine}).Serve(context.Background(), &pipe{in: bufio.NewReader(os.Stdin)})
 }

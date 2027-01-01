@@ -224,9 +224,12 @@ type taskSpec struct {
 
 // checkSpec checks one task to add. A task of a call may depend on an earlier task of the same
 // call as "#n", where n is its place in the call, counted from 1.
-func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.TaskSpec, place int) (taskSpec, error) {
+func checkSpec(ctx context.Context, q querier, p project, spec *linkv1.TaskSpec, place int) (taskSpec, error) {
+	projectID := p.ID
 	checked := taskSpec{spec: spec}
 	switch {
+	case p.Import && (spec.GetKind() == linkv1.TaskKind_TASK_KIND_REVIEW || spec.GetWholeFlowReview()):
+		return checked, invalid("Studio schedules the parallel review of the complete import candidate after submission.")
 	case !validLine(spec.GetTitle(), maxTitleBytes):
 		return checked, invalid("A task's title must be one nonblank line of at most 256 bytes.")
 	case !validText(spec.GetBrief(), maxBriefBytes) || blank(spec.GetBrief()):
@@ -412,11 +415,11 @@ func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, s
 			return "", 0, invalid("Schedule one review in the same sprint before submission. It waits for the submission automatically.")
 		}
 	}
-	var reviewing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('verify','done','paused','inventory'))`, sprintID).Scan(&reviewing); err != nil {
+	var closed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('done','inventory'))`, sprintID).Scan(&closed); err != nil {
 		return "", 0, err
 	}
-	if reviewing {
+	if closed {
 		return "", 0, invalid("Add tasks during the split or execution phase of the import.")
 	}
 	id, err := store.NewID()
@@ -500,7 +503,7 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 				return nil, err
 			}
 		}
-		if checked[i], err = checkSpec(ctx, tx, p.ID, spec, i+1); err != nil {
+		if checked[i], err = checkSpec(ctx, tx, p, spec, i+1); err != nil {
 			return nil, err
 		}
 		if n := checked[i].testsEarlier; n > 0 && specs[n-1].GetKind() != linkv1.TaskKind_TASK_KIND_TESTS {
@@ -633,7 +636,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		spec.TestsTaskId = req.TestsTaskId
 	}
-	checked, err := checkSpec(ctx, tx, p.ID, spec, 0)
+	checked, err := checkSpec(ctx, tx, p, spec, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -1333,7 +1336,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
 	b.WriteString("Task identifier: " + task.ID + "\n")
 	if p.Import {
-		repair, err := importRepairBrief(ctx, q, task)
+		repair, err := importTakeoverBrief(ctx, q, task)
 		if err != nil {
 			return "", err
 		}
@@ -1347,7 +1350,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		}
 		b.WriteString(instructions)
 	}
-	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW || !p.Import {
+	if !p.Import {
 		scope, next, err := taskWording(ctx, q, task)
 		if err != nil {
 			return "", err
@@ -1417,9 +1420,6 @@ func checkWorkSaved(importing bool, task taskRow, req *linkv1.FinishTaskRequest)
 		return nil
 	}
 	if importing {
-		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
-			return nil
-		}
 		return checkObservedHead(req)
 	}
 	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
@@ -1531,7 +1531,7 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
 		}
-		if importing && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary {
+		if importing && !task.ReadOnlyBoundary {
 			// checkWorkSaved also binds any named commit to the observed head.
 			if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetHeadCommit()); err != nil {
 				return nil, err
@@ -1573,11 +1573,15 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
-		review, err := goesToReview(ctx, tx, task)
-		if err != nil {
-			return nil, err
+		review := false
+		if !importing {
+			review, err = goesToReview(ctx, tx, task)
+			if err != nil {
+				return nil, err
+			}
+			review = review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0)
 		}
-		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
+		if review {
 			state = stateReview
 			// The reviewer starts at the commit of the work, and the owner's permission holds it. The
 			// runner names the tree of a commit that it found in the checkout. An assignment that may
@@ -1663,12 +1667,12 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		for _, c := range checks {
 			c.Evidence = excerpt(req.GetSummary(), 1024, task.ID)
 		}
-		if err := saveChecks(ctx, tx, task.ID, checks, false); err != nil {
+		if err := saveChecks(ctx, tx, task.ID, checks); err != nil {
 			return nil, err
 		}
 	}
 	if task.SubjectID != nil && verdict != nil {
-		if err := saveChecks(ctx, tx, *task.SubjectID, verified, false); err != nil {
+		if err := saveChecks(ctx, tx, *task.SubjectID, verified); err != nil {
 			return nil, err
 		}
 		if err := b.settleSubject(ctx, tx, task, worker, req); err != nil {
@@ -1798,7 +1802,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection, TestsTaskId: spec.TestsTaskId,
 		WorkArea: spec.WorkArea, ComplexityReason: spec.ComplexityReason, RequiredCapabilities: spec.RequiredCapabilities, PairedAssignmentId: spec.PairedAssignmentId, ReviewedSubjectId: spec.ReviewedSubjectId,
 	}
-	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
+	checked, err := checkSpec(ctx, tx, p, linkSpec, 0)
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		return "", ownerError{code: codeInvalidArgument, sentence: refusal.Sentence}

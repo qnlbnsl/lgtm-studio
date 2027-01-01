@@ -28,6 +28,9 @@ import (
 
 func TestSQLiteDirectImport(t *testing.T) {
 	t.Parallel()
+	t.Run("deterministic discovery", func(t *testing.T) {
+		testSQLiteImportProject(t, 11)
+	})
 	t.Run("target only tests", func(t *testing.T) {
 		t.Parallel()
 		testSQLiteImportProject(t, 10)
@@ -102,7 +105,14 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
 
 		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		if choice == 11 {
+			inv.Discovery = &webv1.ImportDiscovery{WaitForScope: true, Assignments: []*webv1.ImportDiscoveryAssignment{{Part: "products", State: "reported", SingleProduct: true}, {Part: "architecture", State: "pending"}}}
+			inv.Components = []*webv1.ArchitectureComponent{{Name: "web", Files: 2}}
+		}
 		if choice == 10 {
+			inv.Discovery = &webv1.ImportDiscovery{Assignments: []*webv1.ImportDiscoveryAssignment{
+				{Part: "products", State: "reported"}, {Part: "dependencies", State: "reported"}, {Part: "tests", State: "pending"},
+			}}
 			inv.TargetedImport, inv.Summary, inv.Source, inv.SetupRead = true, "Imported", commit, webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 		}
 		if choice == 8 {
@@ -257,7 +267,26 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		command := peer.receive(t).GetCommand()
 		lead := command.GetStartAgent()
-		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "discovery workers") {
+		if choice == 11 {
+			if !lead.GetImportLead() || lead.GetGoal() != "" || lead.OpeningTurn != 0 || lead.GetWorktreeStartPoint() != point {
+				t.Fatalf("expected a checkout with no discovery prompt: %v", lead)
+			}
+			policy := lead.GetLaunchPolicy()
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+				AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, SessionId: "import", WorktreePath: proto.String("/work/import"),
+				ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(), Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()},
+			}}})
+			peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+			var idle bool
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT state='idle' AND active_turn IS NULL FROM agents WHERE id=$1", lead.AgentId).Scan(&idle)
+			}))
+			if !idle {
+				t.Fatal("model turn opened while waiting for scope")
+			}
+			return
+		}
+		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "inventory.discovery.assignments") {
 			t.Fatalf("wrong lead: %v", lead)
 		}
 		if lead.GetMapTools() != mapShared {
@@ -651,8 +680,8 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			}
 			client.badScan = false
 			for _, create := range []bool{true, false} {
-				if head, problem, err := svc.CheckImport(ctx, tx, project, create); err != nil || problem != "" || head != strings.Repeat("b", 40) || client.commits != 1 {
-					t.Fatal("retry or publication failed to reuse the verified setup", head, problem, err)
+				if head, problem, err := svc.CheckImport(ctx, tx, project, create); err != nil || problem != "Independent import review is unavailable." || head != "" || client.commits != 1 {
+					t.Fatal("retry or publication must reuse the setup and wait for independent review", head, problem, err)
 				}
 			}
 		}

@@ -266,11 +266,10 @@ func AcceptImportStart(ctx context.Context, tx *store.Tx, agent string) error {
 		return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved})
 	}
 	if saved.status == web.ImportStatus_IMPORT_STATUS_PARTIAL || saved.status == web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
-		extras, err := importscope.DecodeExtras(saved.extras)
-		if err != nil {
+		if _, err := importscope.DecodeExtras(saved.extras); err != nil {
 			return err
 		}
-		if err = resumeRemaining(ctx, tx, saved.project, saved.session.GetRemaining(), extras); err != nil {
+		if err = resumeRemaining(ctx, tx, saved.project, saved.session.GetRemaining()); err != nil {
 			return err
 		}
 	}
@@ -292,7 +291,7 @@ var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 
 // Preserve the outstanding assignments of a partial import. On refresh, reopen
 // only the verified assignments whose recorded paths changed, and drop their evidence.
-func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder, extras *web.ImportExtras) error {
+func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder) error {
 	if left.GetArchitecture() {
 		// The owner went on without the map of one commit. A map of another commit needs a new decision.
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET waived=false,waived_commit='' WHERE project_id=$1 AND part='architecture' AND waived
@@ -345,10 +344,6 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		return nil
 	}
 	changed := changedCells(left)
-	progress := new(web.GetImportProgressResponse)
-	if err = importProgressFor(ctx, tx, id, extras, progress, true); err != nil {
-		return err
-	}
 	p, found, err := readProject(ctx, tx, id)
 	if err != nil || !found {
 		return err
@@ -361,13 +356,8 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		// No capture can follow a refusal. The old evidence is gone all the same.
 		reopened = nil
 	}
-	for _, part := range progress.Parts {
-		if part.SprintId != "" && slices.ContainsFunc(changed, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
-			reopened = append(reopened, part.SprintId)
-		}
-	}
 	for _, sprint := range reopened {
-		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, sprint, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
+		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, sprint, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
 		if err != nil {
 			return err
 		}

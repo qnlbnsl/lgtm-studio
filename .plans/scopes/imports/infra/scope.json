@@ -1,0 +1,66 @@
+{
+ "id": "imports/infra",
+ "domain": "imports",
+ "work_area": "infra",
+ "source": "AGENTS.md",
+ "summary": "Packages the runner worker and verifies deployment, cutover and recovery using disposable installations.",
+ "edit": [
+  "deploy/*.Dockerfile",
+  "deploy/compose*.yaml",
+  "deploy/test/**",
+  "scripts/release/**",
+  "src/linktest/**",
+  "deploy/README.md",
+  "docs/modes.md"
+ ],
+ "read_only": [
+  "src/contracts/**",
+  "src/runner/**",
+  "src/server/**",
+  "deploy/openpencil-tools/**",
+  ".plans/**",
+  "AGENTS.md"
+ ],
+ "sections": [
+  {
+   "heading": "AGENTS.md",
+   "hash": "1fc2cb7d3245",
+   "words": 22,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "What this project is",
+   "hash": "fd39fe9fdcc9",
+   "words": 165,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Where things are",
+   "hash": "d64fdf34605e",
+   "words": 37,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Habits",
+   "hash": "3886248d09b4",
+   "words": 136,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Writing style for documents",
+   "hash": "3aafdd9c84a7",
+   "words": 92,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  }
+ ]
+}

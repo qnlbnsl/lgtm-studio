@@ -510,6 +510,7 @@ message lgtm.link.v1.CaptureUiPageResult
   4 design_path string
   5 recreated bool
   6 used_fallback bool
+  7 next_offset uint32 optional
 message lgtm.link.v1.UiInstanceNode
   1 key string
   2 node_id string
@@ -627,3 +628,23 @@ message lgtm.link.v1.PauseTeamRequest
   2 resume bool
 message lgtm.link.v1.PauseTeamResult
   1 teams string repeated
+message lgtm.link.v1.ImportRefresh
+  1 request lgtm.link.v1.ArchitectureProbe
+  2 comparison lgtm.link.v1.ArchitectureProbeReply
+  3 selection lgtm.v1.ImportExtras
+  4 covered_paths string repeated
+  5 items lgtm.link.v1.ImportRefreshItem repeated
+  6 mocks lgtm.link.v1.RecordMocksRequest
+  7 incomplete bool
+message lgtm.link.v1.ImportRefreshItem
+  1 key string
+  2 cell string
+  3 source_path string
+  4 name string
+  5 route string
+  6 screen_ids string repeated
+  7 source_commit string
+  8 verified_through string
+  9 instances string repeated
+  10 destinations string repeated
+  11 captured bool

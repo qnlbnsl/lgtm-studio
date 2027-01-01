@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
 import { beforeOrganization, importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
 
@@ -83,8 +84,18 @@ export function renderSpec(job, masters) {
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
   const images = [], gradients = [];
   const placements = [], measurements = [];
+  const planned = new Map((script.instances ?? []).filter(i=>i.path).map(i=>[i.path+' >> nth=0',i.key]));
+  function placed(n) {
+    if (planned.size && planned.get(n.locator)===n.of) planned.delete(n.locator);
+    placements.push(n.of);
+  }
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
+  function validateSolid(n) {
+    if (n.solid===undefined) return;
+    valid(!n.gradients && !n.own && (n.solid===null || typeof n.solid==='string' &&
+      /^(?:#[0-9a-f]{6}(?:[0-9a-f]{2})?|rgba\((?:\d{1,3},){3}0\.\d+\))$/i.test(n.solid)), 'has an invalid solid background');
+  }
   function validateGradients(n) {
     valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
     for (const g of n.gradients) valid(typeof g.color === 'string' ||
@@ -103,6 +114,10 @@ export function renderSpec(job, masters) {
       valid(++count<=12000, 'comes after the 12000 layers that one drawing can have');
       valid(['frame','image','svg','text'].includes(b.t), 'has a part of the unknown kind ' + b.t);
       valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0, `has a part ${b.text ? JSON.stringify(b.text.slice(0,40)) : b.t} with the impossible box ${[b.x,b.y,b.w,b.h].join(', ')}`);
+      if (b.of) {
+        valid(b.t==='frame' && masters.has(b.of), 'has an unknown nested component');
+        placed(b);
+      }
       if (b.rotate != null) valid(b.t==='frame' && Number.isFinite(b.rotate) && Math.abs(b.rotate)<=1e6, 'has an invalid rotation');
       if (b.text != null) valid(b.t==='text' && typeof b.text==='string', 'has a text that is no text');
       if (b.whole) {
@@ -111,6 +126,7 @@ export function renderSpec(job, masters) {
         validateBoxes([b.whole],depth+1);
       }
       if (b.own != null) png(b.own);
+      validateSolid(b);
       if (b.gradients) {
         valid(b.t==='frame','has a background gradient outside a frame');
         validateGradients(b);
@@ -165,6 +181,7 @@ export function renderSpec(job, masters) {
       } else delete n.prop;
     }
     if (n.t === 'instance') {
+      validateSolid(n);
       const master = masters.get(n.of);
       valid(master, 'is a placed component that is not drawn yet');
       const values = Object.entries(n.text || {});
@@ -172,9 +189,9 @@ export function renderSpec(job, masters) {
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))), 'has other texts than the list of the page gives it');
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
-      placements.push(n.of);
+      placed(n);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push({ boxes:n.boxes, bare:n.bare, inner:n.inner, scale:n.scale });
+      measurements.push(n);
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -198,9 +215,10 @@ export function renderSpec(job, masters) {
   let root = structuredClone(spec);
   visit(root,0);
   // The capture names the places that the page has out of sight or inside another placed component.
-  const lost = (script.instances || []).find(i => !placements.includes(i.key) && !spec.apart?.includes(i.selector));
+  valid(!planned.size,'A planned component is missing from the captured layers.');
+  const lost = (script.instances || []).find(i => !placements.includes(i.key) && !spec.apart?.includes(i.path || i.selector));
   valid(!defaults.size, 'The text property "' + defaults.keys().next().value + '" has no text on the page.');
-  valid(!lost, 'The component at "' + lost?.selector + '" is in the list of the page, but the page does not show it.');
+  valid(!lost, 'The component at "' + (lost?.path || lost?.selector) + '" is in the list of the page, but the page does not show it.');
   if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
   Object.assign(root,{ name: importName(job), x:0, y:0 });
   let jsx = toJsx(root);
@@ -321,10 +339,11 @@ function layerHash(graph,root,proof,deep=true,legacy='',organized,shared,redrawn
     if (organized?.auto.has(node.id)) {
       props.pluginData=props.pluginData.filter(p=>p.pluginId!=='open-pencil' || p.key!=='textDirection' || p.value!=='AUTO');
     }
-    // A reopened instance expands the current master. Only its own
-    // properties, overrides and prototype actions belong to this screen.
+    // The owner edit guard describes the placement and explicit overrides.
+    // A verification proof must also see the actual saved expansion. Its
+    // derived positions and sizes can be stale even with the right master.
     if (node.type === 'INSTANCE') {
-      delete props.childIds;
+      if (!proof) delete props.childIds;
       // OpenPencil copies Studio's markers from a grouped component onto
       // its instances. The markers describe the master, never the instance.
       if (organized) props.pluginData=props.pluginData.filter(p=>p.pluginId!=='lgtm-studio' || !['item','organized'].includes(p.key));
@@ -359,7 +378,7 @@ function layerHash(graph,root,proof,deep=true,legacy='',organized,shared,redrawn
     });
     hash.update(encoded);
     if (node.type!=='INSTANCE') shared?.set(node.id,encoded);
-    if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
+    if (deep && (proof || node.type !== 'INSTANCE')) graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
   if (proof) hash.update(String(fields));
@@ -518,9 +537,25 @@ function fillProblem(n,s) {
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
 }
 
+const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
+
+// A local colour can look identical to a missing fill on this particular
+// page. Verify the reopened paint, including entirely clear backgrounds.
+function differentFill(node,box) {
+  if (box.own || box.solid===undefined && !box.gradients) return false;
+  const paints = node.fills.filter(f=>f.visible);
+  if (paints.some(p=>p.type==='IMAGE')) return false;
+  if (box.gradients && fillProblem(node,{...box,t:'frame',opacity:node.opacity})) return true;
+  const colour = box.gradients ? box.bg : box.solid;
+  if (!colour) return !box.gradients && paints.length!==0;
+  const first = paints[0];
+  return paints.length!==1+(box.gradients?.length ?? 0) || first.type!=='SOLID' ||
+    Math.abs(cover(node)-alpha(colour))>1e-5 ||
+    rgb(colour).some((channel,i)=>Math.abs(channel-255*[first.color.r,first.color.g,first.color.b][i])>0.5);
+}
+
 // A border whose sides have several colours is one shape for each colour. Every shape must have its paint.
 function borderProblem(graph,n,s) {
-  const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
   const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
   const wanted = s.gradients?.map(g => g.color) ?? [...s.markup.matchAll(/ fill="([^"]+)"/g)].map(m => m[1]), drawn = shapes(n);
   const same = (v,colour) => { const f = v.fills.find(f => f.visible); return v.visible && f?.color && Math.abs(cover(v)-alpha(colour))<=0.02 &&
@@ -582,9 +617,30 @@ function otherLines(run, n) {
   return [...run.slice(0,n-1),{ ...first,text:rest.map(b => b.text).join('\n'),y:first.y-(pitch-first.h)/2,w:Math.max(...rest.map(b => b.w)),h:pitch*rest.length }];
 }
 
+// Keep the source paint linked when the only differences came from saving
+// the file's floating point channels, stop positions or gradient transform.
+export function localFill(node,box,backgroundFills) {
+  if (box.own || (!box.gradients && box.solid===undefined)) return;
+  const paints = node.fills.filter(f=>f.visible);
+  if (paints.some(f=>f.type==='IMAGE')) return;
+  const next = backgroundFills(box);
+  const near = (a,b)=>a===b || Math.abs(a-b)<=1e-5;
+  const rgb = (a,b)=>['r','g','b'].every(k=>near(a[k],b[k]));
+  function same(a,b) {
+    if (a.type!==b.type || (a.blendMode ?? 'NORMAL')!==b.blendMode) return false;
+    if (a.type==='SOLID') return rgb(a.color,b.color) && near(Math.min(a.opacity ?? 1,a.color.a ?? 1),b.opacity);
+    return near(a.opacity,b.opacity) && a.gradientStops?.length===b.gradientStops.length &&
+      b.gradientStops.every(({position,color},i)=>{
+        const stop = a.gradientStops[i];
+        return near(stop.position,position) && rgb(stop.color,color) && near(stop.color.a,color.a);
+      }) && Object.keys(b.gradientTransform).every(k=>near(a.gradientTransform?.[k],b.gradientTransform[k]));
+  }
+  if (paints.length!==next.length || paints.some((paint,i)=>!same(paint,next[i]))) return next;
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes, measure, placing = false) {
+export function instanceBoxes(graph, instance, boxes, measure, placing = false, masters = {}) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   const ellipsis = node => node?.type==='TEXT' && node.name==='ellipsis' && node.text==='…';
@@ -595,6 +651,12 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false) 
     next: for (let i=0;i<children.length;i++) {
       const child = children[i];
       let box = expected[index];
+      // ownLooks can put a shadow below, or one or more inset rings above,
+      // a nested instance. These siblings share the instance's browser box.
+      if (child.type==='FRAME' && child.name==='shadow' && !child.childIds?.length && children[i+1]?.type==='INSTANCE' && box?.of) {
+        matched.set(child,{ t:'frame',x:box.x,y:box.y,w:box.w,h:box.h });
+        continue;
+      }
       // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
       const ground = child.name==='line ground' && child.type==='FRAME', at = ground && expected.findIndex((b,j) => j>=index && b.ground);
       if (ground && at>=0 && expected.slice(index,at).every(b => b.picture)) {
@@ -623,7 +685,7 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false) 
         const { cut } = box, inside = ({ cut:_,...b }) => ({ ...b,x:b.x-cut.x,y:b.y-cut.y,...(b.whole && { whole:inside(b.whole) }) });
         box = { ...cut,t:'frame',children:[inside(box)] };
       }
-      if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
+      if (!box || (box.of ? 'INSTANCE' : box.t==='text' ? 'TEXT' : 'FRAME')!==child.type || box.of && child.componentId!==masters[box.of]) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
       }
       const parts = box.whole ? box.parts : 1;
@@ -682,6 +744,12 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false) 
       }
       index++;
       matched.set(child,box);
+      if (box.of) {
+        const rim = child.strokes?.some(s=>s.visible) ? child.strokeWeight ?? 0 : 0;
+        while (children[i+1]?.type==='FRAME' && children[i+1].name==='inner shadow' && !children[i+1].childIds?.length) {
+          matched.set(children[++i],{ t:'frame',x:box.x+rim,y:box.y+rim,w:box.w-2*rim,h:box.h-2*rim });
+        }
+      }
       if (box.t==='frame') {
         const problem = pair(child,box.children || []);
         if (problem) return problem;
@@ -793,12 +861,14 @@ export function placementProblem(graph,root,job,measure) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
+      if (differentFill(n,s)) return name + ' has a different background from the browser.';
       if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
-      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure);
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure,false,job.Masters);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
       for (const [layer,bounds] of matched) {
+        if (differentFill(layer,bounds)) return 'The layer "'+layer.name+'" in "'+n.name+'" has a different background from the browser.';
         // A bound layer may use its default without any entry in the list of overrides.
         if (bounds.text!=null && layer.text!==bounds.text) {
           return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;
@@ -852,41 +922,84 @@ export function placingRoots(graph, jobs) {
   return roots;
 }
 
-// This guards Studio's own round trip, not an arbitrary editor change.
-// The server requires the exact input digest and clears the edited items and
-// click dependencies. Delivery accepts the checks that this proof carries to
-// the registered file, so it must never call a changed root unchanged. Keep the expensive full proof for masters used in this edit.
-export function checkedRoots(graph, jobs = []) {
-  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
-  const roots = new Map(), frames = [];
-  function proof(root) {
-    const hash = createHash('sha256');
-    const full = root.type==='COMPONENT' && detailed.has(root.id);
-    hash.update(layerHash(graph,root,true,full));
-    let known = true;
-    // Include the ordered structure and geometry without serializing the
-    // glyphs, fills and paths of every descendant on unrelated screens.
-    function visit(n) {
-      if (!n) { known=false; return; }
-      if (n!==root) hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
-        n.componentId,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
-      if (n.type==='INSTANCE') {
-        const master = roots.get(n.componentId);
-        if (root.type==='COMPONENT' || !master) known=false;
-        else hash.update(master).update(layerHash(graph,n,true));
-        return;
-      }
-      for (const child of graph.getChildren(n.id)) visit(child);
+// The archive index and the expanded graph use the same rules for dependencies.
+// Resolve each master once per pass, independently of file and page load order.
+// A reference back to a master still being visited cannot certify a root.
+export function resolveRoots(find, read) {
+  const results = new Map();
+  function master(id) {
+    if (!id) return null;
+    const node = find(id);
+    return node?.type==='COMPONENT' && resolve(node);
+  }
+  function resolve(root) {
+    if (results.has(root.id)) return results.get(root.id);
+    results.set(root.id,null);
+    const result = read(root,master);
+    results.set(root.id,result);
+    return result;
+  }
+  return resolve;
+}
+
+// Check the proposed edges before rendering can replace the old tree.
+// Existing instance children may be stale, so follow the definitions.
+export function canNest(graph,root,masters) {
+  const safe=resolveRoots(id=>graph.getNode(id),(component,resolve)=>{
+    if (component.id===root?.id) return false;
+    function visit(node) {
+      if (node.type==='INSTANCE') return Boolean(resolve(node.componentId));
+      return graph.getChildren(node.id).every(visit);
     }
-    visit(root);
-    if (known) roots.set(root.id,hash.digest('hex'));
-  }
+    return visit(component);
+  });
+  return [...masters].every(safe);
+}
+
+function rootProofs(graph,detailed) {
+  return resolveRoots(id=>graph.getNode(id),(root,master)=>{
+    const full = !detailed || detailed.has(root.id);
+    const hash = createHash('sha256'), masters = new Set(), seen = new Set();
+    function visit(n) {
+      if (!n || seen.has(n.id)) return false;
+      seen.add(n.id);
+      if (n.type==='INSTANCE' && !masters.has(n.componentId)) {
+        const dependency = master(n.componentId);
+        if (!dependency) return false;
+        masters.add(n.componentId);
+        hash.update(dependency.hash);
+      }
+      // A save compares the effective structure, geometry and appearance of
+      // unrelated screens without serializing all their glyphs and paths.
+      if (!full && n!==root) {
+        if (n.type==='INSTANCE') hash.update(layerHash(graph,n,true,false));
+        else hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
+          n.rotation,n.skew,n.flipX,n.flipY,n.visible,n.clipsContent,n.opacity,n.fills,n.strokes,n.strokeWeight,n.effects,
+          n.cornerRadius,n.independentCorners,n.topLeftRadius,n.topRightRadius,n.bottomLeftRadius,n.bottomRightRadius,
+          n.derivedLayout,n.boundVariables,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
+        if (n.type==='TEXT') hash.update(JSON.stringify([n.derivedTextHeight,n.fontFamily,n.fontSize,n.fontWeight,n.italic,
+          n.fontStyle,n.fontVariations,n.letterSpacing,n.lineHeight,n.textAlignHorizontal,n.textAlignVertical,n.styleRuns]));
+      }
+      const children = graph.getChildren(n.id);
+      if (n.childIds && children.length!==n.childIds.length) return false;
+      return children.every(visit);
+    }
+    if (!visit(root)) return null;
+    hash.update(layerHash(graph,root,true,full));
+    return { masters,hash:hash.digest('hex') };
+  });
+}
+
+// Studio knows which roots the save edited. Give those roots and their
+// declared masters the full comparison, and compare other roots cheaply.
+export function checkedRoots(graph,jobs = []) {
+  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
+  const proof = rootProofs(graph,detailed), roots = new Map();
   for (const node of graph.nodes.values()) {
-    if (!onBoard(graph,node)) continue;
-    if (node.type==='COMPONENT') proof(node);
-    if (node.type==='FRAME') frames.push(node);
+    if ((node.type!=='FRAME' && node.type!=='COMPONENT') || !onBoard(graph,node)) continue;
+    const result = proof(node);
+    if (result) roots.set(node.id,result.hash);
   }
-  for (const frame of frames) proof(frame);
   return roots;
 }
 
@@ -894,29 +1007,60 @@ export function checkedRoots(graph, jobs = []) {
 // links open, and the values that colours and sizes can be bound to. Unlike
 // checkedRoots this must catch any change that a person or a tool can make.
 export function checkProofs(graph, destinations) {
-  const layers = new Map();
+  const proof = rootProofs(graph);
   const shared = JSON.stringify([[...graph.variables ?? []],[...graph.variableCollections ?? []],graph.documentColorSpace],
     (_,value) => value instanceof Map ? [...value] : value);
-  function layer(node) {
-    let found = layers.get(node.id);
-    if (!found) {
-      const masters = [];
-      const visit = n => n.type==='INSTANCE' ? masters.push(n.componentId) : graph.getChildren(n.id).forEach(visit);
-      visit(node);
-      layers.set(node.id,found = { masters,hash:layerHash(graph,node,true) });
-    }
-    return found;
-  }
   return root => {
     const roots = new Set([root.id,...destinations(root.id)]), hash = createHash('sha256').update(shared);
     // Masters join the set while it is read, so nested ones are included.
     for (const id of roots) {
-      const node = graph.getNode(id);
-      if (!node) return { roots:[],proof:'' };
-      const { masters,hash:own } = layer(node);
-      hash.update(id+own);
-      for (const master of masters) roots.add(master);
+      const node = graph.getNode(id), result = node && proof(node);
+      if (!result) return { roots:[],proof:'' };
+      hash.update(id+result.hash);
+      for (const master of result.masters) roots.add(master);
     }
     return { roots:[...roots],proof:hash.digest('hex') };
   };
+}
+
+// Expanded instances include overrides for measured geometry even when
+// nothing visible changed. Compare the saved effective appearance instead.
+// A nested change belongs to its nearest instance. Its inherited baseline
+// is the corresponding occurrence in the outer master, including that
+// master's own local changes. Moving an instance on a page is immaterial.
+const appearanceFields = [
+  'visible','opacity','rotation','fills','strokes','effects','strokeWeight','strokeAlign',
+  'cornerRadius','topLeftRadius','topRightRadius','bottomLeftRadius','bottomRightRadius',
+  'borderTopWeight','borderRightWeight','borderBottomWeight','borderLeftWeight',
+];
+const typeFields = ['text','fontFamily','fontSize','fontWeight','italic','textDecoration','letterSpacing','lineHeight','styleRuns'];
+
+function differentAppearance(layer,base) {
+  if (Math.abs(layer.width-base.width)>0.5 || Math.abs(layer.height-base.height)>0.5) return true;
+  const changed = field => !isDeepStrictEqual(layer[field],base[field]);
+  return appearanceFields.some(changed) || layer.type==='TEXT' && typeFields.some(changed);
+}
+
+export function placementCounts(graph,root) {
+  let linked = 0, overrides = 0;
+  function visit(layer,baseline,owner) {
+    if (layer.type==='INSTANCE') {
+      const master = graph.getNode(layer.componentId);
+      if (master?.type!=='COMPONENT') return;
+      linked++;
+      const nested = baseline?.type==='INSTANCE';
+      const current = { changed:nested && baseline.componentId!==layer.componentId };
+      compare(layer,nested ? baseline : master,current);
+      if (current.changed) overrides++;
+    } else compare(layer,baseline,owner);
+  }
+  function compare(layer,baseline,owner) {
+    if (owner && !owner.changed && (!baseline || differentAppearance(layer,baseline))) owner.changed = true;
+    const children = graph.getChildren(layer.id);
+    const defaults = baseline && graph.getChildren(baseline.id);
+    if (owner && children.length!==defaults?.length) owner.changed = true;
+    children.forEach((child,i)=>visit(child,defaults?.[i],owner));
+  }
+  visit(root);
+  return { linked, overrides };
 }

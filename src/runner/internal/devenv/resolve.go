@@ -422,21 +422,42 @@ func (s *scan) find(name string, req requirement, selected []tool, compatible fu
 	return tool{}, fmt.Errorf("%s (%s): %s. Looked in %s", name, req, detail, s.locations(name))
 }
 
-// InstalledNode uses the agent's trusted installation search without consulting
-// a checkout or downloading a runtime.
-func InstalledNode(ctx context.Context, env []string, state, minimum string) (string, error) {
+// InstalledNode searches trusted installations without consulting a checkout
+// or downloading a runtime. Prefer the first installation that passes the
+// extra check. A caller can still use the fallback for simpler operations.
+func InstalledNode(ctx context.Context, env []string, state, minimum, companion string, prefer func(context.Context, string, string) error) (string, bool, error) {
 	var req requirement
 	if err := req.add("Node.js", ">="+minimum); err != nil {
-		return "", err
+		return "", false, err
 	}
 	scan, closeScan, err := newScan(ctx, "", env, state)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer closeScan()
-	node, err := scan.find("node", req, nil, nil)
-	if err != nil {
-		return "", err
+	// The signed desktop carries a standalone Node binary. It need not
+	// be a bin directory that could be exposed to an agent's checkout.
+	if filepath.IsAbs(companion) && regular(companion) && scan.trusted(companion) && !inside(companion, scan.state) {
+		version := toolsets.Probe(scan.ctx, "node", companion, scan.scratch, nil)
+		if version != "" && req.matches(version) && (prefer == nil || prefer(scan.ctx, companion, scan.scratch) == nil) {
+			return companion, true, nil
+		}
 	}
-	return filepath.Join(node.bin, node.binary), nil
+	compatible := false
+	node, err := scan.find("node", req, nil, func(t tool) error {
+		if prefer != nil {
+			if err := prefer(scan.ctx, filepath.Join(t.bin, t.binary), scan.scratch); err != nil {
+				return err
+			}
+		}
+		compatible = true
+		return nil
+	})
+	if err != nil {
+		return "", false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	return filepath.Join(node.bin, node.binary), compatible, nil
 }

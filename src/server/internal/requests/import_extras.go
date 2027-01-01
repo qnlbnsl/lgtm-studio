@@ -78,7 +78,7 @@ func (s *Service) FinishImportExtras(ctx context.Context, req *connect.Request[w
 
 func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.FinishImportExtrasRequest) (*web.FinishImportExtrasResponse, error) {
 	id := msg.ProjectId
-	var machine, target, lead, raw, definition, testing string
+	var machine, target, lead, raw, testing string
 	if err := tx.QueryRow(ctx, `SELECT machine_id,coalesce(new_agents_machine_id,machine_id) FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted`, id).Scan(&machine, &target); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNoRequest
@@ -99,9 +99,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	}
 	// importForm takes the same project lock before creating a serial question. The owner can decide
 	// about a refused interface also after the import ended without it.
-	err = tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
+	err = tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND coalesce(p.new_agents_machine_id,p.machine_id)=$4 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews, target).Scan(&lead, &raw, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND coalesce(p.new_agents_machine_id,p.machine_id)=$4 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews, target).Scan(&lead, &raw, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -168,12 +168,8 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {
 		return nil, errDefinitionChanged
 	}
-	if definition != "" && hasTests {
-		d, err := testruns.ParseDefinition(definition)
-		if err != nil {
-			return nil, err
-		}
-		e.Suites = testruns.SelectedSuites(d.Suites, e.Cells)
+	if hasTests {
+		e.Suites = testruns.ConsentedSuites(inventory.TestSuites, e.Cells)
 	}
 	policy := "discover"
 	if len(e.Suites) > 0 {

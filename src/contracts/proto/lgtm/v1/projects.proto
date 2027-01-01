@@ -704,6 +704,9 @@ message StalledWork {
 
 // StalledWorkCause says why a piece of work stands still.
 enum StalledWorkCause {
+  reserved 8;
+  reserved "STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE";
+
   STALLED_WORK_CAUSE_UNSPECIFIED = 0;
   // Another cause, which only StalledWork.text explains.
   STALLED_WORK_CAUSE_OTHER = 1;
@@ -719,8 +722,6 @@ enum StalledWorkCause {
   STALLED_WORK_CAUSE_AGENT_ERRORED = 6;
   // The agent errored and still holds its folder.
   STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER = 7;
-  // The review browser of the server does not answer. It belongs to no machine.
-  STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE = 8;
   // The machine is offline.
   STALLED_WORK_CAUSE_MACHINE_OFFLINE = 9;
   // The agent works on a turn and has written nothing for a long time.
@@ -746,20 +747,18 @@ enum StalledWorkAction {
 
 // StalledWorkKind says what is stalled.
 enum StalledWorkKind {
+  reserved 3, 6;
+  reserved "STALLED_WORK_KIND_REVIEW", "STALLED_WORK_KIND_REVIEW_BROWSER";
+
   STALLED_WORK_KIND_UNSPECIFIED = 0;
   // A task without a result, or a review task without a reviewer.
   STALLED_WORK_KIND_TASK = 1;
   // A sprint that is unfinished while its lead is idle or ended.
   STALLED_WORK_KIND_SPRINT = 2;
-  // A submitted sprint without a reviewer. With STALLED_WORK_CAUSE_OTHER, a deliverable of an import that is
-  // paused after its reviews. Only the owner can go on, on the page of the deliverables.
-  STALLED_WORK_KIND_REVIEW = 3;
   // A project that is unfinished while its lead is idle.
   STALLED_WORK_KIND_PROJECT = 4;
   // An agent that could not start.
   STALLED_WORK_KIND_START = 5;
-  // A submitted sprint whose review waits for the review browser.
-  STALLED_WORK_KIND_REVIEW_BROWSER = 6;
   // A machine of the project whose runner is not connected.
   STALLED_WORK_KIND_MACHINE = 7;
   // An agent that ended and still holds its folder. Studio takes no folder away.

@@ -84,7 +84,6 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string, importing = false) {
   const { stages, sprints, tasks } = planningWatches();
-  const retry = controlledAgentUnary(WorkService.method.moveSprint);
   const agree = controlledAgentUnary(WorkService.method.agreeEndResult);
   const reopen = controlledAgentUnary(WorkService.method.reopenEndResult);
   const threadRequests: string[] = [];
@@ -123,10 +122,10 @@ async function peer(pageOrigin: string, importing = false) {
         await untilAborted(signal);
       });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
-      for (const endpoint of [stages, sprints, tasks, retry, agree, reopen, send]) endpoint.register(router);
+      for (const endpoint of [stages, sprints, tasks, agree, reopen, send]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, stages, sprints, tasks, retry, agree, reopen, threadRequests, send };
+  return { origin: server.origin, close: server.stop, stages, sprints, tasks, agree, reopen, threadRequests, send };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -507,29 +506,4 @@ endResultTest('an older import names the changed checks and keeps any permission
   await expect(card.locator('.mc-condition')).toHaveText('A broken state can be replaced.');
   await expect(card.getByRole('button', { name: 'Discuss with the lead' })).toBeVisible();
   await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
-});
-
-const retryTest = endResultTest.extend({ importing: true });
-retryTest('a paused import allows a single retry without editing its requirements', async ({ page, rig }) => {
-  await page.goto(`${rig.site}/#/home`);
-  await expect.poll(() => rig.stages.attempts.length).toBe(1);
-  rig.stages.start([{ ...agreedStage, phaseId: 'import' }]);
-  await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
-  rig.sprints.start([{ ...sprint, phaseId: 'paused', outputs: [{ phaseId: 'verify', text: 'The account page is missing.' }] }]);
-  rig.tasks.start([]);
-  const row = page.locator('.hc-attention .rq').filter({ hasText: 'Retry review of 1 · Cards from the server?' });
-  await expect(row).toBeVisible();
-  await page.evaluate(path => { location.hash = path; }, root + '/conversation/' + lead.id);
-  const card = page.locator('.chat-decision:visible');
-  await expect(card).toContainText('Allow one more fix and review under the same requirements?');
-  await card.getByText('Details').click();
-  const panel = page.getByRole('region', { name: 'Review paused for Cards from the server' });
-  await panel.getByText('Reviewer findings').click();
-  await expect(panel).toContainText('The account page is missing.');
-  await panel.getByRole('button', { name: 'Allow one more fix and review' }).click();
-  await expect.poll(() => rig.retry.calls.map(c => [c.body.sprintId, c.body.toPhaseId, c.body.overrideGate])).toEqual([[sprint.id, 'execute', false]]);
-  rig.retry.calls[0]!.reply({ sprint: { ...sprint, phaseId: 'execute' } });
-  rig.sprints.start([{ ...sprint, phaseId: 'execute' }]);
-  await expect(panel).toHaveCount(0);
-  expect(rig.agree.calls).toHaveLength(0);
 });

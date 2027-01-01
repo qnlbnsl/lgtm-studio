@@ -25,7 +25,7 @@ func DefinitionDigest(definition string) string {
 
 // ImportSuites shows every suite of a staged definition with what it runs, and the digest that
 // Finish has to confirm. The components are the ones with a tests cell in Extras.
-func ImportSuites(definition string, components []string) ([]*web.ImportTestSuite, string, error) {
+func ImportSuites(definition string, components []string, discovery *web.ImportDiscovery) ([]*web.ImportTestSuite, string, error) {
 	if definition == "" {
 		return nil, "", nil
 	}
@@ -39,6 +39,8 @@ func ImportSuites(definition string, components []string) ([]*web.ImportTestSuit
 	if err := json.Unmarshal([]byte(definition), &raw); err != nil {
 		return nil, "", err
 	}
+	digest := DefinitionDigest(definition)
+	owners := offeredOwners(discovery, digest, components)
 	shown := make([]*web.ImportTestSuite, 0, len(d.Suites))
 	for i, suite := range d.Suites {
 		commands, err := suiteCommands(suite, raw.Suites[i])
@@ -50,7 +52,7 @@ func ImportSuites(definition string, components []string) ([]*web.ImportTestSuit
 			return nil, "", err
 		}
 		s := &web.ImportTestSuite{
-			Key: suite.Key, Components: suiteComponents(suite, components), Prepare: suite.Prepare, Commands: commands,
+			Key: suite.Key, Components: owners[suite.Key], Prepare: suite.Prepare, Commands: commands,
 			Needs: suiteNeeds(suite), Loopback: suite.Network == "loopback", Platforms: suite.OS, Settings: settings.String(),
 		}
 		for _, name := range slices.Sorted(maps.Keys(suite.Env)) {
@@ -58,7 +60,7 @@ func ImportSuites(definition string, components []string) ([]*web.ImportTestSuit
 		}
 		shown = append(shown, s)
 	}
-	return shown, DefinitionDigest(definition), nil
+	return shown, digest, nil
 }
 
 func suiteCommands(suite Suite, entry json.RawMessage) ([]string, error) {

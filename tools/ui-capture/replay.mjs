@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const adapter = here('../../deploy/openpencil-tools');
-const modules = ['adapter', 'jsx', 'ui-import', 'ui-fonts', 'ui-render', 'ui-spec'];
+const modules = ['adapter', 'drawings', 'jsx', 'ui-check', 'ui-fonts', 'ui-import', 'ui-layout',
+  'ui-open', 'ui-read', 'ui-read-index', 'ui-render', 'ui-spec', 'ui-write'];
 
 /** Runs one job of the client's capture program and returns its result. */
 export function studio(job, answer) {

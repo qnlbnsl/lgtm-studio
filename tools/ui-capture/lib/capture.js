@@ -8,6 +8,231 @@
   const instances = new Map(); // element -> { of, variant, text }
   let counter = 0;
 
+  // Observed captures keep the editable tree. A selector is evidence about a place,
+  // never an instruction to replace that place or skip its children.
+  const hints = new WeakMap(), selectors = new WeakMap();
+  let occurrences, hintCount = 0;
+  function hint(elements, key, index) {
+    if (!key || typeof key !== 'string' || key.trim() !== key || /\p{Cc}/u.test(key) ||
+        new TextEncoder().encode(key).length > 256) throw Error('Invalid hint');
+    for (const el of elements) {
+      if (++hintCount > 8192) return false;
+      if (!hints.has(el)) hints.set(el, new Set());
+      const keys = hints.get(el);
+      keys.add(key);
+      if (index !== undefined) {
+        if (!selectors.has(el)) selectors.set(el, []);
+        selectors.get(el).push(index);
+      }
+      if (keys.size > 64) return false;
+    }
+    return true;
+  }
+
+  // Check the original tree before state collection, measuring, or building paths.
+  // Count hidden branches too, since the other capture passes visit their nodes.
+  const maxElements = 16384, maxDepth = 128;
+  function withinLimits(root) {
+    let count = 0;
+    function visit(el, depth) {
+      if (++count > maxElements || depth > maxDepth) return false;
+      for (const child of el.children) if (!visit(child, depth + 1)) return false;
+      return true;
+    }
+    return visit(root, 0);
+  }
+
+  // Only explicit instrumentation can claim a repository definition. The runner
+  // must still check it against the checkout. For example, src/Button.ts#Button@active
+  // gives the repository path, declaration and optional state.
+  function sourceOf(el) {
+    const value = el.getAttribute('data-lgtm-source');
+    if (value && value.length <= 256 && /^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
+  }
+
+  // A structural grouping hint only. Never identify a component by this hash.
+  // Text, classes, selectors, style and the position of the root are immaterial.
+  function shapeOf(el, children) {
+    let hash = 2166136261;
+    const add = value => {
+      for (const c of value) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
+    };
+    add(el.localName + ':' + children.join(','));
+    if (el.localName === 'input') add(el.type);
+    // Most icons are a single path. Distinguish their geometry without copying
+    // markup, style, references or labels into the inventory.
+    if (el.ownerSVGElement) {
+      for (const key of ['d', 'points', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'width', 'height']) {
+        const value = el.getAttribute(key);
+        if (value) add(key + '=' + value.slice(0, 2048));
+      }
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+
+  // Index simple component-scoped definitions once per observation. A utility
+  // class, bare tag, inherited rule or class with no definition is not a source.
+  function styleSources() {
+    const byClass = new Map();
+    let count = 0;
+    function index(rules, sheet, depth) {
+      if (depth > 16) return;
+      for (const rule of rules) {
+        if (++count > 32768) return;
+        if (rule instanceof CSSMediaRule && matchMedia(rule.conditionText).matches ||
+            rule instanceof CSSSupportsRule && CSS.supports(rule.conditionText) ||
+            rule instanceof CSSLayerBlockRule) {
+          index(rule.cssRules, sheet, depth + 1);
+          continue;
+        }
+        if (!(rule instanceof CSSStyleRule) || !rule.style.length || rule.selectorText.length > 256) continue;
+        const match = /^([a-z][\w-]*)?\.([a-zA-Z_][\w-]*)$/.exec(rule.selectorText);
+        if (!match) continue;
+        const [, tag, name] = match;
+        // Require a component convention, e.g. .order-button, .sidebar or
+        // a generated module scope. Do not promote utility rules like .flex.
+        if (!/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(name) &&
+            !/^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(name)) continue;
+        if (!byClass.has(name)) byClass.set(name, []);
+        byClass.get(name).push({ tag, definition: sheet + '#' + rule.selectorText });
+      }
+    }
+    let i = 0;
+    for (const sheet of document.styleSheets) {
+      if (++i > 1024 || count > 32768) break;
+      if (sheet.disabled || sheet.media.mediaText && !matchMedia(sheet.media.mediaText).matches) continue;
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      const origin = sheet.href ? new URL(sheet.href).pathname :
+        sheet.ownerNode?.getAttribute('data-vite-dev-id') || location.pathname + '#inline-' + i;
+      if (origin.length <= 1024) index(rules, origin, 0);
+    }
+    return byClass;
+  }
+
+  // Source information never leaves the browser in clear text. In particular
+  // framework debug paths and local stylesheet names can include home folders.
+  function anchorReader() {
+    const styles = styleSources(), cache = new Map(), encoder = new TextEncoder();
+    function digest(kind, value) {
+      const key = kind + ':' + value;
+      if (!cache.has(key)) cache.set(key, crypto.subtle.digest('SHA-256', encoder.encode(key)).then(bytes =>
+        kind + ':' + Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('')));
+      return cache.get(key);
+    }
+    return el => {
+      const found = new Set();
+      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:' + el.localName));
+      // Only the root of a source component can offer its definition. Relative
+      // file paths and exported names must match the checked declaration.
+      function definition(file, name) {
+        if (typeof file !== 'string' || typeof name !== 'string' || file.length + name.length > 256) return;
+        file = file.replace(/^\.\//, '');
+        if (/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(file) && /^[a-zA-Z_$][\w$]*$/.test(name))
+          found.add(digest('component', 'source:' + file + '#' + name));
+      }
+      const vue = el.__vueParentComponent;
+      if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
+      if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
+        found.add(digest('component', 'vue:' + vue.type.__file));
+      const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+      const child = fiber && el[fiber], location = child?._debugSource;
+      const owner = child?._debugOwner;
+      if (owner && owner === child.return) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
+      if (typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+        found.add(digest('component', 'react:' + location.fileName + ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+      for (const name of el.classList) {
+        for (const rule of styles.get(name) ?? []) {
+          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', rule.definition));
+          if (found.size > 16) return null;
+        }
+      }
+      return [...found];
+    };
+  }
+
+  async function observe(root, viewport, retain = true) {
+    const rows = [], paths = new WeakMap(), anchors = anchorReader(), pending = [];
+    const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
+      bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
+    const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
+      '[role],[tabindex],[onclick],[aria-expanded],[aria-selected],[data-name],div[class],span[class]';
+    const hidden = cs => cs.display === 'none' || +cs.opacity === 0 || cs.contentVisibility === 'hidden' ||
+      cs.clipPath === 'inset(50%)' || cs.clip === 'rect(0px, 0px, 0px, 0px)' && /^(absolute|fixed)$/.test(cs.position);
+    const floating = (el, cs) => cs.position === 'fixed' && !el.offsetParent || Element.prototype.matches.call(el, ':modal, :popover-open');
+    const intersect = (r, clip) => ({ left: Math.max(clip.left, r.left), right: Math.min(clip.right, r.right),
+      top: Math.max(clip.top, r.top), bottom: Math.min(clip.bottom, r.bottom) });
+    const inside = (el, cs, clip, box) => {
+      if (cs.display === 'contents' || el === document.body && getComputedStyle(document.documentElement).overflow === 'visible') return clip;
+      if (cs.overflowX !== 'visible') clip = { ...clip, left: box.left, right: box.right };
+      if (cs.overflowY !== 'visible') clip = { ...clip, top: box.top, bottom: box.bottom };
+      return clip;
+    };
+    let size = 2, count = 0, full = false;
+    const encoder = new TextEncoder();
+    function visit(el, path, depth, clip) {
+      if (++count > maxElements || depth > maxDepth) { full = true; return; }
+      const cs = getComputedStyle(el);
+      if (hidden(cs)) return;
+      // A fixed child can escape a scrolling ancestor, even one entirely off screen.
+      if (floating(el, cs)) clip = page;
+      const r = el.getBoundingClientRect(), tag = el.localName.toLowerCase();
+      const keys = hints.get(el), source = sourceOf(el);
+      const box = intersect(r, clip), { left, right, top, bottom } = box;
+      let row;
+      if (left < right && top < bottom && cs.visibility === 'visible' &&
+          (keys || source || !viewport && el === root || Element.prototype.matches.call(el, potential) ||
+            tag === 'div' && el.childElementCount > 1 || tag.includes('-'))) {
+        if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
+        row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
+        if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
+        const tokens = anchors(el);
+        if (!tokens) { full = true; return; }
+        if (tokens.length) {
+          size += 13 + tokens.length * 77;
+          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.sort(); }));
+        }
+        rows.push(row);
+        paths.set(el, path);
+      }
+      clip = inside(el, cs, clip, box);
+      let index = 0;
+      const children = [];
+      for (const child of el.children) {
+        const shape = visit(child, path + '/' + index++, depth + 1, clip);
+        if (full) return;
+        if (shape) children.push(shape);
+      }
+      const shape = shapeOf(el, children);
+      if (row) {
+        row.shape = shape;
+        // Include the separator and room for the optional atomic flag after drawing.
+        size += 15 + encoder.encode(JSON.stringify(row)).length;
+        if (size > 1024 * 1024) full = true;
+      }
+      return shape;
+    }
+    // A component capture begins below the document root. Its ancestors still
+    // determine which parts of the selected component the browser can show.
+    let clip = page;
+    const ancestors = [];
+    for (let el = root.parentElement; el; el = el.parentElement) {
+      if (ancestors.length >= maxDepth) return null;
+      ancestors.push(el);
+    }
+    for (const el of ancestors.reverse()) {
+      const cs = getComputedStyle(el);
+      if (hidden(cs)) return [];
+      if (floating(el, cs)) clip = page;
+      clip = inside(el, cs, clip, intersect(el.getBoundingClientRect(), clip));
+    }
+    visit(root, '0', 0, clip);
+    if (full) return null;
+    await Promise.all(pending);
+    if (retain) occurrences = paths;
+    return rows;
+  }
+
   // ---- colour --------------------------------------------------------------------------
   const hex2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
   function color(css) {
@@ -1109,10 +1334,16 @@
       pictured.push([at, n.raster, at.hasAttribute('data-uic-icon')]);
       return { ...(n.substitute && { copied: n.name }), own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
     }
+    // Missing paint data means a picture or vector owns this background.
+    // A measured transparent fill is an explicit request to clear the paint.
+    function background(n) {
+      if (n.t !== 'frame' || n.raster || n.native || n.unseen || n.letters) return {};
+      return n.gradients ? { gradients: n.gradients, bg: n.bg } : { solid: n.bg ?? null };
+    }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
         const box = { t: n.t, ...(n.t === 'frame' && n.rotate && { rotate: n.rotate }), x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
-        if (n.t === 'frame' && n.gradients) Object.assign(box, { gradients: n.gradients, bg: n.bg });
+        Object.assign(box, background(n));
         if (n.t === 'text') {
           box.text = n.text;
           if (n.name === 'ellipsis' && n.text === '…') box.ellipsis = true;
@@ -1131,6 +1362,12 @@
         if (n.letters || n.unseen) box.picture = true;
         if (n.name === 'line ground') box.ground = { radius: n.radius ?? [0, 0, 0, 0], w: n.border?.w ?? null };
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
+        if (n.nested) {
+          // A vector component has a frame around its editable vector.
+          const bounds = { t:'frame', ...n.nested, x:box.x, y:box.y, w:box.w, h:box.h };
+          if (box.t !== 'frame' || n.raster) return { ...bounds, children:[{...box,x:0,y:0}] };
+          Object.assign(box,bounds);
+        }
         return box;
       });
     }
@@ -1141,7 +1378,7 @@
       const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
       const measured = boxes(children, root.ax, root.ay);
       if (root.raster && root.t === 'frame') measured[0].picturedRoot = true;
-      return { boxes: measured, ...(root.t === 'frame' && root.gradients && { gradients: root.gradients, bg: root.bg }) };
+      return { boxes: measured, ...background(root) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);
@@ -1182,6 +1419,12 @@
   // The positions it reports still include the fraction.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
+    // A retained box, image or vector comes before any separate outline.
+    if (nodes.length && ctx.measuring && el !== ctx.root && instances.has(el)) {
+      const { of,locator } = instances.get(el);
+      nodes[0].nested = { of,locator };
+    }
+    if (nodes.length && occurrences?.has(el)) nodes[0].occurrence = occurrences.get(el);
     // Flattened elements yield their children's layers. Keep the innermost
     // element for a click, including for text that has no box of its own.
     if (ctx.locators?.has(el)) for (const n of nodes) {
@@ -1440,7 +1683,7 @@
     // A cell of several rows or one that stays in view can be seen while its row is not.
     if (cs.display !== 'contents' && !intersects(r, ctx.clip) && !(/^(TR|THEAD|TBODY|TFOOT)$/.test(tag) && [...el.querySelectorAll('td, th')].some((n) => intersects(n.getBoundingClientRect(), ctx.clip)))) return [];
     const svg = tag === 'svg' || tag === 'SVG';
-    if (svg) {
+    if (svg && (ctx.measuring || !instances.has(el))) {
       const icon = svgSpec(el, cs);
       // Keep text and other parts the editor cannot draw in a picture of this icon alone.
       const extra = icon.markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
@@ -1624,7 +1867,7 @@
       if (strips.length > 1) p.bg = p.border = p.shadow = p.radius = null;
     }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
-    const keep = ctx.turning === el || visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
+    const keep = occurrences?.has(el) || ctx.turning === el || visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
     if (!isFlex) paintOrder();
     // A ring without blur is a line around the box. The first shadow in the list is on top.
@@ -2028,6 +2271,20 @@
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
+    hint, withinLimits, observe,
+    selectorMatches(root) {
+      const matches = {};
+      for (const el of [root, ...root.querySelectorAll('*')]) {
+        if (selectors.has(el) && occurrences.has(el)) matches[occurrences.get(el)] = selectors.get(el);
+      }
+      return matches;
+    },
+    resetMeasurements(before) {
+      this.restore(before);
+      counter = 0;
+      occurrences = undefined;
+      letters.clear();
+    },
     ascents,
     /** Takes back what the capture changed on the page. */
     changes: () => undo.length,
@@ -2098,6 +2355,12 @@
       const out = walk(el, ctx);
       if (own) instances.set(el, own);
       const root = out.length === 1 ? out[0] : { t: 'frame', name: nameOf(el), ...abs(r), children: out, clip: false, opacity: 1, layout: null };
+      // A clipped component with a separate outline gets a wrapper. Place
+      // the whole component, including that outline, through one occurrence.
+      if (out.length > 1 && occurrences?.has(el)) {
+        delete out[0].occurrence;
+        root.occurrence = occurrences.get(el);
+      }
       relativize(root, root.ax, root.ay);
       root.x = 0; root.y = 0; root.absolute = false;
       if (opts.name) root.name = opts.name;

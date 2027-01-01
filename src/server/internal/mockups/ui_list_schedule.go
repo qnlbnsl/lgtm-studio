@@ -26,6 +26,11 @@ type uiCandidate struct {
 }
 
 func (l *uiList) applyOrder() {
+	for i, v := range l.input.States {
+		if script := l.progress.Scripts[v.Key]; script != nil {
+			l.input.States[i].Script = script
+		}
+	}
 	if len(l.progress.Order) == 0 {
 		return
 	}
@@ -90,24 +95,24 @@ func nextUIList(ctx context.Context, tx *store.ReadTx, turns map[string]*uiTurn)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// A check has no incoming script. Use the stored placements for pages
+	// A check has no incoming script. Use the stored placements for items
 	// being checked beside a queued master, without loading unrelated files.
 	saved := map[uiDependency]*pb.UiPageScript{}
 	if len(checks) > 0 && len(masters) > 0 {
-		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,coalesce(convert_from(capture,'UTF8')::json->>'script','null') FROM ui_items
- WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND route<>'' AND capture IS NOT NULL`, projects, checks)
+		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,capture_script FROM ui_items
+ WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND capture_script IS NOT NULL`, projects, checks)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var dep uiDependency
-			var data string
+			var data []byte
 			var script *pb.UiPageScript
 			if err := rows.Scan(&dep.project, &dep.key, &data); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			if json.Unmarshal([]byte(data), &script) == nil {
+			if json.Unmarshal(data, &script) == nil {
 				saved[dep] = script
 			}
 		}
@@ -163,7 +168,6 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 				if !(l.held && owner.passed) && (l.role == "lead" || l.role == "team_lead" && l.team == owner.team) {
 					producers[ref] = append(producers[ref], l)
 				}
-				continue
 			}
 			for _, instance := range script(l.project, state).GetInstances() {
 				dep := uiDependency{l.project, instance.GetKey()}
@@ -210,12 +214,40 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 		}
 		// Only untouched lists can be reordered. Freeze this permutation at
 		// first claim so every recovered cursor and child receipt stays valid.
-		if !candidate.touched && !l.progress.Started && l.done() == 0 {
+		if !candidate.touched && !l.progress.Started && !l.progress.Planned && l.done() == 0 {
 			order := make([]int, len(l.input.States))
 			for i := range order {
 				order[i] = i
 			}
 			slices.SortStableFunc(order, func(a, b int) int { return needed(l.input.States[b].Key) - needed(l.input.States[a].Key) })
+			// A producer can also consume another result in the same list.
+			// Preserve queue priority among independent states. Resolve local
+			// prerequisites before the first claim freezes the permutation.
+			byKey := map[string]int{}
+			for i, state := range l.input.States {
+				if _, ok := masters[uiDependency{l.project, state.Key}]; ok {
+					byKey[state.Key] = i
+				}
+			}
+			sorted := make([]int, 0, len(order))
+			seen := make([]bool, len(order))
+			var add func(int)
+			add = func(i int) {
+				if seen[i] {
+					return
+				}
+				seen[i] = true
+				for _, ref := range script(l.project, l.input.States[i]).GetInstances() {
+					if j, ok := byKey[ref.GetKey()]; ok {
+						add(j)
+					}
+				}
+				sorted = append(sorted, i)
+			}
+			for _, i := range order {
+				add(i)
+			}
+			order = sorted
 			if !slices.IsSorted(order) {
 				l.progress.Order = order
 				l.applyOrder()
@@ -228,9 +260,11 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 				if count := needed(state.Key); count > 0 {
 					priority = max(priority, 1+count)
 				}
-				continue
 			}
-			placements := script(l.project, state).GetInstances()
+			placements := slices.Clone(script(l.project, state).GetInstances())
+			for _, key := range l.progress.Requires[state.Key] {
+				placements = append(placements, &pb.UiInstance{Key: key})
+			}
 			// A later state in a mixed group must wait, even if the first
 			// page is independent. Never commit a refusal just for waiting.
 			blocked := slices.ContainsFunc(placements, func(in *pb.UiInstance) bool {

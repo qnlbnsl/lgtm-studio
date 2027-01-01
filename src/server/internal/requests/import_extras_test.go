@@ -130,6 +130,20 @@ func TestFinishImportExtrasRollsBackAndRepeats(t *testing.T) {
 	}
 }
 
+func offeredSuiteInventory(t *testing.T, inv *web.GetImportExtrasInventoryResponse, owners map[string]string) string {
+	t.Helper()
+	inv.Inventory.Discovery = &web.ImportDiscovery{TestDefinitionSha256: inv.TestDefinitionSha256}
+	for _, suite := range inv.TestSuites {
+		d := inv.Inventory.Discovery
+		d.SuiteScopes = append(d.SuiteScopes, &web.ImportSuiteScope{Key: suite.Key, Packages: []*web.ImportPackageScope{{Owners: []string{owners[suite.Key]}}}})
+	}
+	b, err := protojson.Marshal(inv.Inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestFinishConfirmsTheShownTestDefinition(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -168,6 +182,11 @@ func TestFinishConfirmsTheShownTestDefinition(t *testing.T) {
 	if _, err := finish(empty.TestDefinitionSha256); !errors.Is(err, errDefinitionChanged) {
 		t.Fatal("confirmed unseen commands", err)
 	}
+	unverified := inventory()
+	if len(unverified.TestSuites[0].Components) > 0 {
+		t.Fatal("a new definition without a runner proof offered a baseline")
+	}
+	storetest.Exec(t, f.observer, "UPDATE projects SET import_extras_inventory=$2 WHERE id=$1", f.project, offeredSuiteInventory(t, unverified, map[string]string{"web": "apps/web"}))
 	shown := inventory()
 	if len(shown.TestSuites) != 1 || !slices.Equal(shown.TestSuites[0].Components, []string{"apps/web"}) || !slices.Equal(shown.TestSuites[0].Commands, []string{"go test ./apps/web/..."}) {
 		t.Fatal("wrong suites on the screen", shown)
@@ -451,6 +470,15 @@ INSERT INTO import_options VALUES('mix','','','{"suites":[
 		}
 		if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errDefinitionChanged) {
 			t.Fatal("a changed definition kept its confirmation", err)
+		}
+		if shown, err = readExtrasInventory(ctx, tx, "mix"); err != nil {
+			return err
+		}
+		if len(shown.TestSuites[0].Components) > 0 {
+			t.Fatal("a changed definition gained permission")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras_inventory=$1 WHERE id='mix'", offeredSuiteInventory(t, shown, map[string]string{"web": "web", "api": "api", "kit": "kit"})); err != nil {
+			return err
 		}
 		if shown, err = readExtrasInventory(ctx, tx, "mix"); err != nil {
 			return err

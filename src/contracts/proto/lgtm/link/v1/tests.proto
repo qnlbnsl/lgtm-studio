@@ -17,6 +17,8 @@ package lgtm.link.v1;
 
 import "lgtm/link/v1/serve.proto";
 
+import "lgtm/v1/projects.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // TestTool is one test tool that a runner found.
@@ -170,6 +172,7 @@ message ListTests {
   repeated string changed_paths = 11;
   // A memory-based ceiling on worker slots. Zero preserves the runner setting.
   uint32 max_parallel = 12;
+  lgtm.v1.ImportExtras import_selection = 13;
 }
 
 // RunTestPart asks a runner to run one part of a suite. Done means the runner recorded the job,
@@ -208,6 +211,7 @@ message RunTestPart {
   bool solo_rerun = 15;
   // A memory-based ceiling on worker slots. Zero preserves the runner setting.
   uint32 max_parallel = 16;
+  lgtm.v1.ImportExtras import_selection = 17;
 }
 
 // TestBudgetException is the budget of one test.

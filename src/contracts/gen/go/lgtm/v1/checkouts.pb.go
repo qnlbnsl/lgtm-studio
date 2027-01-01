@@ -5517,6 +5517,7 @@ type RepositoryInventory struct {
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
 	// Set by the server on a reply to the website. The runner does not send it.
 	Estimates     []*ImportPartEstimate `protobuf:"bytes,30,rep,name=estimates,proto3" json:"estimates,omitempty"`
+	Discovery     *ImportDiscovery      `protobuf:"bytes,31,opt,name=discovery,proto3" json:"discovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5789,6 +5790,362 @@ func (x *RepositoryInventory) GetEstimates() []*ImportPartEstimate {
 	return nil
 }
 
+func (x *RepositoryInventory) GetDiscovery() *ImportDiscovery {
+	if x != nil {
+		return x.Discovery
+	}
+	return nil
+}
+
+type ImportDiscovery struct {
+	state                protoimpl.MessageState       `protogen:"open.v1"`
+	Facts                []*ImportFact                `protobuf:"bytes,1,rep,name=facts,proto3" json:"facts,omitempty"`
+	Questions            []string                     `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
+	Suites               []string                     `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
+	Guide                string                       `protobuf:"bytes,4,opt,name=guide,proto3" json:"guide,omitempty"`
+	TestDefinitionSha256 string                       `protobuf:"bytes,5,opt,name=test_definition_sha256,json=testDefinitionSha256,proto3" json:"test_definition_sha256,omitempty"`
+	MissingTools         []string                     `protobuf:"bytes,6,rep,name=missing_tools,json=missingTools,proto3" json:"missing_tools,omitempty"`
+	SuiteScopes          []*ImportSuiteScope          `protobuf:"bytes,7,rep,name=suite_scopes,json=suiteScopes,proto3" json:"suite_scopes,omitempty"`
+	Assignments          []*ImportDiscoveryAssignment `protobuf:"bytes,8,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	// Prepare the checkout but wait for the owner selection before prompting.
+	WaitForScope  bool `protobuf:"varint,9,opt,name=wait_for_scope,json=waitForScope,proto3" json:"wait_for_scope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportDiscovery) Reset() {
+	*x = ImportDiscovery{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportDiscovery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportDiscovery) ProtoMessage() {}
+
+func (x *ImportDiscovery) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportDiscovery.ProtoReflect.Descriptor instead.
+func (*ImportDiscovery) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *ImportDiscovery) GetFacts() []*ImportFact {
+	if x != nil {
+		return x.Facts
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetQuestions() []string {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetSuites() []string {
+	if x != nil {
+		return x.Suites
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetGuide() string {
+	if x != nil {
+		return x.Guide
+	}
+	return ""
+}
+
+func (x *ImportDiscovery) GetTestDefinitionSha256() string {
+	if x != nil {
+		return x.TestDefinitionSha256
+	}
+	return ""
+}
+
+func (x *ImportDiscovery) GetMissingTools() []string {
+	if x != nil {
+		return x.MissingTools
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetSuiteScopes() []*ImportSuiteScope {
+	if x != nil {
+		return x.SuiteScopes
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetAssignments() []*ImportDiscoveryAssignment {
+	if x != nil {
+		return x.Assignments
+	}
+	return nil
+}
+
+func (x *ImportDiscovery) GetWaitForScope() bool {
+	if x != nil {
+		return x.WaitForScope
+	}
+	return false
+}
+
+type ImportDiscoveryAssignment struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Part          string                 `protobuf:"bytes,1,opt,name=part,proto3" json:"part,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	SingleProduct bool                   `protobuf:"varint,4,opt,name=single_product,json=singleProduct,proto3" json:"single_product,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportDiscoveryAssignment) Reset() {
+	*x = ImportDiscoveryAssignment{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportDiscoveryAssignment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportDiscoveryAssignment) ProtoMessage() {}
+
+func (x *ImportDiscoveryAssignment) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportDiscoveryAssignment.ProtoReflect.Descriptor instead.
+func (*ImportDiscoveryAssignment) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *ImportDiscoveryAssignment) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *ImportDiscoveryAssignment) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ImportDiscoveryAssignment) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ImportDiscoveryAssignment) GetSingleProduct() bool {
+	if x != nil {
+		return x.SingleProduct
+	}
+	return false
+}
+
+type ImportSuiteScope struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Packages      []*ImportPackageScope  `protobuf:"bytes,2,rep,name=packages,proto3" json:"packages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSuiteScope) Reset() {
+	*x = ImportSuiteScope{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSuiteScope) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSuiteScope) ProtoMessage() {}
+
+func (x *ImportSuiteScope) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSuiteScope.ProtoReflect.Descriptor instead.
+func (*ImportSuiteScope) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *ImportSuiteScope) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ImportSuiteScope) GetPackages() []*ImportPackageScope {
+	if x != nil {
+		return x.Packages
+	}
+	return nil
+}
+
+type ImportPackageScope struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Owners        []string               `protobuf:"bytes,1,rep,name=owners,proto3" json:"owners,omitempty"`
+	Below         []string               `protobuf:"bytes,2,rep,name=below,proto3" json:"below,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportPackageScope) Reset() {
+	*x = ImportPackageScope{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportPackageScope) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportPackageScope) ProtoMessage() {}
+
+func (x *ImportPackageScope) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportPackageScope.ProtoReflect.Descriptor instead.
+func (*ImportPackageScope) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *ImportPackageScope) GetOwners() []string {
+	if x != nil {
+		return x.Owners
+	}
+	return nil
+}
+
+func (x *ImportPackageScope) GetBelow() []string {
+	if x != nil {
+		return x.Below
+	}
+	return nil
+}
+
+type ImportFact struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Component     string                 `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportFact) Reset() {
+	*x = ImportFact{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportFact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportFact) ProtoMessage() {}
+
+func (x *ImportFact) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportFact.ProtoReflect.Descriptor instead.
+func (*ImportFact) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *ImportFact) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *ImportFact) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ImportFact) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ImportFact) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
 type ImportLeadChoice struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Harness       string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
@@ -5801,7 +6158,7 @@ type ImportLeadChoice struct {
 
 func (x *ImportLeadChoice) Reset() {
 	*x = ImportLeadChoice{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[76]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5813,7 +6170,7 @@ func (x *ImportLeadChoice) String() string {
 func (*ImportLeadChoice) ProtoMessage() {}
 
 func (x *ImportLeadChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[76]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5826,7 +6183,7 @@ func (x *ImportLeadChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportLeadChoice.ProtoReflect.Descriptor instead.
 func (*ImportLeadChoice) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{76}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ImportLeadChoice) GetHarness() string {
@@ -5889,7 +6246,7 @@ type RepositorySetupRequest struct {
 
 func (x *RepositorySetupRequest) Reset() {
 	*x = RepositorySetupRequest{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[77]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5901,7 +6258,7 @@ func (x *RepositorySetupRequest) String() string {
 func (*RepositorySetupRequest) ProtoMessage() {}
 
 func (x *RepositorySetupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[77]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5914,7 +6271,7 @@ func (x *RepositorySetupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositorySetupRequest.ProtoReflect.Descriptor instead.
 func (*RepositorySetupRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{77}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *RepositorySetupRequest) GetActionTriggers() []*StudioActionTrigger {
@@ -6053,7 +6410,7 @@ type RepositorySetupResponse struct {
 
 func (x *RepositorySetupResponse) Reset() {
 	*x = RepositorySetupResponse{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[78]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6065,7 +6422,7 @@ func (x *RepositorySetupResponse) String() string {
 func (*RepositorySetupResponse) ProtoMessage() {}
 
 func (x *RepositorySetupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[78]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6078,7 +6435,7 @@ func (x *RepositorySetupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositorySetupResponse.ProtoReflect.Descriptor instead.
 func (*RepositorySetupResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{78}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *RepositorySetupResponse) GetApprovedTriggers() []*StudioTriggerApproval {
@@ -6227,7 +6584,7 @@ type ImportSubpath struct {
 
 func (x *ImportSubpath) Reset() {
 	*x = ImportSubpath{}
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[79]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6239,7 +6596,7 @@ func (x *ImportSubpath) String() string {
 func (*ImportSubpath) ProtoMessage() {}
 
 func (x *ImportSubpath) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_checkouts_proto_msgTypes[79]
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6252,7 +6609,7 @@ func (x *ImportSubpath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportSubpath.ProtoReflect.Descriptor instead.
 func (*ImportSubpath) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{79}
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ImportSubpath) GetName() string {
@@ -6629,8 +6986,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xca\n" +
-	"\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\x82\v\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
@@ -6671,8 +7027,36 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x10asset_index_size\x18\x98\x02 \x01(\x04R\x0eassetIndexSize\x12\x14\n" +
 	"\x05tests\x18\x1c \x01(\rR\x05tests\x12!\n" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
-	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimatesB\x12\n" +
-	"\x10_test_definitionJ\x04\b\x12\x10\x13R\vbasic_setup\"\xbb\x01\n" +
+	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimates\x126\n" +
+	"\tdiscovery\x18\x1f \x01(\v2\x18.lgtm.v1.ImportDiscoveryR\tdiscoveryB\x12\n" +
+	"\x10_test_definitionJ\x04\b\x12\x10\x13R\vbasic_setup\"\x8d\x03\n" +
+	"\x0fImportDiscovery\x12)\n" +
+	"\x05facts\x18\x01 \x03(\v2\x13.lgtm.v1.ImportFactR\x05facts\x12\x1c\n" +
+	"\tquestions\x18\x02 \x03(\tR\tquestions\x12\x16\n" +
+	"\x06suites\x18\x03 \x03(\tR\x06suites\x12\x14\n" +
+	"\x05guide\x18\x04 \x01(\tR\x05guide\x124\n" +
+	"\x16test_definition_sha256\x18\x05 \x01(\tR\x14testDefinitionSha256\x12#\n" +
+	"\rmissing_tools\x18\x06 \x03(\tR\fmissingTools\x12<\n" +
+	"\fsuite_scopes\x18\a \x03(\v2\x19.lgtm.v1.ImportSuiteScopeR\vsuiteScopes\x12D\n" +
+	"\vassignments\x18\b \x03(\v2\".lgtm.v1.ImportDiscoveryAssignmentR\vassignments\x12$\n" +
+	"\x0ewait_for_scope\x18\t \x01(\bR\fwaitForScope\"\x84\x01\n" +
+	"\x19ImportDiscoveryAssignment\x12\x12\n" +
+	"\x04part\x18\x01 \x01(\tR\x04part\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12%\n" +
+	"\x0esingle_product\x18\x04 \x01(\bR\rsingleProduct\"]\n" +
+	"\x10ImportSuiteScope\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
+	"\bpackages\x18\x02 \x03(\v2\x1b.lgtm.v1.ImportPackageScopeR\bpackages\"B\n" +
+	"\x12ImportPackageScope\x12\x16\n" +
+	"\x06owners\x18\x01 \x03(\tR\x06owners\x12\x14\n" +
+	"\x05below\x18\x02 \x03(\tR\x05below\"l\n" +
+	"\n" +
+	"ImportFact\x12\x1c\n" +
+	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\xbb\x01\n" +
 	"\x10ImportLeadChoice\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1e\n" +
 	"\bmodel_id\x18\x02 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
@@ -6871,7 +7255,7 @@ func file_lgtm_v1_checkouts_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_checkouts_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
+var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_lgtm_v1_checkouts_proto_goTypes = []any{
 	(CheckoutKind)(0),                     // 0: lgtm.v1.CheckoutKind
 	(FileEntryKind)(0),                    // 1: lgtm.v1.FileEntryKind
@@ -6962,14 +7346,19 @@ var file_lgtm_v1_checkouts_proto_goTypes = []any{
 	(*StudioTriggerApproval)(nil),         // 86: lgtm.v1.StudioTriggerApproval
 	(*StudioWorkflow)(nil),                // 87: lgtm.v1.StudioWorkflow
 	(*RepositoryInventory)(nil),           // 88: lgtm.v1.RepositoryInventory
-	(*ImportLeadChoice)(nil),              // 89: lgtm.v1.ImportLeadChoice
-	(*RepositorySetupRequest)(nil),        // 90: lgtm.v1.RepositorySetupRequest
-	(*RepositorySetupResponse)(nil),       // 91: lgtm.v1.RepositorySetupResponse
-	(*ImportSubpath)(nil),                 // 92: lgtm.v1.ImportSubpath
-	(*timestamppb.Timestamp)(nil),         // 93: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                  // 94: lgtm.v1.FeedPosition
-	(*ModelResolution)(nil),               // 95: lgtm.v1.ModelResolution
-	(*ModelObservedSelection)(nil),        // 96: lgtm.v1.ModelObservedSelection
+	(*ImportDiscovery)(nil),               // 89: lgtm.v1.ImportDiscovery
+	(*ImportDiscoveryAssignment)(nil),     // 90: lgtm.v1.ImportDiscoveryAssignment
+	(*ImportSuiteScope)(nil),              // 91: lgtm.v1.ImportSuiteScope
+	(*ImportPackageScope)(nil),            // 92: lgtm.v1.ImportPackageScope
+	(*ImportFact)(nil),                    // 93: lgtm.v1.ImportFact
+	(*ImportLeadChoice)(nil),              // 94: lgtm.v1.ImportLeadChoice
+	(*RepositorySetupRequest)(nil),        // 95: lgtm.v1.RepositorySetupRequest
+	(*RepositorySetupResponse)(nil),       // 96: lgtm.v1.RepositorySetupResponse
+	(*ImportSubpath)(nil),                 // 97: lgtm.v1.ImportSubpath
+	(*timestamppb.Timestamp)(nil),         // 98: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                  // 99: lgtm.v1.FeedPosition
+	(*ModelResolution)(nil),               // 100: lgtm.v1.ModelResolution
+	(*ModelObservedSelection)(nil),        // 101: lgtm.v1.ModelObservedSelection
 }
 var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	13,  // 0: lgtm.v1.Checkout.ref:type_name -> lgtm.v1.CheckoutRef
@@ -6984,7 +7373,7 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	13,  // 9: lgtm.v1.ReadFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	24,  // 10: lgtm.v1.ReadFileResponse.details:type_name -> lgtm.v1.FileDetails
 	3,   // 11: lgtm.v1.FileDetails.kind:type_name -> lgtm.v1.FileKind
-	93,  // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
+	98,  // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
 	13,  // 13: lgtm.v1.WriteFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	13,  // 14: lgtm.v1.CreateEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	1,   // 15: lgtm.v1.CreateEntryRequest.kind:type_name -> lgtm.v1.FileEntryKind
@@ -6994,11 +7383,11 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	4,   // 19: lgtm.v1.SetFileLabelRequest.label:type_name -> lgtm.v1.FileLabel
 	38,  // 20: lgtm.v1.WatchFileLabelsResponse.all:type_name -> lgtm.v1.LabeledPathList
 	33,  // 21: lgtm.v1.WatchFileLabelsResponse.saved:type_name -> lgtm.v1.LabeledPath
-	94,  // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
+	99,  // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
 	33,  // 23: lgtm.v1.LabeledPathList.paths:type_name -> lgtm.v1.LabeledPath
 	13,  // 24: lgtm.v1.ListArchiveRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	41,  // 25: lgtm.v1.ListArchiveResponse.files:type_name -> lgtm.v1.ArchivedFile
-	93,  // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	98,  // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
 	13,  // 27: lgtm.v1.RestoreArchivedRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	13,  // 28: lgtm.v1.GetGitStatusRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	46,  // 29: lgtm.v1.GetGitStatusResponse.status:type_name -> lgtm.v1.GitStatus
@@ -7013,7 +7402,7 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	7,   // 38: lgtm.v1.GetGitDiffRequest.side:type_name -> lgtm.v1.DiffSide
 	13,  // 39: lgtm.v1.ListCommitsRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	56,  // 40: lgtm.v1.ListCommitsResponse.commits:type_name -> lgtm.v1.GitCommitInfo
-	93,  // 41: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	98,  // 41: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	13,  // 42: lgtm.v1.GetCommitRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	56,  // 43: lgtm.v1.GetCommitResponse.commit:type_name -> lgtm.v1.GitCommitInfo
 	50,  // 44: lgtm.v1.GetCommitResponse.files:type_name -> lgtm.v1.GitChange
@@ -7032,9 +7421,9 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	9,   // 57: lgtm.v1.ResolveConflictRequest.choices:type_name -> lgtm.v1.ConflictChoice
 	13,  // 58: lgtm.v1.FinishMergeRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	13,  // 59: lgtm.v1.GenerateCommitMessageRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	95,  // 60: lgtm.v1.GenerateCommitMessageResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
-	96,  // 61: lgtm.v1.GenerateCommitMessageResponse.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	92,  // 62: lgtm.v1.ArchitectureComponent.subpaths:type_name -> lgtm.v1.ImportSubpath
+	100, // 60: lgtm.v1.GenerateCommitMessageResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
+	101, // 61: lgtm.v1.GenerateCommitMessageResponse.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	97,  // 62: lgtm.v1.ArchitectureComponent.subpaths:type_name -> lgtm.v1.ImportSubpath
 	10,  // 63: lgtm.v1.ImportPartEstimate.part:type_name -> lgtm.v1.ImportPart
 	11,  // 64: lgtm.v1.ImportPartEstimate.complexity:type_name -> lgtm.v1.ImportComplexity
 	85,  // 65: lgtm.v1.StudioTriggerApproval.trigger:type_name -> lgtm.v1.StudioActionTrigger
@@ -7044,72 +7433,77 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	83,  // 69: lgtm.v1.RepositoryInventory.components:type_name -> lgtm.v1.ArchitectureComponent
 	12,  // 70: lgtm.v1.RepositoryInventory.setup_read:type_name -> lgtm.v1.RepositorySetupRead
 	84,  // 71: lgtm.v1.RepositoryInventory.estimates:type_name -> lgtm.v1.ImportPartEstimate
-	85,  // 72: lgtm.v1.RepositorySetupRequest.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
-	13,  // 73: lgtm.v1.RepositorySetupRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	89,  // 74: lgtm.v1.RepositorySetupRequest.import_lead:type_name -> lgtm.v1.ImportLeadChoice
-	86,  // 75: lgtm.v1.RepositorySetupResponse.approved_triggers:type_name -> lgtm.v1.StudioTriggerApproval
-	88,  // 76: lgtm.v1.RepositorySetupResponse.inventory:type_name -> lgtm.v1.RepositoryInventory
-	90,  // 77: lgtm.v1.FileService.RepositorySetup:input_type -> lgtm.v1.RepositorySetupRequest
-	15,  // 78: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
-	17,  // 79: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
-	20,  // 80: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
-	22,  // 81: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
-	25,  // 82: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
-	27,  // 83: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
-	29,  // 84: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
-	31,  // 85: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
-	34,  // 86: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
-	36,  // 87: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
-	39,  // 88: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
-	42,  // 89: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
-	44,  // 90: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
-	48,  // 91: lgtm.v1.GitService.OperateGitRemote:input_type -> lgtm.v1.OperateGitRemoteRequest
-	52,  // 92: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
-	54,  // 93: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
-	57,  // 94: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
-	59,  // 95: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
-	61,  // 96: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
-	63,  // 97: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
-	65,  // 98: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
-	68,  // 99: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
-	70,  // 100: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
-	72,  // 101: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
-	77,  // 102: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
-	79,  // 103: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
-	81,  // 104: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
-	91,  // 105: lgtm.v1.FileService.RepositorySetup:output_type -> lgtm.v1.RepositorySetupResponse
-	16,  // 106: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
-	18,  // 107: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
-	21,  // 108: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
-	23,  // 109: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
-	26,  // 110: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
-	28,  // 111: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
-	30,  // 112: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
-	32,  // 113: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
-	35,  // 114: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
-	37,  // 115: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
-	40,  // 116: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
-	43,  // 117: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
-	45,  // 118: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
-	49,  // 119: lgtm.v1.GitService.OperateGitRemote:output_type -> lgtm.v1.OperateGitRemoteResponse
-	53,  // 120: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
-	55,  // 121: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
-	58,  // 122: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
-	60,  // 123: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
-	62,  // 124: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
-	64,  // 125: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
-	66,  // 126: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
-	69,  // 127: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
-	71,  // 128: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
-	73,  // 129: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
-	78,  // 130: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
-	80,  // 131: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
-	82,  // 132: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
-	105, // [105:133] is the sub-list for method output_type
-	77,  // [77:105] is the sub-list for method input_type
-	77,  // [77:77] is the sub-list for extension type_name
-	77,  // [77:77] is the sub-list for extension extendee
-	0,   // [0:77] is the sub-list for field type_name
+	89,  // 72: lgtm.v1.RepositoryInventory.discovery:type_name -> lgtm.v1.ImportDiscovery
+	93,  // 73: lgtm.v1.ImportDiscovery.facts:type_name -> lgtm.v1.ImportFact
+	91,  // 74: lgtm.v1.ImportDiscovery.suite_scopes:type_name -> lgtm.v1.ImportSuiteScope
+	90,  // 75: lgtm.v1.ImportDiscovery.assignments:type_name -> lgtm.v1.ImportDiscoveryAssignment
+	92,  // 76: lgtm.v1.ImportSuiteScope.packages:type_name -> lgtm.v1.ImportPackageScope
+	85,  // 77: lgtm.v1.RepositorySetupRequest.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
+	13,  // 78: lgtm.v1.RepositorySetupRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	94,  // 79: lgtm.v1.RepositorySetupRequest.import_lead:type_name -> lgtm.v1.ImportLeadChoice
+	86,  // 80: lgtm.v1.RepositorySetupResponse.approved_triggers:type_name -> lgtm.v1.StudioTriggerApproval
+	88,  // 81: lgtm.v1.RepositorySetupResponse.inventory:type_name -> lgtm.v1.RepositoryInventory
+	95,  // 82: lgtm.v1.FileService.RepositorySetup:input_type -> lgtm.v1.RepositorySetupRequest
+	15,  // 83: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
+	17,  // 84: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
+	20,  // 85: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
+	22,  // 86: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
+	25,  // 87: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
+	27,  // 88: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
+	29,  // 89: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
+	31,  // 90: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
+	34,  // 91: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
+	36,  // 92: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
+	39,  // 93: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
+	42,  // 94: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
+	44,  // 95: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
+	48,  // 96: lgtm.v1.GitService.OperateGitRemote:input_type -> lgtm.v1.OperateGitRemoteRequest
+	52,  // 97: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
+	54,  // 98: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
+	57,  // 99: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
+	59,  // 100: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
+	61,  // 101: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
+	63,  // 102: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
+	65,  // 103: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
+	68,  // 104: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
+	70,  // 105: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
+	72,  // 106: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
+	77,  // 107: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
+	79,  // 108: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
+	81,  // 109: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
+	96,  // 110: lgtm.v1.FileService.RepositorySetup:output_type -> lgtm.v1.RepositorySetupResponse
+	16,  // 111: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
+	18,  // 112: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
+	21,  // 113: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
+	23,  // 114: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
+	26,  // 115: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
+	28,  // 116: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
+	30,  // 117: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
+	32,  // 118: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
+	35,  // 119: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
+	37,  // 120: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
+	40,  // 121: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
+	43,  // 122: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
+	45,  // 123: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
+	49,  // 124: lgtm.v1.GitService.OperateGitRemote:output_type -> lgtm.v1.OperateGitRemoteResponse
+	53,  // 125: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
+	55,  // 126: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
+	58,  // 127: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
+	60,  // 128: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
+	62,  // 129: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
+	64,  // 130: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
+	66,  // 131: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
+	69,  // 132: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
+	71,  // 133: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
+	73,  // 134: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
+	78,  // 135: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
+	80,  // 136: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
+	82,  // 137: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
+	110, // [110:138] is the sub-list for method output_type
+	82,  // [82:110] is the sub-list for method input_type
+	82,  // [82:82] is the sub-list for extension type_name
+	82,  // [82:82] is the sub-list for extension extendee
+	0,   // [0:82] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_checkouts_proto_init() }
@@ -7140,15 +7534,15 @@ func file_lgtm_v1_checkouts_proto_init() {
 	}
 	file_lgtm_v1_checkouts_proto_msgTypes[67].OneofWrappers = []any{}
 	file_lgtm_v1_checkouts_proto_msgTypes[75].OneofWrappers = []any{}
-	file_lgtm_v1_checkouts_proto_msgTypes[76].OneofWrappers = []any{}
-	file_lgtm_v1_checkouts_proto_msgTypes[77].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[81].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[82].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_checkouts_proto_rawDesc), len(file_lgtm_v1_checkouts_proto_rawDesc)),
 			NumEnums:      13,
-			NumMessages:   80,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

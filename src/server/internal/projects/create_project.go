@@ -817,6 +817,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	if handoff != nil {
 		start.WorktreeStartPoint = &handoff.head
+		if handoff.discovery.GetWaitForScope() && len(handoff.parts) == 0 {
+			start.Goal, start.OpeningTurn = "", 0
+		}
 	}
 	if msg.RecoverAgentId != nil {
 		if lead.GetSignInId() != msg.GetSignInId() || lead.Harness != msg.Harness || lead.RunMode == webv1.RunMode_RUN_MODE_INTERACTIVE {

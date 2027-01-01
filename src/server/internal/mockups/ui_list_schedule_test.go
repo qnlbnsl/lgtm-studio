@@ -119,3 +119,28 @@ func TestUIQueueProjectsTakeTurns(t *testing.T) {
 		t.Fatal("A project that waits did not give its turn away.")
 	}
 }
+
+func TestUIQueueNestedProducers(t *testing.T) {
+	masters := map[uiDependency]uiMaster{{"p", "panel"}: {team: "a"}, {"p", "button"}: {team: "b"}}
+	state := func(key, dep string) agentactions.UIState {
+		s := agentactions.UIState{Key: key, Script: &pb.UiPageScript{}}
+		if dep != "" {
+			s.Script.Instances = []*pb.UiInstance{{Key: dep}}
+		}
+		return s
+	}
+	batch := func(team string, states ...agentactions.UIState) *uiCandidate {
+		return &uiCandidate{ready: true, uiList: uiList{project: "p", team: team, role: "team_lead", input: agentactions.UIList{States: states}}}
+	}
+	page, panel, button := state("screen", "panel"), state("panel", "button"), state("button", "")
+	first := batch("b", button)
+	if got := chooseUIList([]*uiCandidate{batch("c", page), batch("a", panel), first}, masters, nil, at(0)); got != &first.uiList {
+		t.Fatal("a consumer overtook its producer")
+	}
+	masters[uiDependency{"p", "button"}] = uiMaster{team: "a"}
+	all := batch("a", page, panel, button)
+	got := chooseUIList([]*uiCandidate{all}, masters, nil, at(0))
+	if got == nil || got.input.States[0].Key != "button" || got.input.States[1].Key != "panel" || got.boundary != 1 {
+		t.Fatalf("wrong nested order or boundary: %+v", got)
+	}
+}

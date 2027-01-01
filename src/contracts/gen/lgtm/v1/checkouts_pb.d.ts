@@ -2582,6 +2582,11 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: repeated lgtm.v1.ImportPartEstimate estimates = 30;
    */
   estimates: ImportPartEstimate[];
+
+  /**
+   * @generated from field: lgtm.v1.ImportDiscovery discovery = 31;
+   */
+  discovery?: ImportDiscovery | undefined;
 };
 
 /**
@@ -2589,6 +2594,168 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
  * Use `create(RepositoryInventorySchema)` to create a new message.
  */
 export declare const RepositoryInventorySchema: GenMessage<RepositoryInventory>;
+
+/**
+ * @generated from message lgtm.v1.ImportDiscovery
+ */
+export declare type ImportDiscovery = Message<"lgtm.v1.ImportDiscovery"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.ImportFact facts = 1;
+   */
+  facts: ImportFact[];
+
+  /**
+   * @generated from field: repeated string questions = 2;
+   */
+  questions: string[];
+
+  /**
+   * @generated from field: repeated string suites = 3;
+   */
+  suites: string[];
+
+  /**
+   * @generated from field: string guide = 4;
+   */
+  guide: string;
+
+  /**
+   * @generated from field: string test_definition_sha256 = 5;
+   */
+  testDefinitionSha256: string;
+
+  /**
+   * @generated from field: repeated string missing_tools = 6;
+   */
+  missingTools: string[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ImportSuiteScope suite_scopes = 7;
+   */
+  suiteScopes: ImportSuiteScope[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ImportDiscoveryAssignment assignments = 8;
+   */
+  assignments: ImportDiscoveryAssignment[];
+
+  /**
+   * Prepare the checkout but wait for the owner selection before prompting.
+   *
+   * @generated from field: bool wait_for_scope = 9;
+   */
+  waitForScope: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportDiscovery.
+ * Use `create(ImportDiscoverySchema)` to create a new message.
+ */
+export declare const ImportDiscoverySchema: GenMessage<ImportDiscovery>;
+
+/**
+ * @generated from message lgtm.v1.ImportDiscoveryAssignment
+ */
+export declare type ImportDiscoveryAssignment = Message<"lgtm.v1.ImportDiscoveryAssignment"> & {
+  /**
+   * @generated from field: string part = 1;
+   */
+  part: string;
+
+  /**
+   * @generated from field: string state = 2;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string detail = 3;
+   */
+  detail: string;
+
+  /**
+   * @generated from field: bool single_product = 4;
+   */
+  singleProduct: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportDiscoveryAssignment.
+ * Use `create(ImportDiscoveryAssignmentSchema)` to create a new message.
+ */
+export declare const ImportDiscoveryAssignmentSchema: GenMessage<ImportDiscoveryAssignment>;
+
+/**
+ * @generated from message lgtm.v1.ImportSuiteScope
+ */
+export declare type ImportSuiteScope = Message<"lgtm.v1.ImportSuiteScope"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ImportPackageScope packages = 2;
+   */
+  packages: ImportPackageScope[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportSuiteScope.
+ * Use `create(ImportSuiteScopeSchema)` to create a new message.
+ */
+export declare const ImportSuiteScopeSchema: GenMessage<ImportSuiteScope>;
+
+/**
+ * @generated from message lgtm.v1.ImportPackageScope
+ */
+export declare type ImportPackageScope = Message<"lgtm.v1.ImportPackageScope"> & {
+  /**
+   * @generated from field: repeated string owners = 1;
+   */
+  owners: string[];
+
+  /**
+   * @generated from field: repeated string below = 2;
+   */
+  below: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportPackageScope.
+ * Use `create(ImportPackageScopeSchema)` to create a new message.
+ */
+export declare const ImportPackageScopeSchema: GenMessage<ImportPackageScope>;
+
+/**
+ * @generated from message lgtm.v1.ImportFact
+ */
+export declare type ImportFact = Message<"lgtm.v1.ImportFact"> & {
+  /**
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string value = 3;
+   */
+  value: string;
+
+  /**
+   * @generated from field: string source = 4;
+   */
+  source: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportFact.
+ * Use `create(ImportFactSchema)` to create a new message.
+ */
+export declare const ImportFactSchema: GenMessage<ImportFact>;
 
 /**
  * @generated from message lgtm.v1.ImportLeadChoice

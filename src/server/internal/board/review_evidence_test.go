@@ -277,7 +277,7 @@ func TestProductReviewShowsItsEvidence(t *testing.T) {
 			}
 			own := verdictCheck(review)
 			acceptance.Set(own, "verified", worker.ID, review)
-			if err := saveChecks(ctx, tx, review, own, false); err != nil {
+			if err := saveChecks(ctx, tx, review, own); err != nil {
 				return err
 			}
 			if err := SaveProductEvidence(ctx, tx, review, checks); err != nil {
@@ -325,20 +325,4 @@ func TestProductReviewShowsItsEvidence(t *testing.T) {
 			t.Fatal(c)
 		}
 	})
-}
-
-func TestPreviewsThatStudioSaw(t *testing.T) {
-	t.Parallel()
-	checks := acceptance.Checks("s", "- [screen:home] Open Home.\n- [screen:settings] Open Settings.\n- [screens:1] Open every page.\n- [components:standalone] Use the demos.\n- Compare the pages.", "")
-	for _, c := range checks {
-		c.Observation = &webv1.EvidenceContext{Method: "reading"}
-	}
-	checks[2].Observation.Method = "picture"
-	recordPreviews(checks, browserResult{screens: map[string]bool{"home": true}, commit: buildCommit})
-	for i, want := range []string{"preview", "reading", "picture", "reading", "reading"} {
-		seen := i == 0 || i == 2
-		if o := checks[i].Observation; o.Method != want || o.PreviewConfirmed != seen || (o.Commit == buildCommit) != seen {
-			t.Errorf("Check %d: %v", i, o)
-		}
-	}
 }

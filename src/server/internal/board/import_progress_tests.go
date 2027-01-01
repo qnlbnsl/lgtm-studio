@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
@@ -85,27 +84,7 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 			return err
 		}
 	}
-	rows, err := q.Query(ctx, "SELECT id,goal FROM sprints WHERE project_id=$1 ORDER BY number", project)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	assignments := map[string]string{}
-	for rows.Next() {
-		var id, goal string
-		if err := rows.Scan(&id, &goal); err != nil {
-			return err
-		}
-		for _, check := range acceptance.Checks("sprint/"+id, goal, "") {
-			if key := acceptance.Tag(check, "suite"); key != "" {
-				assignments[key] = id
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	testMeasures(out, def, stage == "baseline", files, results, assignments)
+	testMeasures(out, def, stage == "baseline", files, results)
 	const kind = webv1.ImportPart_IMPORT_PART_TESTS
 	// Go packages determine what runs. Paths are change triggers and can
 	// point to a different component, even one with no runnable suite.
@@ -146,7 +125,7 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 }
 
 // The guide is statement one of a direct import. Finish only establishes
-// scope. Its commands are documented once the guide passes independent review.
+// scope. Its commands are documented once the candidate passes independent review.
 func testDocumentation(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, runnable map[string]bool, out *webv1.GetImportProgressResponse) error {
 	if extras == nil {
 		return nil
@@ -192,7 +171,7 @@ func attempted(outcome linkv1.TestItemOutcome) bool {
 	return false
 }
 
-func testMeasures(out *webv1.GetImportProgressResponse, def testdefinition.Definition, baseline bool, files map[string]map[string][]string, results []importResult, assignments map[string]string) {
+func testMeasures(out *webv1.GetImportProgressResponse, def testdefinition.Definition, baseline bool, files map[string]map[string][]string, results []importResult) {
 	mapped, run, known := 0, 0, len(def.Suites) > 0
 	for _, suite := range def.Suites {
 		// Keep a single home for each identity, even when several index entries
@@ -220,7 +199,7 @@ func testMeasures(out *webv1.GetImportProgressResponse, def testdefinition.Defin
 		counts := map[string]*webv1.ImportProgressPart{}
 		group := func(dir string) *webv1.ImportProgressPart {
 			if counts[dir] == nil {
-				counts[dir] = &webv1.ImportProgressPart{SprintId: assignments[suite.Key], Suite: suite.Key, Directory: dir, TestsMapped: &webv1.ImportMeasure{}}
+				counts[dir] = &webv1.ImportProgressPart{Suite: suite.Key, Directory: dir, TestsMapped: &webv1.ImportMeasure{}}
 			}
 			return counts[dir]
 		}

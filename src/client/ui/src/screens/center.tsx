@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
-  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, isDecision, importStep, pendingProposals, importRetries, proposalRoute, resultRoute, machineOf,
+  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, isDecision, importStep, pendingProposals, proposalRoute, resultRoute, machineOf,
   roleLabel, requestLabel, routeForAgent, routeForRequest, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
@@ -642,14 +642,13 @@ function RealProjects({ s, r, now, project }: { s: State; r: Repo; now: number; 
         const activity = projects.get(p.id);
         const wait = lead && agentWaitWord(s, lead);
         const proposal = pendingProposals(s, p)[0];
-        const retry = importRetries(s, p).length > 0;
         return <li class="cc-project" key={p.id}>
           <div class="cc-row">
             {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
             <a class="what truncate" href={href(resultRoute(p.id))} onClick={showView} title={p.name}>{p.name}</a>
             {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
-            {(retry || proposal !== undefined) && <a class="tag warn-text" href={href(proposal === undefined ? resultRoute(p.id) : proposalRoute(p.id, proposal))} onClick={showView}>{t('chats.waiting')}</a>}
-            {lead && ((!activity && proposal === undefined && !retry) || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
+            {proposal !== undefined && <a class="tag warn-text" href={href(proposalRoute(p.id, proposal))} onClick={showView}>{t('chats.waiting')}</a>}
+            {lead && ((!activity && proposal === undefined) || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
             {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
           </div>
           {activity && <ActivitySummary s={s} activity={activity} now={now} />}

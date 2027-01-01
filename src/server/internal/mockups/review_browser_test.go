@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,35 +103,6 @@ func TestReviewBrowser(t *testing.T) {
 	}
 	if json.Unmarshal(raw, &result) != nil || result.Before.Text != "Ready" || result.After.Text != "Clicked" || len(result.Errors) != 0 {
 		t.Fatal(string(raw))
-	}
-	// Trace the real sandboxed module with the same service and ordinary
-	// report limit. Startup reads one message and the click reads another.
-	const name = "design/mockups/assets/home.messages.mjs"
-	for _, clicks := range [][]string{nil, {"button"}} {
-		inputs := &previewInputs{entry: "design/mockups/screens/home.html", commit: strings.Repeat("a", 40)}
-		inputs.page, suffix = mockPage(inputs.entry, func(_ context.Context, file string) ([]byte, error) {
-			var data []byte
-			switch file {
-			case inputs.entry:
-				data = []byte(`<button></button><script type=module>import m from "../assets/home.messages.mjs";const b=document.querySelector("button");b.textContent=m("first");b.onclick=()=>b.textContent=m("second")</script>`)
-			case name:
-				data = []byte(exampleCatalog)
-			default:
-				return nil, errNotFound
-			}
-			inputs.add(file, data)
-			return data, nil
-		})
-		report, err := service.inspectFrame(t.Context(), target{}, inputs, suffix, &linkv1.ReadDesignRecordRequest{Clicks: clicks})
-		if err != nil || strings.Contains(string(report), "messageReads") {
-			t.Fatal("internal trace in report", err, string(report))
-		}
-		var proof struct {
-			Catalogs map[string]struct{ Indices []int }
-		}
-		if json.Unmarshal(inputs.snapshot(), &proof) != nil || !slices.Equal(proof.Catalogs[name].Indices, []int{0, 1}[:1+len(clicks)]) {
-			t.Fatalf("wrong catalog evidence for %v: %s %s", clicks, inputs.snapshot(), report)
-		}
 	}
 }
 
@@ -321,21 +291,19 @@ func TestSubmittedBrowserSweep(t *testing.T) {
 	defer listener.Close()
 	svc := New(Options{Display: listener, ReviewBrowserURL: address})
 	const root = "design/mockups/screens/"
-	inputs := &previewInputs{entry: root + "cart.html", commit: strings.Repeat("b", 40)}
-	var suffix string
-	inputs.page, suffix = mockPage(inputs.entry, func(_ context.Context, file string) ([]byte, error) {
+	const entry = root + "cart.html"
+	page, suffix := mockPage(entry, func(_ context.Context, file string) ([]byte, error) {
 		data := map[string]string{
-			inputs.entry:           `<body data-state="open" data-state-how="controls"><script>setTimeout(()=>{document.body.innerHTML='<a href="shipping.html">Shipping</a> <a href="help.html">Help</a>';document.body.dataset.stateReady='true'},350)</script></body>`,
+			entry:                  `<body data-state="open" data-state-how="controls"><script>setTimeout(()=>{document.body.innerHTML='<a href="shipping.html">Shipping</a> <a href="help.html">Help</a>';document.body.dataset.stateReady='true'},350)</script></body>`,
 			root + "shipping.html": "<h1>Delivery address</h1>",
 			root + "help.html":     "<h1>Help contents</h1>",
 		}[file]
 		if data == "" {
 			return nil, errNotFound
 		}
-		inputs.add(file, []byte(data))
 		return []byte(data), nil
 	})
-	raw, err := svc.inspectFrame(t.Context(), target{}, inputs, suffix, &linkv1.ReadDesignRecordRequest{Kind: "preview_review", Screenshot: true, Viewport: new("phone")})
+	raw, err := svc.inspectFrame(t.Context(), target{}, page, suffix, &linkv1.ReadDesignRecordRequest{Kind: "preview_review", Screenshot: true, Viewport: new("phone")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,11 +314,8 @@ func TestSubmittedBrowserSweep(t *testing.T) {
 	if _, err := sweepPicture(picture); err != nil {
 		t.Fatal(err)
 	}
-	if got := sweepOutcome(report, true, previewOutcome(report, 0, "", true), ""); got != "viewed" || !strings.Contains(string(report), `"checked":2`) {
+	if got := sweepOutcome(report, true, previewOutcome(report, 0, true), ""); got != "viewed" || !strings.Contains(string(report), `"checked":2`) {
 		t.Fatal(got, string(report))
 	}
-	var files map[string]string
-	if json.Unmarshal(inputs.snapshot(), &files) != nil || files[inputs.entry] == "" || files[root+"shipping.html"] == "" || files[root+"help.html"] == "" {
-		t.Fatal("sweep did not retain the inputs for every link", string(inputs.snapshot()))
-	}
+
 }

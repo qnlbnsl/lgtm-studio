@@ -185,10 +185,12 @@ function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   const active = !project.archived && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS);
   const { run } = useRun(active ? scope : null, project.id);
   const starts = active ? waitingStarts(run) : [];
+  const runner = active && machineOf(s, project.workerMachine ?? project.machine);
   const wait = active ? importWait(s, project) : undefined;
   return <div class="ic-status" role="status">
     {wait ? <a class="ic-wait" href={href(wait.to)}>{t(waitText[wait.for])}{wait.step && ' · ' + t(STEP_NAMES[wait.step])}</a>
-      : !starts.length && t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+      : runner && runner.status === 'offline' ? t('import_plan.disconnected', { machine: runner.name })
+        : !starts.length && t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
     {starts.length > 0 && <div>{[t('import_center.status.waits', { count: starts.length }), ...new Set(starts.filter(Boolean))].join(' · ')}</div>}
   </div>;
 }

@@ -56,13 +56,6 @@ func askInvalid(sentence string) error {
 	return askRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
 }
 
-// onlyTaskReview reports whether the question asks for nothing but a reviewer of the author's vendor
-// for one review task.
-func onlyTaskReview(req *linkv1.AskOwnerRequest) bool {
-	return req.GetSameVendorReview() && req.GetTaskId() != "" && len(req.GetOptions()) == 0 && !req.GetMultiple() &&
-		req.Recommendation == nil && req.Statement == nil && len(req.GetActiveProducts()) == 0
-}
-
 // cleanText reports whether a text is valid UTF-8 without NUL, within its limit.
 func cleanText(text string, limit int) bool {
 	return len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
@@ -107,10 +100,10 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("The grant is not known.")
 	}
 	if req.GetSameVendorReview() && (req.GetGrant() != 0 || req.ImportChoice != "" || (req.GetTaskId() == "") == (req.GetReviewedSubjectId() == "")) {
-		return askInvalid("A same_vendor_review names the review task in task_id, or the import team in reviewed_subject_id, and no other grant.")
+		return askInvalid("A same_vendor_review names the review task in task_id, or the import lead in reviewed_subject_id, and no other grant.")
 	}
-	if !req.GetSameVendorReview() && (req.GetReviewedSubjectId() != "" || req.GetWorkArea() != 0 || req.GetComplexity() != 0 || len(req.GetRequiredCapabilities()) > 0) {
-		return askInvalid("Use reviewed_subject_id, work_area, complexity and required_capabilities only with same_vendor_review.")
+	if !req.GetSameVendorReview() && req.GetReviewedSubjectId() != "" {
+		return askInvalid("Use reviewed_subject_id only with same_vendor_review.")
 	}
 	return nil
 }
@@ -134,15 +127,14 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		return nil, err
 	}
 
-	// An import has one owner-facing lead, even with parallel teams. A team lead asks only to allow
-	// the reviewer of a task of its sprint, which no other lead can start.
+	// The import lead consolidates questions for all of the teams.
 	if role != "lead" {
 		var importing bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", projectID).Scan(&importing); err != nil {
 			return nil, err
 		}
-		if importing && !(role == "team_lead" && onlyTaskReview(req)) {
-			return nil, askInvalid("Only the import lead asks the owner. A team lead asks only with same_vendor_review and the review's task_id. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
+		if importing {
+			return nil, askInvalid("Only the import lead asks the owner. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
 		}
 	}
 
@@ -190,11 +182,6 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 			return nil, err
 		}
 		review = new(string(data))
-		// A vendor grant is for the submitted deliverable. Use its real
-		// assignment even when the lead did not supply a statement.
-		if ask.Sprint != "" {
-			sprintID, statement = &ask.Sprint, &ask.Statement
-		}
 	}
 	if req.Statement != nil && statement == nil {
 		var held bool
@@ -389,19 +376,15 @@ func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, reque
 		return "The owner allowed a reviewer of the author's vendor, but the review or the chosen reviewer changed after your question, " +
 			"so the permission does not count. Start the reviewer again, and ask again when it is refused.", nil
 	}
-	subject, start := "the import deliverable of team "+request.review.Subject, "role reviewer, reviewed_subject_id \""+request.review.Subject+
-		"\", the same work_area, complexity and required_capabilities"
-	if request.review.Label != "" {
-		subject = "deliverable " + request.review.Label
+	if request.review.Task == "" && request.review.Subject == request.review.Lead && request.review.Commit != "" {
+		return "The owner allowed one independent reviewer of the author's vendor for " + request.review.Label + ". Retry delivery within an hour. Studio uses the grant for this assignment only and rechecks the candidate and reviewer.", nil
 	}
-	if request.review.Task != "" {
-		var label string
-		if err := tx.QueryRow(ctx, "SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id WHERE t.id = $1",
-			request.review.Task).Scan(&label); err != nil {
-			return "", err
-		}
-		subject, start = "task "+label, "task_id \""+request.review.Task+"\""
+	var label string
+	if err := tx.QueryRow(ctx, "SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id WHERE t.id = $1",
+		request.review.Task).Scan(&label); err != nil {
+		return "", err
 	}
+	subject, start := "task "+label, "task_id \""+request.review.Task+"\""
 	return "The owner allowed a reviewer of the author's vendor for " + subject + ". Call start_worker with " + start +
 		" and user_model_grant_id \"" + grant + "\" within an hour. The grant covers one start of this work. Any change of the review ends it.", nil
 }

@@ -18,6 +18,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { ImportExtras } from "../../v1/projects_pb.js";
 import type { FolderTarget } from "./serve_pb.js";
 
 /**
@@ -492,6 +493,11 @@ export declare type ListTests = Message<"lgtm.link.v1.ListTests"> & {
    * @generated from field: uint32 max_parallel = 12;
    */
   maxParallel: number;
+
+  /**
+   * @generated from field: lgtm.v1.ImportExtras import_selection = 13;
+   */
+  importSelection?: ImportExtras | undefined;
 };
 
 /**
@@ -619,6 +625,11 @@ export declare type RunTestPart = Message<"lgtm.link.v1.RunTestPart"> & {
    * @generated from field: uint32 max_parallel = 16;
    */
   maxParallel: number;
+
+  /**
+   * @generated from field: lgtm.v1.ImportExtras import_selection = 17;
+   */
+  importSelection?: ImportExtras | undefined;
 };
 
 /**

@@ -3,10 +3,8 @@ package board
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
@@ -49,16 +47,12 @@ func displayTaskChecks(t *webv1.Task, state, saved string) {
 	t.Acceptance = checks
 }
 
-func saveChecks(ctx context.Context, tx *store.Tx, id string, checks []*acceptance.Check, sprint bool) error {
+func saveChecks(ctx context.Context, tx *store.Tx, id string, checks []*acceptance.Check) error {
 	raw, err := json.Marshal(checks)
 	if err != nil {
 		return err
 	}
-	query := "UPDATE tasks SET acceptance_result=$2 WHERE id=$1"
-	if sprint {
-		query = "UPDATE sprints SET acceptance_result=$2 WHERE id=$1"
-	}
-	_, err = tx.Exec(ctx, query, id, string(raw))
+	_, err = tx.Exec(ctx, "UPDATE tasks SET acceptance_result=$2 WHERE id=$1", id, string(raw))
 	return err
 }
 
@@ -113,16 +107,11 @@ func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker st
 	return checks, summary, nil
 }
 
-func sprintChecks(ctx context.Context, q querier, sprints []*webv1.Sprint, raw map[string]string, imports map[string]bool) error {
+func sprintChecks(ctx context.Context, q querier, sprints []*webv1.Sprint, imports map[string]bool) error {
 	scopes := map[string]map[int]statementRow{}
 	for _, s := range sprints {
 		if imports[s.Id] {
-			s.Acceptance = acceptance.Checks("sprint/"+s.Id, s.Goal, s.Name)
-			if s.PhaseId == "verify" {
-				acceptance.Set(s.Acceptance, "verifying", "", "")
-			} else if !acceptance.Restore(s.Acceptance, raw[s.Id]) && s.PhaseId == "done" {
-				acceptance.Set(s.Acceptance, "legacy", "", "")
-			}
+			// The candidate carries one verdict across all import assignments.
 			continue
 		}
 		if len(s.Statements) > 0 {
@@ -143,24 +132,4 @@ func sprintChecks(ctx context.Context, q querier, sprints []*webv1.Sprint, raw m
 		}
 	}
 	return nil
-}
-
-// A diagnostic assignment may be satisfied by a real failed test. A job
-// which did not run, a different project's result, or a stale definition cannot.
-func verifyRun(ctx context.Context, q querier, project, key, run string) (string, error) {
-	var tree string
-	err := q.QueryRow(ctx, `SELECT r.tree_id FROM test_runs r
- JOIN projects p ON p.id=r.project_id AND p.repository_id=r.repository_id
- LEFT JOIN test_definitions d ON d.repository_id=r.repository_id
- LEFT JOIN test_repository_presets preset ON preset.repository_id=r.repository_id
- WHERE r.project_id=$1 AND r.id=$2 AND r.state IN ('passed','failed')
- AND r.finished_at IS NOT NULL AND r.class<>'mutation'
- AND NOT r.definition_differs
- AND r.definition_sha256=coalesce(d.sha256,preset.sha256)
- AND EXISTS (SELECT 1 FROM test_legs l WHERE l.run_id=r.id AND l.suite_key=$3 AND l.state IN ('passed','failed') AND l.items>0)
- AND NOT EXISTS (SELECT 1 FROM test_legs l WHERE l.run_id=r.id AND l.suite_key=$3 AND l.state NOT IN ('passed','failed'))`, project, run, key).Scan(&tree)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return tree, err
 }

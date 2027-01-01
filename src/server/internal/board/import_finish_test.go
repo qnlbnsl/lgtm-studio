@@ -14,13 +14,12 @@ import (
 )
 
 // An import accepts a completion only at the head that the runner read in a clean checkout. A commit
-// that the agent names must be that head. A review and an assignment that may not write are exempt.
+// that the agent names must be that head. An assignment that may not write is exempt.
 func TestImportFinishNeedsTheObservedHead(t *testing.T) {
 	t.Parallel()
 	head, older := strings.Repeat("1", 40), strings.Repeat("2", 40)
 	build := taskRow{ProjectID: "p1", Kind: linkv1.TaskKind_TASK_KIND_BUILD}
 	other := taskRow{ProjectID: "p1", Kind: linkv1.TaskKind_TASK_KIND_OTHER}
-	review := taskRow{ProjectID: "p1", Kind: linkv1.TaskKind_TASK_KIND_REVIEW}
 	reader := taskRow{ProjectID: "p1", Kind: linkv1.TaskKind_TASK_KIND_OTHER, ReadOnlyBoundary: true}
 	for _, test := range []struct {
 		what   string
@@ -36,7 +35,6 @@ func TestImportFinishNeedsTheObservedHead(t *testing.T) {
 		{"an older commit beside uncommitted changes", build, &linkv1.FinishTaskRequest{UncommittedChanges: true, Commit: &older}, "uncommitted changes"},
 		{"an unreadable checkout", build, &linkv1.FinishTaskRequest{}, "could not read your checkout"},
 		{"a commit in an unreadable checkout", build, &linkv1.FinishTaskRequest{Commit: &head}, "could not read your checkout"},
-		{"a review", review, &linkv1.FinishTaskRequest{UncommittedChanges: true}, ""},
 		{"an assignment that may not write", reader, &linkv1.FinishTaskRequest{UncommittedChanges: true}, ""},
 	} {
 		err := checkWorkSaved(true, test.task, test.finish)

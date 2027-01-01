@@ -18,6 +18,8 @@ import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/preview.proto";
 import "lgtm/v1/terminals.proto";
 
+import "lgtm/v1/projects.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // ServeRequest is one frame from the runner on the service stream.
@@ -169,6 +171,8 @@ message MachineCall {
     JoinDesignRoom join_design_room = 55;
     // Measure or scan the checkout for Architecture. It never changes the checkout.
     ArchitectureCall architecture = 60;
+    // Plan component reuse for the assigned import. The payload travels in the byte stream.
+    ImportOperation plan_import = 61;
   }
 }
 
@@ -267,6 +271,8 @@ message CallReply {
     DesignRoomJoined join_design_room = 55;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
+    // Plan component reuse for the assigned import. The payload travels in the byte stream.
+    ImportReceipt plan_import = 61;
   }
 }
 
@@ -1106,6 +1112,11 @@ message HttpExchange {
   bool compare_ui = 7;
   // On a capture, click this locator after the source script settles and return the landing state.
   string link_click = 8;
+  // The assigned inventory root is a component, including a composite component.
+  bool component_capture = 9;
+  // The authorized inventory can travel separately in an ImportInventory byte stream.
+  repeated ImportItem inventory = 10;
+  string item_key = 11;
   // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
   bool websocket = 120;
 }
@@ -1143,6 +1154,8 @@ message ResolveObjects {
   repeated string paths = 2;
   // For a preview page, return a digest of the page and its local dependencies.
   bool preview_dependencies = 3;
+  // Optional declarations to verify at this commit, one per path.
+  repeated UiItem declarations = 4;
 }
 
 // ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
@@ -1150,6 +1163,8 @@ message ResolveObjects {
 message ResolvedObjects {
   // The object names.
   repeated string objects = 1;
+  // Whether the respective component or route was present in its source.
+  repeated bool matches = 2;
 }
 
 // StatFile reads the facts of one file. Its reply is FileInfo. Sprint H.
@@ -1320,6 +1335,8 @@ message RepositoryScan {
   string contains_commit = 283;
   // Read only the saved setup at this exact local commit, without switching branches.
   string setup_commit = 284;
+  lgtm.v1.ImportExtras import_selection = 285;
+  repeated string import_parts = 286;
 }
 
 // CommitSetup is limited to the versioned Studio document.
@@ -1388,6 +1405,10 @@ message UiPageScript {
   repeated UiInstance instances = 6;
   // Component text properties in text layer order.
   repeated UiText defaults = 7;
+  // Retain editable nodes and their observed occurrences before placing any instances.
+  bool observe = 8;
+  string root_anchor = 9;
+  string root_shape = 10;
 }
 // A component placement on the captured screen.
 message UiInstance {
@@ -1397,6 +1418,13 @@ message UiInstance {
   string key = 2;
   // Explicit instance values, including empty strings.
   repeated UiText overrides = 3;
+  // A planned placement addresses one observed occurrence instead of a selector.
+  string path = 4;
+  // Recheck the source and shape before any nested placements collapse into their parent.
+  string source = 5;
+  string shape = 6;
+  // The previously checked source anchor for an unannotated element.
+  string anchor = 7;
 }
 // A named text property, in layer order for defaults.
 message UiText {
@@ -1466,4 +1494,177 @@ message DesignRoomJoined {}
 message FindPreviews {
   // The attached folder or worktree to check before reading.
   FolderTarget folder_target = 1;
+}
+
+// ImportOperation binds one read-only planning request to its assignment and exact input.
+message ImportOperation {
+  uint32 version = 1;
+  string project_id = 2;
+  string assignment_id = 3;
+  uint64 lease_generation = 4;
+  string operation_id = 5;
+  string source_commit = 6;
+  string scope_revision = 7;
+  uint64 inventory_size = 8;
+  bytes inventory_sha256 = 9;
+  // The exact grant and prerequisite receipts are part of the operation.
+  string runner_id = 10;
+  uint64 checkout_generation = 11;
+  string attempt_id = 12;
+  int64 expires_unix_ms = 13;
+  repeated bytes prerequisites = 14;
+  bool drawing = 15;
+  bool apply = 16;
+  bool review = 17;
+}
+
+// ImportDrawing carries one guarded edit or a request to install a staged file.
+// Only the runner has the file. A missing base identifies a new file.
+message ImportDrawing {
+  string path = 1;
+  bytes base_sha256 = 2;
+  bytes arguments = 3;
+  bool can_save = 4;
+  bytes staged_sha256 = 5;
+}
+
+message ImportDrawingResult {
+  bytes result = 1;
+  bytes staged_sha256 = 2;
+}
+
+// ImportReceipt identifies the assignment and the exact plan returned on the stream.
+message ImportReceipt {
+  ImportOperation operation = 1;
+  uint64 plan_size = 2;
+  bytes plan_sha256 = 3;
+}
+
+// ImportLabel carries the authorized display facts to the drawing worker.
+message ImportLabel {
+  string cell = 1;
+  string source_path = 2;
+  string symbol = 3;
+  string route = 4;
+  string state = 5;
+  string screen_id = 6;
+  string title = 7;
+}
+
+// ImportInventory describes the checked components and the observed preview roots.
+message ImportInventory {
+  repeated ImportItem items = 1;
+  bool chunk = 2;
+}
+
+// A stable inventory entry in this repository.
+message UiItem {
+  // The stable key returned by inventory.
+  string key = 1;
+  // The repository-relative source of the component or screen.
+  string source_path = 2;
+  // The component name in the source.
+  string name = 3;
+  // The root-relative preview route.
+  string route = 4;
+  // The named state for this entry.
+  string state = 5;
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 6;
+}
+
+message ImportItem {
+  string key = 1;
+  bool component = 2;
+  // The repository path, exported symbol and optional state of a component.
+  string source = 3;
+  repeated ImportObservation observations = 4;
+  // The checked inventory entry in a managed capture, before source resolution.
+  UiItem declaration = 5;
+  UiPageScript script = 6;
+}
+
+message ImportObservation {
+  string path = 1;
+  string tag = 2;
+  string shape = 3;
+  string source = 4;
+  repeated string hints = 5;
+  bool clipped = 6;
+  // The observed element has no separate editable layer.
+  bool atomic = 7;
+  // Source anchors that can be checked again on the managed preview.
+  repeated string anchors = 8;
+}
+
+// ImportPlan orders ready tasks after their prerequisites and lists unresolved evidence.
+message ImportPlan {
+  repeated ImportTask tasks = 1;
+  repeated ImportQuestion questions = 2;
+}
+
+message ImportTask {
+  string key = 1;
+  repeated string requires = 2;
+  repeated UiInstance bindings = 3;
+  bool blocked = 4;
+  UiPageScript script = 5;
+}
+
+message ImportQuestion {
+  string id = 1;
+  string reason = 2;
+  repeated ImportOccurrence occurrences = 3;
+}
+
+message ImportOccurrence {
+  string item = 1;
+  string path = 2;
+}
+
+// ImportReviewRequest freezes the committed tree or evaluates the returned
+// reviews against the same manifest. The runner determines review coverage.
+message ImportReviewRequest {
+  string commit = 1;
+  repeated ImportReviewOutput outputs = 2;
+  repeated string authors = 3;
+  repeated string reviewers = 4;
+  repeated ImportReviewAnswer answers = 5;
+  bytes previous_review = 6;
+}
+
+message ImportReviewOutput {
+  string id = 1;
+  string area = 2;
+  repeated string files = 3;
+  repeated string depends_on = 4;
+  map<string,string> evidence = 5;
+  string omission = 6;
+  bool incomplete = 7;
+  repeated string authors = 8;
+}
+
+// The answer comes only from the worker holding this assignment.
+message ImportReviewAnswer {
+  string assignment = 1;
+  string reviewer = 2;
+  string text = 3;
+}
+
+message ImportReviewAssignment {
+  string id = 1;
+  string reviewer = 2;
+  string area = 3;
+  string brief = 4;
+  // Large assignments carry a frozen JSON record for paged reads by this reviewer.
+  bytes evidence = 5;
+}
+
+message ImportReviewProgress {
+  string commit = 1;
+  string manifest = 2;
+  repeated ImportReviewAssignment assignments = 3;
+  string verdict = 4;
+  string problem = 5;
+  bytes review = 6;
 }

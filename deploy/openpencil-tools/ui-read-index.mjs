@@ -1,0 +1,284 @@
+// Record numbers are private to one immutable file. Zero means absent. Keep edges
+// in packed columns so even a document with hundreds of thousands of records
+// needs no JavaScript object or children array for each one.
+export class DrawingReadError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export function requireRead(ok, code, message) {
+  if (!ok) throw new DrawingReadError(code, message);
+}
+
+// Both packaged workers can release a previous large projection before
+// reading the next one. The Node bundle enables its explicit collection hook.
+export function releaseProjection() {
+  if (globalThis.Bun) Bun.gc(true);
+  else globalThis.gc?.();
+}
+
+export function bound(value, maximum, reason) {
+  requireRead(Number.isSafeInteger(value) && value > 0 && value <= maximum, 'limit', reason);
+  return value;
+}
+
+export function recordDirectory(count, limits = {}) {
+  const maxDepth = bound(limits.maxDepth ?? 96, 128, 'Invalid hierarchy limit.');
+  const maxSelected = bound(limits.maxSelected ?? 12000, 24000, 'Invalid selection limit.');
+  const maxExpanded = bound(limits.maxExpanded ?? 32000, 64000, 'Invalid instance limit.');
+  bound(count, Math.min(limits.maxRecords ?? 500000, 500000), 'Too many drawing records.');
+
+  const column = () => new Uint32Array(count + 1);
+  const parent = column(), first = column(), next = column(), master = column();
+  const starts = column(), ends = column();
+  const ids = [], types = [], positions = [], base = [], links = new Map(), reverse = new Map();
+  const numbers = new Map();
+  let rows = 0, document;
+  const sessions = new Set();
+  function number(id) {
+    let i = numbers.get(id);
+    if (!i) {
+      i = numbers.size + 1;
+      requireRead(i <= count && id, 'invalid', 'Missing drawing record.');
+      numbers.set(id,i);
+      ids[i] = id;
+    }
+    return i;
+  }
+
+  function use(i, target) {
+    if (!reverse.has(target)) reverse.set(target,[]);
+    reverse.get(target).push(i);
+    return target;
+  }
+
+  function add({id,type,position,parent:owner,master:definition,links:targets,start,end}) {
+    const i = number(id);
+    requireRead(type && !types[i] && end > start, 'invalid', 'Invalid or duplicate drawing record.');
+    rows++;
+    sessions.add(Number.parseInt(id,10));
+    types[i] = type;
+    positions[i] = position;
+    starts[i] = start;
+    ends[i] = end;
+    if (type === 'DOCUMENT') {
+      requireRead(!owner && !document, 'invalid', 'Invalid document root.');
+      document = i;
+    } else {
+      const p = number(owner);
+      parent[i] = p;
+      next[i] = first[p];
+      first[p] = i;
+    }
+    if (type === 'CANVAS' || type === 'DOCUMENT' || type === 'VARIABLE' || type === 'VARIABLE_SET') {
+      base.push(i);
+      bound(base.length,maxSelected,'Too many shared records.');
+    }
+    if (definition) master[i] = use(i,number(definition));
+    if (targets?.length) links.set(i,targets.map(t => use(i,number(t))));
+  }
+
+  function finish() {
+    requireRead(document && rows === count, 'invalid', 'Incomplete drawing.');
+    for (let i=1; i<=count; i++) {
+      if (types[i] === 'INSTANCE' || master[i]) {
+        requireRead(types[i] === 'INSTANCE' && types[master[i]] === 'SYMBOL',
+          'invalid', 'Missing instance definition.');
+      }
+      let depth = 0;
+      for (let p=i; p; p=parent[p]) {
+        requireRead(p !== i || !depth, 'invalid', 'Cyclic parent chain.');
+        bound(++depth,maxDepth,'Drawing hierarchy is too deep.');
+      }
+    }
+    const idOf = i => ids[i];
+    const record = id => {
+      const i = numbers.get(id);
+      if (!i) return;
+      return {id,type:types[i],parent:ids[parent[i]],position:positions[i],
+        master:ids[master[i]],links:(links.get(i) ?? []).map(idOf),start:starts[i],end:ends[i]};
+    };
+    function children(id) {
+      const result = [];
+      for (let i=first[numbers.get(id)]; i; i=next[i]) result.push(i);
+      return result.sort((a,b) => positions[a] < positions[b] ? -1 :
+        positions[a] > positions[b] ? 1 : starts[a]-starts[b]).map(idOf);
+    }
+
+    // Layout needs each board's direct children for positioning, including the
+    // last sibling's order key. Its neighbors' contents stay in the archive.
+    const headers = [];
+    for (const i of base) if (types[i]==='CANVAS') {
+      for (let r=first[i]; r; r=next[r]) {
+        headers.push(r);
+        if (types[r]==='SECTION') for (let c=first[r]; c; c=next[c]) headers.push(c);
+      }
+    }
+    const boards = new Set(headers);
+    function owner(id) {
+      for (let i=numbers.get(id); i; i=parent[i]) if (boards.has(i)) return ids[i];
+    }
+
+    // Walk from the inside out. References from prototype links do not
+    // inherit component changes. Reject a cycle even if no screen uses it.
+    function dependents(roots) {
+      const active = new Set(), done = new Set(), screens = new Set(), masters = [];
+      function walk(id,depth) {
+        if (done.has(id)) return;
+        bound(depth,maxDepth,'Component dependencies are too deep.');
+        requireRead(!active.has(id),'invalid','Cyclic component reference.');
+        const i = numbers.get(id);
+        requireRead(types[i]==='SYMBOL','invalid','Missing component definition.');
+        active.add(id);
+        for (const user of reverse.get(i) ?? []) {
+          if (master[user]!==i) continue;
+          const root = owner(ids[user]), type = types[numbers.get(root)];
+          if (type==='SYMBOL') walk(root,depth+1);
+          else {
+            requireRead(type==='FRAME','unsupported','Instance outside an import root.');
+            screens.add(root);
+          }
+        }
+        active.delete(id);
+        done.add(id);
+        masters.push(id);
+      }
+      for (const id of roots) walk(id,1);
+      return {masters:masters.reverse(),screens:[...screens]};
+    }
+
+    // Count the expanded subtree even when another instance already selected
+    // this definition. Navigation can cycle, so follow links in a separate queue.
+    function select(roots,{layout=false,links:follow=true,branches=false} = {}) {
+      requireRead(Array.isArray(roots) && (roots.length || layout), 'invalid', 'Expected drawing roots.');
+      if (roots.length) bound(roots.length,maxSelected,'Too many requested roots.');
+      const wanted = new Set(base), pending = new Set(), expanded = new Map();
+      let total = 0;
+      // A check hashes direct destinations and their masters. Further links
+      // need their destination headers only to preserve the interaction.
+      const requested = new Set(roots.map(id=>numbers.get(id))), destinations = new Set();
+      let headersOnly = follow==='headers';
+      const include = i => {
+        wanted.add(i);
+        bound(wanted.size,maxSelected,'Too many selected records.');
+      };
+      const charge = n => {
+        total += n;
+        bound(total,maxExpanded,'Instance expansion exceeds the drawing limit.');
+      };
+      function visit(i,depth) {
+        bound(depth,maxDepth,'Drawing hierarchy is too deep.');
+        const earlier = expanded.get(i);
+        if (earlier) {
+          requireRead(earlier.size, 'invalid', 'Cyclic component reference.');
+          bound(depth+earlier.depth-1,maxDepth,'Nested component is too deep.');
+          return earlier;
+        }
+        const node = {size:0,depth:1};
+        expanded.set(i,node);
+        include(i);
+        let size = 1;
+        const append = child => {
+          const part = visit(child,depth+1);
+          size += part.size;
+          bound(size,maxExpanded,'Instance expansion exceeds the drawing limit.');
+          node.depth = Math.max(node.depth,part.depth+1);
+        };
+        for (let c=first[i]; c; c=next[c]) append(c);
+        if (master[i]) append(master[i]);
+        if (types[i] === 'SYMBOL') {
+          for (let p=parent[i]; p; p=parent[p]) include(p);
+          charge(size);
+        }
+        if (follow) for (const target of links.get(i) ?? []) {
+          if (headersOnly) {
+            requireRead(types[target]==='FRAME' && boards.has(target),'unsupported','Unsupported navigation destination.');
+            destinations.add(target);
+          } else pending.add(target);
+        }
+        node.size = size;
+        return node;
+      }
+
+      for (const id of requested) pending.add(id);
+      for (const i of pending) {
+        if (follow==='direct' && !requested.has(i)) headersOnly = true;
+        requireRead(i,'invalid','Unknown drawing root.');
+        requireRead(types[i] === 'FRAME' || types[i] === 'SYMBOL' || branches && types[i]==='INSTANCE',
+          'unsupported','Expected a screen or a component.');
+        for (let p=parent[i]; p; p=parent[p]) include(p);
+        const part = visit(i,1);
+        if (types[i] !== 'SYMBOL') charge(part.size);
+      }
+      // Ancestors with layout or component semantics require their own siblings.
+      // Do not cut a partial subtree out of such a container.
+      for (const i of wanted) {
+        if (!expanded.has(i) && !baseTypes.has(types[i]) && types[i] !== 'SECTION' &&
+            !(branches && types[i]==='FRAME')) {
+          throw new DrawingReadError('unsupported','Incomplete layout or component context.');
+        }
+      }
+      for (const target of destinations) for (let p=target;p;p=parent[p]) include(p);
+      if (layout) for (const i of headers) {
+        requireRead(types[i]!=='INSTANCE','unsupported','Unsupported top-level instance.');
+        include(i);
+      }
+      return [...wanted].sort((a,b)=>starts[a]-starts[b]).map(idOf);
+    }
+    return {size:count, has:id=>numbers.has(id), record, children, select, owner, dependents,
+      ids:()=>numbers.keys(), headers:() => headers.map(idOf), sessionUsed:id=>sessions.has(id),
+      users:id=>(reverse.get(numbers.get(id)) ?? []).map(idOf)};
+  }
+  return {add,finish};
+}
+
+const baseTypes = new Set(['DOCUMENT','CANVAS','VARIABLE','VARIABLE_SET']);
+
+// Split only at root boundaries. Each projection still contains the complete
+// dependency graph of the root whose proof it evaluates. Release a projection
+// before reading the next one, even when many teams share the same master.
+export async function proveSelections(reader, roots, proofsFor) {
+  const same = new Set();
+  async function batch(ids) {
+    let projection;
+    try {
+      projection = await reader.read(ids,{links:'direct'});
+    } catch (error) {
+      if (!(error instanceof DrawingReadError) || error.code !== 'limit') throw error;
+      if (ids.length === 1) return;
+      const middle = Math.floor(ids.length / 2);
+      await batch(ids.slice(0, middle));
+      releaseProjection();
+      await batch(ids.slice(middle));
+      return;
+    }
+    const prove = proofsFor(projection.graph);
+    for (const id of ids) for (const key of prove(id)) same.add(key);
+  }
+  if (roots.length) await batch(roots);
+  return [...same];
+}
+
+// Each check requires its own complete dependency set. A board moved into a
+// non-selected frame or an oversized component should affect only its own job.
+// Consume projections serially, in request order, without retaining the batch.
+export async function checkSelections(reader,jobs,consume) {
+  async function batch(group) {
+    const ids = group.flatMap(j=>[j.Node,...Object.values(j.Masters)]).filter(reader.has);
+    let part;
+    try {
+      if (ids.length) part = await reader.read(ids,{links:'direct'});
+    } catch (error) {
+      if (!(error instanceof DrawingReadError)) throw error;
+      if (group.length===1) return consume(group,undefined,error);
+      const mid = Math.floor(group.length/2);
+      if (await batch(group.slice(0,mid))===false) return false;
+      releaseProjection();
+      return batch(group.slice(mid));
+    }
+    return consume(group,part);
+  }
+  if (jobs.length) await batch(jobs);
+}

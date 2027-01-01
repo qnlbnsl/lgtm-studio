@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // Only owner import actions construct a handoff. A general project start cannot
 // opt in by naming a project, editing a goal or replaying a model reply.
 type importHandoff struct {
+	discovery             *web.ImportDiscovery
 	request, folder, head string
 	items, parts          []string
 	replacement           bool
@@ -26,8 +27,8 @@ func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) 
 	if _, err = tx.Exec(ctx, `UPDATE projects SET import_request_id=$2, import_deliverables=$3, import_start_commit=$4 WHERE id=$1`, project, i.request, string(data), i.head); err != nil {
 		return err
 	}
-	for _, part := range roles.DiscoveryParts(i.parts) {
-		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,$2)", project, part); err != nil {
+	for _, part := range i.discovery.GetAssignments() {
+		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part,state,detail,single_product) VALUES($1,$2,$3,$4,$5)", project, part.Part, part.State, part.Detail, part.SingleProduct); err != nil {
 			return err
 		}
 	}
@@ -55,6 +56,11 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 		v, err := verifiedImport(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if v != nil {
+			if _, err := ReviewedImport(ctx, tx, id, v.VerifiedCommit); err != nil {
+				return PublishProblem{"Review the current import commit before publication."}
+			}
 		}
 		if v != nil && !matchesImport(v, checkout.remote, p.mergeTarget, *p.branch) {
 			return PublishProblem{"The GitHub repository or the branch of the import changed after the import started."}

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -273,7 +274,7 @@ func recordImportBaseline(ctx context.Context, tx *store.Tx, run string) error {
 	if err != nil {
 		return err
 	}
-	summary, _, err := baselineSummary(ctx, tx, run)
+	summary, _, err := BaselineSummary(ctx, tx, run)
 	if err != nil {
 		return err
 	}
@@ -283,7 +284,8 @@ func recordImportBaseline(ctx context.Context, tx *store.Tx, run string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
-func baselineSummary(ctx context.Context, tx *store.Tx, run string) (string, bool, error) {
+// BaselineSummary reads the recorded results of one pinned baseline.
+func BaselineSummary(ctx context.Context, tx machines.Querier, run string) (string, bool, error) {
 	rows, err := tx.Query(ctx, `SELECT l.suite_key,l.os,l.state,l.items,
  count(r.item) FILTER (WHERE r.outcome=1), count(r.item) FILTER (WHERE r.outcome IN (2,6)),
  count(r.item) FILTER (WHERE r.outcome=3),count(r.item) FILTER (WHERE r.outcome IN (4,7))
@@ -318,6 +320,6 @@ func PendingBaseline(ctx context.Context, tx *store.Tx, project string) (bool, e
 	if err := tx.QueryRow(ctx, "SELECT run_id,baseline_deferred FROM import_options WHERE project_id=$1", project).Scan(&run, &deferred); err != nil || run == "" {
 		return deferred, err
 	}
-	_, complete, err := baselineSummary(ctx, tx, run)
+	_, complete, err := BaselineSummary(ctx, tx, run)
 	return !complete, err
 }

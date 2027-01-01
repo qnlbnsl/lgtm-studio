@@ -17,49 +17,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestDrawingLabels(t *testing.T) {
-	for _, tc := range []struct{ route, area, screen string }{
-		{"/", "Screens", "Home"},
-		{"/settings/notification-preferences?token=private#help", "Settings", "Notification preferences"},
-		{"/?page=settings&tab=apiKeys&lang=en", "Settings", "Api Keys"},
-		{"/#/orders/123/edit", "Orders", "Edit"},
-		{"/teams/:teamId/billing.html", "Teams", "Billing"},
-		{"/orders/deadbeef0011", "Screens", "Orders"},
-		{"/?page=project-import-progress-end-dialog#/p/importlgtm/center/import", "Project", "Project import progress end dialog"},
-		{"/?page=project-import-progress-complete#/p/importlgtm/center/import", "Project", "Project import progress complete"},
-		{"/?page=design-architecture-map-flow#/r/hidden-id/design/architecture", "Design", "Design architecture map flow"},
-		{"/#/p/importlgtm/center/import", "Center", "Import"},
-		{"/r/some-account/design/architecture", "Design", "Architecture"},
-		{"/accounts", "Screens", "Accounts"},
-	} {
-		if area, screen := routeLabels(tc.route); area != tc.area || screen != tc.screen {
-			t.Errorf("%s got %q and %q", tc.route, area, screen)
-		}
-	}
-	name := func(cell, file, symbol, route, state string) uiJob {
-		t.Helper()
-		var job uiJob
-		item := &uiInventoryItem{cell: cell, UiItem: &link.UiItem{SourcePath: file, Name: symbol, Route: route, State: state}}
-		if err := job.nameDrawing(t.Context(), nil, target{}, item); err != nil {
-			t.Fatal(err)
-		}
-		return job
-	}
-	button := name("web", "web/ui.ts", "SaveButton", "", "hovered [abc123abcdef]")
-	if button.Kind != "component" || button.Name != "Save Button" || button.State != "Hovered" || button.Screen != "" {
-		t.Fatalf("unexpected component labels %q %q", button.Name, button.State)
-	}
-	if name("web", "web/ui.ts", "SaveButton", "", "Default").GroupKey != button.GroupKey ||
-		name("web", "web/other.ts", "SaveButton", "", "Default").GroupKey == button.GroupKey {
-		t.Fatal("component group must follow its file and symbol")
-	}
-	home := name("web", "web/home.ts", "", "/", "Home")
-	if home.State != "Default" || home.GroupKey == "" || home.GroupKey != name("web", "web/moved.ts", "", "/", "Loading").GroupKey ||
-		home.GroupKey == name("other", "other/home.ts", "", "/", "Home").GroupKey {
-		t.Fatal("route group must follow its product and route")
-	}
-}
-
 func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -107,8 +64,9 @@ func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if first.Name != "Personal details" || first.Screen != first.Name || first.Area != "Project" || first.Kind != "screen" || first.State != "Signed in" || first.GroupKey == "" || first.Path != drawing || first.Capture.Landed != route {
-			t.Fatalf("unexpected screen %q / %q / %q in %q", first.Area, first.Screen, first.State, first.Path)
+		want := &link.ImportLabel{Cell: "web", SourcePath: item.SourcePath, Route: route, State: "Signed in", ScreenId: "project-profile", Title: "Personal details"}
+		if !proto.Equal(first.Label, want) || first.Kind != "screen" || first.Path != drawing || first.Capture.Landed != route {
+			t.Fatal(first.Label)
 		}
 		// Different preview routes and inventory keys can represent one screen.
 		second := &uiJob{Key: "another-key"}
@@ -116,20 +74,19 @@ func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 			UiItem: &link.UiItem{Route: "/?page=profile-signed-out#/p/example/account", State: "Signed out"},
 			cell:   "web", screenIDs: "project-profile",
 		}
-		if err := second.nameDrawing(ctx, tx, c.target, alternate); err != nil {
+		if err := second.drawingFacts(ctx, tx, c.target, alternate); err != nil {
 			return err
 		}
-		if second.GroupKey != first.GroupKey || second.Area != first.Area || second.Screen != first.Screen || second.State != "Signed out" {
-			t.Fatal("states of one agreed screen split across sections")
+		if second.Label.ScreenId != first.Label.ScreenId || second.Label.Title != first.Label.Title || second.Label.State != "Signed out" {
+			t.Fatal("states of one agreed screen lost their common title or identifier")
 		}
 		data, err := json.Marshal(uiBatch{Jobs: []uiJob{*first}})
 		if err != nil {
 			return err
 		}
-		for _, field := range []string{`"Area":"Project"`, `"Screen":"Personal details"`, `"State":"Signed in"`, `"GroupKey":"` + first.GroupKey + `"`} {
-			if !strings.Contains(string(data), field) {
-				t.Errorf("batch lacks %s", field)
-			}
+		var batch uiBatch
+		if err = json.Unmarshal(data, &batch); err != nil || len(batch.Jobs) != 1 || !proto.Equal(batch.Jobs[0].Label, want) || strings.Contains(string(data), `"GroupKey"`) {
+			t.Fatal("batch changed the source facts or included display labels", err)
 		}
 		if _, err := saveUIDrawing(ctx, tx, c.repositoryID, first, uiDrawing{Node: "1:7", Snapshot: "before"}); err != nil {
 			return err
@@ -141,7 +98,7 @@ func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if next.Screen != "My profile" || next.Key != first.Key || next.GroupKey != first.GroupKey || next.Node != "1:7" || next.Path != drawing || next.Snapshot != "before" {
+		if next.Label.Title != "My profile" || next.Key != first.Key || next.Label.ScreenId != first.Label.ScreenId || next.Node != "1:7" || next.Path != drawing || next.Snapshot != "before" {
 			t.Fatal("title change lost drawing identity")
 		}
 		reply, err := saveUIDrawing(ctx, tx, c.repositoryID, next, uiDrawing{Node: next.Node, Preserved: true, Snapshot: "owner edit"})
@@ -155,7 +112,7 @@ func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if check.Name != next.Name || check.State != next.State || check.GroupKey != next.GroupKey || check.Key != item.Key || check.Kind != "screen" || check.Snapshot != "before" || check.Node != "1:7" || check.Path != drawing {
+		if !proto.Equal(check.Label, next.Label) || check.Key != item.Key || check.Kind != "screen" || check.Snapshot != "before" || check.Node != "1:7" || check.Path != drawing {
 			t.Fatal("check lost saved identity or accepted an owner edit as an imported snapshot")
 		}
 		return nil

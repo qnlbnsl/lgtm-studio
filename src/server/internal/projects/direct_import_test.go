@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -26,46 +25,22 @@ func TestDirectImportDiscoveryAssignments(t *testing.T) {
 	defer db.Close()
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text PRIMARY KEY, import_request_id text,import_deliverables text,import_start_commit text);
-CREATE TABLE import_discovery(project_id text,part text,PRIMARY KEY(project_id,part));
+CREATE TABLE import_discovery(project_id text,part text,state text,detail text,single_product boolean,PRIMARY KEY(project_id,part));
 INSERT INTO projects(id) VALUES('p')`); err != nil {
 			return err
 		}
-		// Cover every combination the setup form accepts, including a full import.
-		choices := []string{"guide", "dependencies", "interface", "tests", "architecture"}
-		for mask := 0; mask < 1<<len(choices); mask++ {
-			var selected []string
-			for i, part := range choices {
-				if mask&(1<<i) != 0 {
-					selected = append(selected, part)
-				}
-			}
-			if _, err := tx.Exec(ctx, "DELETE FROM import_discovery"); err != nil {
-				return err
-			}
-			h := importHandoff{request: "request", head: "original", parts: selected}
-			if err := h.save(ctx, tx, "p"); err != nil {
-				return err
-			}
-			goal := roles.DiscoveryPrompt(h.head, selected)
-			if !strings.Contains(goal, "role explorer") || strings.Contains(goal, "role builder") {
-				t.Fatal("discovery must require explorer workers")
-			}
-			for _, part := range []string{"products", "dependencies", "tests", "interface", "architecture"} {
-				var recorded bool
-				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_discovery WHERE project_id='p' AND part=$1)", part).Scan(&recorded); err != nil {
-					return err
-				}
-				want := mask == 0 || part == "products" || slices.Contains(selected, part) ||
-					part == "dependencies" && (slices.Contains(selected, "tests") || slices.Contains(selected, "interface"))
-				needle := "Set discovery_part to " + part + "."
-				if part == "architecture" {
-					needle = "Studio handles Architecture separately."
-				}
-				count := strings.Count(goal, needle)
-				if recorded != want || (count == 1) != recorded || count > 1 {
-					t.Fatalf("scope %v, part %s, persisted %t, expected %t, goal %s", selected, part, recorded, want, goal)
-				}
-			}
+		h := importHandoff{request: "request", head: "source", discovery: &web.ImportDiscovery{Assignments: []*web.ImportDiscoveryAssignment{
+			{Part: "products", State: "reported", SingleProduct: true}, {Part: "interface", State: "pending", Detail: "Two possible views."},
+		}}}
+		if err := h.save(ctx, tx, "p"); err != nil {
+			return err
+		}
+		var total, questions int
+		if err := tx.QueryRow(ctx, "SELECT count(*),count(CASE WHEN state='pending' AND detail<>'' THEN 1 END) FROM import_discovery").Scan(&total, &questions); err != nil {
+			return err
+		}
+		if total != 2 || questions != 1 || strings.Contains(roles.DiscoveryPrompt(h.head, nil), "Start each explorer") {
+			t.Fatal("did not preserve the runner assignments")
 		}
 		return nil
 	})
@@ -91,7 +66,7 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 			return err
 		}
 		for _, choice := range []*web.ImportLeadChoice{nil, {Harness: "codex"}} {
-			id, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), choice, nil, false)
+			id, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), choice, nil, false, nil)
 			if id != "" || connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "read-only") {
 				t.Fatalf("read-only lead reached launch: %q, %v", id, err)
 			}
@@ -99,7 +74,7 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 		if _, err := tx.Exec(ctx, "INSERT INTO agents VALUES('lead','starting')"); err != nil {
 			return err
 		}
-		if _, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), nil, nil, false); err == nil || !strings.Contains(err.Error(), errImportProjectLive.Error()) {
+		if _, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), nil, nil, false, nil); err == nil || !strings.Contains(err.Error(), errImportProjectLive.Error()) {
 			t.Fatal("lost the pending start", err)
 		}
 		var level int32

@@ -63,7 +63,7 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 			if err != nil {
 				return err
 			}
-			if !strings.Contains(current.Text, "Set discovery_part to interface.") || strings.Contains(current.Text, "Set discovery_part to tests.") {
+			if !strings.Contains(current.Text, "interface. Begin Define") || !strings.Contains(current.Text, "only for a pending assignment") {
 				t.Fatal("The resumed lead lost its targeted discovery instructions")
 			}
 			if !strings.Contains(current.Text, tc.want) || strings.Contains(current.Text, "Start the one outstanding baseline") != (tc.choice == "baseline" && tc.run == "") {
@@ -131,18 +131,7 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 			return err
 		}
 		checkPreview(brief)
-		if _, err = tx.Exec(ctx, "UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id, number,phase_id,text,by_owner) VALUES ($1,2,'collect','Integrated preview', false)`, sprint); err != nil {
-			return err
-		}
-		review, err := PrepareImportReview(ctx, tx, lead, builder1)
-		if err != nil {
-			return err
-		}
-		checkPreview(review.Brief)
-		for role, text := range map[string]string{"team lead": team, "reviewer": review.Brief} {
+		for role, text := range map[string]string{"team lead": team} {
 			for _, term := range []string{"preview_id", "preview_failure", "route", "read_design_record", "style_properties", "browser.computedStyles", "Never use browser_tab"} {
 				if !strings.Contains(text, term) {
 					t.Errorf("%s brief lacks %q", role, term)
@@ -279,8 +268,8 @@ func TestImportPhaseInputs(t *testing.T) {
 	}
 	for phase, rules := range map[string][]string{
 		"import":    {"shared example", "update_sprint", "depends_on", "queued", "one writer"},
-		"decompose": {"inputs for writing", "running", "review", "distinct files", "from the submitted commit", "integration checks", "before Verify"},
-		"execute":   {"reserve review capacity", "private preview", "team preview_id", "second page is visible", "each generated review task", "exact submitted commit", "shared reference", "approved base"},
+		"decompose": {"only for work that needs an agent", "runner evidence", "separate files", "complete saved candidate"},
+		"execute":   {"private preview", "team preview_id", "second page is visible", "shared reference", "approved base"},
 	} {
 		steps := workflow.Phase(w.Workflow, phase).GetSteps()
 		for _, rule := range rules {

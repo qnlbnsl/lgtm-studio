@@ -11,34 +11,60 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 )
 
-// SelectedSuites checks every package passed to go list. Suite.Paths only
-// triggers changed runs. It says nothing about what a full run executes.
-// Command and auto-discovered runners have no bounded executable item list.
-func SelectedSuites(suites []Suite, cells []*web.ImportExtraChoice) []string {
-	paths := map[string]bool{}
+// ConsentedSuites checks consent for every component the runner associated
+// with a displayed suite. An empty owner set cannot grant permission.
+func ConsentedSuites(suites []*web.ImportTestSuite, cells []*web.ImportExtraChoice) []string {
+	now := map[string]bool{}
 	for _, cell := range cells {
 		if cell.Part == web.ImportPart_IMPORT_PART_TESTS {
-			paths[cell.Component] = cell.Timing == web.ImportExtraChoice_TIMING_NOW
+			now[cell.Component] = cell.Timing == web.ImportExtraChoice_TIMING_NOW
 		}
 	}
 	var keys []string
 	for _, suite := range suites {
-		if suite.Kind == "go" && selectedPackages(suite.GoPackages, paths) {
+		if len(suite.Components) > 0 && !slices.ContainsFunc(suite.Components, func(name string) bool { return !now[name] }) {
 			keys = append(keys, suite.Key)
 		}
 	}
 	return keys
 }
 
-// suiteComponents names the components whose tests a suite runs. It is empty when Studio cannot
-// limit the suite to components with tests, so the suite never belongs to a selection.
-func suiteComponents(suite Suite, components []string) []string {
-	if suite.Kind != "go" {
+// The inventory can offer a group or its individual folders. Use only the
+// ownership choices and dependencies of the exact settings the runner saw.
+func offeredOwners(discovery *web.ImportDiscovery, digest string, components []string) map[string][]string {
+	if digest == "" || discovery.GetTestDefinitionSha256() != digest {
 		return nil
 	}
-	return packageComponents(suite.GoPackages, components)
+	offered := map[string]bool{}
+	for _, name := range components {
+		offered[name] = true
+	}
+	owners := map[string][]string{}
+	for _, scope := range discovery.SuiteScopes {
+		if _, dup := owners[scope.Key]; dup {
+			return nil
+		}
+		var required []string
+		for _, p := range scope.Packages {
+			i := slices.IndexFunc(p.Owners, func(name string) bool { return offered[name] })
+			if i < 0 {
+				required = nil
+				break
+			}
+			required = append(required, p.Owners[i])
+			for _, name := range p.Below {
+				if offered[name] {
+					required = append(required, name)
+				}
+			}
+		}
+		slices.Sort(required)
+		owners[scope.Key] = slices.Compact(required)
+	}
+	return owners
 }
 
+// Only proposals for later ordinary work use the touched package paths.
 func packageComponents(patterns, components []string) []string {
 	var owners []string
 	for _, pattern := range patterns {

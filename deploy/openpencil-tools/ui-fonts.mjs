@@ -1,3 +1,4 @@
+import { setCanvasKitLocator } from "@open-pencil/core/canvaskit";
 // Text is measured and drawn in the font files that the managed preview loaded, before any font that
 // the editor bundles or a provider would serve. Nothing here reaches the network.
 import { collectGraphFontKeys, fontManager, prepareGraphFonts, sfntFont, textFontFace } from '@open-pencil/core/text';
@@ -92,4 +93,10 @@ export async function prepareTextMetrics(graph, ids, renderer) {
     const editor = bundled.file(family, style) ? measure({ ...node, fontFamily: editorFamily(family) }) : page;
     return { width: Math.ceil(Math.max(editor.width, page.width)), pageWidth: page.width, lines: editor.lines, pageLines: page.lines };
   };
+}
+
+// The runner archive carries its own fonts and WebAssembly binaries.
+if (typeof STUDIO_BUNDLED_WORKER !== 'undefined' && STUDIO_BUNDLED_WORKER) {
+  setCanvasKitLocator(file => new URL(file, import.meta.url).href);
+  fontManager.setBundledFontLocator(file => new URL('./assets/' + file, import.meta.url).href);
 }

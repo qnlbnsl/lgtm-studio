@@ -162,7 +162,7 @@ func flowPagesReply(calls []*uiFlowCall, estimate bool) (*pb.CallToolResponse, e
 // committed. Even if planning now refuses it, check that exact request
 // under the drawing lock before recording the refusal. Never reapply it.
 func pendingFlow(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest) (*uiJob, error) {
-	j := &uiJob{repo: c.repositoryID, Key: req.GetAddUiFlow().ScreenKey, Action: "flow"}
+	j := &uiJob{project: c.projectID, repo: c.repositoryID, Key: req.GetAddUiFlow().ScreenKey, Action: "flow"}
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT i.pending_save,i.design_path,a.machine_id,a.worktree_path,a.id
  FROM ui_items i JOIN projects p ON p.id=i.inventory_project JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
@@ -342,7 +342,7 @@ func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
 }
 
 func (s *Service) flowTurn(ctx context.Context, calls []*uiFlowCall) error {
-	doc, base, err := s.uiDocument(ctx, calls[0].plan, calls...)
+	base, err := s.uiDocument(ctx, calls[0].plan, calls...)
 	if err != nil {
 		return err
 	}
@@ -395,7 +395,7 @@ func (s *Service) flowTurn(ctx context.Context, calls []*uiFlowCall) error {
 		if len(active) == 1 {
 			renderCtx = active[0].ctx
 		}
-		result, updated, e := s.renderGroup(renderCtx, parts, doc, true, false)
+		result, updated, e := s.renderGroup(renderCtx, parts, base, true, false)
 		if e != nil {
 			for _, p := range active {
 				if p.ctx.Err() != nil {
@@ -454,7 +454,7 @@ func saveFlowReceipt(ctx context.Context, tx *store.Tx, req *pb.CallToolRequest,
 func (s *Service) saveFlows(ctx context.Context, calls []*uiFlowCall, base, updated []byte, unchanged []string) (bool, error) {
 	first := calls[0]
 	repo := first.c.repositoryID
-	digest := sha256.Sum256(updated)
+	digest := updated
 	type flowStage struct {
 		intent         uiSaveIntent
 		previous, data []byte

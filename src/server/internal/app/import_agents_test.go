@@ -17,7 +17,6 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 )
 
 // Preview changes keep the import's lower budget and a machine can share
@@ -120,19 +119,11 @@ func (i *wholeImport) arrives() *linkv1.Command {
 	return start
 }
 
-// submit finishes a task and ends the turn. A review task carries its verdict.
-func (i *wholeImport) submit(start *linkv1.Command, task string, verdict linkv1.ReviewVerdict) {
+// submit finishes a task and ends the turn.
+func (i *wholeImport) submit(start *linkv1.Command, task string) {
 	i.t.Helper()
 	head := strings.Repeat("b", 40)
-	finish := &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The drawing holds the page.", HeadCommit: &head, Verdict: verdict}
-	if verdict != 0 {
-		finish.Grade = proto.Uint32(7)
-		var subject, title, when string
-		i.read("SELECT s.id,s.title,s.done_when FROM tasks t JOIN tasks s ON s.id=t.subject_task_id WHERE t.id=$1", []any{task}, &subject, &title, &when)
-		for _, check := range acceptance.Checks("task/"+subject, when, title) {
-			finish.Summary += "\n" + check.Id + ": The drawing holds the page."
-		}
-	}
+	finish := &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The drawing holds the page.", HeadCommit: &head}
 	if refusal := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_FinishTask{FinishTask: finish}}).GetRefusal(); refusal != nil {
 		i.t.Fatalf("The task was not finished: %s", refusal.Sentence)
 	}
@@ -146,142 +137,46 @@ func (i *wholeImport) quiet(start *linkv1.Command) {
 	}
 }
 
-// reviewOf returns the start of the reviewer of a submitted task, which the owner allows to be of the same vendor.
-func (i *wholeImport) reviewOf(team *linkv1.Command, task string) (review string, request *linkv1.CallToolRequest) {
-	i.t.Helper()
-	i.read("SELECT id FROM tasks WHERE subject_task_id=$1 AND state='queued'", []any{task}, &review)
-	asked := i.tool(team, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AskOwner{AskOwner: &linkv1.AskOwnerRequest{
-		Question: "May the author's vendor review the page?", SameVendorReview: true, TaskId: &review}}})
-	question := asked.GetAskOwner().GetRequestId()
-	if question == "" {
-		i.t.Fatalf("The team lead cannot ask for the review: %v", asked)
-	}
-	_, err := i.requests.AnswerRequest(i.t.Context(), projectRequest(&webv1.AnswerRequestRequest{RequestId: question, Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}, i.key()))
-	sqliteCheck(i.t, err)
-	var grant string
-	i.read("SELECT max(id) FROM model_policy_grants", nil, &grant)
-	return review, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: &linkv1.StartWorkerRequest{
-		Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, TaskId: &review, UserModelGrantId: &grant}}}
-}
-
-// working counts the builders and reviewers that are at work.
-func (i *wholeImport) working() (count int) {
-	i.t.Helper()
-	i.read("SELECT count(*) FROM agents WHERE project_id=$1 AND role IN ('builder','reviewer') AND state IN ('starting','working')", []any{i.project}, &count)
-	return count
-}
-
-const (
-	reviewPasses  = linkv1.ReviewVerdict_REVIEW_VERDICT_PASS
-	reviewReturns = linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES
-	submitted     = linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED
-)
-
-// One agent of the import works at a time. A builder submits, its review asks for changes, and the builder
-// goes on beside the reviewer that ends its turn. It keeps the place while its turn ends without a result,
-// so the next builder waits until the task is submitted again. A builder that shows no sign for ten minutes
-// gives its place up.
-func TestImportKeepsThePlaceOfAReturnedTask(t *testing.T) {
+// The shared resource budget still limits active work. A submission
+// releases its slot without scheduling a separate reviewer per builder.
+func TestImportKeepsOnlyActiveBuilderSlots(t *testing.T) {
 	t.Parallel()
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
 		i.checkouts.site = &importSite{}
 		team, tasks := i.pages(1)
 		first, _ := i.begin(team, buildTask(tasks[0]))
-		i.submit(first, tasks[0].TaskId, submitted)
-		review, request := i.reviewOf(team, tasks[0].TaskId)
-		reviewer, reason := i.begin(team, request)
-		if reviewer == nil {
-			t.Fatalf("The reviewer waits beside an idle builder: %s", reason)
-		}
 		if second, reason := i.begin(team, buildTask(tasks[1])); second != nil || !strings.Contains(reason, "resource budget") {
-			t.Fatalf("The next builder began beside the reviewer: %s", reason)
+			t.Fatal("second builder exceeded the budget", reason)
 		}
-		i.submit(reviewer, review, reviewReturns)
-		if n := i.working(); n != 1 {
-			t.Fatalf("%d agents work on the returned task.", n)
-		}
-		// The queue looks every three seconds.
-		waits := func(while string) {
-			t.Helper()
-			time.Sleep(4 * time.Second)
-			var builders int
-			i.read("SELECT count(*) FROM agents WHERE project_id=$1 AND role='builder'", []any{i.project}, &builders)
-			if builders != 1 {
-				t.Fatalf("The next builder began while %s.", while)
-			}
-		}
-		waits("the first one works on the returned task")
-		i.quiet(first)
-		waits("the first one holds the returned task")
-		post := i.tool(team, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_Post{Post: &linkv1.PostRequest{ToAgentIds: []string{first.GetStartAgent().AgentId},
-			Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, TaskId: &tasks[0].TaskId, Text: "Is the page ready?"}}})
-		if post.GetRefusal() != nil || i.working() != 1 {
-			t.Fatalf("The builder did not go on: %v", post)
-		}
-		i.submit(first, tasks[0].TaskId, submitted)
+		i.submit(first, tasks[0].TaskId)
 		second := i.arrives()
-		review, request = i.reviewOf(team, tasks[0].TaskId)
-		if early, reason := i.begin(team, request); early != nil || !strings.Contains(reason, "resource budget") {
-			t.Fatalf("The second review began beside a builder: %s", reason)
-		}
-		// A person cancelled the turn of this builder, so nothing wakes it. Its place serves the review in the end.
-		i.quiet(second)
-		i.write("UPDATE agents SET cancel_requested_turn=last_turn,last_output_at=$2 WHERE id=$1", second.GetStartAgent().AgentId, time.Now().Add(-61*time.Second))
-		i.write("UPDATE task_events SET at=$2 WHERE task_id=$1", tasks[1].TaskId, time.Now().Add(-61*time.Second))
-		i.submit(i.arrives(), review, reviewPasses)
-		var state string
-		i.read("SELECT state FROM tasks WHERE id=$1", []any{tasks[0].TaskId}, &state)
-		if state != "done" {
-			t.Fatalf("The page is %s after its second review.", state)
+		i.submit(second, tasks[1].TaskId)
+		var done, reviews int
+		i.read("SELECT count(*) FILTER (WHERE state='done'),count(*) FILTER (WHERE subject_task_id IS NOT NULL) FROM tasks WHERE project_id=$1", []any{i.project}, &done, &reviews)
+		if done != 2 || reviews != 0 {
+			t.Fatal("submission scheduled a task reviewer", done, reviews)
 		}
 	})
 }
 
-// The machine has two places beside the two leads. Both builders would fill them and wait for reviewers that
-// can never start, so the second builder waits until the first page has passed its review.
-func TestImportKeepsAPlaceForTheReviewer(t *testing.T) {
+func TestImportKeepsLastSlotForUsefulWork(t *testing.T) {
 	t.Parallel()
 	wholeServersWith(t, Limits{AgentSweep: time.Second}, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
 		i.checkouts.site = &importSite{}
-		team, tasks := i.pages(4, &linkv1.StatementSpec{Text: "The guide names each page.", Scope: &linkv1.StatementScope{Guide: true}})
+		team, tasks := i.pages(4)
 		i.event(&linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Fixture", Cores: 8, AgentLimit: 4}}})
-		builder, reason := i.begin(team, buildTask(tasks[0]))
-		if builder == nil {
-			t.Fatalf("The first builder waits: %s", reason)
+		first, reason := i.begin(team, buildTask(tasks[0]))
+		if first == nil {
+			t.Fatal(reason)
 		}
-		if second, reason := i.begin(team, buildTask(tasks[1])); second != nil || !strings.Contains(reason, "kept for the reviewer") {
-			t.Fatalf("The second builder took the last place: %s", reason)
+		second, reason := i.begin(team, buildTask(tasks[1]))
+		if second == nil {
+			t.Fatal("last slot withheld for a task review", reason)
 		}
-		for n, task := range tasks[:2] {
-			i.submit(builder, task.TaskId, submitted)
-			review, request := i.reviewOf(team, task.TaskId)
-			reviewer, reason := i.begin(team, request)
-			if reviewer == nil {
-				t.Fatalf("The reviewer of page %d waits: %s", n, reason)
-			}
-			i.submit(reviewer, review, reviewPasses)
-			if n > 0 {
-				continue
-			}
-			builder = i.arrives()
-			// Another team waits too. Its lead would take the place of this builder's reviewer.
-			var sprint string
-			i.read("SELECT id FROM sprints WHERE project_id=$1 AND number=3", []any{i.project}, &sprint)
-			if other, reason := i.begin(i.lead, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: &linkv1.StartWorkerRequest{
-				Role: linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD, SprintId: &sprint, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Task: "Write the guide."}}}); other != nil || !strings.Contains(reason, "kept for the reviewer") {
-				t.Fatalf("The second team lead took the last place: %s", reason)
-			}
-		}
-		var done int
-		i.read("SELECT count(*) FROM tasks WHERE project_id=$1 AND state='done' AND subject_task_id IS NULL AND id IN ($2,$3)", []any{i.project, tasks[0].TaskId, tasks[1].TaskId}, &done)
-		if done != 2 {
-			t.Fatalf("%d of two pages passed.", done)
-		}
-		if other := i.arrives().GetStartAgent(); !other.TeamLead {
-			t.Fatalf("The second team never started: %v", other)
-		}
+		i.submit(first, tasks[0].TaskId)
+		i.submit(second, tasks[1].TaskId)
 	})
 }
 
@@ -359,7 +254,7 @@ func TestImportStartsWithinResourceWindow(t *testing.T) {
 		if !waiting() {
 			t.Fatalf("The third start is %q while two builders work: %s", state, reason)
 		}
-		i.submit(builders[0], held[builders[0].GetStartAgent().AgentId].TaskId, linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED)
+		i.submit(builders[0], held[builders[0].GetStartAgent().AgentId].TaskId)
 		third := i.start()
 		if slices.Contains(ids, third.GetStartAgent().AgentId) {
 			t.Fatal("A running builder started again.")
@@ -397,7 +292,7 @@ func TestImportStartsWithinResourceWindow(t *testing.T) {
 // Two builders of one team capture two pages at the same time, and the shared drawing keeps both. A builder
 // captures only the pages that its own team declared. The checks and the links stay with the team lead.
 func TestImportBuildersCaptureSideBySide(t *testing.T) {
-	picture := standInTools(t)
+	picture := sitePicture(t)
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
 		site := &importSite{picture: picture}
@@ -575,7 +470,7 @@ func TestImportWaitsForWorkerRuntime(t *testing.T) {
 		if notices != 0 {
 			t.Error("The acknowledged worker can still send a failed-start notice.")
 		}
-		i.submit(command, tasks[0].TaskId, linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED)
+		i.submit(command, tasks[0].TaskId)
 		next := i.start()
 		worker := next.GetStartAgent().AgentId
 		i.quiet(team)
@@ -610,4 +505,11 @@ func TestImportWaitsForWorkerRuntime(t *testing.T) {
 			}
 		}
 	})
+}
+
+// working counts active import workers against the resource budget.
+func (i *wholeImport) working() (count int) {
+	i.t.Helper()
+	i.read("SELECT count(*) FROM agents WHERE project_id=$1 AND role IN ('builder','reviewer') AND state IN ('starting','working')", []any{i.project}, &count)
+	return count
 }

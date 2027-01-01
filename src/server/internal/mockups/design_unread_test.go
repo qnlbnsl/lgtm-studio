@@ -30,7 +30,7 @@ func TestUnansweredDesignFileIsNotMissing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &Service{options: Options{Machines: c.answer}}
-			if _, _, err := s.uiDocument(t.Context(), &uiJob{Action: "check", Path: "design.fig", owner: place{machine: "machine", checkout: "/work"}}); !errors.Is(err, c.want) {
+			if _, err := s.uiDocument(t.Context(), &uiJob{Action: "check", Path: "design.fig", owner: place{machine: "machine", checkout: "/work"}}); !errors.Is(err, c.want) {
 				t.Fatalf("The answer is %v, want %v.", err, c.want)
 			}
 		})

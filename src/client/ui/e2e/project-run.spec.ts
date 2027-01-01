@@ -356,7 +356,7 @@ let taskNumber = 0;
 const task = (studio: StudioSite, sprint: number, title: string, state: TaskState, minutes?: number) => { const number = ++taskNumber; studio.server.save(WorkService.method.watchTasks, {
   id: 'it' + number, projectId: IMPORT, sprintId: 'd' + sprint, number, title, state, label: 'LS-A04-' + number, projectCode: 'A04', repositoryLetters: 'LS', kind: TaskKind.BUILD, brief: title, doneWhen: title,
   ...(minutes !== undefined && { history: [{ kind: state === TaskState.DONE ? TaskEventKind.FINISHED : TaskEventKind.CLAIMED, agentId: 'website-lead', at: at(minutes), note: '' }] }) }); };
-const review = (sprint: number, state: string, names = titles) => ({ sprintId: 'd' + sprint, number: sprint, title: names[sprint - 1]!, teamId: 'website', reviewerId: state === 'queued' ? '' : 'rev-' + sprint, state });
+const review = (sprint: number, state: string, names = titles) => ({ assignmentId: 'review-' + sprint, number: sprint, title: names[sprint - 1]!, teamId: 'website', reviewerId: state === 'queued' ? '' : 'rev-' + sprint, state });
 const drawing = (tool: string, state: string, done: number, total: number, teamId = 'website', key = 'settings/default') => ({ teamId, agentId: teamId + '-lead', tool, state, done, total, key });
 const pages = (built: number, checked: number) => [
   measured(ImportPart.INTERFACE, 'apps/web', { screensBuilt: known(built, 52), screensRecorded: known(built, 52), screensVerified: known(checked, 52) }),
@@ -373,13 +373,13 @@ const statements = [
 const extra = (number: number, deliverableTitle: string, text: string) => statement(number, text, { deliverableTitle, proposed: true, pending: true, failurePrevented: 'The pages have no drawing.', ownerWork: 'None.', canDefer: true });
 
 function answer(studio: StudioSite, progress: Progress) { studio.server.answer(WorkService.method.getImportProgress, () => progress); }
-/** An import past Define with its four teams. `reviewers` names the deliverables that have an independent reviewer. */
+/** An import past Define with its four teams. `reviewers` names the active candidate assignments. */
 function importing(studio: StudioSite, { reviewers = [1, 5], state = AgentState.WORKING, more = [] as object[], grid = true } = {}) {
   change(studio, IMPORT, { importScopeReady: true, settings: grid ? { importExtras: extras } : {} });
   studio.server.save(WorkService.method.watchProjectStages, { id: IMPORT, phaseId: 'import', endResult: { goal: '', revision: 3, agreed: true, agreedRevision: 2, agreedAt: at(300), statements: [...statements, ...more] } } as { id: string });
   for (const i of [1, 2, 3, 4]) studio.server.remove(AgentService.method.watchAgents, `${IMPORT}-s${i}`);
   studio.server.change(AgentService.method.watchAgents, IMPORT + '-lead', { state: state === AgentState.WORKING ? AgentState.IDLE : state });
-  for (const n of reviewers) agent(studio, 'rev-' + n, IMPORT, AgentRole.REVIEWER, 'Reviewer ' + n, state, { reviewTeamId: 'reviews-' + IMPORT, assignmentSprintId: 'd' + n, assignmentLabel: `${n}. ${titles[(n - 1) % 5]}`, startedAt: at(n * 3) });
+  for (const n of reviewers) agent(studio, 'rev-' + n, IMPORT, AgentRole.REVIEWER, 'Reviewer ' + n, state, { reviewTeamId: 'reviews-' + IMPORT, assignmentLabel: `${n}. ${titles[(n - 1) % 5]}`, startedAt: at(n * 3) });
   for (const [id, name] of [['guide', 'Architecture'], ['website', 'Website'], ['library', 'Component library'], ['tests', 'Tests']] as const) {
     agent(studio, id + '-lead', IMPORT, AgentRole.TEAM_LEAD, 'Build lead', state, { teamId: id });
     studio.server.save(WorkService.method.watchTeams, { id, projectId: IMPORT, name, leadAgentId: id + '-lead', branch: 'import/' + id, sprintIds: [], createdAt: at(200) });
@@ -390,17 +390,17 @@ async function openImport(page: Page, studio: StudioSite, path = '/center/import
   await expand(page);
   await goTo(page, `/p/${IMPORT}${path}`);
 }
-/** The first picture: two deliverables are built, one is accepted and one is under review. */
+/** The first picture: two deliverables are built and the candidate is still incomplete. */
 function building(studio: StudioSite) {
-  say(studio, ['agent', 'The repository guide is accepted. The component library goes into review when its last three states are checked.']);
-  importing(studio);
-  sprints(studio, ['done', 'execute', 'verify', 'execute', 'verify']);
+  say(studio, ['agent', 'The repository guide is complete. Three states of the component library still need checks.']);
+  importing(studio, { reviewers: [] });
+  sprints(studio, ['done', 'execute', 'collect', 'execute', 'done']);
   task(studio, 2, 'Build the settings screens', TaskState.CLAIMED, 14);
   task(studio, 4, 'Run the web suite', TaskState.CLAIMED, 6);
   task(studio, 2, 'Build the last 8 screens', TaskState.QUEUED);
   task(studio, 1, 'Write the commands of the guide', TaskState.DONE, 11);
   answer(studio, { parts: [...pages(44, 31), suite(412)], buildWork, delivery: 'queued',
-    reviews: [review(1, 'done'), review(2, 'queued'), review(3, 'queued'), review(4, 'queued'), review(5, 'running')],
+    reviews: [],
     drawing: [drawing('capture_ui_page', 'running', 2, 6), drawing('check_ui_item', 'queued', 0, 3, 'library'), drawing('add_ui_flow', 'queued', 0, 14), drawing('check_ui_item', 'finished', 8, 8)] });
 }
 const row = (page: Page, n: number) => page.locator('.pl-table tbody tr').nth(n - 1).locator('td');
@@ -409,16 +409,16 @@ test('C the import has a row for each deliverable', async ({ page, studio }) => 
   building(studio);
   await openImport(page, studio);
   await expect(page.locator('.pl-table tbody tr')).toHaveCount(5);
-  await expect(row(page, 1)).toHaveText(['3/3 tasks', '—', 'Accepted', '—']);
+  await expect(row(page, 1)).toHaveText(['3/3 tasks', '—', 'Queued', '—']);
   await expect(row(page, 2)).toHaveText(['44/52 screens', '31/52 screens', '—', '—']);
-  await expect(row(page, 3)).toHaveText(['64/64 states', '61/64 states', 'Queued', '—']);
+  await expect(row(page, 3)).toHaveText(['64/64 states', '61/64 states', '—', '—']);
   await expect(row(page, 4)).toHaveText(['543/543 tests', '412/543 tests', '—', '—']);
-  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Reviewing', '—']);
+  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Queued', '—']);
   await expect(page.locator('.pl-pct')).toHaveText(/^\d\d%$/);
   await expect(tree(page, 'Import lgtm-studio').locator('.state')).toHaveText(await page.locator('.pl-pct').innerText());
   const block = (name: string) => page.getByRole('region', { name, exact: true }).getByRole('listitem');
-  await expect(block('Running now')).toHaveText(['Build the settings screens14 min2 · Website', 'Run the web suite6 min4 · Tests', 'Review Architecture map15 min5 · Reviews']);
-  await expect(block('Next')).toHaveText(['Review Component library3 · Reviews', 'Build the last 8 screens2 · Website']);
+  await expect(block('Running now')).toHaveText(['Build the settings screens14 min2 · Website', 'Run the web suite6 min4 · Tests']);
+  await expect(block('Next')).toHaveText(['Build the last 8 screens2 · Website']);
   await expect(block('Finished last')).toHaveText(/^Write the commands of the guide\d\d:\d\d1 · Architecture$/);
   await expect(block('In the drawing now')).toHaveText(['Capture 6 states2 of 6Website']);
   await expect(block('Waiting for the drawing')).toHaveText(['Check 3 statesComponent library', 'Link 14 pagesWebsite']);
@@ -435,14 +435,13 @@ test('C a paused import has no running work', async ({ page, studio }) => {
   change(studio, IMPORT, { pause: { pausedAt: at(2), agents: 7, stopped: 1 } });
   await openImport(page, studio);
   const block = (name: string) => page.getByRole('region', { name, exact: true }).getByRole('listitem');
-  await expect(block('Running now')).toHaveText([/^Run the web suite/, /^Review Architecture map/]);
+  await expect(block('Running now')).toHaveText([/^Run the web suite/]);
   await expect(block('Next').first()).toHaveText('Build the settings screens2 · Website');
   change(studio, IMPORT, { pause: { pausedAt: at(2), agents: 7, stopped: 7 } });
   await expect(block('Running now')).toHaveCount(0);
   await expect(block('In the drawing now')).toHaveCount(0);
-  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Paused', '—']);
-  await page.getByRole('button', { name: '2 more' }).click();
-  await expect(block('Next')).toHaveText(['Build the settings screens2 · Website', 'Run the web suite4 · Tests', 'Review Architecture map5 · Reviews', 'Review Component library3 · Reviews', 'Build the last 8 screens2 · Website']);
+  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Queued', '—']);
+  await expect(block('Next')).toHaveText(['Build the settings screens2 · Website', 'Run the web suite4 · Tests', 'Build the last 8 screens2 · Website']);
   await expect(page.locator('.ic-progress .ip-spin')).toHaveCount(0);
   await shoot(page, 'C7-paused');
 });
@@ -465,14 +464,18 @@ test('B a paused discovery is not a stopped one', async ({ page, studio }) => {
 test('C the import under review shows a blocked review and shared screens', async ({ page, studio }) => {
   say(studio, ['agent', 'All deliverables are built. The review of the test suites waits for the review browser.']);
   importing(studio, { reviewers: [1, 2, 3, 4] });
-  sprints(studio, ['done', 'verify', 'done', 'verify', 'verify']);
+  sprints(studio, Array(5).fill('done'));
   // Two deliverables hold screens of the same interface path, and the server cannot split them.
   answer(studio, { parts: [...pages(52, 52), suite(543)], delivery: 'queued', buildWork: [{ ...buildWork[0]!, tasks: known(9, 9) }, buildWork[1]!, { sprintId: 'd5', component: 'apps/web', tasks: known(4, 4) }],
-    reviews: [review(1, 'done'), review(2, 'running'), review(3, 'done'), review(4, 'blocked'), review(5, 'queued')], drawing: [] });
+    reviews: [review(2, 'running'), review(4, 'blocked')], drawing: [] });
   await openImport(page, studio);
-  await expect(row(page, 2)).toHaveText(['9/9 tasks', '52/52 screens · shared', 'Reviewing', '—']);
-  await expect(row(page, 5)).toHaveText(['4/4 tasks', '52/52 screens · shared', 'Queued', '—']);
+  await expect(row(page, 2)).toHaveText(['9/9 tasks', '52/52 screens · shared', 'Blocked', '—']);
+  await expect(row(page, 5)).toHaveText(['4/4 tasks', '52/52 screens · shared', 'Blocked', '—']);
   await expect(row(page, 4).nth(2)).toHaveText('Blocked');
+  const reviewRows = page.getByRole('region', { name: 'Independent review' }).getByRole('listitem');
+  await expect(reviewRows).toHaveCount(2);
+  await expect(reviewRows.first()).toContainText('Reviewing');
+  await expect(reviewRows.last()).toContainText('Blocked');
   await expect(page.getByRole('region', { name: 'In the drawing now' })).toHaveCount(0);
   await shoot(page, 'C2-under-review');
 });
@@ -603,29 +606,30 @@ test('C an errored lead shows in every phase of the delivery', async ({ page, st
 
 test('A work of an import that waits for the owner says the reason and leads to the deliverables', async ({ page, studio }) => {
   importing(studio, { reviewers: [] });
-  sprints(studio, ['done', 'paused', 'done']);
+  sprints(studio, ['done', 'done', 'done']);
   const waits = (id: string, title: string, text: string, fields: object) => stalled(id, title, Cause.OTHER, Action.NONE, 40, { text, ...fields });
   const delivery = waits('owner/delivery/' + IMPORT, 'Import lgtm-studio', refusal, { kind: Kind.DELIVERY });
-  const paused = waits('owner/paused/d2', titles[1]!, 'The review paused after three rejections.', { kind: Kind.REVIEW, sprintId: 'd2' });
+  const waiting = waits('sprint/d2', titles[1]!, 'The team needs a sign-in.', { kind: Kind.SPRINT, sprintId: 'd2' });
   change(studio, IMPORT, stall([delivery]));
   await openImport(page, studio);
   const one = page.locator('.pn.one');
   await expect(one.locator('.pn-cause')).toHaveText(delivery.text);
   await expect(one.getByRole('button')).toHaveCount(0);
   await expect(one.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
-  change(studio, IMPORT, stall([delivery, paused]));
+  change(studio, IMPORT, stall([delivery, waiting]));
   const rows = page.locator('.pn-list li');
-  await expect(rows.locator('.pn-cause')).toHaveText([delivery.text, paused.text]);
+  await expect(rows.locator('.pn-cause')).toHaveText([delivery.text, waiting.text]);
   await expect(rows.getByRole('button')).toHaveCount(0);
-  for (const row of await rows.all()) await expect(row.locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
-  // Other work with the same cause keeps its own place: a review that waits for a sign-in, and previews that are still selected.
-  const signIn = waits('review/d3', titles[2]!, 'The Claude Code sign-in expired. A new sign-in lets the work go on.', { kind: Kind.REVIEW, sprintId: 'd3', agentId: 'website-lead' });
+  await expect(rows.first().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/deliverables`);
+  await expect(rows.last().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/sprint/d2`);
+  // Other work with the same cause keeps its own place: a team that waits for a sign-in, and previews that are still selected.
+  const signIn = waits('sprint/d3', titles[2]!, 'The Claude Code sign-in expired. A new sign-in lets the work go on.', { kind: Kind.SPRINT, sprintId: 'd3', agentId: 'website-lead' });
   const previews = waits('owner/handover/' + IMPORT, 'Import lgtm-studio', 'The import is delivered. The previews that the owner refused are still selected.', { kind: Kind.PROJECT });
   change(studio, IMPORT, stall([signIn, previews]));
   await expect(rows.first().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}/sprint/d3`);
   await expect(rows.last().locator('.pn-work')).toHaveAttribute('href', `#/p/${IMPORT}`);
-  change(studio, IMPORT, stall([delivery, paused]));
-  await expect(rows.last().locator('.pn-cause')).toHaveText(paused.text);
+  change(studio, IMPORT, stall([delivery, waiting]));
+  await expect(rows.last().locator('.pn-cause')).toHaveText(waiting.text);
   // No reason is cut off.
   expect(await rows.locator('.pn-cause').evaluateAll((all) => all.every((x) => x.scrollWidth <= x.clientWidth))).toBe(true);
   await shoot(page, 'A9-waits-for-owner');
@@ -654,7 +658,7 @@ test('C an import without work, and one with many long names', async ({ page, st
   await shoot(page, 'C5-no-work');
   const names = Array.from({ length: 11 }, (_, i) => i % 3 ? titles[i % 5]! : longTitle);
   importing(studio, { reviewers: [2, 4, 6] });
-  sprints(studio, names.map((_, i) => ['verify', 'execute', 'done'][i % 3]!), names);
+  sprints(studio, names.map((_, i) => ['collect', 'execute', 'done'][i % 3]!), names);
   names.forEach((_, i) => task(studio, i + 1, `Build ${longTitle.toLowerCase()} ${i + 1}`, i % 2 ? TaskState.QUEUED : TaskState.CLAIMED, 9 + i * 41));
   studio.server.change(WorkService.method.watchTeams, 'website', { name: 'Administration console and permission dialogs' });
   answer(studio, { parts: [...pages(44, 31), suite(412)], buildWork, delivery: 'queued', reviews: names.map((_, i) => review(i + 1, ['running', 'blocked', 'done', 'queued'][i % 4]!, names)),
@@ -693,33 +697,22 @@ test('D every approval names the number and the title of its deliverable', async
   await shoot(page, 'D1-approvals');
 });
 
-test('D a paused review names its deliverable in the chat and on the page', async ({ page, studio }) => {
+test('E the reviewers are one team with a row for each candidate assignment', async ({ page, studio }) => {
   building(studio);
-  // The sprint got another name, and the deliverable keeps its title.
-  studio.server.change(WorkService.method.watchSprints, 'd2', { phaseId: 'paused', name: 'Screens of the website', outputs: [{ phaseId: 'verify', text: 'Two links of the settings screen are missing.' }] });
-  await openImport(page, studio, '/deliverables');
-  await expect(page.locator('.chat-decision')).toContainText('2Website screensReview paused');
-  await expect(page.locator('.mc-proposals .mc-decide')).toHaveText('2Website screensReview paused');
-  await expect(page.getByRole('region', { name: 'Review paused for Website screens', exact: true })).toBeVisible();
-  await goTo(page, '/home');
-  await expect(page.getByText('Retry review of 2 · Website screens?')).toBeVisible();
-  await goTo(page, `/p/${IMPORT}/deliverables`);
-  await shoot(page, 'D2-review-paused');
-});
-
-test('E the reviewers are one team with a row for each deliverable', async ({ page, studio }) => {
-  building(studio);
+  importing(studio, { reviewers: [1, 5] });
+  sprints(studio, Array(5).fill('done'));
+  answer(studio, { reviews: [review(1, 'running'), review(5, 'running')] });
   // The second reviewer of the map replaced the first.
-  agent(studio, 'rev-old', IMPORT, AgentRole.REVIEWER, 'Reviewer 9', AgentState.STOPPED, { reviewTeamId: 'reviews-' + IMPORT, assignmentSprintId: 'd5', assignmentLabel: '5. Architecture map', startedAt: at(90) });
+  agent(studio, 'rev-old', IMPORT, AgentRole.REVIEWER, 'Reviewer 9', AgentState.STOPPED, { reviewTeamId: 'reviews-' + IMPORT, assignmentLabel: '5. Architecture map', startedAt: at(90) });
   await openImport(page, studio);
   await expand(page, 'project:' + IMPORT, 'reviews:' + IMPORT);
   const rows = page.locator('.tree-row').filter({ has: page.locator('.tree-num') });
-  await expect(rows).toHaveText(titles.map((title, i) => new RegExp(`${i + 1}.*${title}`)));
-  await expect(rows.nth(0).getByRole('img', { name: 'Accepted' })).toBeVisible();
-  await expect(rows.nth(4).getByRole('img', { name: 'Reviewing' })).toBeVisible();
+  await expect(rows).toHaveText([/1.*Repository guide/, /5.*Architecture map/]);
+  await expect(rows.nth(0).getByRole('img', { name: 'Reviewing' })).toBeVisible();
+  await expect(rows.nth(1).getByRole('img', { name: 'Reviewing' })).toBeVisible();
   // The team holds each reviewer once: no row of its own names an agent beside the team.
   await expect(tree(page, /^Reviewer \d/)).toHaveCount(0);
   await shoot(page, 'E1-reviewers-in-the-sidebar');
-  await rows.nth(4).click();
+  await rows.nth(1).click();
   await expect(page).toHaveURL(/conversation\/rev-5$/);
 });

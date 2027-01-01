@@ -75,22 +75,23 @@ type Options struct {
 }
 
 type Service struct {
-	joins        sync.Map // join ID to *designJoin
-	previewLoads previewFailures
-	sweepKey     string
-	options      Options
-	importGit    settings.GitReader
-	uiStep       sync.Mutex // Guards uiTurns.
-	uiTurns      map[string]*uiTurn
-	uiMu         sync.Mutex
-	drawing      []*drawingCall
-	lastDrawing  []drawingCall
-	uiQueues     map[uiFile]*uiQueue
-	browserSlots chan struct{}
-	editorSlots  chan struct{}
-	editorOther  chan struct{}
-	lastFonts    fontReport
-	saved        savedFiles
+	StartImportReviewer func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error)
+	assignments         sync.Map // project and operation to completion channel
+	joins               sync.Map // join ID to *designJoin
+	previewLoads        previewFailures
+	sweepKey            string
+	options             Options
+	importGit           settings.GitReader
+	uiStep              sync.Mutex // Guards uiTurns.
+	uiTurns             map[string]*uiTurn
+	uiMu                sync.Mutex
+	drawing             []*drawingCall
+	lastDrawing         []drawingCall
+	uiQueues            map[uiFile]*uiQueue
+	browserSlots        chan struct{}
+	editorSlots         chan struct{}
+	lastFonts           fontReport
+	saved               savedFiles
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.
@@ -101,7 +102,7 @@ func New(options Options) *Service {
 		sweepKey: rand.Text(), options: options, uiTurns: make(map[string]*uiTurn), browserSlots: make(chan struct{}, 12),
 		// The pinned adapter accepts two requests. Only drawing jobs may
 		// use both, even when reads and font checks arrive together.
-		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),
+		editorSlots: make(chan struct{}, 1),
 	}
 }
 

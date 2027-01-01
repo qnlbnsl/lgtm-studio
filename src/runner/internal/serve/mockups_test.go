@@ -47,6 +47,15 @@ func TestResolveObjectsAtRecordedCommit(t *testing.T) {
 			Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{Commit: commit, Paths: paths}}})
 		return stream.next(t).GetReply()
 	}
+	id++
+	stream.call(&linkv1.MachineCall{CallId: callID(id), CheckoutPath: worktree,
+		Kind: &linkv1.MachineCall_ResolveObjects{ResolveObjects: &linkv1.ResolveObjects{
+			Commit: commit, Paths: []string{"screen.html", "screen.html", "missing.html"},
+			Declarations: []*linkv1.UiItem{{SourcePath: "screen.html", Name: "Recorded"}, {SourcePath: "screen.html", Name: "Edited"}, {SourcePath: "missing.html", Name: "Recorded"}},
+		}}})
+	if reply := stream.next(t).GetReply(); !slices.Equal(reply.GetResolveObjects().GetMatches(), []bool{true, false, false}) {
+		t.Fatalf("source evidence must use the pinned checkout: %v", reply)
+	}
 	reply := resolve(commit, "absent\npage.html", "screen.html", "absent.html", "screen.html")
 	if got, want := reply.GetResolveObjects().GetObjects(), []string{"", object, "", object}; !slices.Equal(got, want) {
 		t.Fatalf("resolved %q, want %q; reply %v", got, want, reply)

@@ -146,6 +146,9 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 		if _, ok := l.completed[index]; ok {
 			break
 		}
+		if len(parts) > 0 && slices.ContainsFunc(parts, func(p uiPart) bool { return slices.Contains(l.progress.Requires[l.input.States[index].Key], p.job.Key) }) {
+			break
+		}
 		var p uiPart
 		reply, err := s.listOperation(ctx, l, index, l.input.States[index].Script == nil, &p)
 		if err != nil {
@@ -187,12 +190,12 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 		end := min(at+4, len(parts))
 		if capture {
 			parallelUI(parts[at:end], func(p *uiPart) {
-				saved, e := s.captureUI(ctx, p.plan, p.req.GetCaptureUiPage())
+				saved, e := s.captureUI(ctx, p.plan, p.c, l.role, p.req)
 				if e != nil {
 					p.err = e
 					return
 				}
-				p.job.Capture = *saved
+				p.err = p.job.useCapture(saved)
 			})
 		}
 		for i := at; i < end; i++ {
@@ -273,7 +276,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlock func()) error {
 	start := l.done()
 	capture := parts[0].plan.Action == "capture"
-	doc, base, err := s.uiDocument(ctx, parts[0].plan)
+	base, err := s.uiDocument(ctx, parts[0].plan)
 	if !capture && drawingKnown(err) {
 		first := &parts[0]
 		if e := s.invalidateUI(ctx, first.c, l.role, first.req, first.plan, base); e != nil {
@@ -313,9 +316,9 @@ func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlo
 	}
 	// Nothing reached the checkout. Persist a smaller prefix for the
 	// next turn so even a slow failing editor cannot monopolize the file.
-	result, updated, err := s.renderGroup(ctx, parts, doc, capture, l.role != "builder")
+	result, updated, err := s.renderGroup(ctx, parts, base, capture, l.role != "builder")
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
+		if ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
 			return err
 		}
 		if len(parts) > 1 {
@@ -343,8 +346,7 @@ func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlo
 			return err
 		}
 		if len(updated) > 0 {
-			sum := sha256.Sum256(updated)
-			base = sum[:]
+			base = updated
 		}
 	}
 	if l.role != "builder" {
@@ -378,7 +380,7 @@ func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart
 			if p.reply != nil {
 				continue
 			}
-			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan, &p.job); e != nil {
 				return e
 			}
 			keys = append(keys, p.job.Key)
@@ -478,7 +480,7 @@ func (s *Service) resumeItem(ctx context.Context, l *uiList, index int, capture 
 	return err
 }
 
-func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, capture, check bool) (uiBatchResult, []byte, error) {
+func (s *Service) renderGroup(ctx context.Context, parts []uiPart, base []byte, capture, check bool) (uiBatchResult, []byte, error) {
 	batch := uiBatch{Action: parts[0].job.Action, Check: check}
 	for _, part := range parts {
 		job := part.job
@@ -494,11 +496,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	if e != nil || len(args) > uiBytes {
 		return result, nil, errInvalid
 	}
-	ext := ".fig"
-	if len(doc) == 0 {
-		ext = ""
-	}
-	raw, updated, e := s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args, CanSave: capture}, ext, doc)
+	raw, updated, e := s.renderDrawing(ctx, &parts[0].job, base, args, capture)
 	if e != nil {
 		return result, nil, e
 	}
@@ -515,7 +513,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 			if d.Error != "" {
 				continue
 			}
-			if !d.validIdentity(parts[i].plan) || d.Snapshot == "" || d.Preserved || len(d.Instances) > 384 {
+			if !d.validIdentity(parts[i].plan) || d.Snapshot == "" || d.Preserved {
 				return result, nil, errMachineReply
 			}
 			saved = true
@@ -543,7 +541,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	if capture {
 		seen := map[string]bool{}
 		for i, d := range result.Drawings {
-			if d.Node == "" || seen[d.Node] || !d.validIdentity(&parts[i].job) || d.Snapshot == "" || len(d.Instances) > 384 || !d.Preserved && !d.Reused && len(updated) == 0 {
+			if d.Node == "" || seen[d.Node] || !d.validIdentity(&parts[i].job) || d.Snapshot == "" || !d.Preserved && !d.Reused && len(updated) == 0 {
 				return result, nil, errMachineReply
 			}
 			seen[d.Node] = true
@@ -608,7 +606,7 @@ func (l *uiList) setStaged(ctx context.Context, tx *store.Tx, count int) error {
 func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base, updated []byte, unchanged []string, recovered bool) error {
 	first := &parts[0]
 	repo := first.c.repositoryID
-	digest := sha256.Sum256(updated)
+	digest := updated
 	if len(updated) > 0 {
 		for i := range parts {
 			p := &parts[i]
@@ -623,7 +621,7 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		if err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			for i := range parts {
 				p := &parts[i]
-				if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+				if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan, &p.job); e != nil {
 					return e
 				}
 				if e := swapUIIntent(ctx, tx, repo, p.job.Key, nil, p.job.pending); e != nil {
@@ -645,7 +643,7 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		}
 		for i := range parts {
 			p := &parts[i]
-			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan, &p.job); e != nil {
 				return e
 			}
 		}
@@ -704,7 +702,7 @@ func (s *Service) writeUIGroup(ctx context.Context, tx *store.Tx, first *uiPart,
 	if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
 		return e
 	}
-	switch _, status := s.writeDesignBytes(ctx, first.job.owner, "", first.job.Path, base, updated); status {
+	switch s.applyDrawing(ctx, tx, &first.job, first.req, base, updated) {
 	case http.StatusNoContent:
 		return nil
 	case http.StatusPreconditionFailed:

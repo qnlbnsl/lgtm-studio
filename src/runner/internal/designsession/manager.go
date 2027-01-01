@@ -25,22 +25,25 @@ var errClosed = errors.New("design sessions closed")
 // Manager serializes calls for each checkout file. A slot stays reserved through
 // process teardown, so replacing an editor never starts a third process.
 type Manager struct {
-	command   []string
-	idle      time.Duration
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closeOnce sync.Once
-	mu        sync.Mutex
-	changed   chan struct{}
-	active    sync.WaitGroup
-	slots     [2]slot
+	importIssue error
+	command     []string
+	idle        time.Duration
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closeOnce   sync.Once
+	mu          sync.Mutex
+	changed     chan struct{}
+	active      sync.WaitGroup
+	slots       [2]slot
+	importSlot  chan struct{}
 }
 
 type slot struct {
-	key      string
-	busy     bool
-	lastUsed time.Time
-	timer    *time.Timer
+	importing bool
+	key       string
+	busy      bool
+	lastUsed  time.Time
+	timer     *time.Timer
 
 	// Only the holder of a busy slot may use its editor.
 	editor       *worker
@@ -67,7 +70,7 @@ func (s *slot) independent(base []byte, actor, tool string, args json.RawMessage
 // New takes the command of a direct, long-running JSON lines worker.
 func New(command []string) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{
+	return &Manager{importSlot: make(chan struct{}, 1),
 		command: slices.Clone(command), idle: 2 * time.Minute,
 		ctx: ctx, cancel: cancel, changed: make(chan struct{}),
 	}
@@ -115,7 +118,7 @@ func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, 
 	defer m.release(s)
 
 	digest := sha256.Sum256(document)
-	if s.editor != nil && (s.editor.key != key || s.digest != digest) {
+	if s.editor != nil && (s.importing || s.editor.key != key || s.digest != digest) {
 		s.discard()
 	}
 	canSave := len(base) > 0
@@ -168,6 +171,7 @@ func (m *Manager) Call(ctx context.Context, key string, document []byte, actor, 
 }
 
 func (s *slot) discard() {
+	s.importing = false
 	if s.editor != nil {
 		s.editor.close()
 		s.editor = nil

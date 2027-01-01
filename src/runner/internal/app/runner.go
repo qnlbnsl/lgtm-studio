@@ -292,10 +292,11 @@ func Run(ctx context.Context, opts Options) (status int) {
 		Busy: generator.CheckoutBusy}
 	linkOptions.GitRemoteLocator = &remoteLocator
 	serviceOptions := serve.Options{
-		Locator:             remoteLocator,
-		RemoteCredentials:   linkOptions.Calls.GetRemotePushToken,
-		Screen:              filter.ScreenServeText,
-		Generate:            generator.GenerateText,
+		Locator:           remoteLocator,
+		RemoteCredentials: linkOptions.Calls.GetRemotePushToken,
+		Screen:            filter.ScreenServeText,
+		Generate:          generator.GenerateText,
+		ImportStateDir:    filepath.Join(paths.Dir, "import-receipts"), RunnerID: server.MachineID,
 		GenerationStateDir:  filepath.Join(paths.Dir, "generation-receipts"),
 		ReconcileGeneration: generator.ReconcileGeneration,
 		Previews:            previewRunner,
@@ -315,6 +316,11 @@ func Run(ctx context.Context, opts Options) (status int) {
 		rooms := designroom.New(editor, remoteLocator)
 		defer rooms.Close()
 		serviceOptions.Designs = rooms
+		if issue := editor.ImportIssue(); issue != nil {
+			logger.Warn("import_drawing_unavailable", "message", issue.Error())
+		} else {
+			serviceOptions.ImportEditor = editor
+		}
 		linkOptions.OnAgentEnded = rooms.EndAgent
 	}
 	services := serve.New(serviceOptions)

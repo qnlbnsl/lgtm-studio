@@ -119,7 +119,7 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(&web.RepositorySetupResponse{}), nil, nil
 	}
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
-		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: triggers || m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import", ContainsCommit: apply.newerThan()}}
+		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: triggers || m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import", ImportParts: m.ImportParts, ContainsCommit: apply.newerThan()}}
 	})
 	if err != nil {
 		return nil, nil, err

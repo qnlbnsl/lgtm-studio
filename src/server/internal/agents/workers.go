@@ -123,8 +123,7 @@ var (
 	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
 		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
 	errWorkerAskSameVendorImport = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
-		"the author's can review this deliverable now. Ask the owner with ask_owner, the same reviewed_subject_id, work_area, complexity and "+
-		"required_capabilities, and same_vendor_review true.")
+		"the author's can review this candidate now. Ask the owner with ask_owner, the same reviewed_subject_id and same_vendor_review true.")
 	errWorkerReviewChanged = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "The review or the chosen reviewer "+
 		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
@@ -660,7 +659,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
-				// Only the review of an import deliverable has no task.
+				// The import candidate is reviewed independently of tasks.
 				cause = errWorkerAskSameVendorImport
 				if request.TaskID != "" {
 					cause = errWorkerAskSameVendor
@@ -786,13 +785,6 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		reason, err := workerBudget(ctx, tx, lead.projectID, machineID, roleText, "")
 		if err != nil {
 			return StartedWorker{}, err
-		}
-		if reason == "" && importing && request.Role != webv1.AgentRole_AGENT_ROLE_REVIEWER && held < facts.GetAgentLimit() && held+1 >= facts.GetAgentLimit() {
-			if builds, err := importBuilds(ctx, tx, machineID); err != nil {
-				return StartedWorker{}, err
-			} else if builds {
-				reason = importReviewerPlace
-			}
 		}
 		if reason != "" {
 			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: reason}
@@ -2044,21 +2036,7 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 	return false
 }
 
-const (
-	importAgentsFull    = "The shared resource budget is full. Studio retries when capacity returns."
-	importReviewerPlace = "The last free place on the machine is kept for the reviewer of a builder that is there."
-)
-
-// importBuilds reports whether a builder of an import has a place on the machine and holds a task. It keeps the
-// place while the task is in review, so its reviewer needs one more. If builders and team leads took every place, each of
-// them would wait for a reviewer that can never start.
-func importBuilds(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
-	var builds bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN projects p ON p.id = a.project_id AND p.import_request_id IS NOT NULL
- WHERE a.machine_id = $1 AND a.role IN ('builder', 'test_writer') AND EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id)
- AND (a.state NOT IN ('failed', 'stopped') AND a.start_id IS NOT NULL OR a.holds_folder))`, machineID).Scan(&builds)
-	return builds, err
-}
+const importAgentsFull = "The shared resource budget is full. Studio retries when capacity returns."
 
 // NoPlace reports a start that the rules allow and that finds no free place now, in the run or on
 // the machine. The caller queues it.

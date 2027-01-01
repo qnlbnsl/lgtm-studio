@@ -21,6 +21,7 @@
 package linkv1
 
 import (
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -1039,9 +1040,10 @@ type ListTests struct {
 	// The paths that changed since the base of the branch.
 	ChangedPaths []string `protobuf:"bytes,11,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
 	// A memory-based ceiling on worker slots. Zero preserves the runner setting.
-	MaxParallel   uint32 `protobuf:"varint,12,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MaxParallel     uint32           `protobuf:"varint,12,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	ImportSelection *v1.ImportExtras `protobuf:"bytes,13,opt,name=import_selection,json=importSelection,proto3" json:"import_selection,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListTests) Reset() {
@@ -1158,6 +1160,13 @@ func (x *ListTests) GetMaxParallel() uint32 {
 	return 0
 }
 
+func (x *ListTests) GetImportSelection() *v1.ImportExtras {
+	if x != nil {
+		return x.ImportSelection
+	}
+	return nil
+}
+
 // RunTestPart asks a runner to run one part of a suite. Done means the runner recorded the job,
 // and the job's reports follow. A runner that holds another job answers COMMAND_OUTCOME_FAILED, and
 // the server queues the job again.
@@ -1194,9 +1203,10 @@ type RunTestPart struct {
 	// True when the part runs one failed item alone again.
 	SoloRerun bool `protobuf:"varint,15,opt,name=solo_rerun,json=soloRerun,proto3" json:"solo_rerun,omitempty"`
 	// A memory-based ceiling on worker slots. Zero preserves the runner setting.
-	MaxParallel   uint32 `protobuf:"varint,16,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MaxParallel     uint32           `protobuf:"varint,16,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	ImportSelection *v1.ImportExtras `protobuf:"bytes,17,opt,name=import_selection,json=importSelection,proto3" json:"import_selection,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunTestPart) Reset() {
@@ -1339,6 +1349,13 @@ func (x *RunTestPart) GetMaxParallel() uint32 {
 		return x.MaxParallel
 	}
 	return 0
+}
+
+func (x *RunTestPart) GetImportSelection() *v1.ImportExtras {
+	if x != nil {
+		return x.ImportSelection
+	}
+	return nil
 }
 
 // TestBudgetException is the budget of one test.
@@ -2009,7 +2026,7 @@ var File_lgtm_link_v1_tests_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tests.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"I\n" +
+	"\x18lgtm/link/v1/tests.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x16lgtm/v1/projects.proto\"I\n" +
 	"\bTestTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\aversion\x18\x02 \x01(\tH\x00R\aversion\x88\x01\x01B\n" +
@@ -2062,7 +2079,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\vbase_commit\x18\t \x01(\tR\n" +
 	"baseCommitB\t\n" +
 	"\a_commitB\r\n" +
-	"\v_definition\"\x8e\x03\n" +
+	"\v_definition\"\xd0\x03\n" +
 	"\tListTests\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1b\n" +
@@ -2078,7 +2095,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x13changed_paths_known\x18\n" +
 	" \x01(\bR\x11changedPathsKnown\x12#\n" +
 	"\rchanged_paths\x18\v \x03(\tR\fchangedPaths\x12!\n" +
-	"\fmax_parallel\x18\f \x01(\rR\vmaxParallel\"\x9d\x04\n" +
+	"\fmax_parallel\x18\f \x01(\rR\vmaxParallel\x12@\n" +
+	"\x10import_selection\x18\r \x01(\v2\x15.lgtm.v1.ImportExtrasR\x0fimportSelection\"\xdf\x04\n" +
 	"\vRunTestPart\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12#\n" +
@@ -2101,7 +2119,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"exceptions\x12\x1d\n" +
 	"\n" +
 	"solo_rerun\x18\x0f \x01(\bR\tsoloRerun\x12!\n" +
-	"\fmax_parallel\x18\x10 \x01(\rR\vmaxParallelB\x0e\n" +
+	"\fmax_parallel\x18\x10 \x01(\rR\vmaxParallel\x12@\n" +
+	"\x10import_selection\x18\x11 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x0fimportSelectionB\x0e\n" +
 	"\f_list_job_id\"Z\n" +
 	"\x13TestBudgetException\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12/\n" +
@@ -2221,7 +2240,8 @@ var file_lgtm_link_v1_tests_proto_goTypes = []any{
 	(*TestItemResult)(nil),        // 21: lgtm.link.v1.TestItemResult
 	(*TestPartEnded)(nil),         // 22: lgtm.link.v1.TestPartEnded
 	(*TestSourcePacked)(nil),      // 23: lgtm.link.v1.TestSourcePacked
-	(*FolderTarget)(nil),          // 24: lgtm.link.v1.FolderTarget
+	(*v1.ImportExtras)(nil),       // 24: lgtm.v1.ImportExtras
+	(*FolderTarget)(nil),          // 25: lgtm.link.v1.FolderTarget
 }
 var file_lgtm_link_v1_tests_proto_depIdxs = []int32{
 	3,  // 0: lgtm.link.v1.TestToolsFound.tools:type_name -> lgtm.link.v1.TestTool
@@ -2230,19 +2250,21 @@ var file_lgtm_link_v1_tests_proto_depIdxs = []int32{
 	6,  // 3: lgtm.link.v1.HasTestSourceRequest.header:type_name -> lgtm.link.v1.TestSourceHeader
 	6,  // 4: lgtm.link.v1.GetTestSourceResponse.header:type_name -> lgtm.link.v1.TestSourceHeader
 	0,  // 5: lgtm.link.v1.ListTests.scope:type_name -> lgtm.link.v1.TestScope
-	16, // 6: lgtm.link.v1.RunTestPart.exceptions:type_name -> lgtm.link.v1.TestBudgetException
-	24, // 7: lgtm.link.v1.PackTestSource.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	2,  // 8: lgtm.link.v1.TestsListed.fault:type_name -> lgtm.link.v1.TestJobFault
-	21, // 9: lgtm.link.v1.TestResults.results:type_name -> lgtm.link.v1.TestItemResult
-	1,  // 10: lgtm.link.v1.TestItemResult.outcome:type_name -> lgtm.link.v1.TestItemOutcome
-	2,  // 11: lgtm.link.v1.TestPartEnded.fault:type_name -> lgtm.link.v1.TestJobFault
-	13, // 12: lgtm.link.v1.TestSourcePacked.source:type_name -> lgtm.link.v1.TestSource
-	2,  // 13: lgtm.link.v1.TestSourcePacked.fault:type_name -> lgtm.link.v1.TestJobFault
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	24, // 6: lgtm.link.v1.ListTests.import_selection:type_name -> lgtm.v1.ImportExtras
+	16, // 7: lgtm.link.v1.RunTestPart.exceptions:type_name -> lgtm.link.v1.TestBudgetException
+	24, // 8: lgtm.link.v1.RunTestPart.import_selection:type_name -> lgtm.v1.ImportExtras
+	25, // 9: lgtm.link.v1.PackTestSource.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	2,  // 10: lgtm.link.v1.TestsListed.fault:type_name -> lgtm.link.v1.TestJobFault
+	21, // 11: lgtm.link.v1.TestResults.results:type_name -> lgtm.link.v1.TestItemResult
+	1,  // 12: lgtm.link.v1.TestItemResult.outcome:type_name -> lgtm.link.v1.TestItemOutcome
+	2,  // 13: lgtm.link.v1.TestPartEnded.fault:type_name -> lgtm.link.v1.TestJobFault
+	13, // 14: lgtm.link.v1.TestSourcePacked.source:type_name -> lgtm.link.v1.TestSource
+	2,  // 15: lgtm.link.v1.TestSourcePacked.fault:type_name -> lgtm.link.v1.TestJobFault
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tests_proto_init() }

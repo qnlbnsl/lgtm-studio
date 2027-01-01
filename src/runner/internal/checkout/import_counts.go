@@ -263,6 +263,9 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	})
 	for i, c := range found {
 		file := candidates[i].file
+		if source.testFiles != nil && c.tests > 0 {
+			source.testFiles[file] = true
+		}
 		if c.screens > 0 {
 			views[file] = screenSource
 		} else if c.drawing {

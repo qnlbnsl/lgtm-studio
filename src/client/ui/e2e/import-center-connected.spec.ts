@@ -21,6 +21,7 @@ const untilClosed = (signal: AbortSignal) => new Promise<void>(resolve => {
 const scenarios = [
   { id: 'delivered', phase: 'handover', products: true },
   { id: 'single', phase: 'import' },
+  { id: 'recovering', phase: 'import' },
   { id: 'headless', phase: 'define' },
   { id: 'finished', phase: 'define', products: true },
   { id: 'confirmed', phase: 'define', products: true },
@@ -35,10 +36,11 @@ const scenarios = [
   { id: 'live', phase: 'define', products: false },
   { id: 'saved', phase: 'define', products: true },
 ];
-const fixture = test.extend<{ connected: { origin: string; architecture: ReturnType<typeof architectureWatch> } }>({
+const fixture = test.extend<{ connected: { origin: string; architecture: ReturnType<typeof architectureWatch>; reconnect: () => void } }>({
   connected: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     const architecture = architectureWatch();
+    const online = Promise.withResolvers<void>();
     // The project and board watches can occupy every HTTP/1.1 connection
     // before the Architecture watch starts. Multiplex them as the stack does.
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
@@ -47,7 +49,12 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ArchitectureService.typeName],
       }));
       router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { runners: [{ id: 'client', name: 'Machine', state: RunnerState.ONLINE }] } } };
+        const host = { id: 'client', name: 'Machine', state: RunnerState.ONLINE };
+        const recovering = { id: 'drawing', name: 'Drawing runner', state: RunnerState.OFFLINE };
+        yield { change: { case: 'all', value: { runners: [host, recovering] } } };
+        await Promise.race([untilClosed(signal), online.promise]);
+        if (signal.aborted) return;
+        yield { change: { case: 'all', value: { runners: [host, { ...recovering, state: RunnerState.ONLINE }] } } };
         await untilClosed(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -58,7 +65,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
         const projects = scenarios.map(({ id, products, extra }) => ({
-          id, name: 'Import ' + id, runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
+          id, name: 'Import ' + id, runnerId: id === 'recovering' ? 'drawing' : 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
           ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
           importDiscoverySettled: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
@@ -116,7 +123,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
     } });
     try {
       await page.addInitScript(origin => localStorage.setItem('lgtm:server', origin), peer.origin);
-      await use({ origin: web.origin, architecture });
+      await use({ origin: web.origin, architecture, reconnect: online.resolve });
     } finally {
       await peer.stop();
       await web.stop();
@@ -297,4 +304,13 @@ fixture('Discover retries the same board and summary and retires the link when h
   watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph } } });
   await expect(page.locator('.dc-map')).not.toContainText('Unrelated map');
   await expect(link).toHaveCount(0);
+});
+
+fixture('a disconnected runner resumes without changing the active import step', async ({ page, connected }) => {
+  await page.goto(connected.origin + '/#/p/recovering/center/import');
+  await expect(page.locator('.ic-status')).toContainText('Drawing runner is disconnected.');
+  await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  connected.reconnect();
+  await expect(page.locator('.ic-status')).toHaveText('Import in progress');
+  await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
 });

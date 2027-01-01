@@ -17,6 +17,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -27,7 +28,8 @@ import (
 // commandLifetime is how long a test command waits for its runner.
 const commandLifetime = time.Hour
 
-var errPartBudgetPayload = errors.New("The part's budget exceptions exceed the link message limit.")
+var errPartBudgetPayload = errors.New("The test job settings exceed the link message limit.")
+var errImportConsent = errors.New("The import test job no longer matches the approved settings.")
 
 // runner is a machine with the role "Tests" as the choice of a runner sees it.
 type runner struct {
@@ -478,9 +480,9 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued' AND (mac
 			return nil
 		}
 		commands, err := p.jobCommands(ctx, tx, job.ID, slots)
-		if errors.Is(err, errPartBudgetPayload) {
+		if errors.Is(err, errPartBudgetPayload) || errors.Is(err, errImportConsent) {
 			if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', output = $2, ended_at = clock_timestamp()
-WHERE id = $1`, job.ID, errPartBudgetPayload.Error()); err != nil {
+WHERE id = $1`, job.ID, err.Error()); err != nil {
 				return err
 			}
 			var repositoryID string
@@ -593,6 +595,7 @@ func noteWait(ctx context.Context, tx *store.Tx, runID, reason string) error {
 // its assigned items, each page within the link limit.
 func (p *Part) jobCommands(ctx context.Context, tx *store.Tx, jobID string, slots uint32) ([]*linkv1.Command, error) {
 	var runID, suiteKey, os, kind, treeID, definition, repositoryID string
+	var consent *string
 	var listJobID *string
 	var sourceBytes int64
 	var digest []byte
@@ -601,9 +604,13 @@ func (p *Part) jobCommands(ctx context.Context, tx *store.Tx, jobID string, slot
 	var changed []string
 	err := tx.QueryRow(ctx, `
 SELECT j.run_id, j.suite_key, j.os, j.kind, j.list_job_id, r.tree_id, r.source_bytes, r.source_sha256, r.definition,
-       r.scope, r.changed_paths_known, r.changed_paths, r.repository_id
-FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Scan(&runID, &suiteKey, &os, &kind,
-		&listJobID, &treeID, &sourceBytes, &digest, &definition, &scope, &changedKnown, &changed, &repositoryID)
+       r.scope, r.changed_paths_known, r.changed_paths, r.repository_id,
+ CASE WHEN o.run_id=r.id AND o.testing='baseline' AND o.test_definition=r.definition THEN p.import_extras
+      WHEN p.import_request_id IS NOT NULL OR o.run_id=r.id THEN '' ELSE NULL END
+FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+ LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN import_options o ON o.project_id=p.id
+ WHERE j.id = $1`, jobID).Scan(&runID, &suiteKey, &os, &kind,
+		&listJobID, &treeID, &sourceBytes, &digest, &definition, &scope, &changedKnown, &changed, &repositoryID, &consent)
 	if err != nil {
 		return nil, err
 	}
@@ -612,9 +619,28 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 		return nil, err
 	}
 	suite, _ := findSuite(parsed, suiteKey)
-	definition, err = testdefinition.RunnerText(definition)
-	if err != nil {
-		return nil, err
+	var selection *lgtmv1.ImportExtras
+	selectionBytes := 0
+	if consent != nil {
+		extras, err := importscope.DecodeExtras(*consent)
+		if err != nil || !confirmedDefinition(extras, definition) || !slices.Contains(extras.Suites, suiteKey) {
+			return nil, errImportConsent
+		}
+		selection = &lgtmv1.ImportExtras{Suites: extras.Suites, TestDefinitionSha256: extras.TestDefinitionSha256}
+		for _, cell := range extras.Cells {
+			if cell.Part == lgtmv1.ImportPart_IMPORT_PART_TESTS {
+				selection.Cells = append(selection.Cells, cell)
+			}
+		}
+		selectionBytes = proto.Size(selection) + 5
+		if len(definition)+selectionBytes > 47<<10 {
+			return nil, errPartBudgetPayload
+		}
+	} else {
+		definition, err = testdefinition.RunnerText(definition)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if kind == "list" {
 		if len(suite.Index) > 0 || scope == int32(linkv1.TestScope_TEST_SCOPE_ALL) {
@@ -625,7 +651,7 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 		}
 		return []*linkv1.Command{{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
 			MaxParallel: slots, RunId: runID, JobId: jobID, SuiteKey: suiteKey, Os: os, TreeId: treeID, SourceBytes: uint64(sourceBytes),
-			SourceSha256: digest, Definition: definition, Scope: linkv1.TestScope(scope),
+			SourceSha256: digest, Definition: definition, ImportSelection: selection, Scope: linkv1.TestScope(scope),
 			ChangedPathsKnown: changedKnown, ChangedPaths: changed,
 		}}}}, nil
 	}
@@ -652,7 +678,7 @@ ORDER BY i.position`, jobID)
 		}
 	}
 	// The command envelope, identifiers and source digest leave room for 47 KiB of payload.
-	room := min(link.TestPageLimit, (47<<10)-len(definition)-exceptionBytes)
+	room := min(link.TestPageLimit, (47<<10)-len(definition)-exceptionBytes-selectionBytes)
 	if room < link.TestItemLimit+4 {
 		return nil, errPartBudgetPayload
 	}
@@ -661,7 +687,7 @@ ORDER BY i.position`, jobID)
 	for i, page := range pages {
 		commands = append(commands, &linkv1.Command{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
 			MaxParallel: slots, RunId: runID, JobId: jobID, ListJobId: listJobID, SuiteKey: suiteKey, Os: os, TreeId: treeID,
-			SourceBytes: uint64(sourceBytes), SourceSha256: digest, Definition: definition,
+			SourceBytes: uint64(sourceBytes), SourceSha256: digest, Definition: definition, ImportSelection: selection,
 			Page: uint32(i), Pages: uint32(len(pages)), Items: page,
 			// The runner runs a part's failed items alone again after its pool. solo_rerun marks only
 			// a part that is such a rerun (rule 56).

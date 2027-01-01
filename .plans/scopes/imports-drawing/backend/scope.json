@@ -1,0 +1,60 @@
+{
+ "id": "imports-drawing/backend",
+ "domain": "imports-drawing",
+ "work_area": "backend",
+ "source": "AGENTS.md",
+ "summary": "Reads, composes, saves and verifies bounded selections from imported drawings.",
+ "edit": [
+  "deploy/openpencil-tools/**",
+  "deploy/editor/**"
+ ],
+ "read_only": [
+  "src/contracts/**",
+  "src/runner/**",
+  "tools/ui-capture/**",
+  ".plans/**",
+  "AGENTS.md"
+ ],
+ "sections": [
+  {
+   "heading": "AGENTS.md",
+   "hash": "1fc2cb7d3245",
+   "words": 22,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "What this project is",
+   "hash": "fd39fe9fdcc9",
+   "words": 165,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Where things are",
+   "hash": "d64fdf34605e",
+   "words": 37,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Habits",
+   "hash": "3886248d09b4",
+   "words": 136,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Writing style for documents",
+   "hash": "3aafdd9c84a7",
+   "words": 92,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  }
+ ]
+}

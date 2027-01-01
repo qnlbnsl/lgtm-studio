@@ -122,24 +122,24 @@ func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
 		{"a", "linux", "Smoke", 5}, {"a", "macos", "Smoke", 3}, {"a", "other", "Smoke", 1}, {"c", "linux", "Smoke", 1},
 	}
 	var out webv1.GetImportProgressResponse
-	testMeasures(&out, d, true, files, results, map[string]string{"a": "s"})
-	if out.TestsRun.Count != 0 || out.TestsRun.Total != 2 || !out.TestsRun.TotalKnown || out.TestsMapped.Count != 2 || out.Parts[0].Directory != "apps/web" || out.Parts[0].SprintId != "s" {
+	testMeasures(&out, d, true, files, results)
+	if out.TestsRun.Count != 0 || out.TestsRun.Total != 2 || !out.TestsRun.TotalKnown || out.TestsMapped.Count != 2 || out.Parts[0].Directory != "apps/web" || out.Parts[0].SprintId != "" {
 		t.Fatal(&out)
 	}
 	results = append(results, importResult{"b", "linux", "Smoke", 2}, importResult{"b", "macos", "Smoke", 1})
 	out.Reset()
-	testMeasures(&out, d, true, files, results, nil)
+	testMeasures(&out, d, true, files, results)
 	if out.TestsRun.Count != 1 || out.Parts[0].TestsRun.Count != 0 || out.Parts[1].TestsRun.Count != 1 {
 		t.Fatal(&out)
 	}
 	out.Reset()
-	testMeasures(&out, d, false, files, results, nil)
+	testMeasures(&out, d, false, files, results)
 	if out.TestsMapped.Count != 2 || out.TestsRun != nil {
 		t.Fatal(&out)
 	}
 	d.Suites[1].Index = nil
 	out.Reset()
-	testMeasures(&out, d, true, files, results, nil)
+	testMeasures(&out, d, true, files, results)
 	if out.TestsRun.Count != 1 || out.TestsRun.TotalKnown || out.Parts[1].TestsRun.TotalKnown {
 		t.Fatal(&out)
 	}
@@ -255,7 +255,7 @@ func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
 	extras := &webv1.ImportExtras{Suites: []string{"unit"}}
 	d.Suites = authorizedSuites(d.Suites, extras)
 	var out webv1.GetImportProgressResponse
-	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}}, nil)
+	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}})
 	if len(out.Parts) != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
 		t.Fatal(&out)
 	}
@@ -404,28 +404,27 @@ func testProgressRetainedScreens(t *testing.T, f *fixture) {
 				t.Fatal(err)
 			}
 		}
-		read := func() *webv1.GetImportProgressResponse {
-			out := &webv1.GetImportProgressResponse{}
-			if err := screenMeasures(ctx, tx, "p1", nil, out); err != nil {
+		read := func() ([]assignedInterface, *webv1.GetImportProgressResponse) {
+			out := &webv1.GetImportProgressResponse{ScreensVerified: measure(1, 1, true), ScreensRecorded: measure(1, 1, true)}
+			parts, err := drawingAssignments(ctx, tx, "p1", out)
+			if err != nil {
 				t.Fatal(err)
 			}
-			return out
+			return parts, out
 		}
 		save(peer)
-		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || !out.Parts[0].InventoryPending ||
-			out.Parts[1].InventoryPending || out.Parts[0].ScreensVerified.TotalKnown || out.ScreensVerified.TotalKnown {
+		if parts, out := read(); len(out.Parts) != 1 || !out.Parts[0].InventoryPending || out.ScreensVerified.TotalKnown || len(parts) != 1 {
 			t.Fatal("the pending inventory needs its placeholder", out)
 		}
 		save(review)
-		if out := read(); !slices.Equal(out.EmptyScreenSprintIds, []string{review}) || len(out.Parts) != 1 || out.Parts[0].SprintId != peer ||
-			out.Parts[0].Component != "apps/web" || !out.ScreensVerified.TotalKnown || out.ScreensVerified.Total != 1 {
-			t.Fatal("only the peer verifies Home", out)
+		if parts, out := read(); !slices.Equal(out.EmptyScreenSprintIds, []string{review}) || len(parts) != 1 || parts[0].sprint != peer || !parts[0].screens["home"] || out.ScreensVerified.Total != 1 {
+			t.Fatal("only the peer owns Home", out)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Click through the page.' WHERE id=$1", review); err != nil {
 			return err
 		}
-		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreenId != "home" || out.ScreensVerified.Total != 1 {
-			t.Fatal("an explicit interaction check still applies to Home", out)
+		if parts, out := read(); len(parts) != 2 || !parts[0].screens["home"] || out.ScreensVerified.Total != 1 {
+			t.Fatal("shared assignments double-counted Home", out)
 		}
 		return nil
 	})
@@ -461,59 +460,6 @@ func TestProgressPendingDrawingAssignments(t *testing.T) {
 		}
 		return nil
 	})
-}
-
-func TestProgressPendingComponents(t *testing.T) {
-	t.Parallel()
-	progress := newComponentProgress()
-	out := new(webv1.GetImportProgressResponse)
-	progress.add(out, nil, "waiting", nil, nil, nil, false)
-	progress.add(out, nil, "recorded", []string{"button"}, map[string]string{"button": "kit"}, nil, false)
-	progress.totals(out)
-	if len(out.Parts) != 2 || !out.Parts[0].InventoryPending || out.Parts[1].InventoryPending || out.ComponentsVerified.TotalKnown {
-		t.Fatal("only the assignment without inventory should be pending", out)
-	}
-}
-
-func TestProgressSharedPageAssignment(t *testing.T) {
-	t.Parallel()
-	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
-		{Component: "apps/web", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
-		{Component: "packages/buttons", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
-		{Component: "apps/web/other", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
-		{Component: "apps/skip", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_SKIP},
-	}}
-	dirs := []string{"apps/web/header", "packages/buttons/src"}
-	paths, err := inventoryScreenPaths("Screens: home, library, both\nScreen path: home, both = apps/web\nScreen path: library, both = packages/buttons")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for id, want := range map[string][]string{"home": {"apps/web"}, "library": {"packages/buttons"}, "both": {"apps/web", "packages/buttons"}} {
-		for _, sources := range [][]string{nil, dirs, {"design/mockups"}} {
-			if dir, owners := screenOwners(extras, sources, paths[id]); dir != "" || !slices.Equal(owners, want) {
-				t.Errorf("screen %s got directory %q and owners %q, want %q", id, dir, owners, want)
-			}
-		}
-	}
-	if _, owners := screenOwners(extras, []string{"apps/web/other/src"}, nil); len(owners) != 0 {
-		t.Fatal("deferred subfolder credited to parent", owners)
-	}
-	if _, owners := screenOwners(extras, nil, []string{"apps/skip", "apps/web", "apps/web/other"}); !slices.Equal(owners, []string{"apps/web"}) {
-		t.Fatal("shared screen included unselected owners", owners)
-	}
-	for _, dirs := range [][]string{nil, {"outside"}, {"outside", "unknown"}} {
-		if _, owners := screenOwners(extras, dirs, nil); len(owners) != 0 {
-			t.Errorf("unmapped screen counted for %q: %q", dirs, owners)
-		}
-	}
-	progress := newComponentProgress()
-	out := new(webv1.GetImportProgressResponse)
-	progress.add(out, extras, "s", []string{"now", "later", "skip", "missing", "unknown"}, map[string]string{"unknown": "other", "now": "apps/web", "later": "apps/web/other", "skip": "apps/skip"}, nil, false)
-	progress.totals(out)
-	if len(out.Parts) != 1 || out.Parts[0].ComponentId != "now" || out.ComponentsRecorded.Total != 1 {
-		t.Fatal("non-imported demos counted", out)
-	}
 }
 
 func TestScreenPathInventory(t *testing.T) {
@@ -630,11 +576,6 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		gap("verified", false)
-		drawingCheck := acceptance.Checks("s", "[design-edit:design.fig] Check the drawing", "")
-		before, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, "")
-		if err != nil {
-			return err
-		}
 		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen", Commit: "source"})
 		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',2,$1,NULL,'original.pen')", original); err != nil {
 			return err
@@ -643,9 +584,6 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		both := acceptance.Checks("s", "- [design-edit:design.fig] Check the drawing\n- [design:original.pen] Check the original", "")
 		if problem, err := validateImportRecords(ctx, tx, "p1", "", both); err != nil || problem != "" || len(both) != 2 {
 			t.Fatal(problem, err)
-		}
-		if after, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, ""); err != nil || after != before {
-			t.Fatal("original invalidated an unrelated drawing review", err)
 		}
 		digest[0] = 1
 		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',3,$1,$2,'design.fig')", registered, digest); err != nil {
@@ -705,18 +643,20 @@ func TestSQLiteUIReviewInventory(t *testing.T) {
  INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state) VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
 			return err
 		}
-		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
+		states, err := interfaceStates(ctx, tx, "p1")
+		got := interfaceText(states)
 		if err != nil || !strings.Contains(got, "Unmapped") || !strings.Contains(got, "Unlinked") || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
 			t.Fatal(got, err)
 		}
-		if strings.Contains(got, " at commit ") || strings.Contains(got, "no evidence") {
+		if strings.Contains(got, "no evidence") {
 			t.Fatal("an import without a refresh changed its accepted scope", got)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit=CASE WHEN route='/home' THEN '' ELSE 'later' END"); err != nil {
 			return err
 		}
-		moved, err := reviewUIInventory(ctx, tx, "p1", "s1")
-		if err != nil || !strings.Contains(moved, `"Active" at commit later`) || !strings.Contains(moved, `"Ready" has no evidence`) {
+		states, err = interfaceStates(ctx, tx, "p1")
+		moved := interfaceText(states)
+		if err != nil || !strings.Contains(moved, `at commit later`) || !strings.Contains(moved, `no evidence`) {
 			t.Fatal("the review is not bound to the source commit", moved, err)
 		}
 		return nil
@@ -785,7 +725,7 @@ func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 func TestImportReviewProgress(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
-		sprint := f.plan(lead, "Guide").SprintId
+		f.plan(lead, "Guide")
 		f.write("track an independent review through delivery", func(ctx context.Context, tx *store.Tx) error {
 			exec := func(sql string, args ...any) {
 				t.Helper()
@@ -793,31 +733,24 @@ func TestImportReviewProgress(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			exec(`ALTER TABLE agents ADD COLUMN assignment_sprint_id text;
- ALTER TABLE agents ADD COLUMN created_at timestamptz;
- UPDATE agents SET role='reviewer',state='stopped' WHERE id IN ('builder-1','builder-2');`)
-			exec("UPDATE agents SET assignment_sprint_id=$1 WHERE role='reviewer'", sprint)
 			read := func(state, delivery, reviewer string) {
 				t.Helper()
 				out := new(webv1.GetImportProgressResponse)
 				if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
 					t.Fatal(err)
 				}
-				if len(out.Reviews) != 1 || out.Reviews[0].SprintId != sprint || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
+				if len(out.Reviews) != 1 || out.Reviews[0].AssignmentId != "a" || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
 					t.Fatal(out)
 				}
 			}
-			exec("UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint)
-			read("queued", "queued", builder2)
-			exec("UPDATE agents SET state='working' WHERE id='builder-1'")
-			exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'collect','Ready',false)", sprint)
-			if err := (ImportReview{Sprint: sprint, Submission: 1}).Bind(ctx, tx, builder1); err != nil {
-				return err
-			}
-			read("running", "queued", builder1)
-			exec("UPDATE sprints SET phase_id='paused' WHERE id=$1", sprint)
-			read("blocked", "queued", builder1)
-			exec("DELETE FROM import_reviews")
+			exec(`INSERT INTO import_candidate_reviews(project_id,manifest) VALUES('p1','current');
+			INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('p1','old','expired','Wrong','builder-1'),('p1','current','a','Guide','builder-2')`)
+			read("running", "queued", builder2)
+			exec("UPDATE import_review_workers SET answer='Observed'")
+			read("running", "queued", builder2)
+			exec("UPDATE import_candidate_reviews SET problem='A gap.'")
+			read("blocked", "queued", builder2)
+			exec("UPDATE import_candidate_reviews SET problem='',verdict='approved'")
 			exec("UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32))
 			exec("UPDATE project_stages SET phase_id='delivery'")
 			read("done", "queued", builder2)

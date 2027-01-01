@@ -10,7 +10,7 @@ export function progressInputOf(s: State, project: Project, server: Scope & { re
   const requests = ownerDecisions(s, project.id).map((r): RequestInput => {
     const task = r.task ? s.tasks.find((x) => x.id === r.task) : undefined;
     const sprint = s.sprints.find((x) => x.id === (r.sprint ?? task?.sprint));
-    const conversation = !r.importRetry && r.proposalNumber === undefined && (r.kind === 'question' || r.kind === 'approval');
+    const conversation = r.proposalNumber === undefined && (r.kind === 'question' || r.kind === 'approval');
     const route = !conversation ? routeForRequest(s, r) : r.agent === project.lead
       ? '/p/' + project.id + '/center/import?' + new URLSearchParams({ req: r.id })
       : threadRouteForRequest(s, r);
@@ -23,10 +23,10 @@ export function progressInputOf(s: State, project: Project, server: Scope & { re
   }));
   const sprints = sprintsOf(s, project.id).map((sp): SprintInput => {
     const counts = sprintCounts(sp.id);
-    return { id: sp.id, name: sp.name, stage: sp.phase, phaseId: sp.phaseId ?? '', ...(counts && { counts }) };
+    return { id: sp.id, number: sp.number, name: sp.name, stage: sp.phase, phaseId: sp.phaseId ?? '', ...(counts && { counts }) };
   });
   return {
-    discovery, sprints, requests, ...server,
+    discovery, sprints, requests, ...server, paused: !!project.pause,
     agentsWorking: agentsOfProject(s, project.id).filter((a) => a.state === 'working').length,
     loaded: (projectBoardLoaded(project.id) && server.ready),
   };

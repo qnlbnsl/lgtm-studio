@@ -27,9 +27,9 @@ func TestRecovery(t *testing.T) {
 	slots := make(chan struct{}, 8)
 	for _, backend := range filingDatabases {
 		for _, scenario := range []string{
-			"blank", "diedCheck", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
+			"blank", "diedCheck", "repeated", "laterBlocked", "busyCapacity", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
 			"stopped", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
-			"permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash",
+			"permission", "reopened", "changed", "failedTurn", "pausedCrash",
 			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
 			"queued", "blocked", "waitingLead", "decompose", "cap", "idleCap", "leadCap", "automatic",
 			"quotaReset", "accountBlocked", "importLead", "checkDied",
@@ -166,15 +166,12 @@ func TestRecovery(t *testing.T) {
 				case "changed":
 					exec("UPDATE agents SET failure_reason='account_changed' WHERE id=$1", w.id)
 					exec("UPDATE thread_items SET note_subject=NULL WHERE agent_id=$1 AND note_kind=14", w.id)
-				case "importReview", "heldReview", "reopened":
+				case "reopened":
 					exec("UPDATE projects SET import_request_id=$2 WHERE id=$1", f.project, newID(t))
-					exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256,end_result_agreed) SELECT project_id,repository_id,'import',workflow_sha256,$2 FROM sprints WHERE id=$1", sprint, scenario != "reopened")
+					exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256,end_result_agreed) SELECT project_id,repository_id,'import',workflow_sha256,$2 FROM sprints WHERE id=$1", sprint, false)
 					exec("UPDATE tasks SET state='done',holder_agent_id=NULL WHERE id=$1", task)
-					exec("UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint)
+					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 					exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'collect','Evidence.',false)", sprint)
-					if scenario == "heldReview" {
-						exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,2,'verify','Independent review paused. Check the input.',false)", sprint)
-					}
 
 				case "standalone", "startProgress":
 					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
@@ -228,7 +225,7 @@ func TestRecovery(t *testing.T) {
 					exec("UPDATE agents SET failure_reason='quota_exhausted',usage_hold_account_id='a',usage_hold_until=$2 WHERE id=$1", w.id, deadline)
 				case "accountBlocked":
 					exec("UPDATE agents SET failure_reason='account_blocked' WHERE id=$1", w.id)
-				case "busyRefusal":
+				case "busyCapacity":
 					limited, _ := proto.Marshal(&linkv1.Facts{AgentLimit: 1})
 					exec("UPDATE machines SET facts=$1 WHERE id=$2", limited, f.machine)
 					exec("UPDATE agents SET state='working',active_turn=last_turn,holds_folder=true WHERE id=$1", team.id)
@@ -421,12 +418,16 @@ func TestRecovery(t *testing.T) {
 					sweep(time.Minute)
 				}
 				switch scenario {
-				case "busyRefusal":
+				case "busyCapacity":
+					if f.commands.count() != 0 {
+						t.Fatal("The full machine received work or a refusal notice")
+					}
 					exec("UPDATE machines SET facts=$1 WHERE id=$2", facts, f.machine)
 					idle()
 					sweep(3 * time.Minute)
-					if len(starts()) > 0 || f.commands.count() != 1 || !strings.Contains(f.commands.commands[0].GetPrompt().GetText(), "could not start a replacement") {
-						t.Fatal("The refused attempt was lost while the lead was busy")
+					sweep(3 * time.Minute)
+					if len(starts()) != 1 || f.commands.count() != 1 {
+						t.Fatalf("Expected one replacement when capacity returned, got %d starts in %d commands", len(starts()), f.commands.count())
 					}
 					return
 				case "quotaReset":
@@ -542,7 +543,7 @@ func TestRecovery(t *testing.T) {
 					if scenario == "laterBlocked" {
 						exec("UPDATE agents SET failure_reason='account_blocked' WHERE id=$1", w.id)
 					}
-				case "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval", "reviewApproval", "reviewStuck", "pendingRun", "offline", "machinePaused", "waitingLead", "heldReview", "reopened", "pausedCrash", "paused", "pausedIdle", "permission", "writer", "cancelled", "waiting", "usage":
+				case "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval", "reviewApproval", "reviewStuck", "pendingRun", "offline", "machinePaused", "waitingLead", "reopened", "pausedCrash", "paused", "pausedIdle", "permission", "writer", "cancelled", "waiting", "usage":
 					sweep(20 * time.Minute)
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
 						var n int
@@ -582,7 +583,7 @@ func TestRecovery(t *testing.T) {
 					}
 				}
 				wantTeam := 1
-				if scenario == "teamDown" || scenario == "importReview" {
+				if scenario == "teamDown" {
 					// The project lead starts the reviewer of an import.
 					wantTeam = 0
 				}
@@ -618,7 +619,7 @@ func TestRecovery(t *testing.T) {
 					if strings.Contains(text, "(") || strings.Contains(text, "Check the") || strings.Count(text, ".") != 4 {
 						t.Error(text)
 					}
-					if (scenario != "lead" && scenario != "importReview" && !strings.Contains(text, "Check parser") || scenario == "lead" && !strings.Contains(text, "Parsing")) || !strings.Contains(text, "lead") || scenario == "repeated" && (!strings.Contains(text, "unreadable") || !strings.Contains(text, "replacement")) {
+					if (scenario != "lead" && !strings.Contains(text, "Check parser") || scenario == "lead" && !strings.Contains(text, "Parsing")) || !strings.Contains(text, "lead") || scenario == "repeated" && (!strings.Contains(text, "unreadable") || !strings.Contains(text, "replacement")) {
 						t.Fatal(text)
 					}
 					return nil

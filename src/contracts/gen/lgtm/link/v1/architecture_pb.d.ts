@@ -187,6 +187,20 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
    * @generated from field: repeated string import_dependency_sources = 6;
    */
   importDependencySources: string[];
+
+  /**
+   * Number of bytes in the separate refresh request.
+   *
+   * @generated from field: uint64 refresh_size = 7;
+   */
+  refreshSize: bigint;
+
+  /**
+   * The expected digest of the refresh request.
+   *
+   * @generated from field: bytes refresh_sha256 = 8;
+   */
+  refreshSha256: Uint8Array;
 };
 
 /**
@@ -373,6 +387,13 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
    * @generated from field: repeated string independent_sources = 17;
    */
   independentSources: string[];
+
+  /**
+   * The digest of the original refresh request.
+   *
+   * @generated from field: bytes refresh_sha256 = 18;
+   */
+  refreshSha256: Uint8Array;
 };
 
 /**

@@ -299,6 +299,7 @@ func ownerMove(w *webv1.Workflow, from, to string, facts workflow.Facts) (met bo
 
 // output is what a move of a sprint or a project records.
 type output struct {
+	reviewPending bool
 	actor         string
 	localMerged   bool
 	githubQueued  bool
@@ -360,8 +361,16 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	}
 	to := workflow.Phase(w, move.GetToPhaseId())
 	heading := "The project entered " + to.GetName() + "."
-	if err := b.moveProject(ctx, tx, p, stage, w, to, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
+	if err := b.moveProject(ctx, tx, p, stage, w, to, output{actor: caller.ID, text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err
+	}
+	if p.Import && to.GetId() == "delivery" {
+		// A pending candidate review leaves the project in its current phase.
+		current, found, err := readStage(ctx, tx, p.ID)
+		if err != nil || !found {
+			return nil, err
+		}
+		return &linkv1.MoveProjectResult{PhaseId: current.PhaseID}, nil
 	}
 	return &linkv1.MoveProjectResult{PhaseId: to.GetId()}, nil
 }
@@ -404,6 +413,9 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 		if workflow.Phase(w, "delivery") != nil {
 			if err := b.checkDelivery(ctx, tx, p, stage, to.GetId(), &out); err != nil {
 				return err
+			}
+			if out.reviewPending {
+				return nil
 			}
 			if out.githubQueued {
 				to = workflow.Phase(w, "publishing")

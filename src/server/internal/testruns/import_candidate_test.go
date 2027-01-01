@@ -110,6 +110,32 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 		if err != nil {
 			return err
 		}
+		// A fresh or retried job always gets the same approved source bytes
+		// and the same test selection, even when there was no online runner.
+		for _, kind := range []string{"list", "part"} {
+			job := newID(t)
+			if _, err := tx.Exec(ctx, `INSERT INTO test_jobs(id,run_id,suite_key,os,kind,state)
+   SELECT $1,run_id,suite_key,os,$2,'stopped' FROM test_legs WHERE run_id=$3 LIMIT 1`, job, kind, result.RunId); err != nil {
+				return err
+			}
+			commands, err := f.part.jobCommands(ctx, tx, job, 1)
+			if err != nil || len(commands) != 1 {
+				t.Fatal(kind, commands, err)
+			}
+			cmd := commands[0]
+			text, selection := cmd.GetListTests().GetDefinition(), cmd.GetListTests().GetImportSelection()
+			if kind == "part" {
+				text, selection = cmd.GetRunTestPart().GetDefinition(), cmd.GetRunTestPart().GetImportSelection()
+			}
+			if text != definition || selection.GetTestDefinitionSha256() != DefinitionDigest(definition) || len(selection.GetCells()) != 1 || selection.Cells[0].Component != "apps/web" || len(selection.Suites) != 1 || selection.Suites[0] != "unit" {
+				t.Fatal("lost authorization", kind, text, selection)
+			}
+			replace(stale)
+			if _, err := f.part.jobCommands(ctx, tx, job, 1); err != errImportConsent {
+				t.Fatal("changed baseline dispatched", err)
+			}
+			replace(definition)
+		}
 		read := &link.ReadTestRunRequest{RunId: result.RunId}
 		if _, err := f.part.ReadTestRun(ctx, tx, worker, read); err == nil {
 			t.Fatal("An import worker read the baseline")

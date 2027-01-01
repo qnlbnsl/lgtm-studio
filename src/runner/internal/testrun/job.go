@@ -40,18 +40,19 @@ const (
 
 // jobSpec is what a command asks of a job.
 type jobSpec struct {
-	id, runID  string
-	list       bool
-	suiteKey   string
-	os         string
-	treeID     string
-	size       uint64
-	digest     []byte
-	definition string
-	page       uint32
-	pages      uint32
-	items      []string
-	budgets    budgets
+	importApproval string
+	id, runID      string
+	list           bool
+	suiteKey       string
+	os             string
+	treeID         string
+	size           uint64
+	digest         []byte
+	definition     string
+	page           uint32
+	pages          uint32
+	items          []string
+	budgets        budgets
 	// listJobID names the list whose prepared folder a part may take (rule 52).
 	listJobID string
 	// scope, changedKnown and changedPaths select the items of a list (rules 54 and 55).
@@ -67,18 +68,25 @@ func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
 	switch {
 	case cmd.GetListTests() != nil:
 		c := cmd.GetListTests()
+		approval, ok := importApproval(c.ImportSelection, c.Definition, c.SuiteKey)
+		if !ok || approval != "" && c.Scope != linkv1.TestScope_TEST_SCOPE_ALL {
+			return jobSpec{}, false
+		}
 		return jobSpec{
-			id: c.GetJobId(), runID: c.GetRunId(), list: true, suiteKey: c.GetSuiteKey(), os: c.GetOs(),
+			importApproval: approval,
+			id:             c.GetJobId(), runID: c.GetRunId(), list: true, suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
 			maxParallel: c.GetMaxParallel(), pages: 1, scope: c.GetScope(), changedKnown: c.GetChangedPathsKnown(), changedPaths: c.GetChangedPaths(),
 		}, true
 	case cmd.GetRunTestPart() != nil:
 		c := cmd.GetRunTestPart()
-		if c.GetPages() == 0 || c.GetPage() >= c.GetPages() {
+		approval, ok := importApproval(c.ImportSelection, c.Definition, c.SuiteKey)
+		if !ok || c.GetPages() == 0 || c.GetPage() >= c.GetPages() {
 			return jobSpec{}, false
 		}
 		return jobSpec{
-			id: c.GetJobId(), runID: c.GetRunId(), suiteKey: c.GetSuiteKey(), os: c.GetOs(),
+			importApproval: approval,
+			id:             c.GetJobId(), runID: c.GetRunId(), suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
 			maxParallel: c.GetMaxParallel(), page: c.GetPage(), pages: c.GetPages(), items: c.GetItems(),
 			budgets:   newBudgets(c.GetTestBudgetMilliseconds(), c.GetExceptions(), 0),
@@ -127,7 +135,7 @@ func newJob(r *Runner, spec jobSpec, slots int) *job {
 
 // addPage takes another page of a part. The page must belong to the same part.
 func (j *job) addPage(spec jobSpec) bool {
-	if spec.maxParallel != j.spec.maxParallel || spec.pages != j.spec.pages || spec.treeID != j.spec.treeID || spec.suiteKey != j.spec.suiteKey {
+	if spec.importApproval != j.spec.importApproval || spec.maxParallel != j.spec.maxParallel || spec.pages != j.spec.pages || spec.treeID != j.spec.treeID || spec.suiteKey != j.spec.suiteKey {
 		return false
 	}
 	if _, ok := j.pages[spec.page]; !ok {
@@ -179,7 +187,11 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	if j.spec.os != r.opts.OS {
 		return j.listFault(faultOther, fmt.Sprintf("This runner runs %s, and the leg is %s.", r.opts.OS, j.spec.os), started)
 	}
-	definition, err := parseJobDefinition(j.spec.definition)
+	parse := parseJobDefinition
+	if j.spec.importApproval != "" {
+		parse = parseImportDefinition
+	}
+	definition, err := parse(j.spec.definition)
 	if err != nil {
 		return j.listFault(faultDefinition, err.Error(), started)
 	}
@@ -188,6 +200,9 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		return j.listFault(faultDefinition, "The definition has no suite "+j.spec.suiteKey+".", started)
 	}
 	kind := jobKind(suite)
+	if k, ok := kind.(*goKind); ok && j.spec.importApproval != "" {
+		k.imported = true
+	}
 	if kind == nil {
 		return j.listFault(faultDefinition, "This runner cannot run the kind "+suite.Kind+".", started)
 	}
@@ -222,7 +237,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	// Resolve on the machine running this part, before starting services or
 	// running repository code. A kept list passes its selection to its part.
 	selection, err := devenv.ResolveForTest(ctx, folders.source, r.opts.SystemEnv, suite.toolNeeds(),
-		devenv.Options{StateDir: r.opts.StateDir, DisableInstall: r.opts.DisableToolInstall})
+		devenv.Options{StateDir: r.opts.StateDir, DisableInstall: r.opts.DisableToolInstall || j.spec.importApproval != ""})
 	if err != nil {
 		return j.listFault(faultToolMissing, err.Error(), started)
 	}
@@ -310,18 +325,49 @@ func jobKind(suite *Suite) suiteKind {
 // parseJobDefinition checks the options common to all kinds before dispatch. File kinds
 // have no kind-specific options and use the same common checks as a Go suite without options.
 func parseJobDefinition(text string) (*Definition, error) {
+	var definition Definition
+	if err := decodeDefinition(text, &definition); err != nil {
+		return nil, err
+	}
+	return checkedDefinition(definition)
+}
+
+// Baselines carry the exact approved bytes. The index and plugin metadata
+// affect the catalog, never the executable arguments.
+func parseImportDefinition(text string) (*Definition, error) {
+	var raw struct {
+		Suites []struct {
+			Suite
+			Index  json.RawMessage `json:"index"`
+			Plugin json.RawMessage `json:"plugin"`
+		} `json:"suites"`
+	}
+	if err := decodeDefinition(text, &raw); err != nil {
+		return nil, err
+	}
+	var d Definition
+	for _, entry := range raw.Suites {
+		d.Suites = append(d.Suites, entry.Suite)
+	}
+	return checkedDefinition(d)
+}
+
+func decodeDefinition(text string, out any) error {
 	if len(text) > definitionLimit || !utf8.ValidString(text) {
-		return nil, fmt.Errorf("%w: the file is larger than 16 KiB or is not text", errDefinitionBad)
+		return fmt.Errorf("%w: the file is larger than 16 KiB or is not text", errDefinitionBad)
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
-	var definition Definition
-	if err := decoder.Decode(&definition); err != nil {
-		return nil, fmt.Errorf("%w: %v", errDefinitionBad, err)
+	if err := decoder.Decode(out); err != nil {
+		return fmt.Errorf("%w: %v", errDefinitionBad, err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: the file holds more than one object", errDefinitionBad)
+		return fmt.Errorf("%w: the file holds more than one object", errDefinitionBad)
 	}
+	return nil
+}
+
+func checkedDefinition(definition Definition) (*Definition, error) {
 	kinds := make([]string, len(definition.Suites))
 	for i := range definition.Suites {
 		suite := &definition.Suites[i]

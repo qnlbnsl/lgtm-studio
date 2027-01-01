@@ -473,26 +473,21 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
-		var verification board.ImportReview
-		if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER && request.TaskId == nil && request.GetReviewedSubjectId() != "" && p.work() != nil {
-			verification, err = board.PrepareImportReview(ctx, tx, leadID, request.GetReviewedSubjectId())
-			if err != nil {
+		if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER && p.parts().repositories != nil {
+			var importing bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.project_id=p.id WHERE a.id=$1 AND p.kind='import')`, leadID).Scan(&importing); err != nil {
 				return nil, err
 			}
-			if verification.Sprint != "" {
-				task, err = verification.FirstMessage(request.GetTask())
-				if err != nil {
-					return nil, err
-				}
+			if importing {
+				return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, Sentence: "Studio starts the independent reviewers when the integrated import moves to delivery."}
 			}
 		}
 		permission := webv1.PermissionLevel(request.GetPermissionLevel())
-		if verification.Sprint != "" || (permission == 0 && request.GetTaskId() != "" && request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER) {
+		if permission == 0 && request.GetTaskId() != "" && request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER {
 			permission = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		}
-		// The owner allowed a review of one commit, which the lead's checkout can leave. The server
-		// itself puts the review of an import deliverable there.
-		if request.GetUserModelGrantId() != "" && request.GetInLeadCheckout() && verification.Sprint == "" {
+		// The grant only covers the approved commit.
+		if request.GetUserModelGrantId() != "" && request.GetInLeadCheckout() {
 			return nil, errReviewGrantCheckout
 		}
 		// Supply the workflow preference. Model policy enforces reviewer independence.
@@ -500,20 +495,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
-		if verification.Sprint != "" {
-			policy, e := board.ImportReviewVendor(ctx, tx, verification.Sprint, request.GetReviewedSubjectId())
-			if e != nil {
-				return nil, e
-			}
-			review = &agents.ReviewChoice{SubjectVendor: policy.SubjectVendor, Rule: policy.Rule}
-		}
 		// Use the assignment's subject before composing the private worker instructions.
 		var assignment, sprint string
 		switch {
 		case request.GetTaskId() != "":
 			// The current board claim owns the display title across reassignments.
-		case verification.Sprint != "":
-			sprint = verification.Sprint
 		case request.GetSprintId() != "":
 			sprint = request.GetSprintId()
 			if err := tx.QueryRow(ctx, "SELECT name FROM sprints WHERE id=$1", sprint).Scan(&assignment); err != nil {
@@ -525,14 +511,14 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				assignment = subject
 			}
 		}
-		previous := verification.Previous
+		var previous string
 		if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER && request.GetTaskId() != "" && p.work() != nil {
 			previous, err = board.RepairWorker(ctx, tx, request.GetTaskId())
 			if err != nil {
 				return nil, err
 			}
 		}
-		if previous != "" && verification.Sprint == "" {
+		if previous != "" {
 			const intro = "Recheck the prior findings on the current submission. Collect fresh evidence and check for regressions. Use the new task and its acceptance criteria.\n\n"
 			if len(task)+len(intro) <= maxFirstMessageBytes {
 				task = intro + task
@@ -553,21 +539,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Complexity:        request.GetComplexity(),
 			PermissionLevel:   permission,
 			Branch:            request.Branch,
-			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
+			InLeadCheckout:    request.GetInLeadCheckout(),
 			Review:            review,
-		}
-		if verification.Sprint != "" {
-			start.AssignmentLabel = verification.Label
-			// The browser has already been assigned the exhaustive part. Use the
-			// owner's lower-cost independent reviewer ladder for the pictures.
-			start.ImageReview = verification.VisualSweep
-			if verification.PicturesOnly && !verification.FollowUp && start.UserModelGrantID == "" && start.Complexity != linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH {
-				start.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW
-				start.ComplexityReason = "Studio checks the submitted pages and interactions. Judge the resulting pictures and reconcile the checks."
-			} else if verification.FollowUp && verification.VisualSweep && start.UserModelGrantID == "" && start.Complexity == linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW {
-				start.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM
-				start.ComplexityReason = "The independent reviewer must reconcile the previous submission and the new evidence."
-			}
 		}
 		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
 			var err error
@@ -576,11 +549,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			}
 		}
 		if start.UserModelGrantID != "" {
-			if verification.Sprint != "" {
-				start.ReviewWork = verification.Work
-			} else {
-				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
-			}
+			start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
 			if err != nil {
 				return nil, err
 			}
@@ -635,11 +604,6 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				if refusal := new(agents.WorkerRefusal); err != nil && !errors.As(err, &refusal) {
 					return nil, err
 				}
-			}
-		}
-		if verification.Sprint != "" {
-			if err = verification.Bind(ctx, tx, started.ID); err != nil {
-				return nil, err
 			}
 		}
 		if !started.Continuing {

@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -279,27 +280,20 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 		} else if current.Goal != item.Text {
 			// A lead may already have renamed the task with update_sprint.
 			if len(links[n]) > 0 {
-				// Reset only the amended assignment. Keep its prior verdicts for audit.
+				// Reset only the amended assignment. Keep its prior submissions for audit.
 				if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner)
      SELECT $1,coalesce(max(number),0)+1,$2,$3,true FROM sprint_outputs WHERE sprint_id=$1`, current.ID, current.Phase, item.Text); err != nil {
 					return "", err
 				}
-				if _, err := tx.Exec(ctx, "DELETE FROM import_reviews WHERE sprint_id=$1", current.ID); err != nil {
-					return "", err
-				}
 				if current.Phase != "queued" {
-					w, err := workflow.Kept(ctx, tx, stage.Workflow)
-					if err != nil {
-						return "", err
-					}
-					current.Phase = importStartPhase(w)
+					current.Phase = "inventory"
 					if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id=$3,lane=$2,phase_entered_at=transaction_timestamp() WHERE id=$1", current.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), current.Phase); err != nil {
 						return "", err
 					}
 				}
 				fmt.Fprintf(&summary, "\n%s Resume the assigned team under this decision. Do not ask again.", item.Text)
 			}
-			if _, err = tx.Exec(ctx, "UPDATE sprints SET goal=$2,statements=$3,acceptance_result=NULL,accepted_sha256=NULL WHERE id=$1", current.ID, item.Text, refs); err != nil {
+			if _, err = tx.Exec(ctx, "UPDATE sprints SET goal=$2,statements=$3,accepted_sha256=NULL WHERE id=$1", current.ID, item.Text, refs); err != nil {
 				return "", err
 			}
 		}
@@ -399,6 +393,15 @@ func integrateMerge(commit string) string {
 	return "merge the commit " + commit + " into the import branch."
 }
 
+type explicitImportDelivery struct{}
+
+// ExplicitImportDelivery distinguishes an owner or lead move from a
+// continuation after a turn. Only explicit moves can retry exhausted work.
+func ExplicitImportDelivery(ctx context.Context) bool {
+	explicit, _ := ctx.Value(explicitImportDelivery{}).(bool)
+	return explicit
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -441,7 +444,26 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if b.checkImport == nil {
 		return refuse("Studio cannot check the import on this machine.")
 	}
+	if next == "delivery" && (out.byOwner || out.actor == p.LeadID && p.LeadID != "") {
+		ctx = context.WithValue(ctx, explicitImportDelivery{}, true)
+	}
 	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
+	if errors.Is(err, projects.ErrImportReviewPending) {
+		out.reviewPending = true
+		var wait *projects.ReviewWait
+		if errors.As(err, &wait) {
+			// A lead ending a turn can re-enter delivery immediately. An unchanged
+			// refusal must not schedule an unbounded series of paid turns.
+			// Scope the notice to the frozen candidate and retry. The same
+			// explanation can be relevant again after a repair or explicit retry.
+			changed, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET last_wait=$2 WHERE project_id=$1 AND last_wait<>$2`, p.ID, wait.Message)
+			if err != nil || changed.RowsAffected() == 0 {
+				return err
+			}
+			return b.tellProjectLead(ctx, tx, p, wait.Message)
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -544,7 +566,7 @@ func publishProblem(err error) string {
 }
 
 // ImportBlocked preserves the verified branch and exposes an owner retry.
-// Publication failures do not invalidate the independent deliverable reviews.
+// Publication failures do not invalidate the approved candidate.
 func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
 	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp(),
         delivery_problem=coalesce((SELECT nullif(m.delivery_error,'') FROM project_merges m WHERE m.project_id=$1),'Studio could not publish the verified import. It is still on its branch.')

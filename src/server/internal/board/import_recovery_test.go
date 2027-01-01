@@ -12,24 +12,23 @@ import (
 
 func TestImportClaimTakeover(t *testing.T) {
 	t.Parallel()
-	t.Run("stopped before review", func(t *testing.T) {
+	t.Run("stopped before submission", func(t *testing.T) {
 		t.Parallel()
 		testImportTakeover(t, true)
 	})
-	t.Run("stopped after review", func(t *testing.T) {
+	t.Run("stopped after submission", func(t *testing.T) {
 		t.Parallel()
 		testImportTakeover(t, false)
 	})
 }
 
-func testImportTakeover(t *testing.T, endedBeforeReview bool) {
+func testImportTakeover(t *testing.T, endedBeforeSubmission bool) {
 	f := newFixture(t)
 	b := f.board
 	var sprint, task string
 	const next = "next-lead"
 	const builder = "next-builder"
 	const replacement = "replacement"
-	const reviewer = "reviewer-1"
 	const done = "Opening the entry point shows the Icon demo."
 	f.write("start an import builder", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -42,8 +41,7 @@ UPDATE agents SET started_by_agent_id='builder-1', branch='previous-work',state=
 INSERT INTO agents VALUES
  ('next-lead','p1','m1','Next lead','builder','lead-1','claude','sonnet','medium','working'),
  ('next-builder','p1','m1','Next builder','builder','next-lead','claude','sonnet','medium','idle'),
- ('replacement','p1','m1','Replacement','builder','next-lead','claude','sonnet','medium','idle'),
- ('reviewer-1','p1','m1','Reviewer','reviewer','next-lead','codex','gpt','high','idle');`+progressItems)
+ ('replacement','p1','m1','Replacement','builder','next-lead','claude','sonnet','medium','idle');`+progressItems)
 		if err != nil {
 			return err
 		}
@@ -136,81 +134,39 @@ INSERT INTO agents VALUES
 	if _, err := assign(replacement); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD) {
 		t.Fatal("Second writer", err)
 	}
-	f.finish(builder, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built the entry point.", Commit: &buildCommit})
-	review := f.task(task).GetReviewTaskIds()[0]
-	if _, err := f.claim(reviewer, &review); err != nil {
-		t.Fatal(err)
+	author := builder
+	if endedBeforeSubmission {
+		stop(builder)
+		f.write("keep the lead informed while a task needs reassignment", func(ctx context.Context, tx *store.Tx) error {
+			_, err := b.MoveSprint(ctx, tx, next, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "collect", Output: "Integrate."})
+			if err == nil || len(err.Error()) > 1024 {
+				t.Fatalf("Expected bounded recovery refusal: %v", err)
+			}
+			expect(err.Error(), task, "assign_task", "released")
+			return b.CheckStartTask(ctx, tx, next, task, "builder")
+		})
+		assigned, err := assign(replacement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(assigned.Brief, done)
+		author = replacement
 	}
-	var sibling string
-	if endedBeforeReview {
-		f.write("stop the author during review", func(ctx context.Context, tx *store.Tx) error {
-			added, err := b.AddTasks(ctx, tx, next, &linkv1.AddTasksRequest{SprintId: sprint, Tasks: []*linkv1.TaskSpec{build("Update navigation", []string{"index.html"})}})
-			if err != nil {
-				return err
-			}
-			sibling = added.Tasks[0].TaskId
-			if _, err = b.ClaimTask(ctx, tx, replacement, &linkv1.ClaimTaskRequest{TaskId: &sibling}); err != nil {
-				return err
-			}
+	f.finish(author, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Opened Icon in the browser.", Commit: &buildCommit})
+	if !endedBeforeSubmission {
+		f.write("stop the builder after submitting its evidence", func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped' WHERE id=$1", builder); err != nil {
 				return err
 			}
 			return WorkerChanged(ctx, tx, builder, true)
 		})
 	}
-	const finding = "Provide browser evidence for Icon."
-	f.finish(reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Summary: finding})
-	if endedBeforeReview {
-		expect(f.told[len(f.told)-1], next, task, review, "released")
-		if f.task(task).State != webv1.TaskState_TASK_STATE_BLOCKED {
-			t.Fatal("Returned a claim on files now held by a different writer")
-		}
-		f.write("check file reservation", func(ctx context.Context, tx *store.Tx) error {
-			err := b.CheckStartTask(ctx, tx, next, task, "builder")
-			if !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_FILES_HELD) {
-				t.Fatal(err)
-			}
-			expect(err.Error(), sibling)
-			return nil
-		})
-		f.finish(replacement, &linkv1.FinishTaskRequest{TaskId: sibling, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Navigation is ready."})
-		f.passReview(sibling)
-	} else {
-		stop(builder)
-	}
-	before := f.task(task)
-	f.write("recover an import already in progress", func(ctx context.Context, tx *store.Tx) error {
-		_, err := b.MoveSprint(ctx, tx, next, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "collect", Output: "Integrate."})
-		if err == nil || len(err.Error()) > 1024 {
-			t.Fatalf("Expected bounded recovery refusal: %v", err)
-		}
-		expect(err.Error(), task, review, "assign_task", "released")
-		return b.CheckStartTask(ctx, tx, next, task, "builder")
-	})
-	assigned, err := assign(replacement)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expect(assigned.Brief, buildCommit, finding, review, done)
 	after := f.task(task)
-	if after.GetCommit() != buildCommit || after.DoneWhen != done || len(after.History) != len(before.History)+1 || len(after.Acceptance) != 1 || after.Acceptance[0].Evidence != finding || after.GetReviewTaskIds()[0] != review {
-		t.Fatalf("Lost the original submission or review: %v", after)
+	if after.State != webv1.TaskState_TASK_STATE_DONE || after.GetCommit() != buildCommit || after.DoneWhen != done || len(after.GetReviewTaskIds()) != 0 {
+		t.Fatal("lost submission or started an individual task review", after)
 	}
-	f.finish(replacement, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Opened Icon in the browser.", Commit: &buildCommit})
-	pending := f.task(task)
-	if pending.State != webv1.TaskState_TASK_STATE_REVIEW || len(pending.ReviewTaskIds) != 2 {
-		t.Fatal("Bypassed fresh review", pending)
-	}
-	last := pending.ReviewTaskIds[1]
-	if _, err := f.claim(reviewer, &last); err != nil {
-		t.Fatal(err)
-	}
-	f.finish(reviewer, &linkv1.FinishTaskRequest{TaskId: last, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Summary: "Verified the Icon demo."})
-	if f.task(task).State != webv1.TaskState_TASK_STATE_DONE {
-		t.Fatal("Review did not close the original task")
-	}
-	f.write("integrate after review", func(ctx context.Context, tx *store.Tx) error {
-		_, err := b.MoveSprint(ctx, tx, next, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "collect", Output: "Integrated the verified commit."})
+	f.write("integrate the recovered builder evidence", func(ctx context.Context, tx *store.Tx) error {
+		_, err := b.MoveSprint(ctx, tx, next, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "collect", Output: "Integrated the submitted commit."})
 		return err
 	})
 }

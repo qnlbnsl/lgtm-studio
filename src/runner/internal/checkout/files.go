@@ -227,7 +227,7 @@ type FileRead struct {
 // read is an error, because it does not say that a path is missing.
 func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveObjects) (*linkv1.ResolvedObjects, error) {
 	paths, commit := request.GetPaths(), request.GetCommit()
-	if len(paths) > 600 {
+	if len(paths) > 600 || len(request.Declarations) > 0 && len(request.Declarations) != len(paths) {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The call names too many paths.")
 	}
 	for _, name := range paths {
@@ -274,7 +274,11 @@ func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveOb
 	for i, name := range paths {
 		objects[i] = files.fingerprint(name, entries)
 	}
-	return &linkv1.ResolvedObjects{Objects: objects}, nil
+	matches, err := c.checkDeclarations(ctx, request, objects)
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.ResolvedObjects{Objects: objects, Matches: matches}, nil
 }
 
 // StatFile returns the same facts as ReadFile, without sending any file bytes.

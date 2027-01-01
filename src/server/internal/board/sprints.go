@@ -482,9 +482,6 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
-	if p.Import && sprint.PhaseID == "paused" {
-		return nil, invalid(importPaused + "Wait for the owner to allow one more repair round.")
-	}
 	move, err := leadMove(w, sprint.PhaseID, req.GetToPhaseId(), "sprint")
 	if err != nil {
 		return nil, err
@@ -515,8 +512,8 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, sentence)
 		}
 	}
-	// Only a tool call can ask the runner. A turn ending can reopen an existing submission.
-	if p.Import && phase.GetId() == "verify" {
+	// Validate the submitted paths before recording the team handoff.
+	if p.Import && phase.GetId() == "done" {
 		if err := b.checkImportPaths(ctx, tx, p.ID, callerID, ""); err != nil {
 			return nil, err
 		}
@@ -543,30 +540,19 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
-		if phase.GetId() != "paused" && !out.byOwner {
-			if err := checkInterfacePreview(ctx, tx, sprint); err != nil {
-				return err
-			}
+		if out.byOwner {
+			return importProblem("The assigned import team records this step with its evidence.")
 		}
-		staged := importStartPhase(w) == "inventory"
-		if staged {
-			if out.byOwner && sprint.PhaseID != "paused" {
-				return importProblem("The assigned import team records this step with its evidence.")
-			}
-			if sprint.PhaseID == "paused" && phase.GetId() == "execute" && out.byOwner {
-				out.text = retryAuthorized
-			} else if err := checkImportStage(ctx, tx, sprint, phase.GetId(), out); err != nil {
-				return err
-			}
+		if err := checkInterfacePreview(ctx, tx, sprint); err != nil {
+			return err
 		}
-		if phase.GetId() == "verify" {
-			if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
-				return err
-			} else if paused {
-				return invalid(importPaused + "Wait for the owner to approve an amendment to this requirement. Continue independent deliverables.")
-			}
+		if err := checkImportStage(ctx, tx, sprint, phase.GetId(), out); err != nil {
+			return err
 		}
-		if phase.GetId() == "verify" || phase.GetId() == "done" {
+		if phase.GetId() == "done" {
+			if sprint.PhaseID != "collect" || strings.TrimSpace(out.text) == "" || out.byOwner {
+				return invalid("Submit the team's evidence from collect before integration.")
+			}
 			var open bool
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))", sprint.ID).Scan(&open); err != nil {
 				return err
@@ -575,22 +561,10 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 				return invalid("Finish the outstanding tasks before submitting this deliverable.")
 			}
 		}
-		if workflow.Phase(w, "verify") != nil {
-			if phase.GetId() == "verify" && (sprint.PhaseID != "collect" || strings.TrimSpace(out.text) == "" || out.byOwner) {
-				return invalid("Submit the team’s evidence before requesting independent review.")
-			}
-			if (phase.GetId() == "done" || phase.GetId() == "paused" || (!staged && phase.GetId() == "collect")) && (!out.reviewed || sprint.PhaseID != "verify") {
-				return invalid("Only an assigned independent review can decide this deliverable.")
-			}
-		} else if phase.GetId() == "collect" {
-			return invalid("Start a team lead for the approved import deliverable.")
-		}
 		if err := checkImportOrder(ctx, tx, sprint); err != nil {
 			return err
 		}
-		if phase.GetId() == "done" && out.text == "" && out.url == nil {
-			return invalid("Provide the verified result of this import deliverable.")
-		}
+
 	}
 	var accepted []byte
 	if !p.Import && phase.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
@@ -633,60 +607,19 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		}
 	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
-	if p.Import && phase.GetId() == "verify" {
-		team, err := sprintTeam(ctx, tx, sprint.ID)
-		if err != nil {
-			return err
-		}
-		return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
-	}
-	if p.Import && phase.GetId() == "paused" {
-		return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
-	}
-	if p.Import && out.byOwner && out.text == retryAuthorized {
-		if _, err := tx.Exec(ctx, "UPDATE sprints SET acceptance_result=NULL WHERE id=$1", sprint.ID); err != nil {
-			return err
-		}
-		team, err := repairTeam(ctx, tx, p, sprint.ID)
-		if err != nil {
-			return err
-		}
-		message := "Deliverable " + sprint.deliverable() + ": " + retryAuthorized + " Reuse verified tasks and address the last findings only."
-		if team != "" {
-			return b.tellSprintLead(ctx, tx, p, sprint.ID, message+" Resubmit for independent review.")
-		}
-		return b.tellProjectLead(ctx, tx, p, message+" Start a replacement team for sprint_id "+sprint.ID+".")
-	}
-	if p.Import && out.reviewed && (phase.GetId() == "collect" || phase.GetId() == "execute") {
-		if strings.HasPrefix(out.text, importPaused) {
-			return handoff(p.LeadID, "Deliverable "+sprint.deliverable()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
-		}
-		team, err := repairTeam(ctx, tx, p, sprint.ID)
-		if err != nil {
-			return err
-		}
-		if team != "" {
-			message := "Fix the findings and resubmit with move_sprint to verify. "
-			if phase.GetId() == "execute" {
-				message = "For previously verified tasks use add_tasks to assign a new repair for the affected checks only. Complete its independent task review. Keep unrelated passes. Move to collect for integration, then verify. "
-			}
-			return handoff(team, message+out.text)
-		}
-		return handoff(p.LeadID, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
-	}
 	if p.Import && phase.GetId() == "done" {
 		next, queued, err := pendingImportAction(ctx, tx, p.ID)
 		if err != nil {
 			return err
 		}
 		if queued != "" {
-			return b.importHandoff(ctx, tx, p, queued, "queued", out.actor, p.LeadID, "Import deliverable "+sprint.deliverable()+" passed independent review. "+next)
+			return b.importHandoff(ctx, tx, p, queued, "queued", out.actor, p.LeadID, "Import deliverable "+sprint.deliverable()+" was submitted. "+next)
 		}
 		if next != "" {
-			// The pass is already visible on the sprint. Another team owns the next move.
+			// The submission is already visible on the sprint. Another team owns the next move.
 			return nil
 		}
-		return handoff(p.LeadID, "All import deliverables passed independent review. Integrate the verified work and move the project to delivery.")
+		return handoff(p.LeadID, "Integrate all submitted work and move the project to delivery. Studio starts one parallel review of the saved candidate.")
 	}
 	steps := workflow.StepsMessage(w, phase.GetId(), heading)
 	if out.actor != "" {
@@ -856,7 +789,7 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
     s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
-    s.statements, p.code, r.letters, coalesce(s.acceptance_result,''),
+    s.statements, p.code, r.letters,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped')
@@ -870,10 +803,8 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 	if err != nil {
 		return nil, err
 	}
-	results := map[string]string{}
 	imports := map[string]bool{}
 	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Sprint, error) {
-		var savedChecks string
 		var s webv1.Sprint
 		var counts webv1.TaskCounts
 		var number, priority, lane int32
@@ -881,8 +812,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &s.ProjectCode, &s.RepositoryLetters, &savedChecks, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
-		results[s.Id] = savedChecks
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
 		s.TaskCounts, s.CreatedAt, s.PhaseEnteredAt = &counts, timestamppb.New(created), timestamppb.New(entered)
@@ -965,7 +895,7 @@ ORDER BY sprint_id, number`, ids)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return sprints, sprintChecks(ctx, q, sprints, results, imports)
+	return sprints, sprintChecks(ctx, q, sprints, imports)
 }
 
 // finalMove reports whether a move closes the review of a sprint or completes it.

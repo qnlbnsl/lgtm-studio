@@ -112,16 +112,13 @@ func personStartsForLead(t *testing.T, released bool) {
 			t.Fatal("A repeated call started another builder.")
 		}
 
-		// The review needs another vendor, which this server does not have.
-		i.submit(next, tasks[0].TaskId, submitted)
-		var review string
-		i.read("SELECT id FROM tasks WHERE subject_task_id=$1 AND state='queued'", []any{tasks[0].TaskId}, &review)
-		i.quiet(team)
-		request = stall(review)
-		request.Action = webv1.StalledWorkAction_STALLED_WORK_ACTION_START_REVIEWER
-		if _, err := act(request, i.key()); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "vendor") {
-			t.Fatalf("The review by the same vendor gave %v.", err)
+		i.submit(next, tasks[0].TaskId)
+		var reviews int
+		i.read("SELECT count(*) FROM tasks WHERE subject_task_id=$1", []any{tasks[0].TaskId}, &reviews)
+		if reviews != 0 {
+			t.Fatal("submission created a task review before the candidate was frozen")
 		}
+		i.quiet(team)
 
 		// The machine has no room for the third builder, so it waits.
 		i.event(&linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Fixture", Cores: 8, AgentLimit: 1}}})

@@ -22,7 +22,7 @@ Import reusable interface components for Now paths src/client, src/runner, src/s
 - [design-edit:design/import-interface.fig] Create and register the shared drawing with captured component masters and applicable states from running sample-data previews. Preserve design/lgtm.fig and editor changes.
 - Exercise each demo's applicable selection, open/close, submission and disabled behavior using disposable fixtures.
 - Record source paths for server and runner views and tools capture behavior without inventing backend screens or library components.
-- Use capture_ui_page with a list_id, preview_id and states with a key and script. Check masters and fresh instances before screens.
+- Use capture_ui_page with a list_id, preview_id and state keys. Check masters and fresh instances before screens.
 - Use the running product with sample data. A different strategy requires a separate owner decision. Missing prerequisites pause affected work and are reported.
 === statement
 Import website screens from Now paths src/client, src/runner, src/server and tools as interactive pages composed from source components, using safe fixtures and Prepare when needed previews.

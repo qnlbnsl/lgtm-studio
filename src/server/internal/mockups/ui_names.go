@@ -2,60 +2,38 @@ package mockups
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
+	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// nameDrawing keeps display labels separate from the inventory key and the
-// saved node ID. Changing a mockup title must not create a second drawing.
-func (j *uiJob) nameDrawing(ctx context.Context, q querier, t target, item *uiInventoryItem) error {
-	identity := uiIdentity(item.cell, item.SourcePath, item.Name, item.Route)
-	j.State = uiWords(item.State)
+// Supply the inventory and agreed screen facts for this exact job. The
+// runner creates labels and section keys at the editor boundary.
+func (j *uiJob) drawingFacts(ctx context.Context, q querier, t target, item *uiInventoryItem) error {
+	j.Label = &pb.ImportLabel{Cell: item.cell, SourcePath: item.SourcePath, Symbol: item.Name, Route: item.Route, State: item.State}
 	if item.Route == "" {
-		j.Kind, j.Area, j.Name = "component", "Components", uiWords(item.Name)
-		if j.Name == "" {
-			j.Name = "Component"
-		}
-	} else {
-		j.Kind = "screen"
-		j.Area, j.Screen = routeLabels(item.Route)
-		if id, state := item.agreedScreen(); id != "" {
-			// Several addresses can show states of one agreed screen.
-			j.ScreenID = id
-			identity = "screen\x00" + item.cell + "\x00" + id
-			if title := uiWords(id); title != "" {
-				j.Screen = title
-				j.Area = areaPrefix(title, j.Area)
-			}
-			j.State = uiWords(state)
-			mocks, err := selectMock(ctx, q, t.key(), "", 0)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-			for _, screen := range mocks.record.GetScreens() {
-				if screen.Id == id {
-					if title := uiWords(screen.Name); title != "" {
-						j.Screen = title
-					}
-					break
-				}
-			}
-		}
-		j.Name = j.Screen
+		j.Kind = "component"
+		return nil
 	}
-	if j.State == "" || strings.EqualFold(j.State, j.Name) {
-		j.State = "Default"
+	j.Kind = "screen"
+	id, state := item.agreedScreen()
+	if id == "" {
+		return nil
 	}
-	group := sha256.Sum256([]byte(identity))
-	j.GroupKey = hex.EncodeToString(group[:])
+	j.Label.ScreenId, j.Label.State = id, state
+	mocks, err := selectMock(ctx, q, t.key(), "", 0)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	for _, screen := range mocks.record.GetScreens() {
+		if screen.Id == id {
+			j.Label.Title = screen.Name
+			break
+		}
+	}
 	return nil
 }
 
@@ -79,79 +57,4 @@ func (item *uiInventoryItem) agreedScreen() (string, string) {
 		}
 	}
 	return "", ""
-}
-
-var (
-	uiFingerprint = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{8,})\b`)
-	uiWordBreak   = regexp.MustCompile(`([\p{Ll}\d])(\p{Lu})`)
-	uiSlug        = regexp.MustCompile(`^[\pL][\pL\pN_-]{0,63}$`)
-)
-
-func uiWords(raw string) string {
-	if strings.HasPrefix(raw, "/") || strings.Contains(raw, "://") {
-		return ""
-	}
-	raw = uiFingerprint.ReplaceAllString(raw, " ")
-	raw = uiWordBreak.ReplaceAllString(raw, "$1 $2")
-	words := strings.FieldsFunc(raw, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
-	text := []rune(strings.Join(words, " "))
-	if len(text) == 0 {
-		return ""
-	}
-	text[0] = unicode.ToUpper(text[0])
-	return string(text)
-}
-
-// An inventory such as project-import-progress and project-import-extras
-// names its area in the first word. A single screen name needs no page of its own.
-func areaPrefix(label, fallback string) string {
-	if first, _, ok := strings.Cut(label, " "); ok && len([]rune(first)) > 1 {
-		return first
-	}
-	return fallback
-}
-
-// Prefer an explicit page slug to the hash router used to open the preview.
-// Only readable route segments and named navigation parameters become labels.
-func routeLabels(route string) (string, string) {
-	u, err := url.Parse(route)
-	if err != nil {
-		return "Screens", "Home"
-	}
-	var labels []string
-	add := func(segment string) {
-		if uiSlug.MatchString(segment) {
-			if label := uiWords(segment); label != "" {
-				labels = append(labels, label)
-			}
-		}
-	}
-	addPath := func(path string) {
-		path, _, _ = strings.Cut(path, "?")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		// Studio opens a project or repository under /p/<id> or /r/<id>.
-		if len(parts) >= 2 && (parts[0] == "p" || parts[0] == "r") {
-			parts = parts[2:]
-		}
-		for _, part := range parts {
-			add(strings.TrimSuffix(part, ".html"))
-		}
-	}
-	addPath(u.Path)
-	before := len(labels)
-	query := u.Query()
-	for _, key := range []string{"page", "screen", "view", "section", "tab"} {
-		add(query.Get(key))
-	}
-	if len(labels) == before && strings.HasPrefix(u.Fragment, "/") {
-		addPath(u.Fragment)
-	}
-	if len(labels) == 0 {
-		return "Screens", "Home"
-	}
-	area := "Screens"
-	if len(labels) > 1 && len([]rune(labels[0])) > 1 {
-		area = labels[0]
-	}
-	return areaPrefix(labels[0], area), labels[len(labels)-1]
 }

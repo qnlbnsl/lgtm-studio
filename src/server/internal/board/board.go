@@ -88,28 +88,30 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
-	DrawingProgress func(context.Context, *store.ReadTx, string) ([]*webv1.ImportDrawingWork, error)
-	UIListPending   func(context.Context, *store.Tx, []string) (bool, error)
-	ImportHistory   func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
-	StopImport      func(context.Context, *store.Tx, string) error
-	CancelImportMap func(context.Context, *store.Tx, string) error
-	ImportOnline    func(string) bool
-	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
-	registerSuites  func(context.Context, *store.Tx, string, []string) error
-	effectiveLevel  levelReader
-	highestLevel    levelReader
-	beforeEdit      func(context.Context, machines.Querier, string, []string) (string, error)
-	importRounds    ImportRounds
-	importSettings  func(context.Context, *store.Tx, string) error
-	deliverLocal    func(context.Context, *store.Tx, string, string) (bool, error)
-	checkImport     func(context.Context, *store.Tx, string, bool) (string, string, error)
-	publishImport   func(context.Context, *store.Tx, string, string) error
-	modelPolicy     *modelpolicy.Service
-	db              *store.Store
-	registry        *machines.Registry
-	workflows       *workflow.Service
-	tellLead        LeadMessageFunc
-	mergeFixSprint  func(context.Context, *store.Tx, string, string) (string, error)
+	ImportReviewReply      func(context.Context, *store.Tx, string, string) (string, bool, error)
+	ImportOperationPending func(context.Context, *store.Tx, string) (bool, error)
+	CompositionProgress    func(context.Context, *store.ReadTx, string, *webv1.GetImportProgressResponse) error
+	DrawingProgress        func(context.Context, *store.ReadTx, string) ([]*webv1.ImportDrawingWork, error)
+	UIListPending          func(context.Context, *store.Tx, []string) (bool, error)
+	ImportHistory          func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
+	StopImport             func(context.Context, *store.Tx, string) error
+	CancelImportMap        func(context.Context, *store.Tx, string) error
+	ImportOnline           func(string) bool
+	OnTaskCompleted        func(context.Context, *store.Tx, string, string) error
+	registerSuites         func(context.Context, *store.Tx, string, []string) error
+	effectiveLevel         levelReader
+	highestLevel           levelReader
+	beforeEdit             func(context.Context, machines.Querier, string, []string) (string, error)
+	importSettings         func(context.Context, *store.Tx, string) error
+	deliverLocal           func(context.Context, *store.Tx, string, string) (bool, error)
+	checkImport            func(context.Context, *store.Tx, string, bool) (string, string, error)
+	publishImport          func(context.Context, *store.Tx, string, string) error
+	modelPolicy            *modelpolicy.Service
+	db                     *store.Store
+	registry               *machines.Registry
+	workflows              *workflow.Service
+	tellLead               LeadMessageFunc
+	mergeFixSprint         func(context.Context, *store.Tx, string, string) (string, error)
 }
 
 // New returns the Board part over the store, the machines' registry and the Workflow part.

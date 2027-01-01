@@ -22,7 +22,7 @@ func ImportPlanning(ctx context.Context) bool {
 
 // StartImport is called by the owner-only setup action in the transaction
 // that claims the repository. A general project request cannot set this role.
-func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, head string, choice *web.ImportLeadChoice, parts []string, replacement bool) (string, error) {
+func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, head string, choice *web.ImportLeadChoice, parts []string, replacement bool, discovery *web.ImportDiscovery) (string, error) {
 	if !validBranchName(branch) || importdestination.IsLocalBranch(branch) || request == "" || s.stages == nil {
 		return "", projectError(connect.CodeFailedPrecondition, "Select the base branch for the import.")
 	}
@@ -55,8 +55,12 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 	if level == web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 		return "", projectError(connect.CodeFailedPrecondition, "The lead permission is read-only. The import lead needs write access to commit the repository guide and integrate the team’s work.")
 	}
+	epoch, err := admitImport(ctx, tx)
+	if err != nil {
+		return "", err
+	}
 	msg.PermissionLevel = &level
-	h := &importHandoff{replacement: replacement, folder: folder, request: request, head: head, items: []string{importscope.Guide}, parts: parts}
+	h := &importHandoff{discovery: discovery, replacement: replacement, folder: folder, request: request, head: head, items: []string{importscope.Guide}, parts: parts}
 	if len(parts) > 0 {
 		msg.Goal = "The import updates " + strings.Join(parts, ", ") + " at commit " + head + "."
 		h.items = []string{importscope.GuideUpdate}
@@ -67,6 +71,9 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 	}
 	var response web.CreateProjectResponse
 	if err := proto.Unmarshal(raw, &response); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET import_epoch=$2 WHERE id=$1", response.ProjectId, epoch); err != nil {
 		return "", err
 	}
 	return response.ProjectId, nil

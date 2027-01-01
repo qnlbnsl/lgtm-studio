@@ -25,6 +25,7 @@ Every design says how it behaves in each mode where it differs.
 - [A Studio candidate](candidate.md) explains how to run one disposable Studio from a checkout.
 - [Portable setup](portable-setup.md) covers moving a setup to another server.
 - [Session recovery](session-recovery.md) covers continuing a conversation in a new project.
+- [Runner imports](runner-imports.md) explains how a fresh import places components and reviews the saved files.
 - [Import diagnostics](import-tool-diagnostics.md) explain how Studio reports a blocked import.
 - [Remote checks](remote-checks.md) explain how to run the tests on another computer.
 - [Architecture parity](architecture-floorplan-parity.md) records an audit of the Architecture page.

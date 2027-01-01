@@ -46,7 +46,7 @@ for (const width of [1440, 900]) test(`the owner ends an import or moves a refus
   await goTo(page, `/p/${id}/center/import`);
   // The conversation of the lead fills a narrow view until the owner closes it.
   const lead = page.getByRole('button', { name: 'Import lead', exact: true });
-  if (width < 1000) await lead.click();
+  if (width < 1000 && (await lead.getAttribute('aria-pressed')) === 'true') await lead.click();
   const card = page.getByRole('group', { name: 'Previews are skipped' });
   await expect(card).toContainText('apps/web');
   for (const part of await card.getByRole('button').or(card.getByRole('link')).all()) {

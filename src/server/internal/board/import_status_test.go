@@ -332,7 +332,6 @@ func TestImportRemainingCells(t *testing.T) {
 func TestRefreshSharedSuiteSQLite(t *testing.T) {
 	f := personalWorkflow(t)
 	guide := f.plan(lead, "Guide")
-	suite := f.plan(lead, "Record the suite")
 	f.write("refresh one component of a shared suite", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
  ALTER TABLE import_options ADD COLUMN verified_source text;
@@ -351,13 +350,10 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
  UPDATE sprints SET phase_id='done',accepted_sha256=$1 WHERE project_id='p1'`, make([]byte, 32)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='[suite:shared] Record the suite' WHERE id=$1", suite.SprintId); err != nil {
-			return err
-		}
 		const tests = web.ImportPart_IMPORT_PART_TESTS
 		extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "api", Part: tests, Timing: web.ImportExtraChoice_TIMING_NOW}, {Component: "web", Part: tests, Timing: web.ImportExtraChoice_TIMING_NOW}}, Suites: []string{"shared"}}
 		left := &link.ImportRemainder{Revision: "new", Cells: extras.Cells[1:]}
-		if err := resumeRemaining(ctx, tx, "p1", left, extras); err != nil {
+		if err := resumeRemaining(ctx, tx, "p1", left); err != nil {
 			return err
 		}
 		var base, verified, prior, run, baseline string
@@ -367,14 +363,10 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
 		if !left.Delivery || base != "new" || verified != "" || prior != "verified" || run != "" || baseline != "new" {
 			t.Fatal(left, base, verified, prior, run, baseline)
 		}
-		for id, want := range map[string]string{guide.SprintId: "done", suite.SprintId: "collect"} {
-			var phase string
-			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil {
-				return err
-			}
-			if phase != want {
-				t.Fatal(id, phase, want)
-			}
+		// The owner-authorized baseline runs independently of submitted work.
+		var phase string
+		if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", guide.SprintId).Scan(&phase); err != nil || phase != "done" {
+			t.Fatal("refreshing the baseline reopened the guide", phase, err)
 		}
 		return nil
 	})
@@ -404,7 +396,7 @@ func TestAWaivedMapBelongsToItsRevision(t *testing.T) {
 					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='failed',waived=true,waived_commit=$1", tc.waived); err != nil {
 						return err
 					}
-					if err := resumeRemaining(ctx, tx, "p1", &link.ImportRemainder{Architecture: true}, &web.ImportExtras{}); err != nil {
+					if err := resumeRemaining(ctx, tx, "p1", &link.ImportRemainder{Architecture: true}); err != nil {
 						return err
 					}
 					var state string

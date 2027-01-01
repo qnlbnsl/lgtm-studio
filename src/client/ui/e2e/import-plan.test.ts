@@ -5,22 +5,23 @@ import type { Part, Scope } from '../src/screens/import-center/progress-scope';
 
 const known = (count: number, total: number) => ({ count, total, totalKnown: true });
 const sprint = (id: string, phaseId = 'execute', counts = { done: 1, total: 3 }) => ({ id, name: id, stage: '', phaseId, counts });
-const review = (sprintId: string, number: number, state = 'queued') => ({ sprintId, number, title: 'Title of ' + sprintId, teamId: '', reviewerId: '', state });
+const review = (assignmentId: string, number: number, state = 'queued') => ({ assignmentId, number, title: 'Title of ' + assignmentId, reviewerId: '', state });
 const component = 'apps/web';
 const page: Part = { kind: 'interface', component, directory: component, sprintId: '', suite: '', screensBuilt: known(4, 6), screensRecorded: known(3, 6), screensVerified: known(1, 6) };
 const scope = (more: Partial<Scope>): Scope => ({ decision: { suites: [] }, parts: [], estimates: [], cells: [{ component, kind: 'interface', timing: Timing.NOW }], leftOut: [], ...more });
 
-test('the rows follow the number and keep the title that the review names', () => {
-  const rows = planRows([sprint('b'), sprint('a')], scope({ reviews: [review('b', 2), review('a', 1)] }));
-  expect(rows.map((x) => [x.number, x.title])).toEqual([[1, 'Title of a'], [2, 'Title of b']]);
+test('deliverables use board numbers even with unrelated candidate assignments', () => {
+  const rows = planRows([{ ...sprint('b'), number: 2 }, { ...sprint('a'), number: 1 }], scope({ reviews: [review('sources', 1)] }));
+  expect(rows.map((x) => [x.number, x.title])).toEqual([[1, 'a'], [2, 'b']]);
   // Work without measured parts counts its tasks and has no automatic check.
   expect(rows[0]).toMatchObject({ built: [{ unit: 'tasks', done: 1, total: 3 }], checked: [], submitted: false });
 });
 
-test('a review counts as asked for only after the team submitted its work', () => {
-  const phases = ['execute', 'verify', 'done', 'paused', 'blocked'];
-  const rows = planRows(phases.map((x) => sprint(x, x)), scope({ reviews: phases.map((x, i) => review(x, i + 1)) }));
-  expect(rows.map((x) => x.submitted)).toEqual([false, true, true, true, true]);
+test('the candidate review covers every completed deliverable', () => {
+  const board = [sprint('guide', 'done'), sprint('screens', 'done')];
+  expect(planRows(board, scope({})).map(x => x.review)).toEqual(['queued', 'queued']);
+  const reviews = [review('links', 1, 'running'), review('sources', 2, 'blocked')];
+  expect(planRows(board, scope({ reviews })).map(x => x.review)).toEqual(['blocked', 'blocked']);
 });
 
 test('one owner of an interface path has its screens, and several have their tasks and the shared checks', () => {

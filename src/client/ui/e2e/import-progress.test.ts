@@ -179,7 +179,6 @@ test('the agreed screens give a percentage that starts low and never falls while
   const input = (): ProgressInput => ({ ...empty,
     cells: [{ component: 'src/client', kind: 'interface', timing: Timing.NOW }],
     sprints: ids.map(id => ({ id, name: id, stage: '', phaseId: phases[id]!, ...(id === 'guide' && { counts: guide }) })),
-    reviews: ids.map((id, i) => ({ sprintId: id, number: i + 1, title: id, state: 'queued', teamId: '', reviewerId: '' })),
     parts: ids.filter(id => id !== 'guide').flatMap(id => {
       const own = listed.get(id);
       if (!own) return [{ kind: 'interface' as const, sprintId: id, suite: '', directory: '', inventoryPending: true, agreedScreens: agreed[id] ?? 0, screensRecorded: unknown, screensVerified: unknown }];
@@ -310,7 +309,7 @@ test('a standalone component and a screen with the same identifier count separat
   const part = { sprintId: 'kit', component: 'kit', directory: 'kit/src', suite: '' };
   const demo = { ...part, componentId: 'search', componentsRecorded: done, componentsVerified: done };
   const input: ProgressInput = { ...empty, cells: [{ kind: 'interface', component: 'kit', timing: Timing.NOW }],
-    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'collect', stage: 'Integration' })),
     parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
       { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
   const result = buildProgress(input);
@@ -370,7 +369,7 @@ test('one assignment shares Home between two selected paths and keeps the button
     { title: 'Buttons', done: 2, total: 2, pct: 100 },
   ]);
   expect(result.overall).toMatchObject({ done: 2, total: 2, workPct: 100, deliverables: 2, deliverablesDone: 2 });
-  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'verify' }],
+  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'collect' }],
     parts: [demo, ...home.map(p => ({ ...p, screensVerified: { ...measure, count: 0 } }))] });
   expect(partial.overall).toMatchObject({ done: 1, total: 2, workPct: 75, deliverablesDone: 0 });
 });
@@ -381,7 +380,7 @@ test('shared pages and library demos with the same identifier each contribute on
   const input: ProgressInput = {
     ...empty,
     cells: owners.map(component => ({ kind: 'interface', component, timing: Timing.NOW })),
-    sprints: owners.map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    sprints: owners.map(id => ({ id, name: id, phaseId: 'collect', stage: 'Integration' })),
     parts: owners.flatMap((component, i) => {
       const part = { sprintId: component, component, directory: '', suite: '' };
       return [
@@ -415,9 +414,9 @@ test('the combined drawing counts a shared state once across a blocked and an ac
     ...empty,
     cells: ['web', 'kit', 'later'].map(component => ({ component, timing: Timing.NOW, kind: 'interface' })),
     leftOut: [{ kind: 'interface', label: 'later', answer: 'Skip previews' }],
-    sprints: ['verify', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Review' })),
+    sprints: ['collect', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Integration' })),
     parts: [
-      { ...screen, sprintId: 'verify' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
+      { ...screen, sprintId: 'collect' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
       { ...screen, sprintId: '', component: 'later', screenId: 'deferred' },
       { component: 'kit', directory: 'kit', suite: '', sprintId: '', componentId: 'button', componentsRecorded: one, componentsVerified: one },
     ],
@@ -435,7 +434,7 @@ test('empty screen assignments keep their board status even when their titles na
     sprints: [
       { id: 'web', name: 'Web', phaseId: 'done', stage: 'Verified' },
       { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } },
-      { id: 'register', name: 'Register retained screens', phaseId: 'verify', stage: 'Review' },
+      { id: 'register', name: 'Register retained screens', phaseId: 'collect', stage: 'Integration' },
     ],
     emptyScreenSprintIds: ['guide', 'register'],
     parts: [{ sprintId: 'web', component: 'apps/web', screenId: 'home', directory: '', suite: '', screensRecorded: verified, screensVerified: verified }],
@@ -670,7 +669,7 @@ test('the progress never falls while an import runs in its normal order, and onl
   const reached: Record<Step, Set<string>> = { built: new Set(), captured: new Set(), checked: new Set() };
   let phaseId = 'execute', delivery = 'queued';
   const now = () => buildProgress({ ...empty, delivery,
-    reviews: Object.keys(total).map((id, i) => ({ sprintId: id, number: i + 1, title: id, state: phaseId === 'done' ? 'done' : 'queued', teamId: id, reviewerId: '' })),
+    reviews: Object.keys(total).map((id, i) => ({ assignmentId: id, number: i + 1, title: id, state: phaseId === 'done' ? 'done' : 'queued', teamId: id, reviewerId: '' })),
     cells: ['src/client', 'src/desktop'].map(component => ({ kind: 'interface' as const, component, timing: Timing.NOW })),
     sprints: Object.keys(total).map(id => ({ id, name: id, stage: '', phaseId, counts: { done: done[id]!, total: total[id]! } })),
     parts: [...states, ...screens.map(s => s.id)].flatMap(id => paths(id).map(component => {
@@ -745,24 +744,24 @@ test('a path with nothing to draw is done and leaves the percentage to the other
   expect(finished.overall).toMatchObject({ workPct: 100, deliverables: 2, deliverablesDone: 2 });
 });
 
-test('automatic checks, one independent review per assignment and delivery are distinct steps', () => {
+test('automatic checks, one independent review with parallel assignments and delivery are distinct steps', () => {
   const checked = { count: 1, total: 1, totalKnown: true };
   const page = { kind: 'interface' as const, component: 'web', directory: 'web', suite: '', screenId: 'home',
     screensBuilt: checked, screensRecorded: checked, screensVerified: checked };
-  const reviews = ['running', 'queued'].map((state, i) => ({ state, sprintId: String(i), title: 'Pages', number: i + 2, teamId: 'team' + i, reviewerId: 'agent' + i }));
+  const reviews = ['running', 'queued'].map((state, i) => ({ state, assignmentId: 'area-' + i, title: 'Pages', number: i + 2, teamId: 'team' + i, reviewerId: 'agent' + i }));
   const at = (delivery: string, drawing: ProgressInput['drawing'] = []) => buildProgress({
     ...empty, reviews, delivery, drawing, cells: [{ kind: 'interface', component: 'web', timing: Timing.NOW }],
-    parts: reviews.map(r => ({ ...page, sprintId: r.sprintId })),
-    sprints: reviews.map(r => ({ id: r.sprintId, name: r.title, stage: '', phaseId: r.state === 'done' ? 'done' : 'verify' })),
+    parts: [{ ...page, sprintId: 'app' }],
+    sprints: [{ id: 'app', name: 'Pages', stage: '', phaseId: 'done' }],
   });
   const start = at('queued');
   expect(start.reviews).toEqual(reviews);
   expect(start.delivery).toBe('queued');
-  expect(start.overall).toMatchObject({ workPct: 100, checksDone: 1, checksTotal: 1, pct: 50, reviewsDone: 0, reviewsTotal: 2 });
+  expect(start.overall).toMatchObject({ workPct: 100, checksDone: 1, checksTotal: 1, pct: 60, reviewsDone: 0, reviewsTotal: 2 });
   reviews[0]!.state = 'done';
-  expect(at('queued').overall).toMatchObject({ pct: 67, reviewsDone: 1 });
+  expect(at('queued').overall).toMatchObject({ pct: 70, reviewsDone: 1 });
   reviews[1]!.state = 'done';
-  expect(at('running').overall).toMatchObject({ pct: 83, reviewsDone: 2 });
+  expect(at('running').overall).toMatchObject({ pct: 80, reviewsDone: 2 });
   expect(at('done').overall?.pct).toBe(100);
   const drawing = ['queued', 'running', 'finished'].map((state, i) => ({ teamId: 't' + i, agentId: 'a', key: 'home', tool: 'add_ui_flow', state, done: Number(i === 2), total: 1 }));
   const busy = at('done', drawing);
@@ -774,17 +773,20 @@ test('automatic checks, one independent review per assignment and delivery are d
 
 test('a large total never rounds up while delivery or a review is pending', () => {
   const guide = { id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 12000, total: 12000 } };
-  const review = { sprintId: 'g', title: 'Guide', teamId: 'team', number: 1, reviewerId: 'r', state: 'done' };
+  const review = { assignmentId: 'sources', title: 'Sources', number: 1, reviewerId: 'r', state: 'done' };
   const input = { ...empty, sprints: [guide], reviews: [review], delivery: 'queued' };
   expect(buildProgress(input).overall?.pct).toBe(99);
   expect(buildProgress({ ...input, delivery: 'done' }).overall?.pct).toBe(100);
   expect(buildProgress({ ...input, delivery: 'done', requests: SAMPLE_PROGRESS.requests }).overall!.pct).toBeLessThan(100);
+  expect(buildProgress({ ...input, delivery: 'done', paused: true }).overall!.pct).toBeLessThan(100);
+  const reuse = { linkedOccurrences: 1, localOverrides: 0, unresolvedFamilies: [{ id: 'a', source: 'Button', reason: 'Ambiguous', screens: ['Orders'] }] };
+  expect(buildProgress({ ...input, delivery: 'done', reuse }).overall!.pct).toBeLessThan(100);
 });
 
 test('a waived explorer no longer blocks delivery', () => {
   const part = { part: 'architecture', state: 'blocked', detail: '', route: '' };
   const input = { ...empty, delivery: 'done', sprints: [{ id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 1, total: 1 } }],
-    reviews: [{ sprintId: 'g', title: 'Guide', teamId: 'team', number: 1, reviewerId: 'r', state: 'done' }] };
+    reviews: [{ assignmentId: 'sources', title: 'Sources', number: 1, reviewerId: 'r', state: 'done' }] };
   expect(buildProgress({ ...input, discovery: [part] }).overall?.pct).toBe(99);
   const waived = buildProgress({ ...input, discovery: [{ ...part, waived: true }] });
   expect(waived.groups.map(g => g.id)).toEqual(['done']);
@@ -805,4 +807,22 @@ test('configuration and a shared baseline can finish without a package denominat
   expect(buildProgress({ ...input, parts: [known] }).overall).toMatchObject({ pct: 100, done: 2, total: 2 });
   const running = { ...known, runState: 'running', testsRun: { ...known.testsRun, count: 1 } };
   expect(buildProgress({ ...input, delivery: 'queued', parts: [running] }).overall).toMatchObject({ pct: 33, done: 1, total: 2 });
+});
+
+test('a running shared suite without counts withholds the whole percentage', () => {
+  const paths = ['apps/web', 'apps/server'];
+  const shared = { sprintId: '', suite: 'unit', directory: '', sharedComponents: paths,
+    kind: 'tests' as const, testingStage: 'baseline', runState: 'running' };
+  const measured = { count: 10, total: 10, totalKnown: true };
+  const pages = { sprintId: 'site', suite: '', directory: 'site', component: 'site', kind: 'interface' as const,
+    screensRecorded: measured, screensBuilt: measured, screensVerified: measured };
+  const input: ProgressInput = { ...empty, decision: { suites: ['unit'] },
+    sprints: [{ id: 'site', name: 'Screens', stage: '', phaseId: 'done' }],
+    cells: [{ component: 'site', kind: 'interface', timing: Timing.NOW },
+      ...paths.map(component => ({ component, kind: 'tests' as const, timing: Timing.NOW }))],
+    parts: [shared, pages] };
+  expect(buildProgress(input).overall?.pct).toBeUndefined();
+  const counted = buildProgress({ ...input, parts: [{ ...shared, testsRun: measured }, pages] });
+  expect(counted.overall).toMatchObject({ total: 20, done: 20, workPct: 100 });
+  expect(counted.overall?.pct).toBeDefined();
 });

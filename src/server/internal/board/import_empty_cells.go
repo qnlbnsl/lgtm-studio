@@ -76,13 +76,13 @@ func DeclareEmptyCell(ctx context.Context, tx *store.Tx, project, team string, e
 	if records.commit == "" {
 		return "The import has no source commit yet. Nothing was saved.", nil
 	}
-	// The sprint keeps the declaration, so that its independent review covers it.
+	// The assignment identifies the team to reopen if this path changes.
 	var sprint string
 	err = tx.QueryRow(ctx, `SELECT s.id FROM sprints s WHERE s.project_id=$1
  AND ($2='' OR s.phase_id<>'done' AND EXISTS(SELECT 1 FROM teams t WHERE t.id=$2 AND t.project_id=s.project_id AND s.id=ANY(t.sprint_ids)))
  ORDER BY (s.phase_id='done'),(s.phase_id='queued'),s.number LIMIT 1`, project, team).Scan(&sprint)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "No assignment of this import can hold the declaration for its review. Nothing was saved.", nil
+		return "No assignment of this import can hold the declaration. Nothing was saved.", nil
 	}
 	if err != nil {
 		return "", err

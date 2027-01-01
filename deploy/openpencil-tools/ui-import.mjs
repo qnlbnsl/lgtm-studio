@@ -4,21 +4,17 @@ import { installTextMeasurer, sizeAutoResizingText } from '@open-pencil/core/lay
 import { installTextInkMeasurer } from '@open-pencil/core/text';
 import { ALL_TOOLS } from '@open-pencil/core/tools';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
-import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, localFill, placementCounts, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
 
-async function save(graph) {
-  return (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false})).data;
-}
 const render = ALL_TOOLS.find(tool=>tool.name==='render');
 
 // The colour of a shape can be the number of a gradient, which the tool's own reader of icons does not know.
@@ -41,9 +37,10 @@ function gradientPaint(paint,found,{x=0,y=0,width,height}) {
 // A translucent gradient also shows the copy's own background colour.
 function backgroundFills(box) {
   const paint = {visible:true,blendMode:'NORMAL'};
-  const fills = box.gradients.map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
-  if (box.bg) {
-    const c = parseColor(box.bg);
+  const fills = (box.gradients ?? []).map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
+  const background = box.gradients ? box.bg : box.solid;
+  if (background) {
+    const c = parseColor(background);
     fills.unshift({...paint,type:'SOLID',color:{...c,a:1},opacity:c.a});
   }
   return fills;
@@ -90,8 +87,8 @@ function ownPicture(graph, figma, node, own) {
 
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
-function placeBoxes(graph, figma, instance, boxes, measure) {
-  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true);
+function placeBoxes(graph, figma, instance, boxes, measure, masters) {
+  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true,masters);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
   for (const [node,box] of matched) {
@@ -103,7 +100,8 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (box.t==='frame' && (box.rotate || node.rotation)) fields.rotation = box.rotate ?? 0;
-    if (box.gradients) fields.fills = backgroundFills(box);
+    const fills = localFill(node,box,backgroundFills);
+    if (fills) fields.fills = fills;
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
     if (box.ground) {
@@ -336,6 +334,9 @@ async function edit(graph,job,exists,begin) {
     if (job.Action === 'flow') return {error:'The source screen changed in OpenPencil.'};
     return { id:root.id,preserved:true,recreated };
   }
+  if (job.Kind==='component' && !canNest(graph,root,masters.values())) {
+    return { error:'A component dependency is missing or would form a cycle.' };
+  }
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
@@ -384,7 +385,7 @@ async function edit(graph,job,exists,begin) {
         labels.push(n.id);
         if (s?.t==='text' && (s.scale || s.ls)) capturedWidths.set(n.id,s.w);
       }
-      if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(s)});
+      if (s?.gradients && s.t==='frame') graph.updateNode(n.id,{fills:backgroundFills(s)});
       if (images.length || gradients.length) markers.set(n.name,n.id);
       for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }
@@ -420,8 +421,8 @@ async function edit(graph,job,exists,begin) {
       }
     }
     flushPendingLayout(graph);
-    for (const [i,{ boxes,bare,inner,scale }] of measurements.entries()) {
-      const copy = copies[i];
+    for (const [i,measurement] of measurements.entries()) {
+      const copy = copies[i], { boxes,bare,inner,scale } = measurement;
       if (inner) graph.updateNode(copy.id,{ effects:inner });
       else if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
       if (scale && scale!==1) {
@@ -430,7 +431,12 @@ async function edit(graph,job,exists,begin) {
         rescaleNodeTree(graph,copy.id,scale);
         graph.updateNode(copy.id,{width,height});
       }
-      if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
+      const fills = localFill(copy,measurement,backgroundFills);
+      if (fills) {
+        graph.updateNode(copy.id,{fills});
+        setLayerOverride(graph,copy,'fills',fills);
+      }
+      if (boxes) placeBoxes(graph,figma,copy,boxes,measure,job.Masters);
       // OpenPencil spreads an inner shadow only on a filled box that clips. Keep overflow
       // visible unless the box holds only plain labels clear of all four corners.
       if (inner?.some(e=>e.spread) && !copy.clipsContent && copy.fills.some(f=>f.visible)) {
@@ -513,7 +519,7 @@ function applyFlows(graph,edits) {
 
 function describe(graph,job,{id,clicks,expected,...changes},last) {
   if (changes.error) return changes;
-  const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
+  const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters), composition:placementCounts(graph,node) });
   const saved = graph.getNode(id);
   if (!saved) throw Error('The saved layer changed identity.');
   if (clicks) {
@@ -536,7 +542,7 @@ function describe(graph,job,{id,clicks,expected,...changes},last) {
   return { ...result,...changes };
 }
 
-/** Draws the jobs of one capture or changes the links of one flow. Without `data` in the answer, no drawing was changed. */
+/** Draws the jobs of one capture or changes the links of one flow. Without `changed` in the answer, no drawing was changed. */
 export async function draw(graph,input,jobs,exists) {
   const flow = input.Action==='flow', result = {}, edits = [];
   // Reserve the writer and reopen time before the five-minute limit.
@@ -562,7 +568,7 @@ export async function draw(graph,input,jobs,exists) {
   if (!input.Jobs && result.nextError) return { answer:{error:result.nextError} };
   if (flow) applyFlows(graph,edits);
   if (edits.every(e=>e.preserved || e.reused || e.error)) return { result:{...result,preserved:true},edits };
-  return { result,edits,data:await save(graph) };
+  return { result,edits,changed:true };
 }
 
 /** What the file holds now of each job that `draw` handled. */

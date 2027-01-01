@@ -24,12 +24,10 @@ function tools(changes = {}) {
         tool.busy = false;
         tool.jobs++;
         if (action==='crash') { tool.kill(); await dead; }
-        if (action==='animated') return { whole:true };
         if (action==='capture') { await writeFile(join(dir,'edited.fig'),tool.held+'+'); return { saved:true }; }
         await writeFile(join(dir,'result.json'),JSON.stringify({ saw:tool.held }));
         return { memory,check:action==='check',spent:action==='spent' };
       },
-      async whole(dir) { await writeFile(join(dir,'edited.fig'),tool.held+' whole'); return { saved:true }; },
       async confirm(dir) { await writeFile(join(dir,'result.json'),JSON.stringify({ saw:tool.held })); return { memory:1 }; },
     };
     tool.ask = (step,argument) => Promise.race([steps[step](argument),dead]);
@@ -39,7 +37,7 @@ function tools(changes = {}) {
   }
   const drawings = keepDrawings({ start,limit,free:() => changes.available ?? 1000 });
   const run = (Action,file,{ signal = new AbortController().signal,...more } = {}) =>
-    drawings.run({ Action,...more },file && new Blob([file]),Action==='capture' || Action==='animated',signal);
+    drawings.run({ Action,...more },file && new Blob([file]),Action==='capture',signal);
   const opened = () => started.filter(t => t.script==='ui-open.mjs');
   return { drawings,run,opened,alive:() => opened().filter(t => !t.killed) };
 }
@@ -71,15 +69,6 @@ test('a save is read from its file by another process, which then stays open', a
   assert.equal((await run('prove','A+')).result.saw,'A+');
   assert.equal(opened().length,3);
   assert.equal(alive().length,2);
-});
-
-test('a save of the whole file starts again in a process that loads every page', async t => {
-  const { drawings,run,opened,alive } = tools();
-  t.after(drawings.close);
-  await run('prove','A');
-  assert.equal(await (await run('animated','A')).document.text(),'A whole');
-  assert.equal(opened().length,3);
-  assert.equal(alive().length,1);
 });
 
 test('a job that does not end well discards the drawing', async t => {

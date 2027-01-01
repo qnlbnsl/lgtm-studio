@@ -67,8 +67,14 @@ function testCounts(row: Work) {
 /** One row for each deliverable, in the order of its number. */
 export function planRows(sprints: SprintInput[], scope: Scope): PlanRow[] {
   const { rows } = scopeWork(sprints, scope);
-  return [...scope.reviews ?? []].sort((a, b) => a.number - b.number).map(({ sprintId, number, title, state }) => {
-    const sprint = sprints.find(sp => sp.id === sprintId);
+  // Review assignments cover the complete candidate. They have their own
+  // numbers and may span more than one deliverable.
+  const reviews = scope.reviews ?? [];
+  const review = reviews.some(r => r.state === 'blocked') ? 'blocked'
+    : reviews.length && reviews.every(r => r.state === 'done') ? 'done'
+    : reviews.some(r => r.state === 'running') ? 'running' : 'queued';
+  return [...sprints].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)).map((sprint, i) => {
+    const { id: sprintId, number = i + 1, name: title } = sprint;
     const own = direct(scope.parts.filter(p => p.sprintId === sprintId)) ?? {};
     const attached = rows.filter(row => row.sprintIds?.includes(sprintId));
     const out = both([], []);
@@ -79,7 +85,7 @@ export function planRows(sprints: SprintInput[], scope: Scope): PlanRow[] {
     if (own.tests_mapped || own.tests_run) add(both(count('tests', own.tests_mapped), count('tests', own.tests_run)));
     else for (const row of attached) if (row.kind === 'tests') add(testCounts(row));
     // Work without measured parts, such as the repository guide, counts its tasks.
-    if (!out.built.length && sprint?.counts?.total) out.built.push({ ...sprint.counts, unit: 'tasks' });
-    return { sprintId, number, title, ...out, review: state, submitted: ['verify', 'done', 'paused', 'blocked'].includes(sprint?.phaseId ?? '') };
+    if (!out.built.length && sprint.counts?.total) out.built.push({ ...sprint.counts, unit: 'tasks' });
+    return { sprintId, number, title, ...out, review, submitted: sprint.phaseId === 'done' };
   });
 }

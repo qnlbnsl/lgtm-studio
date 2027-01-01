@@ -247,25 +247,6 @@ func TestStallNoticeRules(t *testing.T) {
 				t.Fatalf("The wait did not end: %q", wakes)
 			}
 		},
-		"browserComesBack": func(t *testing.T, f *stallFixture) {
-			f.verifying(t, "The browser is away.")
-			f.exec(t, "INSERT INTO import_browser_waits(sprint_id,submission,attempts,waiting) VALUES($1,1,1,1)", f.sprint)
-			f.quiet(t, 0, time.Hour)
-			f.want(t, 1, 1, "The browser is away")
-			f.exec(t, "UPDATE import_browser_waits SET waiting=0")
-			f.sweep(t, 61*time.Minute)
-			f.want(t, 1, 0, "The browser is back")
-			f.output(t, "verify", board.IncompleteReview+"Verification stalled. The browser is away again.", f.now.Add(61*time.Minute))
-			f.exec(t, "UPDATE import_browser_waits SET waiting=1")
-			f.quiet(t, 62*time.Minute, 3*time.Hour)
-			f.want(t, 1, 1, "The browser is away again for the same submission")
-			f.exec(t, "UPDATE import_browser_waits SET waiting=0")
-			f.sweep(t, 181*time.Minute)
-			f.output(t, "collect", "New evidence.", f.now.Add(3*time.Hour))
-			f.exec(t, "UPDATE import_browser_waits SET waiting=1")
-			f.quiet(t, 182*time.Minute, 5*time.Hour)
-			f.want(t, 2, 1, "The browser is away for the next submission")
-		},
 		"folderReleased": func(t *testing.T, f *stallFixture) {
 			w := f.builder(t, "failed")
 			f.exec(t, "UPDATE agents SET failure_reason='process_not_reported',holds_folder=true WHERE id=$1", w.id)

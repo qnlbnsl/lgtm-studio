@@ -254,6 +254,7 @@ print(value)
         exit 0
         ;;
     node)
+        if [[ ${1:-} == --permission && ${SHIM_OLD_NODE:-} == yes ]]; then exit 1; fi
         if [[ ${1:-} == -p && ${SHIM_MISSING_LIBS:-} == yes ]]; then printf '%s\n' "$HOME/browser"; fi
         exit 0 ;;
     ldd) printf '%s\n' 'libgbm.so.1 => not found'; exit 0 ;;
@@ -571,6 +572,10 @@ test_optional_capture() {
     run SHIM_UNAME=Linux SHIM_MISSING_LIBS=yes
     check 'runner installs with missing browser libraries' rc_is 0
     check 'the pinned CLI installs missing browser libraries' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install-deps chromium'
+    fresh
+    run SHIM_UNAME=Linux SHIM_OLD_NODE=yes
+    check 'older Node does not prevent runner installation' rc_is 0
+    check 'older Node warns about the drawing dependency' out_has 'Drawing imports need Node.js with Zstandard support'
     local missing
     for missing in node npm; do
         fresh

@@ -35,7 +35,7 @@ export function ProgressStep({ s, project, settled, blockedSprints }: StepProps 
   const input = { ...all, requests: all.requests.filter((r) => r.id !== step) };
   const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
   // A refused delivery needs the owner like every other blocked row. The page of the deliverables holds the choice.
-  const blocked: ProgressItem[] = !loading && input.delivery === 'blocked' ? [{ id: 'delivery', state: 'blocked', title: t('import_plan.deliver', { count: input.reviews?.length || input.sprints.length }),
+  const blocked: ProgressItem[] = !loading && input.delivery === 'blocked' ? [{ id: 'delivery', state: 'blocked', title: t('import_plan.deliver', { count: input.sprints.length }),
     detail: projectRecord(project.id)?.merge?.deliveryError, route: resultRoute(project.id) }] : [];
   const group = (id: GroupId) => {
     const items = [...(id === 'needs' ? blocked : []), ...groups.find((x) => x.id === id)?.items ?? []];
@@ -46,7 +46,7 @@ export function ProgressStep({ s, project, settled, blockedSprints }: StepProps 
   const button = deliverablesReady(project) && <ReviewDeliverables project={project} />;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {loading ? <div class="ip-card"><header class="pl-head"><span class="muted">{t('import_center.progress.loading')}</span>{button}</header></div>
-      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
+      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !input.reuse && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
     {!loading && <Plan s={s} project={project} input={input} overall={overall} before={before} button={button} />}
     {group('needs')}
     {group('unresolved')}
@@ -82,6 +82,7 @@ function Measure({ x }: { x: ProgressItem }) {
       : t(`import_center.progress.discovery.${x.discoveryState}` as 'import_center.progress.discovery.pending');
     return <>{word}{x.detail ? ' ' + x.detail : ''}</>;
   }
+  if (x.reason === 'deferred') return <>{t('import_center.progress.measure.deferred')}</>;
   if (x.state === 'deferred') {
     if (x.component && !x.answer) return <>{t(x.asYouGo ? 'import_center.progress.left.later' : 'import_center.progress.left.skipped')}</>;
     return <>{x.leftKind === 'product' ? t('import_center.progress.left.product')

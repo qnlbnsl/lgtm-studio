@@ -2,7 +2,6 @@ package link_test
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -17,8 +16,10 @@ import (
 // turnMachines fails the test when two lists of one import use the browser together.
 type turnMachines struct {
 	*uiPeer
-	mu   sync.Mutex
-	runs map[string]int
+	mu    sync.Mutex
+	runs  map[string]int
+	first chan struct{}
+	both  sync.WaitGroup
 }
 
 func (m *turnMachines) Call(ctx context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
@@ -35,32 +36,22 @@ func (m *turnMachines) Call(ctx context.Context, machine string, r machinecalls.
 		defer count(-1)
 		time.Sleep(20 * time.Millisecond)
 	}
-	return m.uiPeer.Call(ctx, machine, r)
-}
-
-// turnEditor holds the first drawing of each import until both are in the engine.
-type turnEditor struct {
-	*uiPeer
-	first chan struct{}
-	both  sync.WaitGroup
-}
-
-func (e *turnEditor) RoundTrip(r *http.Request) (*http.Response, error) {
-	select {
-	case e.first <- struct{}{}:
-		e.both.Done()
-		met := make(chan struct{})
-		go func() { e.both.Wait(); close(met) }()
+	// Hold the first drawing of each import until both are in the engine.
+	if r.Call.GetPlanImport().GetDrawing() && !r.Call.Changes {
 		select {
-		case <-met:
-		case <-time.After(20 * time.Second):
-			e.t.Error("The turn of one import waited for the turn of the other.")
+		case m.first <- struct{}{}:
+			m.both.Done()
+			met := make(chan struct{})
+			go func() { m.both.Wait(); close(met) }()
+			select {
+			case <-met:
+			case <-time.After(20 * time.Second):
+				m.t.Error("The turn of one import waited for the turn of the other.")
+			}
+		default:
 		}
-	default:
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.uiPeer.RoundTrip(r)
+	return m.uiPeer.Call(ctx, machine, r)
 }
 
 // Two imports draw at the same time, and the lists of each import still run one after another.
@@ -73,8 +64,8 @@ func TestUIListsOfTwoImportsRunTogether(t *testing.T) {
 			for _, insert := range []string{
 				"INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('r2','Second','main',true)",
 				"INSERT INTO project_stages VALUES ('p2','import',true)",
-				`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id,import_extras,import_start_commit)
- SELECT 'p2','r2','f2',machine_id,'` + lead + `','Second',goal,branch,kind,merge_target,'request-2',import_extras,import_start_commit FROM projects WHERE id='p'`,
+				`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id,import_extras,import_status,import_start_commit)
+ SELECT 'p2','r2','f2',machine_id,'` + lead + `','Second',goal,branch,kind,merge_target,'request-2',import_extras,import_status,import_start_commit FROM projects WHERE id='p'`,
 				"INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) SELECT 'f2','r2',machine_id,'/main2' FROM repository_folders WHERE id='f'",
 				"INSERT INTO import_options(project_id,setup_policy) VALUES ('p2','prepare')",
 				`INSERT INTO agents(id,project_id,machine_id,state,role,start_id,run_id,worktree_path,branch,permission_level,name)
@@ -94,9 +85,9 @@ func TestUIListsOfTwoImportsRunTogether(t *testing.T) {
 			var mu sync.Mutex
 			finished := map[string]int{}
 			done := make(chan struct{})
-			editor := &turnEditor{uiPeer: peer, first: make(chan struct{}, 2)}
-			editor.both.Add(2)
-			svc := mockups.New(mockups.Options{Store: db, Machines: &turnMachines{uiPeer: peer, runs: map[string]int{}}, EditorToolsURL: "http://editor", EditorTransport: editor,
+			runner := &turnMachines{uiPeer: peer, runs: map[string]int{}, first: make(chan struct{}, 2)}
+			runner.both.Add(2)
+			svc := mockups.New(mockups.Options{Store: db, Machines: runner,
 				UINotice: func(_ context.Context, _ *store.Tx, _, agent, text string) error {
 					mu.Lock()
 					defer mu.Unlock()

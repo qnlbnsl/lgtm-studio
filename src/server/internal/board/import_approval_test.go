@@ -15,7 +15,6 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -412,7 +411,7 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 					}
 				}
 			}
-			// The brief of a task, of its reviewer and of the import reviewer use the same text.
+			// The team and task briefs describe the same selection.
 			shared, err := importPreviewInstructions(ctx, tx, "p1")
 			if err != nil {
 				return err
@@ -525,10 +524,10 @@ func TestImportDeliverableIdentity(t *testing.T) {
 	})
 }
 
-func TestImportReviewAndPermissionSelectSameSubmission(t *testing.T) {
+func TestImportSubmissionsAwaitOneReview(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
-		f.write("review two submissions of one team", func(ctx context.Context, tx *store.Tx) error {
+		f.write("record two submissions from one team", func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN assignment_sprint_id text;
@@ -556,7 +555,7 @@ func TestImportReviewAndPermissionSelectSameSubmission(t *testing.T) {
 				return err
 			}
 			for _, id := range []string{second, first} {
-				if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='verify',name='Renamed' WHERE id=$1", id); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',name='Renamed' WHERE id=$1", id); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'collect',$2,false)", id, "Evidence "+id); err != nil {
@@ -567,22 +566,13 @@ func TestImportReviewAndPermissionSelectSameSubmission(t *testing.T) {
 			if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
 				return err
 			}
-			if len(out.Reviews) != 2 || out.Reviews[0].Title != "Record pages" || out.Reviews[1].Title != "Check artwork" {
-				t.Fatal(out)
+			if len(out.Reviews) != 0 {
+				t.Fatal("team submissions created separate reviewers", out)
 			}
-			for i, id := range []string{first, second} {
-				r, err := PrepareImportReview(ctx, tx, lead, builder1)
-				if err != nil {
-					return err
-				}
-				ask := &modelpolicy.ReviewAsk{Lead: lead, Subject: builder1, WorkArea: web.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: link.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}
-				work, err := b.askedWork(ctx, tx, ask)
-				label := fmt.Sprintf("%d. %s", i+1, out.Reviews[i].Title)
-				if err != nil || r.Sprint != id || !strings.Contains(r.Brief, "Evidence "+id) || r.Label != label || ask.Sprint != id || ask.Statement != int32(i+1) || ask.Label != label || work == "" || work != r.Work {
-					t.Fatal(r.Sprint, r.Label, ask, err)
-				}
-				if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done' WHERE id=$1", id); err != nil {
-					return err
+			for _, id := range []string{first, second} {
+				text, err := importStageOutput(ctx, tx, id, "collect")
+				if err != nil || text != "Evidence "+id {
+					t.Fatal("submission lost", text, err)
 				}
 			}
 			return nil

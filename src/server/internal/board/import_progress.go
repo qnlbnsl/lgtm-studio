@@ -1,11 +1,8 @@
 package board
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"maps"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,6 +40,11 @@ func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[we
 		if err := importReviewProgress(ctx, tx, project, response); err != nil {
 			return err
 		}
+		if s.board.CompositionProgress != nil {
+			if err := s.board.CompositionProgress(ctx, tx, project, response); err != nil {
+				return err
+			}
+		}
 		if s.board.DrawingProgress != nil {
 			drawing, err := s.board.DrawingProgress(ctx, tx, project)
 			if err != nil {
@@ -79,8 +81,8 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 	})
 	// Skipping the environment defers every selected interface cell, including
 	// drawings that a previous import already saved in the repository.
-	selected = (extras == nil || selected) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
-	if selected && extras != nil {
+	selected = selected && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
+	if selected {
 		file, _, digest, err := registeredUIDrawing(ctx, q, project)
 		if err != nil {
 			return err
@@ -93,10 +95,6 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 			return err
 		}
 		if err := builtInterface(ctx, q, project, extras, assigned, out); err != nil {
-			return err
-		}
-	} else if selected {
-		if err := screenMeasures(ctx, q, project, extras, out); err != nil {
 			return err
 		}
 	}
@@ -124,7 +122,7 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		selected, known := screenInventory(checks, sp.Inventory)
 		_, standalone := acceptance.ComponentChecks(checks)
 		if standalone && len(acceptance.InventoryComponents(sp.Inventory)) == 0 {
-			out.Parts = append(out.Parts, pendingComponents(sp.ID, false))
+			out.Parts = append(out.Parts, pendingComponents(sp.ID))
 			clearTotals(out.ComponentsRecorded, out.ComponentsVerified)
 		}
 		var components []string
@@ -138,7 +136,7 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 			continue
 		}
 		if !known {
-			out.Parts = append(out.Parts, pendingScreens(sp.ID, checks, false))
+			out.Parts = append(out.Parts, pendingScreens(sp.ID, checks))
 			clearTotals(out.ScreensRecorded, out.ScreensVerified)
 			empty = false
 			continue
@@ -171,9 +169,14 @@ func clearTotals(measures ...*webv1.ImportMeasure) {
 	}
 }
 
-func pendingScreens(sprint string, checks []*acceptance.Check, stale bool) *webv1.ImportProgressPart {
+func pendingScreens(sprint string, checks []*acceptance.Check) *webv1.ImportProgressPart {
 	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE, AgreedScreens: screenTarget(checks),
-		InventoryPending: true, AcceptanceStale: stale, ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)}
+		InventoryPending: true, ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)}
+}
+
+func pendingComponents(sprint string) *webv1.ImportProgressPart {
+	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE,
+		InventoryPending: true, ComponentsRecorded: measure(0, 0, false), ComponentsVerified: measure(0, 0, false)}
 }
 
 // screenTarget returns the number of screens that a deliverable names. The text that Studio proposes says
@@ -238,8 +241,7 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
-// Only a mapped Now cell counts toward a saved grid. Without a grid,
-// screenMeasures reports the assignment inventory independently of Extras.
+// Only a mapped Now cell counts toward the selected interface.
 func importInterfaceOwner(extras *webv1.ImportExtras, owner string) bool {
 	if extras == nil {
 		return true
@@ -250,210 +252,6 @@ func importInterfaceOwner(extras *webv1.ImportExtras, owner string) bool {
 	return slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
 		return c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && c.Component == owner && c.Timing == webv1.ImportExtraChoice_TIMING_NOW
 	})
-}
-
-// Before inventory, and for projects without an Extras grid, use source
-// directories only. The sample page is a fallback when no source is linked.
-func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, []string) {
-	filter := func(owners []string) []string {
-		return slices.DeleteFunc(owners, func(owner string) bool { return !importInterfaceOwner(extras, owner) })
-	}
-	if len(assigned) > 0 {
-		return "", filter(slices.Clone(assigned))
-	}
-	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-	if len(dirs) == 1 {
-		return dirs[0], filter([]string{progressComponent(extras, kind, dirs[0])})
-	}
-	var owners []string
-	for _, dir := range dirs {
-		owner := progressComponent(extras, kind, dir)
-		if owner != "" && !slices.Contains(owners, owner) {
-			owners = append(owners, owner)
-		}
-	}
-	if len(owners) == 0 {
-		return "", filter([]string{""})
-	}
-	return "", filter(owners)
-}
-
-func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
-	// ApplyImportReview accepts only the latest collect output. Once it deletes
-	// the reviewer binding, that output and accepted_sha256 identify the pass.
-	rows, err := q.Query(ctx, `SELECT s.id,s.goal,s.phase_id,
- coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),''),
- coalesce((SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect'),0),
- CASE WHEN s.phase_id='done' THEN s.accepted_sha256
- WHEN s.phase_id='verify' AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect') THEN r.scope_sha256 END
- FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id WHERE s.project_id=$1 ORDER BY s.number`, project)
-	if err != nil {
-		return err
-	}
-	type assignment struct {
-		id, goal, phase, inventory string
-		submission                 int
-		scope                      []byte
-	}
-	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (assignment, error) {
-		var a assignment
-		return a, row.Scan(&a.id, &a.goal, &a.phase, &a.inventory, &a.submission, &a.scope)
-	})
-	if err != nil {
-		return err
-	}
-	var raw []byte
-	err = q.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&raw)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	var record linkv1.RecordMocksRequest
-	if err == nil && proto.Unmarshal(raw, &record) != nil {
-		record.Reset()
-	}
-	sources := map[string][]string{}
-	componentSources := map[string]string{}
-	for _, component := range record.Components {
-		if component.SourcePath == "" {
-			continue
-		}
-		dir := path.Dir(component.SourcePath)
-		if component.DemoPath != "" && component.DemoPath != component.SourcePath {
-			componentSources[component.Id] = dir
-		}
-		for _, id := range component.ScreenIds {
-			if !slices.Contains(sources[id], dir) {
-				sources[id] = append(sources[id], dir)
-			}
-		}
-	}
-	recorded := map[string][]string{}
-	for _, page := range record.Screens {
-		dirs := sources[page.Id]
-		if len(dirs) == 0 && page.Path != "" {
-			dirs = []string{path.Dir(page.Path)}
-		}
-		recorded[page.Id] = dirs
-	}
-	deferred := slices.ContainsFunc(out.LeftOut, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
-	inventory, saved, missing := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	complete, hasScreens := true, false
-	components := newComponentProgress()
-	var exclusions string
-	var readExclusions bool
-	for _, sp := range sprints {
-		checks := acceptance.Checks("sprint/"+sp.id, sp.goal, "")
-		selected, known := screenInventory(checks, sp.inventory)
-		_, standalone := acceptance.ComponentChecks(checks)
-		if !selected && !standalone {
-			continue
-		}
-		ids, err := assignedScreens(ctx, q, project, sp.id, sp.inventory, checks)
-		if err != nil {
-			return err
-		}
-		// An explicit "Screens: none" on the guide or a static substitute
-		// does not create a runtime assignment after Skip previews.
-		if deferred && !standalone && len(ids) == 0 {
-			if targeted, _ := screenInventory(checks, ""); !targeted {
-				continue
-			}
-		}
-		if selected {
-			hasScreens = true
-			complete = complete && known
-			// A guide or registration-only review has its own board status.
-			// A standalone demo can still need verification in the same sprint.
-			if known && len(ids) == 0 && !standalone {
-				out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.id)
-				continue
-			}
-		}
-		var passed, demos map[string]bool
-		// An incomplete verdict or hold releases the worker but keeps the
-		// submission. Only observations keyed to today's scope can be reused.
-		retained := false
-		if sp.phase == "verify" && sp.submission > 0 && len(sp.scope) == 0 {
-			history, err := verificationHistory(ctx, q, sp.id, sp.submission)
-			if err != nil {
-				return err
-			}
-			retained = len(history) > 0 && strings.HasPrefix(history[0], IncompleteReview)
-		}
-		stale := sp.phase == "done"
-		if (retained || len(sp.scope) > 0) && sp.submission > 0 {
-			if !readExclusions {
-				exclusions, err = importExclusions(ctx, q, project)
-				if err != nil {
-					return err
-				}
-				readExclusions = true
-			}
-			current, err := importSnapshot(ctx, q, project, sp.id, checks, exclusions)
-			if err != nil {
-				return err
-			}
-			if retained || bytes.Equal(current[:], sp.scope) {
-				result, err := browserCheck(ctx, q, project, sp.id, sp.submission, current[:], checks)
-				if err != nil {
-					return err
-				}
-				if !result.repair {
-					passed, demos = result.screens, result.components
-					stale = stale && result.gap != ""
-				}
-			}
-		}
-		if standalone {
-			components.add(out, extras, sp.id, acceptance.InventoryComponents(sp.inventory), componentSources, demos, stale)
-		}
-		if !selected {
-			continue
-		}
-		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-		if !known && len(ids) == 0 {
-			out.Parts = append(out.Parts, pendingScreens(sp.id, checks, stale))
-		}
-		paths, err := inventoryScreenPaths(sp.inventory)
-		if err != nil {
-			return err
-		}
-		for _, id := range slices.Sorted(maps.Keys(ids)) {
-			dirs, ok := recorded[id]
-			dir, owners := screenOwners(extras, dirs, paths[id])
-			if len(owners) == 0 {
-				continue
-			}
-			inventory[id] = true
-			if ok {
-				saved[id] = true
-			}
-			// All assignments must pass. Count once before expanding the
-			// screen into the selected paths that share this assignment.
-			if !ok || !passed[id] {
-				missing[id] = true
-			}
-			for _, owner := range owners {
-				part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: owner, AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
-					ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
-				if ok {
-					part.ScreensRecorded.Count = 1
-					if passed[id] {
-						part.ScreensVerified.Count = 1
-					}
-				}
-				out.Parts = append(out.Parts, part)
-			}
-		}
-	}
-	components.totals(out)
-	if components.selected && !hasScreens {
-		return nil
-	}
-	known := complete && hasScreens
-	out.ScreensRecorded = measure(len(saved), len(inventory), known)
-	out.ScreensVerified = measure(len(inventory)-len(missing), len(inventory), known)
-	return nil
 }
 
 // importLeftOut reads what the owner's answers left out of the import: the products that the owner
@@ -525,9 +323,7 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 	return left, nil
 }
 
-// The active review binding is consumed at verdict time. The assignment
-// survives it. Select one reviewer per sprint even when policy required
-// a fresh session, and never treat that history as a live binding.
+// A reviewer belongs to a candidate assignment, independent of the team's sprint.
 func importReviewProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
 	var phase, problem string
 	var status int32
@@ -549,46 +345,27 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 	default:
 		out.Delivery = "queued"
 	}
-	stale := map[string]bool{}
-	for _, part := range out.Parts {
-		if part.AcceptanceStale {
-			stale[part.SprintId] = true
-		}
-	}
-	items, err := ImportDeliverables(ctx, q, project)
+	// The runner's assignments describe the complete candidate. A team
+	// submission is never enough to show a positive verdict.
+	candidate, err := q.Query(ctx, `SELECT w.assignment_id,w.area,w.worker_id,
+ CASE WHEN c.problem<>'' OR w.answer='' THEN 'blocked'
+      WHEN c.verdict<>'' THEN 'done'
+      ELSE 'running' END
+ FROM import_review_workers w JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ WHERE w.project_id=$1
+ UNION ALL SELECT blocked_assignment,'Reviewer permission','','blocked' FROM import_candidate_reviews
+ WHERE project_id=$1 AND blocked_assignment<>'' AND verdict=''
+ ORDER BY 2,1`, project)
 	if err != nil {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT s.id,s.number,s.name,
- coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
- coalesce(r.worker_id,(SELECT a.id FROM agents a WHERE a.project_id=s.project_id AND a.role='reviewer'
- AND a.assignment_sprint_id=s.id ORDER BY a.created_at DESC,a.id DESC LIMIT 1),''),
- CASE WHEN s.phase_id='done' AND s.accepted_sha256 IS NOT NULL THEN 'done'
- WHEN s.phase_id IN ('paused','blocked') THEN 'blocked'
- WHEN s.phase_id='verify' AND (coalesce(w.waiting,0)>0 OR coalesce(r.browser_blocked,0)>0) THEN 'blocked'
- WHEN s.phase_id='verify' AND active.state IN ('working','starting','idle') THEN 'running'
- WHEN s.phase_id='verify' AND (SELECT o.text FROM sprint_outputs o WHERE o.sprint_id=s.id ORDER BY o.number DESC LIMIT 1) LIKE $2 THEN 'blocked'
- ELSE 'queued' END
- FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id
- LEFT JOIN agents active ON active.id=r.worker_id
- LEFT JOIN import_browser_waits w ON w.sprint_id=s.id AND w.submission=(SELECT max(n.number) FROM sprint_outputs n WHERE n.sprint_id=s.id AND n.phase_id='collect')
- WHERE s.project_id=$1 ORDER BY s.number`, project, verificationHold+"%")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		review := new(webv1.ImportReviewProgress)
-		if err := rows.Scan(&review.SprintId, &review.Number, &review.Title, &review.TeamId, &review.ReviewerId, &review.State); err != nil {
+	defer candidate.Close()
+	for candidate.Next() {
+		a := &webv1.ImportReviewProgress{Number: uint32(len(out.Reviews) + 1)}
+		if err := candidate.Scan(&a.AssignmentId, &a.Title, &a.ReviewerId, &a.State); err != nil {
 			return err
 		}
-		if item := items[review.Number]; item != nil {
-			review.Title = item.Title
-		}
-		if stale[review.SprintId] && review.State == "done" {
-			review.State = "queued"
-		}
-		out.Reviews = append(out.Reviews, review)
+		out.Reviews = append(out.Reviews, a)
 	}
-	return rows.Err()
+	return candidate.Err()
 }

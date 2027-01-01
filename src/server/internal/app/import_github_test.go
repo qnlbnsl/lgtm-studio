@@ -163,7 +163,7 @@ func (i *wholeImport) verified() {
 	i.extras(webv1.ImportExtraChoice_TIMING_AS_YOU_GO, true)
 	i.approved(i.delivers("The guide describes the repository."))
 	i.build()
-	i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveProject{MoveProject: &linkv1.MoveProjectRequest{ToPhaseId: "delivery", Output: "The guide is complete."}}})
+	i.reviewAndDeliver()
 }
 
 // button is the owner's "Push and open pull request".

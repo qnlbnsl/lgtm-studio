@@ -42,16 +42,19 @@ type uiList struct {
 }
 
 type uiProgress struct {
-	Started        bool                `json:"started,omitempty"`
-	Order          []int               `json:"order,omitempty"`
-	DrawingChanges int                 `json:"drawing_changes,omitempty"`
-	Limit          int                 `json:"limit,omitempty"`
-	Calls          []string            `json:"calls"`
-	Retries        int                 `json:"retries,omitempty"`
-	PreviewWaits   int                 `json:"preview_waits,omitempty"`
-	AddressOnly    map[string][]string `json:"address_only,omitempty"`
-	Passed         []string            `json:"passed"`
-	Failed         []uiFailure         `json:"failed"`
+	Planned        bool                        `json:"planned,omitempty"`
+	Scripts        map[string]*pb.UiPageScript `json:"scripts,omitempty"`
+	Requires       map[string][]string         `json:"requires,omitempty"`
+	Started        bool                        `json:"started,omitempty"`
+	Order          []int                       `json:"order,omitempty"`
+	DrawingChanges int                         `json:"drawing_changes,omitempty"`
+	Limit          int                         `json:"limit,omitempty"`
+	Calls          []string                    `json:"calls"`
+	Retries        int                         `json:"retries,omitempty"`
+	PreviewWaits   int                         `json:"preview_waits,omitempty"`
+	AddressOnly    map[string][]string         `json:"address_only,omitempty"`
+	Passed         []string                    `json:"passed"`
+	Failed         []uiFailure                 `json:"failed"`
 }
 
 type uiFailure struct {
@@ -229,7 +232,36 @@ func uiDetails(ctx context.Context, tx *store.Tx, c caller, role, team, tool str
 			return uiRefusal(errUIScope)
 		}
 	}
-	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}}}, nil
+	return placementPage(&pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}, in.Offset)
+}
+
+// Pagination limits the tool reply. The saved capture keeps every placement.
+func placementPage(result *pb.CaptureUiPageResult, offset uint32) (*pb.CallToolResponse, error) {
+	all := result.Instances
+	if offset != 0 && uint64(offset) >= uint64(len(all)) {
+		return toolRefusal(errInvalid)
+	}
+	start := int(offset)
+	end := start
+	result.Instances = nil
+	reply := &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: result}}
+	remaining := (60 << 10) - proto.Size(reply) - 16
+	for end < len(all) {
+		// The repeated field costs a tag and a length prefix.
+		remaining -= proto.Size(all[end]) + 6
+		if remaining < 0 {
+			break
+		}
+		end++
+	}
+	if end < len(all) {
+		if end == start {
+			return nil, errMachineReply
+		}
+		result.NextOffset = proto.Uint32(uint32(end))
+	}
+	result.Instances = all[start:end]
+	return reply, nil
 }
 
 // uiListHeld is the SQL condition that the list l stays in the queue without a turn, because its agent has no
@@ -353,13 +385,19 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	}
 	// Persist a recovered cursor before staging another group. Its first
 	// call ID must still be current if the file write loses its reply.
+	planning := false
 	start := l.done()
 	l.recoverResults()
 	if start == l.done() && l.done() < len(l.input.States) {
 		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
 		call := &drawingCall{project: l.project, list: l.id, running: true}
 		s.beginDrawing(call)
-		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
+		planned, e := s.automaticList(work, l)
+		planning = planned
+		err = e
+		if !planned && err == nil {
+			err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
+		}
 		s.endDrawing(call, false)
 		cancel()
 		if errors.Is(context.Cause(work), errUIStopping) {
@@ -393,7 +431,13 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	case err != nil:
 		slog.WarnContext(ctx, "Interface state interrupted.", "error", err)
 		l.progress.Retries++
-		if l.progress.Retries >= 3 {
+		if l.progress.Retries >= 3 && planning {
+			// Planning precedes every capture. Advancing a single state here
+			// would leave the remainder with no plan or required navigation.
+			for l.done() < len(l.input.States) {
+				l.record(l.input.States[l.done()].Key, previewUnavailable("The runner could not plan the capture list after three attempts. Retry with a smaller list or supply capture scripts."))
+			}
+		} else if l.progress.Retries >= 3 {
 			l.record(l.input.States[l.done()].Key, previewUnavailable("Studio could not complete this state after three attempts."))
 		} else {
 			delay = time.Second << l.progress.Retries
@@ -519,6 +563,9 @@ var errUIOffline = errors.New("The runner disconnected during the interface list
 
 func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check bool, part *uiPart) (*pb.CallToolResponse, error) {
 	state := l.input.States[index]
+	if !check && l.progress.Planned && proto.Size(state.Script) == 0 {
+		return previewUnavailable("The runner needs the route and state actions for " + state.Key + ". Supply a script for this state."), nil
+	}
 	req := &pb.CallToolRequest{AgentId: l.agent, StartId: l.start, CallId: l.progress.Calls[index]}
 	if check {
 		request := &pb.CheckUiItemRequest{Key: state.Key}

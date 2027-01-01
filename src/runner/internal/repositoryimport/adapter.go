@@ -1,0 +1,164 @@
+package repositoryimport
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+var anchorPattern = regexp.MustCompile("^(css|component):[a-f0-9]{64}$")
+var statePattern = regexp.MustCompile("^[a-z0-9_-][a-z0-9_.-]{0,63}$")
+
+// Only a checked declaration can name an unannotated root. Preserve an exact
+// annotation of that declaration, including an explicit variant, when present.
+// Never guess an exported symbol by stripping punctuation from a display name.
+func declarationSource(d *link.UiItem, root *link.ImportObservation) string {
+	if d == nil {
+		return ""
+	}
+	family := d.SourcePath + "#" + d.Name
+	if !sourcePattern.MatchString(family) || strings.Contains(d.Name, "@") {
+		return ""
+	}
+	if s := root.GetSource(); s == family || strings.HasPrefix(s, family+"@") {
+		return s
+	}
+	if d.State != "" {
+		state := strings.ToLower(d.State)
+		if !statePattern.MatchString(state) {
+			state = fmt.Sprintf("state-%x", sha256.Sum256([]byte(d.State)))
+		}
+		family += "@" + state
+	}
+	if len(family) > 256 {
+		return ""
+	}
+	return family
+}
+
+// A bare source and its default variant describe the same definition.
+// Keep the observed spelling on selectors so they still match the DOM.
+func sourceKey(source string) string {
+	return strings.TrimSuffix(source, "@default")
+}
+
+func rootOf(item *link.ImportItem) *link.ImportObservation {
+	for _, o := range item.GetObservations() {
+		if o.GetPath() == "0" {
+			return o
+		}
+	}
+	return nil
+}
+
+// The index retains a conflict sentinel instead of a list of candidate keys.
+// Thousands of users of an ambiguous rule must not produce a quadratic join.
+type anchorIndex struct {
+	roots       map[string]*link.ImportObservation
+	sources     map[string]string
+	owners      map[string]string
+	definitions map[string]string
+}
+
+func newAnchorIndex() anchorIndex {
+	return anchorIndex{roots: map[string]*link.ImportObservation{}, sources: map[string]string{}, owners: map[string]string{}, definitions: map[string]string{}}
+}
+
+func definitionAnchor(family string) string {
+	return fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:"+family)))
+}
+
+func (a anchorIndex) add(item *link.ImportItem) {
+	// A symbol can nominate the initial capture of the default state only.
+	// Multiple states must be distinguished by a checked root or a mapping.
+	if item.Source != "" {
+		file, sym, _ := strings.Cut(item.Source, "#")
+		symbol, state, _ := strings.Cut(sym, "@")
+		family := file + "#" + symbol
+		token := definitionAnchor(family)
+		if _, dup := a.definitions[token]; dup || rootOf(item) != nil || state != "" && !strings.EqualFold(state, "default") {
+			a.definitions[token] = ""
+		} else {
+			a.definitions[token] = item.Source
+		}
+	}
+	root := rootOf(item)
+	if root == nil || root.Atomic || item.Source == "" || root.Source != "" && sourceKey(root.Source) != sourceKey(item.Source) {
+		return
+	}
+	a.roots[item.Key] = root
+	a.sources[item.Key] = item.Source
+	for _, token := range root.Anchors {
+		k := root.Tag + "\x00" + token
+		if prev, ok := a.owners[k]; ok && prev != item.Key {
+			a.owners[k] = ""
+		} else {
+			a.owners[k] = item.Key
+		}
+	}
+}
+
+// A DOM shape alone never selects a source. A selector can resolve a tie only
+// if its exact checked root agrees with all the available evidence.
+func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, anchor, problem string) {
+	if len(hints) > 1 {
+		return "", "", "conflicting-hint"
+	}
+	key := ""
+	if len(hints) == 1 {
+		key = hints[0]
+	}
+	ambiguous := false
+	for _, token := range o.Anchors {
+		owner, exists := a.owners[o.Tag+"\x00"+token]
+		if !exists {
+			continue
+		}
+		if owner == "" {
+			ambiguous = true
+			if len(hints) == 1 && !slices.Contains(a.roots[key].GetAnchors(), token) {
+				return "", "", "conflicting-hint"
+			}
+			continue
+		}
+		if key != "" && owner != key {
+			if len(hints) > 0 {
+				return "", "", "conflicting-hint"
+			}
+			return "", "", "ambiguous-anchor"
+		}
+		key = owner
+		if anchor == "" || token < anchor {
+			anchor = token
+		}
+	}
+	if ambiguous && len(hints) == 0 {
+		return "", "", "ambiguous-anchor"
+	}
+	if key == "" {
+		for _, token := range o.Anchors {
+			if family, found := a.definitions[token]; found {
+				if family == "" || source != "" && family != source {
+					return "", "", "ambiguous-anchor"
+				}
+				source, anchor = family, token
+			}
+		}
+		return source, anchor, ""
+	}
+	root := a.roots[key]
+	if root == nil {
+		return "", "", "unchecked-hint"
+	}
+	if shapeOf(root) != shapeOf(o) {
+		return "", "", "incompatible-structure"
+	}
+	if anchor == "" {
+		anchor = "mapping"
+	}
+	return a.sources[key], anchor, ""
+}

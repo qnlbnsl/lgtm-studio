@@ -109,8 +109,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 			t.Fatal("the delivery accepts 65 of 66 agreed screens", gap, err)
 		}
 		checks := acceptance.Checks("sprint/"+sprint.SprintId, "- [screens:66] Import the screens.", "")
-		if gap, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks); err != nil || !strings.Contains(gap, "page-7.") {
-			t.Fatal("the last review passes without the screen", gap, err)
+		if gap, err := sprintInterfaceGap(ctx, tx, "p1", sprint.SprintId, 1, checks); err != nil || !strings.Contains(gap, "page-7.") {
+			t.Fatal("the assignment check passes without the screen", gap, err)
 		}
 		left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 		if len(left.Cells) != 1 || left.Cells[0].Component != "web" || left.MissingScreenCount != 1 || len(left.MissingScreens) != 1 || left.MissingScreens[0] != "page-7" {
@@ -182,18 +182,18 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			review, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks)
+			assignment, err := sprintInterfaceGap(ctx, tx, "p1", sprint.SprintId, 1, checks)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, state := range states {
-				if !strings.Contains(delivery, state) || strings.Contains(review, state) == teamCaptured {
-					t.Fatal("accepts", what, "without", state, delivery, review)
+				if !strings.Contains(delivery, state) || strings.Contains(assignment, state) == teamCaptured {
+					t.Fatal("accepts", what, "without", state, delivery, assignment)
 				}
 			}
 			if len(states) == 0 {
-				if delivery != "" || review != "" {
-					t.Fatal("refused", what, delivery, review)
+				if delivery != "" || assignment != "" {
+					t.Fatal("refused", what, delivery, assignment)
 				}
 				if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingStateCount != 0 {
 					t.Fatal(left)
@@ -278,8 +278,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 			if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "page-7 (web).") {
 				t.Fatal("the delivery accepts", what, gap, err)
 			}
-			if gap, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks); err != nil || !strings.Contains(gap, "page-7 (web).") {
-				t.Fatal("the last review accepts", what, gap, err)
+			if gap, err := sprintInterfaceGap(ctx, tx, "p1", sprint.SprintId, 1, checks); err != nil || !strings.Contains(gap, "page-7 (web).") {
+				t.Fatal("the assignment check accepts", what, gap, err)
 			}
 			if left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); left.MissingScreenCount != 1 || left.MissingScreens[0] != "page-7" || len(left.Cells) != 1 || left.Cells[0].Component != "web" {
 				t.Fatal("the remainder does not name the screen of", what, left)

@@ -118,8 +118,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	if s.previewLoads.paused(key) {
 		return previewUnavailable(pausedMessage), nil
 	}
-	inputs := new(previewInputs)
-	handler, suffix := s.previewPage(entry, saved, inputs)
+	handler, suffix := s.previewPage(entry, saved, true)
 	report, err := s.inspectBrowser(ctx, t, handler, suffix, req, map[string]any{
 		"agent": fmt.Sprintf("%x", sha256.Sum256([]byte(key.agent))),
 	})
@@ -143,22 +142,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 			return previewUnavailable(err.Error()), nil
 		}
 		if errors.Is(err, errReviewService) {
-			if saved.reviewing {
-				if _, err := s.savePreviewObservation(ctx, key, t, req, nil, false, nil); err != nil {
-					return nil, err
-				}
-			}
 			return previewUnavailable(err.Error()), nil
-		}
-		if saved.reviewing {
-			// A failed load is still a current observation. An empty report
-			// represents an unreadable inspection and yields a failed outcome.
-			if report == nil {
-				report = []byte{}
-			}
-			if _, saveErr := s.savePreviewObservation(ctx, key, t, req, report, false, nil); saveErr != nil {
-				return nil, saveErr
-			}
 		}
 		switch s.previewLoads.record(key, true) {
 		case 2:
@@ -171,16 +155,16 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	s.previewLoads.record(key, false)
 	var observation string
 	if saved.reviewing {
-		observation, err = s.savePreviewObservation(ctx, key, t, req, report, len(image) > 0, inputs.snapshot())
+		observation, err = s.candidateObservation(ctx, key, t, req, report, len(image) > 0)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if observation == "" && req.GetKind() == "preview_review" {
-		return previewUnavailable("This picture was not recorded. The assignment or submitted revision changed. Restart preview_review without a cursor."), nil
+		return previewUnavailable("The assignment or submitted revision changed. Restart preview_review without a cursor."), nil
 	}
 	if observation == "" {
-		observation = previewOutcome(report, len(req.Clicks), "", len(image) > 0)
+		observation = previewOutcome(report, len(req.Clicks), len(image) > 0)
 	}
 	if !saved.reviewing && (observation == "viewed" || observation == "interactive") && len(image) > 0 {
 		if err := saveOriginal(ctx, s.options.Store, key, t, req, saved.record, image); err != nil {
@@ -250,10 +234,6 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if session == nil {
 		session = make(map[string]any)
 	}
-	inputs, trace := handler.(*previewInputs)
-	if trace {
-		session["traceMessages"] = true
-	}
 	session["port"] = frame.Port
 	session["path"] = address.Path + suffix
 	session["viewport"] = req.GetViewport()
@@ -299,9 +279,6 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 		if !busy && !lost {
 			break
 		}
-		if inputs, ok := handler.(*previewInputs); ok {
-			inputs.fail()
-		}
 		if err == nil {
 			response.Body.Close()
 		}
@@ -323,14 +300,7 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if req.Screenshot {
 		limit += 44 * 1024
 	}
-	readLimit := limit
-	if trace {
-		readLimit += 3072
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(readLimit+1)))
-	if trace && len(raw) <= readLimit {
-		raw = inputs.stripMessageReads(raw)
-	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(limit+1)))
 	if response.StatusCode != http.StatusOK || err != nil || len(raw) > limit || !json.Valid(raw) || bytes.Contains(raw, []byte(address.Path)) {
 		return nil, errors.New("The browser could not inspect this preview. Check the saved entry and its assets.")
 	}

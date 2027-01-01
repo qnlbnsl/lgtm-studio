@@ -519,8 +519,10 @@ func setupImportTeam(f *fixture, policy string) {
         INSERT INTO sprints VALUES('sprint','p1','verify');
         CREATE TABLE tasks(id text,sprint_id text,holder_agent_id text,state text,last_event_number int,project_id text,kind int,read_only_boundary boolean);
         INSERT INTO tasks VALUES('work','sprint','builder','claimed',1,'p1',1,false);
-        CREATE TABLE import_reviews(worker_id text,sprint_id text);
-        INSERT INTO import_reviews VALUES ('review','sprint'),('unrelated','other');
+        CREATE TABLE import_candidate_reviews(project_id text,manifest text,problem text,verdict text);
+        INSERT INTO import_candidate_reviews VALUES ('p1','candidate','','');
+        CREATE TABLE import_review_workers(worker_id text,project_id text,manifest text,assignment_id text,area text,answer text);
+        INSERT INTO import_review_workers VALUES ('review','p1','candidate','one','interface',NULL),('unrelated','p1','stale','two','integration',NULL);
         INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path) VALUES
         ('team','`+desk+`','team_lead','`+lead+`','lgtm/team','/work/trees/team'),
         ('builder','`+desk+`','builder','team',NULL,NULL),
@@ -613,8 +615,30 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 				t.Fatalf("%s: %v", agent, err)
 			}
 		}
-		if _, err := ImportLaunch(ctx, tx, id, "unrelated"); err == nil {
-			t.Fatal("review crossed team boundary")
+		if _, err := ImportLaunch(ctx, tx, id, "unrelated"); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("stale review access", err)
+		}
+		original, err := ImportLaunch(ctx, tx, id, "review")
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_review_workers SET assignment_id='replacement',area='integration' WHERE worker_id='review'"); err != nil {
+			return err
+		}
+		if replacement, err := ImportLaunch(ctx, tx, id, "review"); err != nil || replacement.Assignment == original.Assignment {
+			t.Fatal("new assignment did not get its own preview session", replacement, err)
+		}
+		for _, change := range []string{
+			"UPDATE import_review_workers SET area='guide' WHERE worker_id='review'",
+			"UPDATE import_review_workers SET area='integration',answer='done' WHERE worker_id='review'",
+			"UPDATE import_review_workers SET answer=NULL; UPDATE import_candidate_reviews SET verdict='approved'",
+		} {
+			if _, err := tx.Exec(ctx, change); err != nil {
+				return err
+			}
+			if _, err := ImportLaunch(ctx, tx, id, "review"); !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatal("inactive review access", change, err)
+			}
 		}
 		return nil
 	})

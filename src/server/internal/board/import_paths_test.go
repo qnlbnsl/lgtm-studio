@@ -12,7 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestImportPathsBeforeReview(t *testing.T) {
+func TestImportPathsBeforeSubmission(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
 		f.exec(`ALTER TABLE projects ADD COLUMN import_deliverables text;
@@ -25,9 +25,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
  UPDATE projects SET import_request_id='import',import_deliverables='["Record the guide"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  UPDATE agents SET role='team_lead',worktree_path='/team',branch='team' WHERE id='builder-1';
- UPDATE agents SET started_by_agent_id='builder-1',worktree_path='/worker',branch='worker' WHERE id='builder-2';
- INSERT INTO agents(id,project_id,machine_id,name,role,started_by_agent_id,harness,model_id,effort_id,state) VALUES
- ('reviewer-1','p1','m1','Reviewer','reviewer','builder-1','codex','gpt','high','idle')`)
+ UPDATE agents SET started_by_agent_id='builder-1',worktree_path='/worker',branch='worker' WHERE id='builder-2';`)
 		brief := func(text string) {
 			t.Helper()
 			for _, path := range []string{"design/", "docs/", "src/frontend/mockups/"} {
@@ -156,19 +154,16 @@ func TestImportPathsBeforeReview(t *testing.T) {
 		if err := finish(&head); err != nil {
 			t.Fatal(err)
 		}
-		review := f.task(task).GetReviewTaskIds()[0]
-		if _, err := f.claim("reviewer-1", &review); err != nil {
-			t.Fatal(err)
+		if reviews := f.task(task).GetReviewTaskIds(); len(reviews) != 0 {
+			t.Fatal("task review bypassed candidate scheduling", reviews)
 		}
-		f.finish("reviewer-1", &link.FinishTaskRequest{TaskId: review, Commit: &head, Outcome: link.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Checked.", Verdict: link.ReviewVerdict_REVIEW_VERDICT_PASS})
 		f.write("check the team's integration", func(ctx context.Context, tx *store.Tx) error {
 			advanceImport(t, b, ctx, tx, sprint, "collect", "Integrated the guide.")
 			return nil
 		})
 		verify := func() error {
 			return submit(func(ctx context.Context, tx *store.Tx) error {
-				_, err := b.MoveSprint(ctx, tx, builder1, &link.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Checked the guide."})
+				_, err := b.MoveSprint(ctx, tx, builder1, &link.MoveSprintRequest{SprintId: sprint, ToPhaseId: "done", Output: "Checked the guide."})
 				return err
 			})
 		}

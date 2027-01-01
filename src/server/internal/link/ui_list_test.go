@@ -128,8 +128,8 @@ func TestUILists(t *testing.T) {
 				t.Fatal("stopped work resumed", peer.writes)
 			}
 			submit(uiTeam, "editor-stop", b...)
-			peer.blockEditor = func(ctx context.Context) {
-				if limit, ok := ctx.Deadline(); !ok || time.Until(limit) < 5*time.Minute {
+			peer.blockEditor = func(ctx context.Context, expires time.Time) {
+				if time.Until(expires) < 5*time.Minute {
 					t.Error("short import deadline")
 				}
 				exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiTeam, uiStart)
@@ -225,8 +225,12 @@ func TestUILists(t *testing.T) {
 			}
 			peer.refusal = ""
 			checks(false, true)
+			// A new launch has its own evidence. Replaying the previous request
+			// would require the same renderer receipt.
+			exec("INSERT INTO previews VALUES ('integrated','running','p',$1,5001)", uiMachineID)
+			exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,superseded,failure_reason,sprint_id,source_commit) VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 			peer.missing = true
-			if r := check(922, a[0]); r.GetCheckUiItem() == nil || r.GetCheckUiItem().VisualOk {
+			if r := call(uiLead, 922, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: a[0], PreviewId: "integrated"}}}); r.GetCheckUiItem() == nil || r.GetCheckUiItem().VisualOk {
 				t.Fatal(r)
 			}
 			peer.missing = false
@@ -238,7 +242,7 @@ func TestUILists(t *testing.T) {
 			// evidence committed. The next worker must only fold the results.
 			peer.comparator = strings.Repeat("a", 64)
 			submit(uiTeam, "checkpoint", b...)
-			reads := peer.reads
+			plans := peer.plans
 			var before []byte
 			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 				return tx.QueryRow(ctx, "SELECT progress FROM ui_lists WHERE list_id='checkpoint'").Scan(&before)
@@ -246,8 +250,8 @@ func TestUILists(t *testing.T) {
 				t.Fatal(err)
 			}
 			step()
-			if peer.reads != reads+1 {
-				t.Fatal("expected a single download for the group and its checks", peer.reads-reads)
+			if peer.plans != plans+1 || peer.reads != 0 {
+				t.Fatal("expected a single runner plan and no drawing downloads for the group and its checks", peer.plans-plans, peer.reads)
 			}
 			compared := peer.compares
 			exec("UPDATE ui_lists SET status='queued',progress=$1,call_id=id WHERE list_id='checkpoint'", before)
@@ -360,11 +364,15 @@ func TestUIComparisonReuse(t *testing.T) {
 			if peer.compares != 2 || got.GetVisualOk() || len(got.GetEntries()) != 1 || got.Entries[0].EvidenceHash != hash || got.Entries[0].Verdict != pb.UiVerdict_UI_VERDICT_DEFECT {
 				t.Fatal("did not reuse rejection", got, peer.compares)
 			}
+			// A changed rendering requires a new drawing revision. A replay of
+			// the same runner operation must return the same evidence.
+			peer.doc = append(peer.doc, 1)
 			peer.render = append(append([]byte{}, peer.picture...), 1)
 			call(uiLead, 6, check)
 			if peer.compares != 3 {
 				t.Fatal("changed render", peer.compares)
 			}
+			peer.doc = append(peer.doc, 2)
 			peer.render[len(peer.render)-1]++
 			call(uiLead, 7, check)
 			if peer.compares != 4 {
@@ -400,7 +408,15 @@ func TestUIComparisonReuse(t *testing.T) {
 				}
 				exec("UPDATE ui_lists SET ready_at=clock_timestamp()")
 			}
-			if answer := call(uiLead, 10, req(`{"list_id":"retry"}`)).GetOpenpencil().GetResultJson(); !strings.Contains(answer, "three attempts") {
+			if answer := call(uiLead, 10, req(`{"list_id":"retry"}`)).GetOpenpencil().GetResultJson(); !strings.Contains(answer, "queued") {
+				t.Fatalf("A disconnect consumed a check attempt: %s", answer)
+			}
+			peer.unavailable = false
+			peer.discrepancy = false
+			if busy, e := svc.StepUILists(t.Context()); e != nil || !busy {
+				t.Fatal("check did not resume", e)
+			}
+			if answer := call(uiLead, 13, req(`{"list_id":"retry"}`)).GetOpenpencil().GetResultJson(); !strings.Contains(answer, `"passed_count":1`) {
 				t.Fatal(answer)
 			}
 		})

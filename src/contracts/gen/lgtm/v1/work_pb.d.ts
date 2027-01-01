@@ -2385,35 +2385,21 @@ export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
  */
 export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress"> & {
   /**
-   * The sprint that builds the deliverable.
-   *
-   * @generated from field: string sprint_id = 1;
-   */
-  sprintId: string;
-
-  /**
-   * The number of the deliverable that a person sees.
+   * The position of this assignment in the candidate review.
    *
    * @generated from field: uint32 number = 2;
    */
   number: number;
 
   /**
-   * The short title that stays the same for the whole import.
+   * The area of the candidate under review.
    *
    * @generated from field: string title = 3;
    */
   title: string;
 
   /**
-   * The team that submitted the work.
-   *
-   * @generated from field: string team_id = 4;
-   */
-  teamId: string;
-
-  /**
-   * The latest independent reviewer, even after the review ended.
+   * The independent reviewer, even after the review ended.
    *
    * @generated from field: string reviewer_id = 5;
    */
@@ -2425,6 +2411,13 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
    * @generated from field: string state = 6;
    */
   state: string;
+
+  /**
+   * A stable assignment for the complete frozen candidate.
+   *
+   * @generated from field: string assignment_id = 7;
+   */
+  assignmentId: string;
 };
 
 /**
@@ -2592,6 +2585,27 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportDrawingWork drawing = 13;
    */
   drawing: ImportDrawingWork[];
+
+  /**
+   * The number of linked component placements.
+   *
+   * @generated from field: uint32 linked_occurrences = 14;
+   */
+  linkedOccurrences: number;
+
+  /**
+   * The number of placements with local changes.
+   *
+   * @generated from field: uint32 local_overrides = 15;
+   */
+  localOverrides: number;
+
+  /**
+   * The outstanding component questions across selected screens.
+   *
+   * @generated from field: repeated lgtm.v1.ImportUnresolvedFamily unresolved_families = 16;
+   */
+  unresolvedFamilies: ImportUnresolvedFamily[];
 };
 
 /**
@@ -2599,6 +2613,47 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
  * Use `create(GetImportProgressResponseSchema)` to create a new message.
  */
 export declare const GetImportProgressResponseSchema: GenMessage<GetImportProgressResponse>;
+
+/**
+ * ImportUnresolvedFamily groups one question across the affected screens.
+ *
+ * @generated from message lgtm.v1.ImportUnresolvedFamily
+ */
+export declare type ImportUnresolvedFamily = Message<"lgtm.v1.ImportUnresolvedFamily"> & {
+  /**
+   * The stable identifier assigned by the runner.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The reason the runner needs a decision.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * The source binding when one is available.
+   *
+   * @generated from field: string source = 3;
+   */
+  source: string;
+
+  /**
+   * The keys of affected screens.
+   *
+   * @generated from field: repeated string screens = 4;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportUnresolvedFamily.
+ * Use `create(ImportUnresolvedFamilySchema)` to create a new message.
+ */
+export declare const ImportUnresolvedFamilySchema: GenMessage<ImportUnresolvedFamily>;
 
 /**
  * EndImportRequest names the import and optionally confirms the current preview.

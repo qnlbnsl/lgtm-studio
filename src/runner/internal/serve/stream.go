@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
@@ -58,11 +59,13 @@ type Screen func(text []byte) ([]byte, error)
 // Options configure a Server.
 type Options struct {
 	// Designs prepares edits in a local, headless editor. Nil disables the capability.
-	Designs DesignEditor
+	Designs      DesignEditor
+	ImportEditor *designsession.Manager
 	// StageChatPromotion copies the proven edits without releasing the source.
 	StageChatPromotion func(context.Context, string, string, string, *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError)
 	// GenerationStateDir holds private, durable governed generation receipts.
-	GenerationStateDir string
+	GenerationStateDir       string
+	ImportStateDir, RunnerID string
 	// ReconcileGeneration proves cleanup of a generation interrupted by a runner restart.
 	ReconcileGeneration func(context.Context, *linkv1.GenerateText) *linkv1.CallError
 	// Locator finds the checkouts that the runner knows.

@@ -28,7 +28,6 @@ const AGENT_CAUSE = {
 /** The cause in a few words. A cause that names no known agent or machine says the sentence of the server. */
 function causeOf(s: State, x: StalledWork): string {
   if (x.cause === Cause.NO_REVIEWER) return t('stall.cause.no_reviewer');
-  if (x.cause === Cause.REVIEW_BROWSER_OFFLINE) return t('stall.cause.browser_offline');
   const machine = machineName(s, x.runnerId);
   if (x.cause === Cause.MACHINE_OFFLINE && machine) return t('stall.cause.runner_offline', { machine });
   const key = AGENT_CAUSE[x.cause as keyof typeof AGENT_CAUSE];
@@ -38,8 +37,7 @@ function causeOf(s: State, x: StalledWork): string {
 
 /** The place of the stalled work. */
 function placeOf(s: State, project: Project, x: StalledWork): string {
-  // Only the owner continues a delivery and a deliverable that paused after its reviews. A review with an agent waits for a sign-in.
-  if (x.kind === Kind.DELIVERY || x.kind === Kind.REVIEW && x.cause === Cause.OTHER && !x.agentId) return resultRoute(project.id);
+  if (x.kind === Kind.DELIVERY) return resultRoute(project.id);
   const task = x.taskId ? s.tasks.find((y) => y.id === x.taskId) : undefined;
   if (task) return taskPath(task);
   if (x.taskId) return `/p/${project.id}/task/${x.taskId}`;

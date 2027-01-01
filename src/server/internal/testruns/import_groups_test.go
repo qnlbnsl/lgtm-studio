@@ -28,10 +28,11 @@ func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
 		{"key":"recursive","kind":"go","go":{"packages":["./src/..."]}},
 		{"key":"both","kind":"go","go":{"packages":["./src","./src/web"]}}
 	]}`
-	def, err := ParseDefinition(candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	discovery := &web.ImportDiscovery{TestDefinitionSha256: DefinitionDigest(candidate), SuiteScopes: []*web.ImportSuiteScope{
+		{Key: "direct", Packages: []*web.ImportPackageScope{{Owners: []string{"src"}}}},
+		{Key: "nested", Packages: []*web.ImportPackageScope{{Owners: []string{"src/web"}}}},
+		{Key: "both", Packages: []*web.ImportPackageScope{{Owners: []string{"src"}}, {Owners: []string{"src/web"}}}},
+	}}
 	for _, tc := range []struct{ component, key, file, excluded string }{
 		{"src", "direct", "src/main.go", "src/web/App.tsx"},
 		{"src/web", "nested", "src/web/pages/App.tsx", "src/main.go"},
@@ -43,7 +44,11 @@ func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
 				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
 				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 			}
-			if keys := SelectedSuites(def.Suites, cells); !slices.Equal(keys, []string{tc.key}) {
+			suites, _, err := ImportSuites(candidate, []string{tc.component}, discovery)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if keys := ConsentedSuites(suites, cells); !slices.Equal(keys, []string{tc.key}) {
 				t.Fatalf("Finish selected %v", keys)
 			}
 			cells[0].Timing = web.ImportExtraChoice_TIMING_AS_YOU_GO

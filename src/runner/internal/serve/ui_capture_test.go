@@ -211,7 +211,7 @@ func TestUICaptureBrowser(t *testing.T) {
 		} else {
 			script.Instances = []*link.UiInstance{{Key: "save", Selector: "button", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
 		}
-		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: script}
+		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: script, ComponentCapture: selector != ""}
 		head, reader, refusal := p.Exchange(t.Context(), req, nil)
 		if refusal != nil {
 			t.Fatal(refusal)

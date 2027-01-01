@@ -1,0 +1,232 @@
+// Exercise the managed capture command through its local preview pipe. No application or editor is needed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { studio } from './replay.mjs';
+
+const capture = (html, script = {}) => studio({ capture: { route: '/', observe: true, ...script } }, () => ({
+  status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<!doctype html>' + html).toString('base64'),
+}));
+const layers = root => [root, ...(root.children ?? []).flatMap(layers)];
+const panel = `<style>aside::before { content: "panel" }</style>
+  <aside data-lgtm-source="src/Panel.tsx#Panel">
+    <button data-lgtm-source="src/atoms/Button.tsx#Button@primary">
+      <svg width="16" height="16"><path d="M1 1H9V9Z"/></svg>Private words
+    </button>
+  </aside>`;
+const hints = [
+  { selector: 'aside', key: 'panel' },
+  { selector: 'button', key: 'submit' },
+  { selector: 'aside button', key: 'action' },
+  { selector: 'button', key: 'submit' },
+  { selector: 'svg', key: 'icon' },
+];
+
+test('the inventory precedes instance reduction, pseudo-elements and vector conversion', async () => {
+  const { observations, spec } = await capture(panel, { instances: hints });
+  const reversed = await capture(panel, { instances: hints.toReversed() });
+  assert.deepEqual(observations, reversed.observations);
+  assert.deepEqual(observations.map(({ shape, ...row }) => row), [
+    { path: '0/0', tag: 'aside', source: 'src/Panel.tsx#Panel', hints: ['panel'] },
+    { path: '0/0/0', tag: 'button', source: 'src/atoms/Button.tsx#Button@primary', hints: ['action', 'submit'] },
+    { path: '0/0/0/0', tag: 'svg', hints: ['icon'] },
+  ]);
+  const marked = layers(spec).filter(n => n.occurrence);
+  assert.deepEqual(marked.map(n => n.occurrence), observations.map(n => n.path));
+  assert.deepEqual(marked.map(n => n.t), ['frame', 'frame', 'svg']);
+  assert.ok(marked.every(n => n.click));
+  assert.ok(!JSON.stringify(observations).includes('Private'));
+});
+
+test('a component can contain hinted and unhinted occurrences without losing its text properties', async () => {
+  const { observations, spec } = await capture(panel, {
+    selector: 'aside', instances: [hints[1]], defaults: [{ property: 'caption', value: 'panel' }],
+  });
+  assert.deepEqual(observations.map(n => n.path), ['0', '0/0', '0/0/0']);
+  assert.equal(spec.occurrence, '0');
+  assert.deepEqual(layers(spec).filter(n => n.occurrence).map(n => n.occurrence), observations.map(n => n.path));
+  assert.ok(layers(spec).some(n => n.prop === 'caption'));
+});
+
+test('hidden and fully clipped children stay out while a partially visible control keeps its DOM index', async () => {
+  const { observations, spec } = await capture(`
+    <div style="position:relative;width:40px;height:30px;overflow:hidden">
+      <button hidden>Hidden</button>
+      <button style="position:absolute;left:40px">Clipped</button>
+      <button style="width:80px">Shown</button>
+    </div>
+    <button style="visibility:hidden">Hidden</button>
+    <div style="opacity:0"><button>Hidden</button></div>
+    <button style="clip-path:inset(50%)">Hidden</button>`, { instances: [hints[1]] });
+  const controls = observations.filter(n => n.tag === 'button');
+  assert.equal(controls.length, 1);
+  assert.equal(controls[0].path, '0/0/2');
+  assert.equal(controls[0].clipped, true);
+  assert.deepEqual(controls[0].hints, ['submit']);
+  assert.ok(layers(spec).find(n => n.occurrence === '0/0/2'));
+});
+
+test('text and styling are not source evidence, while the child structure contributes to shape', async () => {
+  const { observations } = await capture(`
+    <button data-lgtm-source="../escape#Button">A</button>
+    <button class="secret" style="color:red" data-lgtm-source="/private/Button.ts#Button">B</button>
+    <button><b>A</b></button>`);
+  const [one, two, three] = observations.filter(n => n.tag === 'button');
+  assert.ok(one.shape);
+  assert.equal(one.shape, two.shape);
+  assert.notEqual(one.shape, three.shape);
+  assert.ok(observations.every(n => !n.source));
+  assert.ok(!JSON.stringify(observations).includes('secret'));
+});
+
+test('the inventory refuses oversized trees, including hidden branches, without returning a partial capture', async () => {
+  await assert.rejects(capture('Visible<div hidden>' + '<span></span>'.repeat(17000) + '</div>'), /tooLarge/);
+  await assert.rejects(capture('<div>'.repeat(150) + 'deep' + '</div>'.repeat(150)), /tooLarge/);
+  await assert.rejects(capture('<style>button { width: 4px; height: 4px; padding: 0 }</style>' + '<button></button>'.repeat(4100)), /tooLarge/);
+});
+
+test('direct captures still reduce declared placements by default', async () => {
+  const result = await capture(panel, { observe: undefined, instances: [hints[0]] });
+  assert.equal(result.observations, undefined);
+  assert.ok(layers(result.spec).some(n => n.t === 'instance' && n.of === 'panel'));
+  assert.ok(layers(result.spec).every(n => !n.occurrence));
+});
+
+test('component selection retains the original clip from ancestors outside its root', async () => {
+  const { observations } = await capture(`
+    <div style="width:40px;overflow:clip">
+      <section style="width:150px"><button style="margin-left:80px">Outside</button></section>
+    </div>`, { selector: 'section' });
+  assert.equal(observations.length, 1);
+  assert.equal(observations[0].clipped, true);
+});
+
+test('a fixed control that escapes a clipped ancestor still has a stable interaction target', async () => {
+  const { observations, spec } = await capture(`
+    <div style="width:20px;overflow:hidden">
+      Outer<button id="floating" style="position:fixed;top:40px;left:50px">Active</button>
+    </div>`);
+  const button = observations.find(n => n.tag === 'button');
+  assert.equal(button.path, '0/0/0');
+  assert.equal(button.clipped, undefined);
+  assert.equal(layers(spec).find(n => n.occurrence === button.path).click, '#floating');
+});
+
+test('a vector shape groups equivalent paths without merging unrelated icons into one candidate', async () => {
+  const { observations } = await capture(`
+    <svg width="16" height="16"><path d="M1 1H9V9Z"/></svg>
+    <svg width="22" height="22"><path fill="red" d="M1 1H9V9Z"/></svg>
+    <svg width="16" height="16"><path d="M3 1L4 3H0Z"/></svg>`);
+  assert.equal(observations.length, 3);
+  assert.equal(observations[0].shape, observations[1].shape);
+  assert.notEqual(observations[0].shape, observations[2].shape);
+  assert.ok(!JSON.stringify(observations).includes('M1 1H9V9Z'));
+});
+
+test('a hinted part of an atomic vector remains observable without an editable layer', async () => {
+  const { observations, spec } = await capture(panel, { instances: [{ key: 'glyph', selector: 'svg path' }] });
+  const glyph = observations.find(n => n.tag === 'path');
+  assert.deepEqual(glyph.hints, ['glyph']);
+  assert.equal(glyph.atomic, true);
+  assert.equal(observations.find(n => n.tag === 'svg').atomic, undefined);
+  assert.ok(layers(spec).every(n => n.occurrence !== glyph.path));
+});
+
+test('a component with a separate outline keeps the occurrence on its whole root', async () => {
+  const { spec } = await capture('<button style="overflow:hidden;outline:1px solid red">Save</button>', { selector: 'button' });
+  assert.equal(spec.occurrence, '0');
+  assert.equal(layers(spec).filter(n => n.occurrence === '0').length, 1);
+});
+
+test('hint conflicts and inventory bytes are bounded independently of the element count', async () => {
+  const instances = Array.from({ length: 65 }, (_, i) => ({ selector: 'button', key: 'button-' + i }));
+  await assert.rejects(capture('<button>Save</button>', { instances }), /tooLarge/);
+  const many = '<style>button { width: 4px; height: 4px; padding: 0 }</style>' + '<button></button>'.repeat(3000);
+  await assert.rejects(capture(many, { instances: ['a', 'b'].map(c => ({ selector: 'button', key: c.repeat(220) })) }), /tooLarge/);
+});
+
+test('planned placement follows the observed path and refuses stale or incomplete evidence', async()=>{
+  const html='<button data-lgtm-source="app.ts#Button">Save</button>';
+  const { observations:[{path,source,shape}] }=await capture(html);
+  const item={key:'save',path,source,shape};
+  const apply=(dom,instances=[item])=>capture(dom,{observe:false,instances});
+  const {spec}=await apply(html);
+  assert.equal(layers(spec).find(n=>n.t==='instance')?.of,'save');
+  await assert.rejects(apply('<b>moved</b>'+html));
+  await assert.rejects(apply(html+html));
+  await assert.rejects(apply(html.replace('Button','Other')));
+  await assert.rejects(apply(html,[item,item]));
+});
+
+test('the saved screen retains a panel, a restyled button and its nested vector component', async()=>{
+  const { replay }=await import('./replay.mjs');
+  const html=`<style>body{margin:0}aside{width:180px;height:70px;background:#eee}button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}svg{display:block}</style>
+    <aside data-lgtm-source="web/app.ts#Panel"><button data-lgtm-source="web/app.ts#Button">
+    <svg width="16" height="16" data-lgtm-source="web/app.ts#Icon"><path d="M1 1H9V9Z"/></svg></button></aside>`;
+  const state=async (selector,dom=html)=>{
+    const {observations}=await capture(dom,{selector});
+    const instances=observations.filter(row=>row.path!=='0').map(({path,shape,source})=>({path,shape,source,key:source.split('#')[1]}));
+    return capture(dom,{selector,instances,observe:false});
+  };
+  const masters={Icon:await state('svg'),Button:await state('button',html.replace('#1266ee','#aa2211')),Panel:await state('aside')};
+  const page=await state('');
+  const custom=await state('', html.replace('#1266ee','#16aa46'));
+  const [result,change]=await replay([{component:'page',state:'default',capture:page,masters},
+    {component:'page',state:'custom',capture:custom,masters}],{jobs:1});
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.masterCounts, { Icon:{ linked:0, overrides:0 }, Button:{ linked:1, overrides:0 },
+    Panel:{ linked:2, overrides:1 } });
+  assert.deepEqual(result.savedCounts,{linked:3,overrides:0});
+  assert.deepEqual(result.composition,result.savedCounts);
+  assert.equal(change.error,undefined);
+  assert.deepEqual(change.savedCounts,{linked:3,overrides:1});
+  assert.deepEqual(change.composition,change.savedCounts);
+  assert.equal(change.placement,true,change.problem);
+  assert.equal(change.pass,true,JSON.stringify(change.regions).slice(0,400));
+  assert.equal(result.placement,true,result.problem ?? JSON.stringify({...result,document:null,renders:null}).slice(0,600));
+  assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
+});
+
+test('a checked stylesheet rule survives a local restyle and anonymous utility classes provide no binding', async () => {
+  const page = `<style>.order-button{display:block;color:blue}.flex{display:flex}</style>
+    <button class="order-button">Save</button><button class="flex">Generic</button>`;
+  const master = await capture(page, { selector: '.order-button' });
+  const changed = page.replace('class="order-button"', 'class="order-button flex" style="color:red"').replace('Save', 'Now');
+  const { observations } = await capture(changed);
+  assert.match(master.observations[0].anchors[0], /^css:[a-f0-9]{64}$/);
+  assert.deepEqual(observations[0].anchors, master.observations[0].anchors);
+  assert.equal(observations[1].anchors, undefined);
+  const [row] = observations;
+  const binding = { path: row.path, source: 'src/Order.tsx#Button', shape: row.shape, key: 'save', anchor: row.anchors[0] };
+  const place = html => capture(html, { observe: false, instances: [binding] });
+  const { spec } = await place(changed);
+  assert.equal(layers(spec).find(n => n.t === 'instance').of, 'save');
+  await assert.rejects(place(changed.replaceAll('order-button', 'print-button')));
+});
+
+test('A saved card keeps the button shadow and only the three changed backgrounds override their masters', async()=>{
+  const {replay}=await import('./replay.mjs');
+  const css='<style>body{margin:0;background:white}aside{width:180px;padding:14px;background:#eee}button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}</style>';
+  const card='<aside><button style="box-shadow:0 2px 4px #0003,inset 0 0 0 3px red"></button></aside>';
+  const gradient='<button id="unchanged" style="background:linear-gradient(30deg,#ff0000,#00ff00)"></button>';
+  const state=(body,script)=>capture(css+body,{observe:false,...script});
+  const masters={
+    Button:await state('<button></button>',{selector:'button'}),
+    Gradient:await state(gradient,{selector:'button'}),
+    Card:await state(card,{selector:'aside',instances:[{selector:'button',key:'Button'}]}),
+  };
+  const screen=await state(card+'<button id="ghost" style="background:transparent"></button>'+
+    '<button id="half" style="background:rgba(0,0,255,.5)"></button>'+
+    '<button id="flat" style="background:#888"></button>'+gradient,
+    {instances:[{selector:'aside',key:'Card'},{selector:'aside button',key:'Button'},
+      {selector:'#ghost',key:'Button'},{selector:'#half',key:'Button'},
+      {selector:'#flat',key:'Gradient'},{selector:'#unchanged',key:'Gradient'}]});
+  const copies=layers(screen.spec).filter(n=>n.t==='instance');
+  assert.equal(copies[0].boxes[0].solid,'#1266ee');
+  assert.deepEqual(copies.slice(1).map(n=>n.solid),[null,'rgba(0,0,255,0.5)','#888888',undefined]);
+  const [result]=await replay([{component:'page',state:'styles',capture:screen,masters}],{jobs:1});
+  assert.equal(result.error,undefined);
+  assert.equal(result.placement,true,result.problem);
+  assert.deepEqual(result.savedCounts,{linked:6,overrides:3});
+  assert.deepEqual(result.composition,result.savedCounts);
+  assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
+});

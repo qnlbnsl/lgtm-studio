@@ -8,7 +8,7 @@ export type Asset = 'components' | 'screens';
 export type Step = 'built' | 'recorded' | 'verified';
 export type MeasureId = `${Asset}_${Step}` | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
-  id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
+  id: string; number?: number; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
 }
 export interface RequestInput { id: string; title: string; route: string; conversation?: boolean; who: string; sprintName?: string; sprintId?: string }
@@ -16,14 +16,14 @@ export interface DiscoveryInput { waived?: boolean; part: string; state: string;
 export interface LeftOutInput { kind: string; label: string; answer: string; component?: boolean; asYouGo?: boolean }
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
 export interface Review {
-  sprintId: string; number: number; title: string; teamId: string; reviewerId: string; state: string;
+  assignmentId: string; number: number; title: string; reviewerId: string; state: string;
 }
 export interface DrawingWork {
   teamId: string; agentId: string; tool: string; key: string; state: string; done: number; total: number;
 }
 export interface ProgressInput extends Scope {
   discovery: DiscoveryInput[]; sprints: SprintInput[]; requests: RequestInput[];
-  agentsWorking: number; loaded: boolean;
+  agentsWorking: number; loaded: boolean; paused?: boolean;
 }
 
 export interface ProgressItem {
@@ -43,7 +43,7 @@ export interface ProgressItem {
 }
 export interface ProgressGroup { id: GroupId; items: ProgressItem[] }
 export interface Overall {
-  /** Work alone includes automatic checks. The import percentage also counts each review and delivery. */
+  /** Work alone includes automatic checks. The import percentage also counts one review and delivery. */
   workPct?: number; checksDone: number; checksTotal?: number; reviewsDone: number; reviewsTotal: number;
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
@@ -156,7 +156,7 @@ function deliverable(row: Work, requests: RequestInput[], steps: ReturnType<type
     }
     if (!row.sprintIds && row.kind === 'tests') {
       if (row.testingStage === 'configure') item.state = 'done';
-      if (row.testingStage === 'deferred') { item.state = 'done'; item.reason = 'deferred'; }
+      if (row.testingStage === 'deferred') { item.state = 'deferred'; item.reason = 'deferred'; }
       if (row.testingStage === 'baseline') {
         if (row.runState === 'running') item.state = 'run';
         else if (row.runState === 'passed' || row.runState === 'failed') item.state = 'done';
@@ -249,12 +249,14 @@ function summary(all: Counted[], input: ProgressInput,
     if (minutes > 0) share = counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0) / minutes;
   }
   if (total) result.workPct = percent(share, 1);
-  const complete = !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
+  const complete = !input.paused && !input.reuse?.unresolvedFamilies.length && !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
     drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
-    input.sprints.every(s => s.phaseId === 'done' && reviews.some(r => r.sprintId === s.id)) &&
+    input.sprints.every(s => s.phaseId === 'done') && (!input.sprints.length || reviews.length > 0) &&
     input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
-  const earned = share * steps + reviewsDone + Number(delivery === 'done');
-  result.pct = complete ? 100 : Math.min(99, percent(earned, steps + reviews.length + 1));
+  // Splitting a review among more agents does not change its weight.
+  const reviewShare = reviews.length ? reviewsDone / reviews.length : 0;
+  const earned = share * steps + reviewShare + Number(delivery === 'done');
+  result.pct = complete ? 100 : Math.min(99, percent(earned, steps + Number(input.sprints.length > 0 || reviews.length > 0) + 1));
   return result;
 }
 
@@ -269,14 +271,14 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   }
 
   const { rows, leftOut } = scopeWork(input.sprints, input);
-  const attached = new Set<string>();
+  const attached = new Set<string>(), deferred: ProgressItem[] = [];
   const items = input.loaded ? rows.map(row => {
     const asks = input.requests.filter(r => row.phaseId !== 'done' && r.sprintId && row.sprintIds?.includes(r.sprintId) && !attached.has(r.id));
     asks.forEach(r => attached.add(r.id));
     const steps = row.kind === 'interface' ? interfaceSteps(row.measures ?? {}, row.buildTasks) : undefined;
     const item = deliverable(row, asks, steps);
     if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
-    (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
+    (item.state === 'deferred' ? deferred : item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
     // Keep package rows free of suite-wide percentages. Count a shared
     // execution once, on the first owner, in the overall summary only.
     const settledTests = item.state === 'done' && (row.testingStage === 'configure' ||
@@ -296,6 +298,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
     if (!attached.has(r.id)) needs.push({ id: 'request:' + r.id, state: 'blocked', title: r.title, who: r.who, route: r.route, request: true, conversation: r.conversation, stage: r.sprintName });
   }
   const left: ProgressItem[] = leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer, component: x.component, asYouGo: x.asYouGo }));
+  left.push(...deferred);
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
     .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
   const executable = items.filter(x => x.reason !== 'unmapped' && x.reason !== 'documentation' && x.reason !== 'documented' && x.reason !== 'deferred');
