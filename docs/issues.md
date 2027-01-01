@@ -5280,3 +5280,12 @@ The replay helper still imported it and failed before it rendered a frame.
 The helper now uses the drawing pool and loads the same reader modules as the editor.
 The frame regression and the nested placement replay passed in an isolated container.
 This test path is shared by all deployment modes.
+
+## 2967. The editor image check misreads a rejected drawing
+
+Priority: P1. Area: import verification.
+Found on 2027-01-01 during the release build.
+The editor refused a drawing whose image name did not match its contents.
+The test expected an error inside a successful reply, so the build stopped before it checked the remaining drawings.
+The test now expects the specific rejection and checks that the drawing stays unchanged.
+The same editor check runs for all deployment modes.
