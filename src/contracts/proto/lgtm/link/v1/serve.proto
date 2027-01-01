@@ -169,6 +169,8 @@ message MachineCall {
     JoinDesignRoom join_design_room = 55;
     // Measure or scan the checkout for Architecture. It never changes the checkout.
     ArchitectureCall architecture = 60;
+    // Plan component reuse for the assigned import. The payload travels in the byte stream.
+    ImportOperation plan_import = 61;
   }
 }
 
@@ -267,6 +269,8 @@ message CallReply {
     DesignRoomJoined join_design_room = 55;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
+    // Plan component reuse for the assigned import. The payload travels in the byte stream.
+    ImportReceipt plan_import = 61;
   }
 }
 
@@ -1106,6 +1110,8 @@ message HttpExchange {
   bool compare_ui = 7;
   // On a capture, click this locator after the source script settles and return the landing state.
   string link_click = 8;
+  // The assigned inventory root is a component, including a composite component.
+  bool component_capture = 9;
   // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
   bool websocket = 120;
 }
@@ -1388,6 +1394,8 @@ message UiPageScript {
   repeated UiInstance instances = 6;
   // Component text properties in text layer order.
   repeated UiText defaults = 7;
+  // Retain editable nodes and their observed occurrences before placing any instances.
+  bool observe = 8;
 }
 // A component placement on the captured screen.
 message UiInstance {
@@ -1397,6 +1405,11 @@ message UiInstance {
   string key = 2;
   // Explicit instance values, including empty strings.
   repeated UiText overrides = 3;
+  // A planned placement addresses one observed occurrence instead of a selector.
+  string path = 4;
+  // Recheck the source and shape before any nested placements collapse into their parent.
+  string source = 5;
+  string shape = 6;
 }
 // A named text property, in layer order for defaults.
 message UiText {
@@ -1466,4 +1479,72 @@ message DesignRoomJoined {}
 message FindPreviews {
   // The attached folder or worktree to check before reading.
   FolderTarget folder_target = 1;
+}
+
+// ImportOperation binds one read-only planning request to its assignment and exact input.
+message ImportOperation {
+  uint32 version = 1;
+  string project_id = 2;
+  string assignment_id = 3;
+  uint64 lease_generation = 4;
+  string operation_id = 5;
+  string source_commit = 6;
+  string scope_revision = 7;
+  uint64 inventory_size = 8;
+  bytes inventory_sha256 = 9;
+}
+
+// ImportReceipt identifies the assignment and the exact plan returned on the stream.
+message ImportReceipt {
+  ImportOperation operation = 1;
+  uint64 plan_size = 2;
+  bytes plan_sha256 = 3;
+}
+
+// ImportInventory describes the checked components and the observed preview roots.
+message ImportInventory {
+  repeated ImportItem items = 1;
+}
+
+message ImportItem {
+  string key = 1;
+  bool component = 2;
+  // The repository path, exported symbol and optional state of a component.
+  string source = 3;
+  repeated ImportObservation observations = 4;
+}
+
+message ImportObservation {
+  string path = 1;
+  string tag = 2;
+  string shape = 3;
+  string source = 4;
+  repeated string hints = 5;
+  bool clipped = 6;
+  // The observed element has no separate editable layer.
+  bool atomic = 7;
+}
+
+// ImportPlan orders ready tasks after their prerequisites and lists unresolved evidence.
+message ImportPlan {
+  repeated ImportTask tasks = 1;
+  repeated ImportQuestion questions = 2;
+}
+
+message ImportTask {
+  string key = 1;
+  repeated string requires = 2;
+  repeated UiInstance bindings = 3;
+  bool blocked = 4;
+}
+
+message ImportQuestion {
+  string id = 1;
+  string reason = 2;
+  repeated ImportOccurrence occurrences = 3;
+}
+
+message ImportOccurrence {
+  string item = 1;
+  string path = 2;
 }

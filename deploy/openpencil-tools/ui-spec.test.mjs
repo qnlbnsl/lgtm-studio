@@ -667,3 +667,102 @@ test('Grouping keeps all three edit guards through inherited tags and implicit t
   instance.instanceOverrides.self.set('name','Owner title');
   edited();
 });
+
+function nestedDrawing() {
+  const {graph,nodes,add}=drawing();
+  // Users precede their masters. None of these identifiers depend on traversal order.
+  const screen=add('screen','page','FRAME','Screen');
+  add('placed','screen','INSTANCE','Button',{componentId:'button'});
+  const nested=add('inner','placed','INSTANCE','Icon',{componentId:'icon'});
+  const mark=add('mark','inner','RECTANGLE','Mark',{width:15,opacity:0.35});
+  const button=add('button','page','COMPONENT','Button');
+  add('icon-use','button','INSTANCE','Icon',{componentId:'icon'});
+  add('button-mark','icon-use','RECTANGLE','Mark',{width:15});
+  const icon=add('icon','page','COMPONENT','Icon');
+  const source=add('source','icon','RECTANGLE','Mark',{width:15});
+  add('other','page','FRAME','Other');
+  return {graph,nodes,add,screen,nested,mark,button,icon,source};
+}
+
+test('Nested geometry, inherited styles and overrides are verified separately from owner edits',async()=>{
+  const {checkProofs,checkedRoots}=await import('./ui-spec.mjs');
+  const {graph,screen,mark,nested,source}=nestedDrawing();
+  const prove=()=>checkProofs(graph,()=>[])(screen);
+  const expected=prove(), guard=snapshot(graph,screen), before=checkedRoots(graph);
+  assert.deepEqual(expected.roots,['screen','button','icon']);
+  assert.ok(expected.proof);
+  const changes={width:20,opacity:0.7,derivedLayout:{width:20},fills:[{color:'blue'}],
+    boundVariables:{opacity:'new'},cornerRadius:5,strokeWeight:2};
+  for (const [field,value] of Object.entries(changes)) {
+    const saved=mark[field];
+    mark[field]=value;
+    assert.notEqual(prove().proof,expected.proof,field);
+    assert.notEqual(checkedRoots(graph).get('screen'),before.get('screen'),field);
+    assert.equal(snapshot(graph,screen),guard);
+    if (saved===undefined) delete mark[field]; else mark[field]=saved;
+  }
+  nested.instanceOverrides={self:new Map(),layers:new Map([['source',new Map([['opacity',0.35]])]])};
+  assert.notEqual(prove().proof,expected.proof);
+  assert.notEqual(checkedRoots(graph).get('screen'),before.get('screen'));
+  delete nested.instanceOverrides;
+  assert.equal(prove().proof,expected.proof);
+  source.width=12;
+  const after=checkedRoots(graph);
+  for (const id of ['icon','button','screen']) {
+    assert.ok(before.has(id));
+    assert.notEqual(after.get(id),before.get(id),id);
+  }
+  assert.equal(after.get('other'),before.get('other'));
+});
+
+test('A missing, cyclic or invalid dependency prevents reuse of its entire chain',async()=>{
+  const {checkProofs,checkedRoots}=await import('./ui-spec.mjs');
+  for (const broken of ['missing','cycle','frame','missing child','swapped']) {
+    const {graph,screen,add,nodes,icon,nested}=nestedDrawing();
+    if (broken==='missing') nodes.delete('icon');
+    if (broken==='cycle') add('back','icon','INSTANCE','Button',{componentId:'button'});
+    if (broken==='frame') icon.type='FRAME';
+    if (broken==='missing child') nodes.delete('source');
+    if (broken==='swapped') nested.componentId='unknown';
+    assert.deepEqual(checkProofs(graph,()=>[])(screen),{roots:[],proof:''},broken);
+    const eligible=checkedRoots(graph);
+    assert.ok(!eligible.has('screen'),broken);
+    if (broken!=='swapped') assert.ok(!eligible.has('button'),broken);
+    assert.ok(eligible.has('other'));
+  }
+});
+
+test('The same proof batch reads a shared master once, regardless of the number of screens',async()=>{
+  const {checkProofs}=await import('./ui-spec.mjs');
+  const {graph,add,screen,source}=nestedDrawing();
+  const other=add('second','page','FRAME','Second');
+  add('second-button','second','INSTANCE','Button',{componentId:'button'});
+  let reads=0;
+  Object.defineProperty(source,'derivedTextGlyphs',{enumerable:true,get:()=>{ reads++;return [new Uint8Array([7])]; }});
+  const prove=checkProofs(graph,()=>[]);
+  assert.ok(prove(screen).proof);
+  assert.ok(prove(other).proof);
+  assert.equal(reads,1);
+});
+
+test('Quick proofs include the effective font and measured height of nested text',async()=>{
+  const {checkedRoots}=await import('./ui-spec.mjs');
+  const {graph,add}=nestedDrawing();
+  const text=add('label','inner','TEXT','Label',{text:'Save',derivedTextHeight:21,fontSize:14});
+  const proof=()=>checkedRoots(graph).get('screen'), before=proof();
+  text.derivedTextHeight=23;
+  assert.notEqual(proof(),before);
+  text.derivedTextHeight=21;
+  text.fontSize=16;
+  assert.notEqual(proof(),before);
+});
+
+test('a redraw refuses direct and transitive cycles before mutating a master', async()=>{
+  const { canNest } = await import('./ui-spec.mjs');
+  const {graph,button,icon}=nestedDrawing();
+  assert.equal(canNest(graph,button,[icon]),true);
+  assert.equal(canNest(graph,icon,[button]),false);
+  assert.equal(canNest(graph,button,[button]),false);
+  graph.getNode('icon-use').componentId='missing';
+  assert.equal(canNest(graph,icon,[button]),false);
+});

@@ -52,6 +52,7 @@ function textProperty(master, name) {
 export function ownLooks(graph, spec, masters, parse) {
   const { look, ...rest } = spec, master = look && masters.get(spec.of), layers = [], above = [];
   if (master) {
+    if (spec.occurrence && /^#[0-9a-f]{6}$/i.test(look.ground)) rest.solid = look.ground;
     const shown = list => list.some(v => v.visible), inside = graph.getChildren(master.id);
     const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
     // The page can show the component larger or smaller, and its own values are those of the natural size.
@@ -83,6 +84,11 @@ export function renderSpec(job, masters) {
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
   const images = [], gradients = [];
   const placements = [], measurements = [];
+  const planned = new Map((script.instances ?? []).filter(i=>i.path).map(i=>[i.path+' >> nth=0',i.key]));
+  function placed(n) {
+    if (planned.size && planned.get(n.locator)===n.of) planned.delete(n.locator);
+    placements.push(n.of);
+  }
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
   function validateGradients(n) {
@@ -103,6 +109,10 @@ export function renderSpec(job, masters) {
       valid(++count<=12000, 'comes after the 12000 layers that one drawing can have');
       valid(['frame','image','svg','text'].includes(b.t), 'has a part of the unknown kind ' + b.t);
       valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0, `has a part ${b.text ? JSON.stringify(b.text.slice(0,40)) : b.t} with the impossible box ${[b.x,b.y,b.w,b.h].join(', ')}`);
+      if (b.of) {
+        valid(b.t==='frame' && masters.has(b.of), 'has an unknown nested component');
+        placed(b);
+      }
       if (b.rotate != null) valid(b.t==='frame' && Number.isFinite(b.rotate) && Math.abs(b.rotate)<=1e6, 'has an invalid rotation');
       if (b.text != null) valid(b.t==='text' && typeof b.text==='string', 'has a text that is no text');
       if (b.whole) {
@@ -172,9 +182,9 @@ export function renderSpec(job, masters) {
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))), 'has other texts than the list of the page gives it');
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
-      placements.push(n.of);
+      placed(n);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push({ boxes:n.boxes, bare:n.bare, inner:n.inner, scale:n.scale });
+      measurements.push({ solid:n.solid, boxes:n.boxes, bare:n.bare, inner:n.inner, scale:n.scale });
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -198,9 +208,10 @@ export function renderSpec(job, masters) {
   let root = structuredClone(spec);
   visit(root,0);
   // The capture names the places that the page has out of sight or inside another placed component.
-  const lost = (script.instances || []).find(i => !placements.includes(i.key) && !spec.apart?.includes(i.selector));
+  valid(!planned.size,'A planned component is missing from the captured layers.');
+  const lost = (script.instances || []).find(i => !placements.includes(i.key) && !spec.apart?.includes(i.path || i.selector));
   valid(!defaults.size, 'The text property "' + defaults.keys().next().value + '" has no text on the page.');
-  valid(!lost, 'The component at "' + lost?.selector + '" is in the list of the page, but the page does not show it.');
+  valid(!lost, 'The component at "' + (lost?.path || lost?.selector) + '" is in the list of the page, but the page does not show it.');
   if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
   Object.assign(root,{ name: importName(job), x:0, y:0 });
   let jsx = toJsx(root);
@@ -321,10 +332,11 @@ function layerHash(graph,root,proof,deep=true,legacy='',organized,shared,redrawn
     if (organized?.auto.has(node.id)) {
       props.pluginData=props.pluginData.filter(p=>p.pluginId!=='open-pencil' || p.key!=='textDirection' || p.value!=='AUTO');
     }
-    // A reopened instance expands the current master. Only its own
-    // properties, overrides and prototype actions belong to this screen.
+    // The owner edit guard describes the placement and explicit overrides.
+    // A verification proof must also see the actual saved expansion. Its
+    // derived positions and sizes can be stale even with the right master.
     if (node.type === 'INSTANCE') {
-      delete props.childIds;
+      if (!proof) delete props.childIds;
       // OpenPencil copies Studio's markers from a grouped component onto
       // its instances. The markers describe the master, never the instance.
       if (organized) props.pluginData=props.pluginData.filter(p=>p.pluginId!=='lgtm-studio' || !['item','organized'].includes(p.key));
@@ -359,7 +371,7 @@ function layerHash(graph,root,proof,deep=true,legacy='',organized,shared,redrawn
     });
     hash.update(encoded);
     if (node.type!=='INSTANCE') shared?.set(node.id,encoded);
-    if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
+    if (deep && (proof || node.type !== 'INSTANCE')) graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
   if (proof) hash.update(String(fields));
@@ -584,7 +596,7 @@ function otherLines(run, n) {
 
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes, measure, placing = false) {
+export function instanceBoxes(graph, instance, boxes, measure, placing = false, masters = {}) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   const ellipsis = node => node?.type==='TEXT' && node.name==='ellipsis' && node.text==='…';
@@ -623,7 +635,7 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false) 
         const { cut } = box, inside = ({ cut:_,...b }) => ({ ...b,x:b.x-cut.x,y:b.y-cut.y,...(b.whole && { whole:inside(b.whole) }) });
         box = { ...cut,t:'frame',children:[inside(box)] };
       }
-      if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
+      if (!box || (box.of ? 'INSTANCE' : box.t==='text' ? 'TEXT' : 'FRAME')!==child.type || box.of && child.componentId!==masters[box.of]) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
       }
       const parts = box.whole ? box.parts : 1;
@@ -794,7 +806,7 @@ export function placementProblem(graph,root,job,measure) {
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
       if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
-      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure);
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure,false,job.Masters);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
@@ -852,41 +864,84 @@ export function placingRoots(graph, jobs) {
   return roots;
 }
 
-// This guards Studio's own round trip, not an arbitrary editor change.
-// The server requires the exact input digest and clears the edited items and
-// click dependencies. Delivery accepts the checks that this proof carries to
-// the registered file, so it must never call a changed root unchanged. Keep the expensive full proof for masters used in this edit.
-export function checkedRoots(graph, jobs = []) {
-  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
-  const roots = new Map(), frames = [];
-  function proof(root) {
-    const hash = createHash('sha256');
-    const full = root.type==='COMPONENT' && detailed.has(root.id);
-    hash.update(layerHash(graph,root,true,full));
-    let known = true;
-    // Include the ordered structure and geometry without serializing the
-    // glyphs, fills and paths of every descendant on unrelated screens.
-    function visit(n) {
-      if (!n) { known=false; return; }
-      if (n!==root) hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
-        n.componentId,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
-      if (n.type==='INSTANCE') {
-        const master = roots.get(n.componentId);
-        if (root.type==='COMPONENT' || !master) known=false;
-        else hash.update(master).update(layerHash(graph,n,true));
-        return;
-      }
-      for (const child of graph.getChildren(n.id)) visit(child);
+// The archive index and the expanded graph use the same rules for dependencies.
+// Resolve each master once per pass, independently of file and page load order.
+// A reference back to a master still being visited cannot certify a root.
+export function resolveRoots(find, read) {
+  const results = new Map();
+  function master(id) {
+    if (!id) return null;
+    const node = find(id);
+    return node?.type==='COMPONENT' && resolve(node);
+  }
+  function resolve(root) {
+    if (results.has(root.id)) return results.get(root.id);
+    results.set(root.id,null);
+    const result = read(root,master);
+    results.set(root.id,result);
+    return result;
+  }
+  return resolve;
+}
+
+// Check the proposed edges before rendering can replace the old tree.
+// Existing instance children may be stale, so follow the definitions.
+export function canNest(graph,root,masters) {
+  const safe=resolveRoots(id=>graph.getNode(id),(component,resolve)=>{
+    if (component.id===root?.id) return false;
+    function visit(node) {
+      if (node.type==='INSTANCE') return Boolean(resolve(node.componentId));
+      return graph.getChildren(node.id).every(visit);
     }
-    visit(root);
-    if (known) roots.set(root.id,hash.digest('hex'));
-  }
+    return visit(component);
+  });
+  return [...masters].every(safe);
+}
+
+function rootProofs(graph,detailed) {
+  return resolveRoots(id=>graph.getNode(id),(root,master)=>{
+    const full = !detailed || detailed.has(root.id);
+    const hash = createHash('sha256'), masters = new Set(), seen = new Set();
+    function visit(n) {
+      if (!n || seen.has(n.id)) return false;
+      seen.add(n.id);
+      if (n.type==='INSTANCE' && !masters.has(n.componentId)) {
+        const dependency = master(n.componentId);
+        if (!dependency) return false;
+        masters.add(n.componentId);
+        hash.update(dependency.hash);
+      }
+      // A save compares the effective structure, geometry and appearance of
+      // unrelated screens without serializing all their glyphs and paths.
+      if (!full && n!==root) {
+        if (n.type==='INSTANCE') hash.update(layerHash(graph,n,true,false));
+        else hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
+          n.rotation,n.skew,n.flipX,n.flipY,n.visible,n.clipsContent,n.opacity,n.fills,n.strokes,n.strokeWeight,n.effects,
+          n.cornerRadius,n.independentCorners,n.topLeftRadius,n.topRightRadius,n.bottomLeftRadius,n.bottomRightRadius,
+          n.derivedLayout,n.boundVariables,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
+        if (n.type==='TEXT') hash.update(JSON.stringify([n.derivedTextHeight,n.fontFamily,n.fontSize,n.fontWeight,n.italic,
+          n.fontStyle,n.fontVariations,n.letterSpacing,n.lineHeight,n.textAlignHorizontal,n.textAlignVertical,n.styleRuns]));
+      }
+      const children = graph.getChildren(n.id);
+      if (n.childIds && children.length!==n.childIds.length) return false;
+      return children.every(visit);
+    }
+    if (!visit(root)) return null;
+    hash.update(layerHash(graph,root,true,full));
+    return { masters,hash:hash.digest('hex') };
+  });
+}
+
+// Studio knows which roots the save edited. Give those roots and their
+// declared masters the full comparison, and compare other roots cheaply.
+export function checkedRoots(graph,jobs = []) {
+  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
+  const proof = rootProofs(graph,detailed), roots = new Map();
   for (const node of graph.nodes.values()) {
-    if (!onBoard(graph,node)) continue;
-    if (node.type==='COMPONENT') proof(node);
-    if (node.type==='FRAME') frames.push(node);
+    if ((node.type!=='FRAME' && node.type!=='COMPONENT') || !onBoard(graph,node)) continue;
+    const result = proof(node);
+    if (result) roots.set(node.id,result.hash);
   }
-  for (const frame of frames) proof(frame);
   return roots;
 }
 
@@ -894,28 +949,17 @@ export function checkedRoots(graph, jobs = []) {
 // links open, and the values that colours and sizes can be bound to. Unlike
 // checkedRoots this must catch any change that a person or a tool can make.
 export function checkProofs(graph, destinations) {
-  const layers = new Map();
+  const proof = rootProofs(graph);
   const shared = JSON.stringify([[...graph.variables ?? []],[...graph.variableCollections ?? []],graph.documentColorSpace],
     (_,value) => value instanceof Map ? [...value] : value);
-  function layer(node) {
-    let found = layers.get(node.id);
-    if (!found) {
-      const masters = [];
-      const visit = n => n.type==='INSTANCE' ? masters.push(n.componentId) : graph.getChildren(n.id).forEach(visit);
-      visit(node);
-      layers.set(node.id,found = { masters,hash:layerHash(graph,node,true) });
-    }
-    return found;
-  }
   return root => {
     const roots = new Set([root.id,...destinations(root.id)]), hash = createHash('sha256').update(shared);
     // Masters join the set while it is read, so nested ones are included.
     for (const id of roots) {
-      const node = graph.getNode(id);
-      if (!node) return { roots:[],proof:'' };
-      const { masters,hash:own } = layer(node);
-      hash.update(id+own);
-      for (const master of masters) roots.add(master);
+      const node = graph.getNode(id), result = node && proof(node);
+      if (!result) return { roots:[],proof:'' };
+      hash.update(id+result.hash);
+      for (const master of result.masters) roots.add(master);
     }
     return { roots:[...roots],proof:hash.digest('hex') };
   };

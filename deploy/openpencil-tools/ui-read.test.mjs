@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { recordDirectory } from './ui-read-index.mjs';
+
+const rows = [
+  ['doc','DOCUMENT'], ['page','CANVAS','doc'], ['section','SECTION','page'],
+  ['other','FRAME','section','c'], ['screen','FRAME','section','a'],
+  ['button','INSTANCE','screen','a','buttonDef'], ['link','TEXT','screen','b',null,['detail']],
+  ['library','CANVAS','doc'], ['buttonDef','SYMBOL','library'], ['icon','INSTANCE','buttonDef','a','iconDef'],
+  ['iconDef','SYMBOL','library'], ['vector','VECTOR','iconDef'], ['detail','FRAME','page','z',null,['screen']],
+  ['otherChild','TEXT','other']
+];
+
+function directory(records = rows, limits) {
+  const table = recordDirectory(records.length, limits);
+  for (const [i,[id,type,parent,position,master,links]] of records.entries())
+    table.add({id,type,parent,position,master,links,start:i*5,end:i*5+5});
+  return table.finish();
+}
+
+test('a screen reads nested definitions, ancestors and cyclic navigation without unrelated siblings', () => {
+  const d = directory();
+  assert.deepEqual(d.children('section'), ['screen','other']);
+  assert.deepEqual(d.users('iconDef'), ['icon']);
+  assert.deepEqual(d.users('detail'), ['link']);
+  assert.equal(d.record('other').position,'c');
+  assert.equal(d.record('screen').start,20);
+  const first = d.select(['screen']);
+  assert.equal(first.length, rows.length-2);
+  assert(!first.includes('other'));
+  assert(!first.includes('otherChild'));
+  assert(first.includes('vector'));
+  assert(first.includes('detail'));
+  assert(!d.select(['other']).includes('screen'));
+  assert.deepEqual(d.select(['screen','screen']), first);
+});
+
+test('duplicate records, broken ownership and missing dependencies fail explicitly', () => {
+  for (const bad of [
+    ['screen','FRAME','page'], ['orphan','FRAME','absent'], ['self','FRAME','self'],
+    ['use','INSTANCE','page','a','noMaster'], ['use','INSTANCE','page','a','screen'],
+    ['bad','TEXT','screen','a',null,['gone']]
+  ]) assert.throws(()=>directory([...rows,bad]),{ code:'invalid' });
+  assert.throws(()=>directory().select(['missing']),{ code:'invalid' });
+  assert.throws(()=>directory().select(['page']),{ code:'unsupported' });
+  assert.throws(()=>directory([...rows,['loop','INSTANCE','iconDef','a','buttonDef']]).select(['screen']),{code:'invalid'});
+});
+
+test('a large expansion cannot hide behind a small number of stored records', () => {
+  const repeated = [...rows,...Array.from({length:12},(_,i)=>['copy'+i,'INSTANCE','screen','c'+i,'buttonDef'])];
+  assert.throws(()=>directory(rows,{maxRecords:2}),{code:'limit'});
+  assert.throws(()=>directory(rows,{maxSelected:4}).select(['screen']),{code:'limit'});
+  assert.throws(()=>directory(repeated,{maxExpanded:32}).select(['screen']),{code:'limit'});
+  assert.throws(()=>directory(rows,{maxDepth:2}).select(['screen']),{code:'limit'});
+});
+
+test('partial layout ancestors and corrupt byte ranges cannot enter a selection', () => {
+  const d = directory([...rows,['inner','FRAME','screen','d']]);
+  assert.throws(()=>d.select(['inner']),{code:'unsupported'});
+  assert(d.select(['screen']).includes('inner'));
+  assert.throws(()=>d.select([]),{code:'invalid'});
+  const t = recordDirectory(1);
+  assert.throws(()=>t.add({id:'doc',type:'DOCUMENT',start:1,end:1}),{code:'invalid'});
+});
+
+test('caller mutations cannot change the directory or a later read', () => {
+  const d = directory();
+  const info = d.record('link');
+  info.links.push('other');
+  d.children('section').reverse();
+  d.users('buttonDef').pop();
+  assert.deepEqual(d.record('link').links,['detail']);
+  assert(!d.select(['screen']).includes('other'));
+  assert.deepEqual(d.children('section'),['screen','other']);
+  assert.deepEqual(d.users('buttonDef'),['button']);
+});
+
+let installed = true;
+try { import.meta.resolve('@open-pencil/core/io'); }
+catch { installed = false; }
+test('the packaged reader agrees with OpenPencil on saved drawings', {
+  skip:!installed && 'Requires the OpenPencil build workspace.'
+}, async () => {
+  const {verifyDrawingReader} = await import('./ui-read-verify.mjs');
+  await verifyDrawingReader();
+});

@@ -229,42 +229,6 @@ func TestUIInventoryKeys(t *testing.T) {
 	}
 }
 
-func TestUIScriptScope(t *testing.T) {
-	component := &link.UiItem{SourcePath: "Button.ts"}
-	screen := &link.UiItem{Route: "/home"}
-	script := &link.UiPageScript{Route: "/home", Selector: "button", Defaults: []*link.UiText{{Property: "Label"}}}
-	if !validUIScript(component, script) || validUIScript(screen, script) {
-		t.Fatal("component selector")
-	}
-	script.Selector = ""
-	script.Defaults = nil
-	script.Instances = []*link.UiInstance{{Key: "k", Selector: ".one", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
-	if !validUIScript(screen, script) || validUIScript(component, script) {
-		t.Fatal("screen selector")
-	}
-	for _, name := range []string{"of", "x", "name", "constructor", "prototype", "two words", "with-dash"} {
-		script.Instances[0].Overrides[0].Property = name
-		if !validUIScript(screen, script) {
-			t.Fatalf("rejected text property %q", name)
-		}
-	}
-	script.Instances[0].Overrides = append(script.Instances[0].Overrides, &link.UiText{Property: "with-dash"})
-	if validUIScript(screen, script) {
-		t.Fatal("accepted duplicate property")
-	}
-	for _, name := range []string{"", " ", "bad\nname", strings.Repeat("x", 49)} {
-		script.Instances[0].Overrides = []*link.UiText{{Property: name}}
-		if validUIScript(screen, script) {
-			t.Fatalf("accepted invalid property %q", name)
-		}
-	}
-	script.Instances = nil
-	script.Route = "//outside"
-	if validUIScript(screen, script) {
-		t.Fatal("external route")
-	}
-}
-
 func TestUISourceMatches(t *testing.T) {
 	for _, tc := range []struct {
 		file, route, name, data string
@@ -427,10 +391,17 @@ func TestUICheckValidity(t *testing.T) {
 				if err := clearUIChecks(ctx, tx, "r", []string{"stale"}, []byte("same")); err != nil {
 					return err
 				}
+				// A previously invalidated component can still have a checked caller.
+				if _, err := tx.Exec(ctx, `UPDATE ui_items SET route='',component_name='Panel',checked=false,valid_digest=NULL WHERE item_key='changed'`); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE ui_items SET checked=true,capture=$1 WHERE item_key='target'`, []byte(`{"script":{"instances":[{"key":"changed"}]}}`)); err != nil {
+					return err
+				}
 				if err := invalidateDependents(ctx, tx, "r", "first", "last"); err != nil {
 					return err
 				}
-				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE (checked OR valid_digest IS NOT NULL) AND item_key IN ('stale','changed')").Scan(&n); err != nil || n != 0 {
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE (checked OR valid_digest IS NOT NULL) AND item_key IN ('stale','changed','target')").Scan(&n); err != nil || n != 0 {
 					t.Fatalf("retained %d dependent screens %v", n, err)
 				}
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {

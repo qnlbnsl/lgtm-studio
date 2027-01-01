@@ -388,6 +388,7 @@ message lgtm.link.v1.MachineCall
   54 find_previews lgtm.link.v1.FindPreviews oneof=kind
   55 join_design_room lgtm.link.v1.JoinDesignRoom oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
+  61 plan_import lgtm.link.v1.ImportOperation oneof=kind
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallReply
@@ -438,6 +439,7 @@ message lgtm.link.v1.CallReply
   54 find_previews lgtm.v1.FindPreviewsResponse oneof=result
   55 join_design_room lgtm.link.v1.DesignRoomJoined oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
+  61 plan_import lgtm.link.v1.ImportReceipt oneof=result
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallError
@@ -742,6 +744,7 @@ message lgtm.link.v1.HttpExchange
   6 capture lgtm.link.v1.UiPageScript
   7 compare_ui bool
   8 link_click string
+  9 component_capture bool
   120 websocket bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
@@ -1220,10 +1223,14 @@ message lgtm.link.v1.UiPageScript
   5 focus string
   6 instances lgtm.link.v1.UiInstance repeated
   7 defaults lgtm.link.v1.UiText repeated
+  8 observe bool
 message lgtm.link.v1.UiInstance
   1 selector string
   2 key string
   3 overrides lgtm.link.v1.UiText repeated
+  4 path string
+  5 source string
+  6 shape string
 message lgtm.link.v1.UiText
   1 property string
   2 value string
@@ -1263,3 +1270,47 @@ message lgtm.link.v1.JoinDesignRoom
 message lgtm.link.v1.DesignRoomJoined
 message lgtm.link.v1.FindPreviews
   1 folder_target lgtm.link.v1.FolderTarget
+message lgtm.link.v1.ImportOperation
+  1 version uint32
+  2 project_id string
+  3 assignment_id string
+  4 lease_generation uint64
+  5 operation_id string
+  6 source_commit string
+  7 scope_revision string
+  8 inventory_size uint64
+  9 inventory_sha256 bytes
+message lgtm.link.v1.ImportReceipt
+  1 operation lgtm.link.v1.ImportOperation
+  2 plan_size uint64
+  3 plan_sha256 bytes
+message lgtm.link.v1.ImportInventory
+  1 items lgtm.link.v1.ImportItem repeated
+message lgtm.link.v1.ImportItem
+  1 key string
+  2 component bool
+  3 source string
+  4 observations lgtm.link.v1.ImportObservation repeated
+message lgtm.link.v1.ImportObservation
+  1 path string
+  2 tag string
+  3 shape string
+  4 source string
+  5 hints string repeated
+  6 clipped bool
+  7 atomic bool
+message lgtm.link.v1.ImportPlan
+  1 tasks lgtm.link.v1.ImportTask repeated
+  2 questions lgtm.link.v1.ImportQuestion repeated
+message lgtm.link.v1.ImportTask
+  1 key string
+  2 requires string repeated
+  3 bindings lgtm.link.v1.UiInstance repeated
+  4 blocked bool
+message lgtm.link.v1.ImportQuestion
+  1 id string
+  2 reason string
+  3 occurrences lgtm.link.v1.ImportOccurrence repeated
+message lgtm.link.v1.ImportOccurrence
+  1 item string
+  2 path string

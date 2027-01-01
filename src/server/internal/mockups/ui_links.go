@@ -279,7 +279,7 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture, 
 		wg.Go(func() {
 			defer func() { <-slots }()
 			var actual uiCapture
-			err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script, LinkClick: click.locator}, []byte{}, &actual)
+			err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, ComponentCapture: j.Kind == "component", Capture: j.Capture.Script, LinkClick: click.locator}, []byte{}, &actual)
 			if err != nil {
 				once.Do(func() {
 					if err == errUIOffline || ctx.Err() != nil {

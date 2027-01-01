@@ -559,7 +559,7 @@ type uiReplay struct {
 
 func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
 	var r uiReplay
-	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &r.capture)
+	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, ComponentCapture: j.Kind == "component", Capture: j.Capture.Script}, []byte{}, &r.capture)
 	return r
 }
 

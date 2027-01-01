@@ -5,8 +5,9 @@ import { ByteBuffer, compileSchema, decodeBinarySchema } from '../kiwi/src/schem
 import { readFigArchiveParts } from '../fig/src/archive/index.ts';
 import { scanMessage } from '../fig/src/record-patch/scan.ts';
 import { figComponentUsePages } from '../fig/src/record-patch/pages.ts';
+import { componentDependencies, slotContentDependencies } from '../fig/src/document/component/dependencies.ts';
+import { resolveRoots } from './ui-spec.mjs';
 
-const key = guid => guid && guid.sessionID + ':' + guid.localID;
 const same = (a,b) => a===b || a.length===b.length && Buffer.compare(a,b)===0;
 
 /** Reads `bytes`, an ArrayBuffer that nothing may write to afterwards. */
@@ -56,10 +57,24 @@ export function changedRecords(before,after) {
 }
 
 /** The layers that `checkedRoots` can vouch for, on the pages that `skip` does not name. */
-export function knownRoots({ children,roots },skip) {
-  const placed = id => (children.get(id) ?? []).flatMap(r => r.type==='INSTANCE' ? [key(r.symbolData?.symbolID)] : placed(r.id));
-  const plain = new Set();
-  for (const r of roots.values()) if (r.type==='COMPONENT' && !placed(r.id).length) plain.add(r.id);
+export function knownRoots({ all,children,roots },skip) {
+  const component = id => all.get(id)?.type==='SYMBOL' ? { id,type:'COMPONENT' } : null;
+  const known = resolveRoots(component,(root,master)=>{
+    const seen = new Set();
+    function visit(r) {
+      if (!r || seen.has(r.id)) return false;
+      seen.add(r.id);
+      if (r.type==='INSTANCE' && !r.symbolData?.symbolID) return false;
+      if (r.type==='INSTANCE' || r.componentPropDefs) {
+        // Follow actual swaps. Preferred choices are only suggestions. Slot
+        // frames live outside this tree and need an expanded check.
+        for (const id of componentDependencies(r,undefined,()=>{})) if (!master(id)) return false;
+        if (slotContentDependencies(r).size) return false;
+      }
+      return (children.get(r.id) ?? []).every(visit);
+    }
+    return visit(all.get(root.id));
+  });
   return [...roots.values()].filter(r => !skip.has(r.page) &&
-    (r.type==='COMPONENT' ? plain.has(r.id) : r.type==='FRAME' && placed(r.id).every(id => plain.has(id)))).map(r => r.id);
+    (r.type==='COMPONENT' || r.type==='FRAME') && known(r)).map(r => r.id);
 }

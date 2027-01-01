@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -38,7 +37,6 @@ var errUIWriteChanged = store.NewDomainError("The drawing changed during the imp
 
 const uiBytes = 16 << 20
 
-var uiProperty = regexp.MustCompile(`^[^\p{Cc}]{1,48}$`)
 var errUIMaster = store.NewDomainError("The component master and a fresh instance must pass before the screen check.")
 var errUIPath = store.NewDomainError("Ask the Import lead to register an unchanged copy of the shared drawing at a deliverable path such as " + importpaths.DefaultDrawing + " with record_design before capturing another state.")
 var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
@@ -150,38 +148,6 @@ func uiItem(ctx context.Context, tx *store.Tx, repo, project, key string, extras
 		err = errUIReleased
 	}
 	return item, path, snap, checked, err
-}
-
-func validUIScript(item *pb.UiItem, script *pb.UiPageScript) bool {
-	if script.GetRoute() == "" || len(script.Clicks) > 12 || len(script.Instances) > 128 {
-		return false
-	}
-	if _, err := liveRoute(&pb.ReadDesignRecordRequest{PreviewId: proto.String("capture"), Route: &script.Route}); err != nil {
-		return false
-	}
-	if item.Route == "" {
-		if strings.TrimSpace(script.Selector) == "" || len(script.Instances) > 0 {
-			return false
-		}
-	} else if script.Selector != "" || len(script.Defaults) > 0 {
-		return false
-	}
-	valid := func(props []*pb.UiText) bool {
-		seen := make(map[string]bool)
-		for _, v := range props {
-			if !uiProperty.MatchString(v.GetProperty()) || strings.TrimSpace(v.Property) == "" || seen[v.Property] {
-				return false
-			}
-			seen[v.Property] = true
-		}
-		return len(props) <= 64
-	}
-	for _, i := range script.Instances {
-		if strings.TrimSpace(i.GetSelector()) == "" || i.Key == "" || !valid(i.Overrides) {
-			return false
-		}
-	}
-	return valid(script.Defaults)
 }
 
 type uiPreviewFailure struct{ failure *web.ImportPreviewFailure }
@@ -406,7 +372,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		return nil, errUIScope
 	}
 	if capReq != nil {
-		if !validUIScript(item.UiItem, capReq.Script) {
+		if capReq.Script == nil || capReq.Script.Observe {
 			return nil, errInvalid
 		}
 		job.Capture.Preview = capReq.PreviewId
@@ -429,7 +395,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 				return nil, errUIScope
 			}
 		}
-		if item.NodeId == "" || json.Unmarshal(data, &job.Capture) != nil || !validUIScript(item.UiItem, job.Capture.Script) {
+		if item.NodeId == "" || json.Unmarshal(data, &job.Capture) != nil || job.Capture.Script == nil || job.Capture.Script.Observe {
 			return nil, errUIScope
 		}
 	}
@@ -464,6 +430,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 	}
 	for _, inst := range job.Capture.Script.Instances {
+		if inst.GetKey() == "" {
+			return nil, errUIScope
+		}
 		if _, ok := job.Masters[inst.Key]; ok {
 			continue
 		}
@@ -818,7 +787,7 @@ func (s *Service) lockFile(ctx context.Context, key uiFile) (func(), error) {
 // captureUI reads one state of the running application in the browser of its machine.
 func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPageRequest) (*uiCapture, error) {
 	capture := new(uiCapture)
-	if err := s.uiExchange(ctx, job.machine, &pb.HttpExchange{PreviewId: r.PreviewId, Capture: r.Script}, []byte{}, capture); err != nil {
+	if err := s.uiExchange(ctx, job.machine, &pb.HttpExchange{PreviewId: r.PreviewId, Capture: r.Script, ComponentCapture: job.Kind == "component"}, []byte{}, capture); err != nil {
 		return nil, err
 	}
 	if capture.Landed != job.Capture.Landed || !proto.Equal(capture.Script, r.Script) || len(capture.Spec) == 0 || !uiPNG(capture.Browser) {
@@ -1312,34 +1281,47 @@ func sameUIPlan(a, b *uiJob) bool {
 }
 
 func invalidateDependents(ctx context.Context, tx *store.Tx, repo string, masters ...string) error {
-	// Only dependent screens lose their checks.
-	rows, e := tx.Query(ctx, `SELECT item_key,capture FROM ui_items WHERE repository_id=$1 AND route<>'' AND (checked OR valid_digest IS NOT NULL)`, repo)
+	// A cleared check does not remove the dependency. Walk through such
+	// intermediates as well, without decoding screenshots or fonts into Go.
+	rows, e := tx.Query(ctx, `SELECT item_key,coalesce(convert_from(capture,'UTF8')::json->>'script','null')
+ FROM ui_items WHERE repository_id=$1 AND capture IS NOT NULL`, repo)
 	if e != nil {
 		return e
 	}
-	var stale []string
+	users := map[string][]string{}
 	for rows.Next() {
-		var key string
-		var capture []byte
-		if e = rows.Scan(&key, &capture); e != nil {
+		var key, raw string
+		if e = rows.Scan(&key, &raw); e != nil {
 			rows.Close()
 			return e
 		}
-		// A group scans each screen once. Skip the binary pictures and fonts.
-		var record struct{ Script *pb.UiPageScript }
-		if json.Unmarshal(capture, &record) == nil {
-			for _, inst := range record.Script.GetInstances() {
-				if slices.Contains(masters, inst.Key) {
-					stale = append(stale, key)
-					break
-				}
-			}
+		var script pb.UiPageScript
+		if e = json.Unmarshal([]byte(raw), &script); e != nil {
+			rows.Close()
+			return e
+		}
+		for _, ref := range script.Instances {
+			users[ref.GetKey()] = append(users[ref.GetKey()], key)
 		}
 	}
 	rows.Close()
 	if e = rows.Err(); e != nil {
 		return e
 	}
+	seen := map[string]bool{}
+	for _, master := range masters {
+		seen[master] = true
+	}
+	pending := slices.Clone(masters)
+	for i := 0; i < len(pending); i++ {
+		for _, key := range users[pending[i]] {
+			if !seen[key] {
+				seen[key] = true
+				pending = append(pending, key)
+			}
+		}
+	}
+	stale := pending[len(masters):]
 	for _, key := range stale {
 		if _, e = tx.Exec(ctx, "UPDATE ui_items SET checked=false,valid_digest=NULL WHERE repository_id=$1 AND item_key=$2", repo, key); e != nil {
 			return e

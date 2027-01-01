@@ -11,7 +11,7 @@ import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@ope
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
@@ -90,8 +90,19 @@ function ownPicture(graph, figma, node, own) {
 
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
-function placeBoxes(graph, figma, instance, boxes, measure) {
-  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true);
+// Inherit the fill whenever possible. Only an actual solid paint difference
+// belongs on the instance. Preserve gradients and image paints.
+function localFill(node,colour) {
+  if (!/^#[0-9a-f]{6}$/i.test(colour)) return;
+  const visible = node.fills.filter(f=>f.visible);
+  if (visible.length>1 || visible.some(f=>f.type!=='SOLID')) return;
+  const old = visible[0], next = parseColor(colour);
+  if (old && old.opacity===1 && ['r','g','b'].every(c=>Math.abs(old.color[c]-next[c])<0.5/255)) return;
+  return backgroundFills({gradients:[],bg:colour});
+}
+
+function placeBoxes(graph, figma, instance, boxes, measure, masters) {
+  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true,masters);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
   for (const [node,box] of matched) {
@@ -103,6 +114,8 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (box.t==='frame' && (box.rotate || node.rotation)) fields.rotation = box.rotate ?? 0;
+    const fill = box.of && localFill(node,box.solid);
+    if (fill) fields.fills = fill;
     if (box.gradients) fields.fills = backgroundFills(box);
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
@@ -336,6 +349,9 @@ async function edit(graph,job,exists,begin) {
     if (job.Action === 'flow') return {error:'The source screen changed in OpenPencil.'};
     return { id:root.id,preserved:true,recreated };
   }
+  if (job.Kind==='component' && !canNest(graph,root,masters.values())) {
+    return { error:'A component dependency is missing or would form a cycle.' };
+  }
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
@@ -420,7 +436,7 @@ async function edit(graph,job,exists,begin) {
       }
     }
     flushPendingLayout(graph);
-    for (const [i,{ boxes,bare,inner,scale }] of measurements.entries()) {
+    for (const [i,{ solid,boxes,bare,inner,scale }] of measurements.entries()) {
       const copy = copies[i];
       if (inner) graph.updateNode(copy.id,{ effects:inner });
       else if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
@@ -430,7 +446,12 @@ async function edit(graph,job,exists,begin) {
         rescaleNodeTree(graph,copy.id,scale);
         graph.updateNode(copy.id,{width,height});
       }
-      if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
+      const fills = localFill(copy,solid);
+      if (fills) {
+        graph.updateNode(copy.id,{fills});
+        setLayerOverride(graph,copy,'fills',fills);
+      }
+      if (boxes) placeBoxes(graph,figma,copy,boxes,measure,job.Masters);
       // OpenPencil spreads an inner shadow only on a filled box that clips. Keep overflow
       // visible unless the box holds only plain labels clear of all four corners.
       if (inner?.some(e=>e.spread) && !copy.clipsContent && copy.fills.some(f=>f.visible)) {

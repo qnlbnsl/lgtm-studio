@@ -1,7 +1,9 @@
 // Runs inside the editor image. It draws and exports each captured state through the
 // production import adapter, a few at a time, and answers with one JSON line per state.
 import { createInterface } from 'node:readline';
-import { runUIImport } from './adapter.mjs';
+import { keepDrawings } from './drawings.mjs';
+
+const drawings = keepDrawings();
 
 const width = Number(process.argv[2]) || 4;
 const signal = new AbortController().signal;
@@ -16,26 +18,26 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
     const Jobs = group.map(({ component, state, capture }) => ({
       Kind:'component', Key:key(component + state), Name:component + ' ' + state, Masters:{}, Links:{}, Action:'capture', Capture:capture,
     }));
-    const { result } = await runUIImport({ Action:'capture', Check:true, Jobs }, null, true, signal);
+    const { result } = await drawings.run({ Action:'capture', Check:true, Jobs }, null, true, signal);
     return { id, ...result };
   }
   let start = null;
   const nodes = {};
   for (const [of, master] of Object.entries(masters)) {
-    const { result, document } = await runUIImport({ Kind: 'component', Key: key(of), Name: of, Masters: {}, Links: {}, Action: 'capture', Capture: master }, start, true, signal);
+    const { result, document } = await drawings.run({ Kind: 'component', Key: key(of), Name: of, Masters: { ...nodes }, Links: {}, Action: 'capture', Capture: master }, start, true, signal);
     if (result.error) return { id, error: result.error };
     start = new File([document], 'document.fig');
     nodes[of] = result.node;
   }
   const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: nodes, Links: {}, Capture: capture };
-  const drawn = await runUIImport({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, start, true, signal);
+  const drawn = await drawings.run({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, start, true, signal);
   if (drawn.result.error) return { id, error: drawn.result.error };
   let file = new File([drawn.document], 'document.fig'), lines;
   if (redraw) {
     const { before, after, next, edited } = redraw, original = drawn.result;
     const Redraw = before ? { Layer:original.layers[before.name][0], Before:before.text, Text:after.text, Name:after.name, Width:after.w, Room:after.room } : {};
     const repeat = { ...job, Action:'capture', Capture:next, Node:original.node, Snapshot:edited ? 'stale' : original.snapshot, Redraw };
-    const { result, document } = await runUIImport({ Action:'capture', Check:true, Jobs:[repeat] }, file, true, signal);
+    const { result, document } = await drawings.run({ Action:'capture', Check:true, Jobs:[repeat] }, file, true, signal);
     return { id, original, drawing:result.drawings?.[0], check:result.checks?.[0], saved:!!document, error:result.nextError };
   }
   // Open the saved file with the editor's own fonts, outside the capture process.
@@ -63,7 +65,7 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
       file = new File([data], 'document.fig');
     }
   }
-  const { result } = await runUIImport({ ...job, Action: 'check', Node: drawn.result.node, Snapshot: drawn.result.snapshot }, file, false, signal);
+  const { result } = await drawings.run({ ...job, Action: 'check', Node: drawn.result.node, Snapshot: drawn.result.snapshot }, file, false, signal);
   return { id, ...result, lines, document: Buffer.from(await file.arrayBuffer()).toString('base64') };
 }
 
@@ -84,4 +86,4 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 closed = true;
 wake();
-await Promise.all(workers);
+try { await Promise.all(workers); } finally { drawings.close(); }

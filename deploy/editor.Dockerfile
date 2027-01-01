@@ -62,7 +62,7 @@ RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 # Run the offline collaboration check where the upstream workspace dependencies resolve.
 RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
     && bun ./lgtm-shared-document.mjs
-COPY --from=openpencil_adapter adapter.mjs drawings.mjs editor.mjs fonts.mjs ui-check.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-open.mjs ui-open-verify.mjs ui-pages.mjs ui-records.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter adapter.mjs drawings.mjs editor.mjs fonts.mjs ui-check.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-open.mjs ui-open-verify.mjs ui-pages.mjs ui-read-index.mjs ui-read.mjs ui-read-verify.mjs ui-records.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
 RUN --network=none mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \

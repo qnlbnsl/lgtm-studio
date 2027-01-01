@@ -8,6 +8,139 @@
   const instances = new Map(); // element -> { of, variant, text }
   let counter = 0;
 
+  // Observed captures keep the editable tree. A selector is evidence about a place,
+  // never an instruction to replace that place or skip its children.
+  const hints = new WeakMap();
+  let occurrences, hintCount = 0;
+  function hint(elements, key) {
+    if (!key || typeof key !== 'string' || key.trim() !== key || /\p{Cc}/u.test(key) ||
+        new TextEncoder().encode(key).length > 256) throw Error('Invalid hint');
+    for (const el of elements) {
+      if (++hintCount > 8192) return false;
+      if (!hints.has(el)) hints.set(el, new Set());
+      const keys = hints.get(el);
+      keys.add(key);
+      if (keys.size > 64) return false;
+    }
+    return true;
+  }
+
+  // Check the original tree before state collection, measuring, or building paths.
+  // Count hidden branches too, since the other capture passes visit their nodes.
+  const maxElements = 16384, maxDepth = 128;
+  function withinLimits(root) {
+    let count = 0;
+    function visit(el, depth) {
+      if (++count > maxElements || depth > maxDepth) return false;
+      for (const child of el.children) if (!visit(child, depth + 1)) return false;
+      return true;
+    }
+    return visit(root, 0);
+  }
+
+  // Only explicit instrumentation can claim a repository definition. The runner
+  // must still check it against the checkout. For example, src/Button.ts#Button@active
+  // gives the repository path, declaration and optional state.
+  function sourceOf(el) {
+    const value = el.getAttribute('data-lgtm-source');
+    if (value && value.length <= 256 && /^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
+  }
+
+  // A structural grouping hint only. Never identify a component by this hash.
+  // Text, classes, selectors, style and the position of the root are immaterial.
+  function shapeOf(el, children) {
+    let hash = 2166136261;
+    const add = value => {
+      for (const c of value) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
+    };
+    add(el.localName + ':' + children.join(','));
+    if (el.localName === 'input') add(el.type);
+    // Most icons are a single path. Distinguish their geometry without copying
+    // markup, style, references or labels into the inventory.
+    if (el.ownerSVGElement) {
+      for (const key of ['d', 'points', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'width', 'height']) {
+        const value = el.getAttribute(key);
+        if (value) add(key + '=' + value.slice(0, 2048));
+      }
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function observe(root, viewport) {
+    const rows = [], paths = new WeakMap();
+    const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
+      bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
+    const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
+      '[role],[tabindex],[onclick],[aria-expanded],[aria-selected],[data-name],div[class],span[class]';
+    const hidden = cs => cs.display === 'none' || +cs.opacity === 0 || cs.contentVisibility === 'hidden' ||
+      cs.clipPath === 'inset(50%)' || cs.clip === 'rect(0px, 0px, 0px, 0px)' && /^(absolute|fixed)$/.test(cs.position);
+    const floating = (el, cs) => cs.position === 'fixed' && !el.offsetParent || Element.prototype.matches.call(el, ':modal, :popover-open');
+    const intersect = (r, clip) => ({ left: Math.max(clip.left, r.left), right: Math.min(clip.right, r.right),
+      top: Math.max(clip.top, r.top), bottom: Math.min(clip.bottom, r.bottom) });
+    const inside = (el, cs, clip, box) => {
+      if (cs.display === 'contents' || el === document.body && getComputedStyle(document.documentElement).overflow === 'visible') return clip;
+      if (cs.overflowX !== 'visible') clip = { ...clip, left: box.left, right: box.right };
+      if (cs.overflowY !== 'visible') clip = { ...clip, top: box.top, bottom: box.bottom };
+      return clip;
+    };
+    let size = 2, count = 0, full = false;
+    const encoder = new TextEncoder();
+    function visit(el, path, depth, clip) {
+      if (++count > maxElements || depth > maxDepth) { full = true; return; }
+      const cs = getComputedStyle(el);
+      if (hidden(cs)) return;
+      // A fixed child can escape a scrolling ancestor, even one entirely off screen.
+      if (floating(el, cs)) clip = page;
+      const r = el.getBoundingClientRect(), tag = el.localName.toLowerCase();
+      const keys = hints.get(el), source = sourceOf(el);
+      const box = intersect(r, clip), { left, right, top, bottom } = box;
+      let row;
+      if (left < right && top < bottom && cs.visibility === 'visible' &&
+          (keys || source || !viewport && el === root || Element.prototype.matches.call(el, potential) ||
+            tag === 'div' && el.childElementCount > 1 || tag.includes('-'))) {
+        if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
+        row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
+        if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
+        rows.push(row);
+        paths.set(el, path);
+      }
+      clip = inside(el, cs, clip, box);
+      let index = 0;
+      const children = [];
+      for (const child of el.children) {
+        const shape = visit(child, path + '/' + index++, depth + 1, clip);
+        if (full) return;
+        if (shape) children.push(shape);
+      }
+      const shape = shapeOf(el, children);
+      if (row) {
+        row.shape = shape;
+        // Include the separator and room for the optional atomic flag after drawing.
+        size += 15 + encoder.encode(JSON.stringify(row)).length;
+        if (size > 1024 * 1024) full = true;
+      }
+      return shape;
+    }
+    // A component capture begins below the document root. Its ancestors still
+    // determine which parts of the selected component the browser can show.
+    let clip = page;
+    const ancestors = [];
+    for (let el = root.parentElement; el; el = el.parentElement) {
+      if (ancestors.length >= maxDepth) return null;
+      ancestors.push(el);
+    }
+    for (const el of ancestors.reverse()) {
+      const cs = getComputedStyle(el);
+      if (hidden(cs)) return [];
+      if (floating(el, cs)) clip = page;
+      clip = inside(el, cs, clip, intersect(el.getBoundingClientRect(), clip));
+    }
+    visit(root, '0', 0, clip);
+    if (full) return null;
+    occurrences = paths;
+    return rows;
+  }
+
   // ---- colour --------------------------------------------------------------------------
   const hex2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
   function color(css) {
@@ -1131,6 +1264,13 @@
         if (n.letters || n.unseen) box.picture = true;
         if (n.name === 'line ground') box.ground = { radius: n.radius ?? [0, 0, 0, 0], w: n.border?.w ?? null };
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
+        if (n.nested) {
+          // A vector component has a frame around its editable vector.
+          const bounds = { t:'frame', ...n.nested, x:box.x, y:box.y, w:box.w, h:box.h };
+          if (box.t !== 'frame' || n.raster) return { ...bounds, children:[{...box,x:0,y:0}] };
+          Object.assign(box,bounds);
+          if (/^#[0-9a-f]{6}$/i.test(n.bg ?? '')) box.solid = n.bg;
+        }
         return box;
       });
     }
@@ -1182,6 +1322,12 @@
   // The positions it reports still include the fraction.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
+    // A retained box, image or vector comes before any separate outline.
+    if (nodes.length && ctx.measuring && el !== ctx.root && instances.has(el)) {
+      const { of,locator } = instances.get(el);
+      nodes[0].nested = { of,locator };
+    }
+    if (nodes.length && occurrences?.has(el)) nodes[0].occurrence = occurrences.get(el);
     // Flattened elements yield their children's layers. Keep the innermost
     // element for a click, including for text that has no box of its own.
     if (ctx.locators?.has(el)) for (const n of nodes) {
@@ -1440,7 +1586,7 @@
     // A cell of several rows or one that stays in view can be seen while its row is not.
     if (cs.display !== 'contents' && !intersects(r, ctx.clip) && !(/^(TR|THEAD|TBODY|TFOOT)$/.test(tag) && [...el.querySelectorAll('td, th')].some((n) => intersects(n.getBoundingClientRect(), ctx.clip)))) return [];
     const svg = tag === 'svg' || tag === 'SVG';
-    if (svg) {
+    if (svg && (ctx.measuring || !instances.has(el))) {
       const icon = svgSpec(el, cs);
       // Keep text and other parts the editor cannot draw in a picture of this icon alone.
       const extra = icon.markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
@@ -1624,7 +1770,7 @@
       if (strips.length > 1) p.bg = p.border = p.shadow = p.radius = null;
     }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
-    const keep = ctx.turning === el || visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
+    const keep = occurrences?.has(el) || ctx.turning === el || visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
     if (!isFlex) paintOrder();
     // A ring without blur is a line around the box. The first shadow in the list is on top.
@@ -2028,6 +2174,7 @@
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
+    hint, withinLimits, observe,
     ascents,
     /** Takes back what the capture changed on the page. */
     changes: () => undo.length,
@@ -2098,6 +2245,12 @@
       const out = walk(el, ctx);
       if (own) instances.set(el, own);
       const root = out.length === 1 ? out[0] : { t: 'frame', name: nameOf(el), ...abs(r), children: out, clip: false, opacity: 1, layout: null };
+      // A clipped component with a separate outline gets a wrapper. Place
+      // the whole component, including that outline, through one occurrence.
+      if (out.length > 1 && occurrences?.has(el)) {
+        delete out[0].occurrence;
+        root.occurrence = occurrences.get(el);
+      }
       relativize(root, root.ax, root.ay);
       root.x = 0; root.y = 0; root.absolute = false;
       if (opts.name) root.name = opts.name;

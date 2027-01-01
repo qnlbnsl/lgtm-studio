@@ -589,6 +589,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: ArchitectureCall;
     case: "architecture";
+  } | {
+    /**
+     * Plan component reuse for the assigned import. The payload travels in the byte stream.
+     *
+     * @generated from field: lgtm.link.v1.ImportOperation plan_import = 61;
+     */
+    value: ImportOperation;
+    case: "planImport";
   } | { case: undefined; value?: undefined };
 };
 
@@ -972,6 +980,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: ArchitectureCallReply;
     case: "architecture";
+  } | {
+    /**
+     * Plan component reuse for the assigned import. The payload travels in the byte stream.
+     *
+     * @generated from field: lgtm.link.v1.ImportReceipt plan_import = 61;
+     */
+    value: ImportReceipt;
+    case: "planImport";
   } | { case: undefined; value?: undefined };
 };
 
@@ -3300,6 +3316,13 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
   linkClick: string;
 
   /**
+   * The assigned inventory root is a component, including a composite component.
+   *
+   * @generated from field: bool component_capture = 9;
+   */
+  componentCapture: boolean;
+
+  /**
    * A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
    *
    * @generated from field: bool websocket = 120;
@@ -4140,6 +4163,13 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
    * @generated from field: repeated lgtm.link.v1.UiText defaults = 7;
    */
   defaults: UiText[];
+
+  /**
+   * Retain editable nodes and their observed occurrences before placing any instances.
+   *
+   * @generated from field: bool observe = 8;
+   */
+  observe: boolean;
 };
 
 /**
@@ -4174,6 +4204,25 @@ export declare type UiInstance = Message<"lgtm.link.v1.UiInstance"> & {
    * @generated from field: repeated lgtm.link.v1.UiText overrides = 3;
    */
   overrides: UiText[];
+
+  /**
+   * A planned placement addresses one observed occurrence instead of a selector.
+   *
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * Recheck the source and shape before any nested placements collapse into their parent.
+   *
+   * @generated from field: string source = 5;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string shape = 6;
+   */
+  shape: string;
 };
 
 /**
@@ -4419,6 +4468,292 @@ export declare type FindPreviews = Message<"lgtm.link.v1.FindPreviews"> & {
  * Use `create(FindPreviewsSchema)` to create a new message.
  */
 export declare const FindPreviewsSchema: GenMessage<FindPreviews>;
+
+/**
+ * ImportOperation binds one read-only planning request to its assignment and exact input.
+ *
+ * @generated from message lgtm.link.v1.ImportOperation
+ */
+export declare type ImportOperation = Message<"lgtm.link.v1.ImportOperation"> & {
+  /**
+   * @generated from field: uint32 version = 1;
+   */
+  version: number;
+
+  /**
+   * @generated from field: string project_id = 2;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string assignment_id = 3;
+   */
+  assignmentId: string;
+
+  /**
+   * @generated from field: uint64 lease_generation = 4;
+   */
+  leaseGeneration: bigint;
+
+  /**
+   * @generated from field: string operation_id = 5;
+   */
+  operationId: string;
+
+  /**
+   * @generated from field: string source_commit = 6;
+   */
+  sourceCommit: string;
+
+  /**
+   * @generated from field: string scope_revision = 7;
+   */
+  scopeRevision: string;
+
+  /**
+   * @generated from field: uint64 inventory_size = 8;
+   */
+  inventorySize: bigint;
+
+  /**
+   * @generated from field: bytes inventory_sha256 = 9;
+   */
+  inventorySha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportOperation.
+ * Use `create(ImportOperationSchema)` to create a new message.
+ */
+export declare const ImportOperationSchema: GenMessage<ImportOperation>;
+
+/**
+ * ImportReceipt identifies the assignment and the exact plan returned on the stream.
+ *
+ * @generated from message lgtm.link.v1.ImportReceipt
+ */
+export declare type ImportReceipt = Message<"lgtm.link.v1.ImportReceipt"> & {
+  /**
+   * @generated from field: lgtm.link.v1.ImportOperation operation = 1;
+   */
+  operation?: ImportOperation | undefined;
+
+  /**
+   * @generated from field: uint64 plan_size = 2;
+   */
+  planSize: bigint;
+
+  /**
+   * @generated from field: bytes plan_sha256 = 3;
+   */
+  planSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReceipt.
+ * Use `create(ImportReceiptSchema)` to create a new message.
+ */
+export declare const ImportReceiptSchema: GenMessage<ImportReceipt>;
+
+/**
+ * ImportInventory describes the checked components and the observed preview roots.
+ *
+ * @generated from message lgtm.link.v1.ImportInventory
+ */
+export declare type ImportInventory = Message<"lgtm.link.v1.ImportInventory"> & {
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportItem items = 1;
+   */
+  items: ImportItem[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportInventory.
+ * Use `create(ImportInventorySchema)` to create a new message.
+ */
+export declare const ImportInventorySchema: GenMessage<ImportInventory>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportItem
+ */
+export declare type ImportItem = Message<"lgtm.link.v1.ImportItem"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: bool component = 2;
+   */
+  component: boolean;
+
+  /**
+   * The repository path, exported symbol and optional state of a component.
+   *
+   * @generated from field: string source = 3;
+   */
+  source: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportObservation observations = 4;
+   */
+  observations: ImportObservation[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportItem.
+ * Use `create(ImportItemSchema)` to create a new message.
+ */
+export declare const ImportItemSchema: GenMessage<ImportItem>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportObservation
+ */
+export declare type ImportObservation = Message<"lgtm.link.v1.ImportObservation"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string tag = 2;
+   */
+  tag: string;
+
+  /**
+   * @generated from field: string shape = 3;
+   */
+  shape: string;
+
+  /**
+   * @generated from field: string source = 4;
+   */
+  source: string;
+
+  /**
+   * @generated from field: repeated string hints = 5;
+   */
+  hints: string[];
+
+  /**
+   * @generated from field: bool clipped = 6;
+   */
+  clipped: boolean;
+
+  /**
+   * The observed element has no separate editable layer.
+   *
+   * @generated from field: bool atomic = 7;
+   */
+  atomic: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportObservation.
+ * Use `create(ImportObservationSchema)` to create a new message.
+ */
+export declare const ImportObservationSchema: GenMessage<ImportObservation>;
+
+/**
+ * ImportPlan orders ready tasks after their prerequisites and lists unresolved evidence.
+ *
+ * @generated from message lgtm.link.v1.ImportPlan
+ */
+export declare type ImportPlan = Message<"lgtm.link.v1.ImportPlan"> & {
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportTask tasks = 1;
+   */
+  tasks: ImportTask[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportQuestion questions = 2;
+   */
+  questions: ImportQuestion[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportPlan.
+ * Use `create(ImportPlanSchema)` to create a new message.
+ */
+export declare const ImportPlanSchema: GenMessage<ImportPlan>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportTask
+ */
+export declare type ImportTask = Message<"lgtm.link.v1.ImportTask"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: repeated string requires = 2;
+   */
+  requires: string[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.UiInstance bindings = 3;
+   */
+  bindings: UiInstance[];
+
+  /**
+   * @generated from field: bool blocked = 4;
+   */
+  blocked: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportTask.
+ * Use `create(ImportTaskSchema)` to create a new message.
+ */
+export declare const ImportTaskSchema: GenMessage<ImportTask>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportQuestion
+ */
+export declare type ImportQuestion = Message<"lgtm.link.v1.ImportQuestion"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportOccurrence occurrences = 3;
+   */
+  occurrences: ImportOccurrence[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportQuestion.
+ * Use `create(ImportQuestionSchema)` to create a new message.
+ */
+export declare const ImportQuestionSchema: GenMessage<ImportQuestion>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportOccurrence
+ */
+export declare type ImportOccurrence = Message<"lgtm.link.v1.ImportOccurrence"> & {
+  /**
+   * @generated from field: string item = 1;
+   */
+  item: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportOccurrence.
+ * Use `create(ImportOccurrenceSchema)` to create a new message.
+ */
+export declare const ImportOccurrenceSchema: GenMessage<ImportOccurrence>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

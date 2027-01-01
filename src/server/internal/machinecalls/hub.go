@@ -344,6 +344,9 @@ func (h *Hub) Call(ctx context.Context, machineID string, req Request) (Result, 
 		return Result{}, NotConnected()
 	}
 	call := req.Call
+	if op := call.GetPlanImport(); op != nil && (call.Changes || !importlimits.MatchesInventory(op, req.Upload)) {
+		return Result{}, connect.NewError(connect.CodeInvalidArgument, errors.New("The import inventory does not match the requested operation."))
+	}
 	if call.GetGitRemote() != nil && !c.gitRemote {
 		return Result{}, connect.NewError(connect.CodeUnimplemented, errors.New("The machine does not support Git remote operations."))
 	}
@@ -449,6 +452,20 @@ func (w waiter) run(req Request) (Result, error) {
 		default:
 			return Result{}, broken()
 		}
+	}
+	if op := req.Call.GetPlanImport(); op != nil && result.Reply.GetError() == nil {
+		receipt := result.Reply.GetPlanImport()
+		if !proto.Equal(op, receipt.GetOperation()) || receipt.PlanSize == 0 || receipt.PlanSize > importlimits.PlanBytes {
+			return Result{}, broken()
+		}
+		result, err := w.download(result, int(receipt.PlanSize), nil)
+		if err != nil {
+			return Result{}, err
+		}
+		if result.EndError != nil || !importlimits.MatchesPlan(op, receipt, result.Data) {
+			return Result{}, broken()
+		}
+		return result, nil
 	}
 	if scan := result.Reply.GetRepositoryScan(); scan.GetAssetIndexSize() > 0 {
 		// The machine sends a long asset index after its reply.

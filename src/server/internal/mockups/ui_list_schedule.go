@@ -90,12 +90,12 @@ func nextUIList(ctx context.Context, tx *store.ReadTx, turns map[string]*uiTurn)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// A check has no incoming script. Use the stored placements for pages
+	// A check has no incoming script. Use the stored placements for items
 	// being checked beside a queued master, without loading unrelated files.
 	saved := map[uiDependency]*pb.UiPageScript{}
 	if len(checks) > 0 && len(masters) > 0 {
 		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,coalesce(convert_from(capture,'UTF8')::json->>'script','null') FROM ui_items
- WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND route<>'' AND capture IS NOT NULL`, projects, checks)
+ WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND capture IS NOT NULL`, projects, checks)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +163,6 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 				if !(l.held && owner.passed) && (l.role == "lead" || l.role == "team_lead" && l.team == owner.team) {
 					producers[ref] = append(producers[ref], l)
 				}
-				continue
 			}
 			for _, instance := range script(l.project, state).GetInstances() {
 				dep := uiDependency{l.project, instance.GetKey()}
@@ -216,6 +215,34 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 				order[i] = i
 			}
 			slices.SortStableFunc(order, func(a, b int) int { return needed(l.input.States[b].Key) - needed(l.input.States[a].Key) })
+			// A producer can also consume another result in the same list.
+			// Preserve queue priority among independent states. Resolve local
+			// prerequisites before the first claim freezes the permutation.
+			byKey := map[string]int{}
+			for i, state := range l.input.States {
+				if _, ok := masters[uiDependency{l.project, state.Key}]; ok {
+					byKey[state.Key] = i
+				}
+			}
+			sorted := make([]int, 0, len(order))
+			seen := make([]bool, len(order))
+			var add func(int)
+			add = func(i int) {
+				if seen[i] {
+					return
+				}
+				seen[i] = true
+				for _, ref := range script(l.project, l.input.States[i]).GetInstances() {
+					if j, ok := byKey[ref.GetKey()]; ok {
+						add(j)
+					}
+				}
+				sorted = append(sorted, i)
+			}
+			for _, i := range order {
+				add(i)
+			}
+			order = sorted
 			if !slices.IsSorted(order) {
 				l.progress.Order = order
 				l.applyOrder()
@@ -228,7 +255,6 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 				if count := needed(state.Key); count > 0 {
 					priority = max(priority, 1+count)
 				}
-				continue
 			}
 			placements := script(l.project, state).GetInstances()
 			// A later state in a mixed group must wait, even if the first

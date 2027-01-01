@@ -51,6 +51,8 @@ if (process.argv.includes('--verify')) {
   const { verifyOpenDrawing } = await import('./ui-open-verify.mjs');
   await verifyOpenDrawing(verifyRequest, drawings.close);
   drawings.close();
+  const { verifyDrawingReader } = await import('./ui-read-verify.mjs');
+  await verifyDrawingReader();
   console.log('The pinned OpenPencil document tools edited and reopened a design.');
 } else {
   const server = Bun.serve({

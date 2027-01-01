@@ -15,6 +15,7 @@ import (
 	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 	capture "github.com/qnlbnsl/lgtm-studio/tools/ui-capture"
 )
@@ -29,6 +30,9 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	}
 	if req.DevelopmentSite != nil || (req.Capture != nil) == req.CompareUi || (req.Capture != nil && (req.PreviewId == "" || len(body) != 0)) || (req.CompareUi && !json.Valid(body)) {
 		return refused("The capture request is invalid.")
+	}
+	if req.Capture != nil && !repositoryimport.ValidScript(req.ComponentCapture, req.Capture) {
+		return refused("The capture script is invalid for the assigned preview root.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -49,6 +53,11 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	}
 	if err != nil {
 		return refused(err.Error())
+	}
+	if req.Capture.GetObserve() {
+		if _, err := repositoryimport.Observations(packet.Result); err != nil {
+			return refused("The captured occurrences do not match the editable layers.")
+		}
 	}
 	head := &link.HttpResponseHead{Status: 200}
 	if len(packet.Comparator) == 64 {

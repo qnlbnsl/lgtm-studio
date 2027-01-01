@@ -6,13 +6,34 @@ import { serialize } from 'node:v8';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
+import { serializeSceneGraph } from '../core/dist/kiwi/fig/parse/transfer.js';
+import { openDrawingReader } from './ui-read.mjs';
+import { DrawingReadError } from './ui-read-index.mjs';
 import { openPages, partOf } from './ui-pages.mjs';
 import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
 import { checkedRoots, checkProofs, importedRoot, placingRoots, snapshot } from './ui-spec.mjs';
 import { describeAll, draw } from './ui-import.mjs';
 import { fontsUsed } from './ui-fonts.mjs';
 
-let drawing;
+// The pool keys this process by the input digest. Retain one index at a time.
+// The mutation path must never see the reader's incomplete projection.
+let bytes,drawing,reader;
+async function writableDrawing() {
+  if (reader) {
+    reader = undefined;
+    Bun.gc(true);
+  }
+  drawing ??= await openPages(bytes);
+  return drawing;
+}
+
+function readOnlyDirectory() {
+  if (drawing) {
+    drawing = undefined;
+    Bun.gc(true);
+  }
+  return reader ??= openDrawingReader(bytes);
+}
 const buffer = async file => { const data = await readFile(file); return data.buffer.slice(data.byteOffset,data.byteOffset+data.length); };
 const provePages = graph => checkProofs(graph,id=>listPrototypeLinks(graph,id).map(l=>l.destinationId).filter(Boolean));
 
@@ -30,12 +51,14 @@ function batch(input) {
 }
 
 // Hands the layers of the jobs to ui-check.mjs, with the proof of what they are now.
-async function prepareChecks(dir,input,jobs,result,start) {
-  const { graph } = drawing;
+async function prepareChecks(dir,input,jobs,result,start,projection) {
+  const { graph } = projection ?? drawing;
   const roots = jobs.map(job => { try { return importedRoot(graph,{...job,Action:'check'}); } catch { /* The check says so. */ } });
-  drawing.loadRoots(roots.flatMap(root => root ? [root.id] : []));
+  if (!projection) drawing.loadRoots(roots.flatMap(root => root ? [root.id] : []));
   const prove = provePages(graph), proofs = roots.map(root => { try { return prove(root).proof; } catch { return ''; } });
-  const part = partOf(graph,jobs.flatMap(job => [job.Node,...Object.values(job.Masters)]));
+  // Include the resolved targets in the disposable graph too. The compact
+  // projection already contains just the union for this batch.
+  const part = projection ? serializeSceneGraph(graph) : partOf(graph,jobs.flatMap(job => [job.Node,...Object.values(job.Masters)]));
   await writeFile(join(dir,'check.bin'),serialize({ part,jobs,proofs,result,start,action:input.Action,list:!!input.Jobs }));
   return { check:true };
 }
@@ -54,23 +77,39 @@ async function finish(dir,input,jobs,result,start) {
   return answer(dir,result);
 }
 
+async function inspect(dir,input,start) {
+  const prove = input.Action==='prove', jobs = prove ? [] : batch(input);
+  const ids = prove ? Object.keys(input.Proofs) : jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]);
+  try {
+    const directory = bytes && readOnlyDirectory();
+    const present = directory ? ids.filter(directory.has) : [];
+    if (!present.length) {
+      const missing = jobs.map(()=>({ missing:true, placement:false, interaction:false, renders:[], proof:'' }));
+      return answer(dir,prove ? { unchanged:[] } : input.Jobs ? {checks:missing} : missing[0]);
+    }
+    const projection = await directory.read(present);
+    if (!prove) return prepareChecks(dir,input,jobs,{},start,projection);
+    const {graph} = projection, proof = provePages(graph);
+    const same = present.flatMap(id => {
+      const root = graph.getNode(id), now = root && proof(root);
+      return now?.proof && now.proof===input.Proofs[id] ? now.roots : [];
+    });
+    return answer(dir,{ unchanged:[...new Set(same)] });
+  } catch (error) {
+    if (!(error instanceof DrawingReadError)) throw error;
+    return answer(dir,prove ? { unchanged:[] } : {error:error.message});
+  }
+}
+
 const steps = {
-  async open(file) { drawing = await openPages(file && await buffer(file)); },
+  async open(file) { bytes = file && await buffer(file); },
 
   async run(dir,whole = false) {
-    const start = Date.now(), input = JSON.parse(await readFile(join(dir,'arguments.json'))), { graph } = drawing;
-    if (input.Action==='prove') {
-      drawing.loadRoots(Object.keys(input.Proofs));
-      const prove = provePages(graph);
-      const same = Object.entries(input.Proofs).flatMap(([id,saw]) => {
-        const root = graph.getNode(id), now = root && prove(root);
-        return now?.proof && now.proof===saw ? now.roots : [];
-      });
-      return answer(dir,{ unchanged:[...new Set(same)] });
-    }
+    const start = Date.now(), input = JSON.parse(await readFile(join(dir,'arguments.json')));
+    if (input.Action==='prove' || input.Action==='check') return inspect(dir,input,start);
     const jobs = batch(input);
+    const { graph } = await writableDrawing();
     drawing.loadJobs(jobs);
-    if (input.Action==='check') return prepareChecks(dir,input,jobs,{},start);
     const prior = checkedRoots(graph,jobs), guards = placingRoots(graph,jobs);
     const planned = jobs.map(j => ({ Node:j.Node,Masters:j.Masters }));
     const { answer:early,result,edits,data } = await draw(graph,input,jobs,drawing.exists);
@@ -95,6 +134,7 @@ const steps = {
   },
 
   async whole(dir) {
+    await writableDrawing();
     drawing.records.pages.forEach(p => drawing.page(p.id));
     return steps.run(dir,true);
   },
@@ -102,7 +142,7 @@ const steps = {
   // The saved file is open now. Everything that the answer says is read from it.
   async confirm(dir) {
     const { input,jobs,planned,result,edits,start,pages,still,prior,guards } = JSON.parse(await readFile(join(dir,'drawn.json')));
-    const { graph } = drawing;
+    const { graph } = await writableDrawing();
     pages.forEach(drawing.page);
     drawing.loadJobs(jobs.map((job,i) => ({...job,Node:edits[i].id ?? job.Node,Action:job.Action==='flow' ? 'flow' : 'check'})));
     const before = new Map(prior), now = checkedRoots(graph,planned), on = new Set(pages);

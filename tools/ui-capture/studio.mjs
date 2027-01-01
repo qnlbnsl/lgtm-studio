@@ -356,10 +356,36 @@ async function capture(script, linkClick) {
     if (script.focus) await page.locator(script.focus).focus();
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
+    const observe = script.observe === true;
+    const planned = script.instances?.some(item => item.path);
+    // Verify the whole occurrence set before collapsing a parent. The same
+    // path may now contain a different control or another component state.
+    const applyPlan = () => root.evaluate((root, script) => {
+      const lib = window.uiCapture;
+      const rows = lib.observe(root, !script.selector);
+      if (!rows) throw Error('The observed inventory exceeds the capture limit.');
+      const known = new Map(rows.filter(r => r.source && r.path !== '0').map(r => [r.path,r]));
+      const placements = [];
+      for (const item of script.instances) {
+        const row = known.get(item.path);
+        if (!row || item.source !== row.source || item.shape !== row.shape || item.selector) throw Error('The observed component changed.');
+        known.delete(item.path);
+        let el = root;
+        for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
+        placements.push([el,item]);
+      }
+      if (known.size) throw Error('The plan missed a component.');
+      for (const [el,item] of placements) {
+        const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));
+        lib.markInstance(el,item.key,{},text,item.path+' >> nth=0');
+      }
+    }, script);
+    if (observe && (script.instances?.length > 512 || !await root.evaluate(el => window.uiCapture.withinLimits(el)))) return { tooLarge: true };
     if (linkClick) {
       // The locator can be positional. Wait for the source page's placements
       // before using it, even when the destination has no such placements.
-      for (const item of script.instances || []) await page.locator(item.selector).first().waitFor({ state: 'visible' });
+      if (planned) await applyPlan();
+      else for (const item of script.instances || []) await page.locator(item.selector).first().waitFor({ state: observe ? 'attached' : 'visible' });
       await page.locator(linkClick).click();
       await root.waitFor({ state: 'visible' });
     }
@@ -381,8 +407,14 @@ async function capture(script, linkClick) {
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
       await document.fonts.ready;
     }, !!script.focus);
-    if (!linkClick) for (const item of script.instances || []) {
+    if (!linkClick && planned) await applyPlan();
+    if (!linkClick && !planned) for (const item of script.instances || []) {
       const matches = page.locator(item.selector);
+      if (observe) {
+        await matches.first().waitFor({ state: 'attached' });
+        if (!await matches.evaluateAll((els, key) => window.uiCapture.hint(els, key), item.key)) return { tooLarge: true };
+        continue;
+      }
       await matches.first().waitFor({ state: 'visible' });
       await matches.evaluateAll((els, item) => {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property, t.value ?? '']));
@@ -486,6 +518,8 @@ async function capture(script, linkClick) {
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
     const draw = () => root.evaluate((el, script) => {
       const lib = window.uiCapture;
+      const observations = script.observe === true ? lib.observe(el, !script.selector) : undefined;
+      if (observations === null) return { tooLarge: true };
       if (!script.selector) {
         // Index the page before capture inserts temporary elements for painting.
         // The browser replays the click against this same unmodified structure.
@@ -501,26 +535,31 @@ async function capture(script, linkClick) {
         // used for link destinations. A title can also name its dialog.
         const labels = [...el.querySelectorAll('[aria-label]')].filter(n => n.getClientRects().length)
           .map(n => [locators.get(n), n.getAttribute('aria-label')]);
-        return { ...lib.node(el, { viewport: true, locators }), labels };
+        return { spec: { ...lib.node(el, { viewport: true, locators }), labels }, observations };
       }
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
-      return lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? '']))).spec;
+      const { spec } = lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? ''])));
+      return { spec, observations };
     }, script);
     const untouched = await page.evaluate(() => window.uiCapture.changes());
-    let spec = await draw();
+    let drawn = await draw();
+    if (drawn.tooLarge) return drawn;
     const { entries, pictures: unknown } = await missingFonts(browser, page, loaded);
     if (unknown.length) {
       await page.evaluate(([n, list]) => { window.uiCapture.restore(n); window.uiCapture.picture(list); }, [untouched, unknown]);
-      spec = await draw();
+      drawn = await draw();
+      if (drawn.tooLarge) return drawn;
     }
+    const { spec, observations } = drawn;
     if (screen) spec.controls = createHash('sha256').update(JSON.stringify(attributes)).digest('hex');
-    if (script.instances?.length) {
+    if (!observe && script.instances?.length) {
       const apart = await page.evaluate(spec => window.uiCapture.apart(spec), spec);
       if (apart.length) spec.apart = apart;
     }
     // A whole screen has nothing around it, and only the white of an empty window behind it.
     const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
     spec.picture = { ...picture ?? whole, fonts: await page.evaluate(() => window.uiCapture.ascents) };
+    const editable = observations && new Set();
     async function raster(n) {
       if (n.letters) {
         // The element shows only its letters, and the picture has the pixels of a few of them.
@@ -595,16 +634,20 @@ async function capture(script, linkClick) {
         await raster(n.own);
         n.own = n.own.image;
       }
+      if (n.occurrence && !n.gone) editable?.add(n.occurrence);
       for (const child of [...n.children || [], ...n.boxes || []]) await raster(child);
       for (const part of ['children', 'boxes']) if (n[part]?.some(child => child.gone)) n[part] = n[part].filter(child => !child.gone);
     }
     await raster(spec);
+    // A path inside a vector, for example, has no separate place to edit.
+    // Keep the observation so that the resolver can report this limitation.
+    if (observations) for (const row of observations) if (!editable.has(row.path)) row.atomic = true;
     spec.picture.pictures = pictures(spec, spec.picture);
     const scaled = scaledBoxes(spec, spec.picture);
     if (scaled.length) spec.picture.scaled = scaled;
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length) };
+    return { spec, observations, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length) };
   } finally {
     // A page that does not answer must not keep the browser open, or hide why the capture failed.
     let timer;

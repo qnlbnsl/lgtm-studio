@@ -3,7 +3,9 @@ import { createRequire } from 'node:module';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
-import { checkedRoots, snapshot } from './ui-spec.mjs';
+import { SceneGraph } from '@open-pencil/scene-graph';
+import { setLayerOverride } from '@open-pencil/scene-graph/instances';
+import { checkedRoots, checkProofs, snapshot } from './ui-spec.mjs';
 
 // A drawing that stays open answers as a new process does, and a save keeps the pages that it never loaded.
 export async function verifyOpenDrawing(request, close) {
@@ -83,5 +85,57 @@ export async function verifyOpenDrawing(request, close) {
   for (const i of [3,0,2,1,0,3]) assert.deepEqual(await checks[i](),fresh[i]);
   const Proofs = Object.fromEntries(fresh.flatMap(({ checks },i) => checks.map((c,j) => [screens[[[0],[1],[0,2],[2,1]][i][j]].Node,c.proof])));
   assert.deepEqual((await run('prove',undefined,{ Proofs })).unchanged.toSorted(),[...Object.values(masters),...screens.map(s => s.Node)].sort());
+  await verifyNestedProofs(request,close);
   console.log('The open drawing answered as a new one, and every page that it had not loaded survived the save.');
+}
+
+// Independent pages use one button, which places an icon. Only one copy has a local override.
+async function verifyNestedProofs(request,close) {
+  const graph = new SceneGraph(), canvas = graph.getPages()[0].id;
+  const icon = graph.createNode('COMPONENT',canvas,{ name:'Icon',width:25,height:25 });
+  graph.createNode('RECTANGLE',icon.id,{ name:'Mark',width:15,height:20 });
+  const button = graph.createNode('COMPONENT',canvas,{ name:'Button',width:100,height:50 });
+  const nested = graph.createInstance(icon.id,button.id);
+  const screens = ['Orders','Receipts','Billing'].map(name => graph.createNode('FRAME',graph.addPage(name).id,{ name }));
+  const users = screens.map(s => graph.createInstance(button.id,s.id).id);
+  const mark = (g,id) => g.getChildren(g.getChildren(id)[0].id)[0];
+  const local = mark(graph,users[0]);
+  graph.updateNode(local.id,{ opacity:0.35 });
+  setLayerOverride(graph,local,'opacity',0.35);
+  const file = new Blob([(await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{ renderThumbnail:false })).data]);
+  const records = readRecords(await file.arrayBuffer()), saved = await readFigFile(file,{ populate:'all' });
+  assert.deepEqual(users.map(id => Math.round(mark(saved,id).opacity*100)),[35,100,100]);
+  const expected = [icon.id,button.id,...screens.map(s => s.id)].sort();
+  assert.deepEqual([...checkedRoots(saved).keys()].sort(),expected);
+  assert.deepEqual(knownRoots(records,new Set()).sort(),expected);
+  assert.deepEqual(knownRoots(records,new Set([canvas])).sort(),screens.map(s => s.id).sort());
+
+  const prove = checkProofs(saved,()=>[]);
+  const proofs = screens.map(s => prove(saved.getNode(s.id)));
+  close();
+  for (const i of [0,2,1,0]) {
+    const args = { Action:'prove',Proofs:{ [screens[i].id]:proofs[i].proof } };
+    const reply = await request({ operation:'ui_import',arguments:args,canSave:false },file);
+    assert.deepEqual(JSON.parse(reply.get('result')).unchanged.sort(),[icon.id,button.id,screens[i].id].sort());
+  }
+
+  // Simulate an incomplete write. Two copies retain the previous width even
+  // though every master is current. No placement was edited by the owner.
+  const before = checkedRoots(saved), guards = screens.map(s => snapshot(saved,saved.getNode(s.id)));
+  assert.deepEqual(users.map(id => mark(saved,id).width),[15,15,15]);
+  for (const id of users.slice(1)) mark(saved,id).width = 20;
+  assert.deepEqual(users.map(id => mark(saved,id).width),[15,20,20]);
+  const after = checkedRoots(saved), again = checkProofs(saved,()=>[]);
+  for (const [i,s] of screens.entries()) {
+    assert.equal(snapshot(saved,saved.getNode(s.id)),guards[i]);
+    assert.equal(before.get(s.id)===after.get(s.id),i===0);
+    assert.equal(again(saved.getNode(s.id)).proof===proofs[i].proof,i===0);
+  }
+
+  // A cycle or a missing master prevents the archive index from certifying any of the users.
+  const link = records.all.get(nested.id).symbolData;
+  link.symbolID = records.all.get(users[0]).symbolData.symbolID;
+  assert.deepEqual(knownRoots(records,new Set()),[icon.id]);
+  delete link.symbolID;
+  assert.deepEqual(knownRoots(records,new Set()),[icon.id]);
 }
