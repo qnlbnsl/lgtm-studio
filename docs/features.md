@@ -4181,3 +4181,22 @@ On a Mac, which has no such networks, Studio chooses a free port and passes it t
 A later step gives each preview a local name, so that one preview can reach another.
 See [the design](specs/2026-12-31-preview-networks.md), which lists the steps, the checks and the open questions.
 It resolves issue 2890 for the previews that Studio starts.
+
+## An answer that stops an agent
+
+State: **idea** (2027-01-01), not started.
+A lead sometimes asks the owner to stop an agent that the lead cannot stop itself.
+Today the answer is only a message, so the owner must also find the agent and stop it by hand.
+On 2027-01-01 a lead received the answer that two agents were stopped while both still held their tasks.
+
+An option of a question can name an agent to stop.
+When the owner chooses that option, Studio stops the agent and then gives the lead the result.
+The option names the agent and its team, because several agents can share a name.
+Studio accepts such an option only for an agent of the same project.
+If the agent ended before the answer, Studio tells the lead so and stops nothing.
+If the stop fails, the lead hears that the agent still runs.
+The behaviour is the same in all four deployment modes.
+
+A lead that replaces another lead should also be able to stop the agents that the earlier lead left behind.
+Most of these questions are then not needed.
+The same-vendor review in `src/server/internal/requests/ask_owner.go` is an existing answer that does something.
