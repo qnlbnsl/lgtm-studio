@@ -128,8 +128,10 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 			if session == id && acpSessionStateUpdate(ctx, reader) {
 				return skipACPLine(reader)
 			}
-			s.failTurnProof(ctx, pending, acpFolderChanged, true)
-			return skipACPLine(reader)
+			if session != id || !s.joinOwnWork(pending) {
+				s.refuseFolder(ctx, pending, "update_before_start_report", acpUpdateKind(ctx, reader), true)
+				return skipACPLine(reader)
+			}
 		}
 		output := pending.output
 		if output == nil {
@@ -141,6 +143,7 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		if s.harness == antigravityHarness && s.setup.maskAntigravity != nil {
 			s.setup.maskAntigravity(readAntigravitySecrets(s.setup.agyHome)...)
 		}
+		s.joinOwnWork(pending)
 		return s.readPermission(ctx, reader, pending)
 	}
 	if method == acpCancelRequestMethod {
@@ -155,6 +158,7 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		}
 	}
 	if method == acpElicitationMethod {
+		s.joinOwnWork(pending)
 		return s.readElicitation(ctx, reader, pending)
 	}
 	// The answer to a change of the mode is read beside the pending request (level.go).
@@ -162,13 +166,18 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 		return err
 	}
 
-	if pending.needsProof() && pending.output == nil {
+	reading, outside := pending, false
+	if method == acpSDKMessageMethod && (pending == nil || pending.turn == nil) && s.turnBuiltins != nil {
+		// Claude Code begins work of its own outside a turn, for example when a background command ends.
+		reading, outside = &acpPending{turn: make(chan linkv1.TurnOutcome), builtins: *s.turnBuiltins}, true
+	}
+	if reading.needsProof() && reading.output == nil {
 		if err := s.controlCredit.Acquire(ctx, acpTurnProofRoom); err != nil {
 			return err
 		}
 		defer s.controlCredit.Release(acpTurnProofRoom)
 	}
-	control, err := readACPControlWithCredit(ctx, reader, method, pending, s.controlSink(pending), steer.number())
+	control, err := readACPControlWithCredit(ctx, reader, method, reading, s.controlSink(reading), steer.number())
 	if err != nil {
 		return err
 	}
@@ -182,7 +191,7 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 	case "session/update":
 		// A frame can name its method after its parameters, beyond the preview.
 		if pending.needsProof() && (control.startReport.session == "" || control.startReport.session == id) {
-			s.failTurnProof(ctx, pending, acpFolderChanged, true)
+			s.refuseFolder(ctx, pending, "update_before_start_report", "", true)
 			return nil
 		}
 	case acpPermissionMethod:
@@ -203,7 +212,13 @@ func (s *acpSession) readFrame(ctx context.Context, reader *bufio.Reader) error 
 			}
 			return pending.output.sink.Record(record)
 		}
-		if !control.hasID && pending.needsProof() {
+		if outside && !control.hasID {
+			if report.messageType == "system" && report.subtype == "init" {
+				s.ownWork = report.session == id && report.clean() && acpReportedDirectoryMatches(s.dir, report.cwd)
+			}
+			return nil
+		}
+		if !control.hasID && (pending.needsProof() || pending != nil && pending.joined) {
 			s.handleStartReport(ctx, pending, control.startReport, id)
 			return nil
 		}
@@ -578,11 +593,12 @@ func (s *acpSession) handleReply(ctx context.Context, pending *acpPending, contr
 		}
 		return nil
 	}
-	if !pending.proved && control.reply.code == 0 && control.reply.turn.severity != "error" {
+	if !pending.proved && control.reply.code == 0 && control.reply.turn.severity != "error" && !s.joinOwnWork(pending) {
 		// A result ended the turn without the required start report.
-		s.failTurnProof(ctx, pending, acpFolderChanged, false)
+		s.refuseFolder(ctx, pending, "reply_without_start_report", "", false)
 		return nil
 	}
+	s.ownWork = false
 	if pending.observed != nil {
 		pending.observed()
 	}
@@ -629,20 +645,60 @@ func (s *acpSession) handleStartReport(ctx context.Context, pending *acpPending,
 		return
 	}
 	switch {
-	case report.session != id || !acpReportedDirectoryMatches(s.dir, report.cwd):
-		s.failTurnProof(ctx, pending, acpFolderChanged, true)
+	case report.session != id:
+		s.refuseFolder(ctx, pending, "start_report_of_another_session", "", true)
+	case !acpReportedDirectoryMatches(s.dir, report.cwd):
+		s.refuseFolder(ctx, pending, "start_report_of_another_folder", "", true)
 	case !report.clean():
 		s.logStartRefusal(report)
 		s.failTurnProof(ctx, pending, acpStartReportRefused, true)
 	default:
-		pending.proved = true
-		if pending.output != nil {
-			pending.output.sink.Release(acpTurnProofRoom)
-		}
-		if pending.onProof != nil {
-			pending.onProof(nil)
+		pending.joined = false
+		if !pending.proved {
+			s.prove(pending)
 		}
 	}
+}
+
+func (s *acpSession) prove(pending *acpPending) {
+	pending.proved, s.ownWork, s.turnBuiltins = true, false, &pending.builtins
+	if pending.output != nil {
+		pending.output.sink.Release(acpTurnProofRoom)
+	}
+	if pending.onProof != nil {
+		// The proof is told once, also when a later start report refuses a joined turn.
+		pending.onProof(nil)
+		pending.onProof = nil
+	}
+}
+
+// joinOwnWork proves a turn by the start report of the work that Claude Code began on its own before
+// the prompt. Claude Code adds a prompt to such work while it runs, and it then sends no start report
+// for the turn (issue 2954). The held folder is compared again. It reports whether the turn is proved.
+func (s *acpSession) joinOwnWork(pending *acpPending) bool {
+	if pending.needsProof() && s.ownWork && acpDirectoryMatches(s.dir) {
+		s.prove(pending)
+		pending.joined = true
+	}
+	return !pending.needsProof()
+}
+
+// refuseFolder ends a turn whose folder is not proved, and its log line names the check that refused.
+func (s *acpSession) refuseFolder(ctx context.Context, pending *acpPending, check, update string, cancelTurn bool) {
+	s.logFolderRefusal(check, update)
+	s.failTurnProof(ctx, pending, acpFolderChanged, cancelTurn)
+}
+
+// logFolderRefusal names the check, and the kind of the update that it refused. A kind that the filter
+// does not pass as a key shows as masked.
+func (s *acpSession) logFolderRefusal(check, update string) {
+	if s.logger == nil {
+		return
+	}
+	if update != "" && (s.filter.SafeKey == nil || !s.filter.SafeKey(update)) {
+		update = "(masked)"
+	}
+	s.logger.Warn("turn_folder_refused", "code", "turn_folder_refused", "check", check, "update", update)
 }
 
 // logStartRefusal writes which lists of the start report refused the start, and the first entries
@@ -1136,7 +1192,7 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		}
 	})
 	if unproved {
-		s.failTurnProof(ctx, pending, acpFolderChanged, true)
+		s.refuseFolder(ctx, pending, "request_before_start_report", "", true)
 	}
 	if err != nil || !note || pending.output == nil {
 		return err

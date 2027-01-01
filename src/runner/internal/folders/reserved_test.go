@@ -291,6 +291,43 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 }
 
+// Another worktree of the repository commits while a start reads the checkout. The folder is the same,
+// so the start opens it. A folder whose references never rest is still refused (issue 2954).
+func TestReservedCheckoutOutlivesAnotherWorktreesCommit(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		commits int
+		opens   bool
+	}{
+		{"one commit", 1, true},
+		{"a commit in every read", reservedCheckoutReads, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCheckoutFixture(t)
+			root := f.repo(t, "checkout", "main")
+			first := f.commit(t, root, "first")
+			other := filepath.Join(f.base, "other")
+			f.gitCommand(t, root, "worktree", "add", "--quiet", "-b", "other", other)
+			reads := 0
+			ctx := context.WithValue(t.Context(), reservedCheckoutBeforeVerifyKey{}, func() {
+				reads++
+				if reads <= test.commits {
+					f.commit(t, other, "another agent's commit")
+				}
+			})
+			held, reason := openWithFirst(ctx, root, &first)
+			if held != nil {
+				t.Cleanup(func() { _ = held.Dir.Close() })
+			}
+			if (held != nil) != test.opens {
+				t.Fatalf("after %d reads the checkout opened: %t, reason %s", reads, held != nil, reason)
+			}
+		})
+	}
+}
+
 func newReservedSeparateGitCheckout(t *testing.T, f checkoutFixture, name string) string {
 	t.Helper()
 	root := filepath.Join(f.base, name)

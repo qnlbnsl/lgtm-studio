@@ -1397,6 +1397,12 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 			}), true
 		}
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+			// The connection can close before its reader took the last reports and began the release.
+			select {
+			case <-link.gone:
+			case <-ctx.Done():
+				return actionFailed, ctx.Err()
+			}
 			return actionDone, r.waitLeadRelease(ctx, l)
 		}), true
 	}

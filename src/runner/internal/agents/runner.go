@@ -891,6 +891,9 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		_ = checkout.Dir.Close()
 		checkout, reason = nil, reasonChanged
 	}
+	if checkout == nil && reason == reasonChanged {
+		r.logFolderRefusal(l, cmp.Or(l.preparationRefusal, "the path, the first commit or the branch is unusable"))
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -925,6 +928,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	device, inode, ok := runnerDirectoryID(checkout.Dir)
 	if !ok {
 		_ = checkout.Dir.Close()
+		r.logFolderRefusal(l, "the identity of the folder is unreadable")
 		return reasonChanged
 	}
 	for _, other := range r.leads {
@@ -933,11 +937,13 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 				other.record.Device == device && other.record.Inode == inode) &&
 			!r.claims.shares(other.id, l.agent, request.GetSharedClaimAgentId()) {
 			_ = checkout.Dir.Close()
+			r.logFolderRefusal(l, "another start holds the folder")
 			return reasonChanged
 		}
 	}
 	if reason := r.claims.claimFor(l.id, l.agent, request.GetSharedClaimAgentId(), checkout.Path, checkout.Dir); reason != 0 {
 		_ = checkout.Dir.Close()
+		r.logFolderRefusal(l, "the folder is claimed or is being removed")
 		return reason
 	}
 	l.checkout = checkout
@@ -954,6 +960,13 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		return reasonOther
 	}
 	return startPrepared
+}
+
+// logFolderRefusal names the check that refused the folder of a start.
+func (r *Runner) logFolderRefusal(l *lead, check string) {
+	if r.opts.Logger != nil {
+		r.opts.Logger.Warn("start_folder_refused", "agent", l.agent, "start", l.id, "check", check)
+	}
 }
 
 func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAgent, development ...devenv.Selection) (*acpSession, sessionChoices, error) {
@@ -1184,6 +1197,9 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	session, err := openSessionWithSetup(ctx, process, l.checkout.Dir, setup)
 	if err != nil {
+		if errors.Is(err, acpFolderChanged) {
+			r.logFolderRefusal(l, "the folder was replaced before the session opened")
+		}
 		return nil, sessionChoices{}, err
 	}
 	r.mu.Lock()
@@ -1482,7 +1498,11 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	path := r.journalPath(l.id)
 	if process != nil {
 		if process.GroupGone(ctx) != nil {
-			return errGuardUnproved
+			if err := r.proveLateExit(l, path); err != nil {
+				return err
+			}
+			ctx, cancel = context.WithTimeout(context.Background(), limit)
+			defer cancel()
 		}
 		if session != nil && session.harness == antigravityHarness {
 			noteAntigravityChange(session.setup.agyState, session.setup.agyHome)
@@ -1511,8 +1531,15 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		record = l.record
 		r.mu.Unlock()
 	} else {
-		if err != nil || recoverGuard(ctx, path, nil) != nil {
+		if err != nil {
 			return errGuardUnproved
+		}
+		if recoverGuard(ctx, path, nil) != nil {
+			if err := r.proveLateExit(l, path); err != nil {
+				return err
+			}
+			ctx, cancel = context.WithTimeout(context.Background(), limit)
+			defer cancel()
 		}
 		record, err = readGuardJournal(path)
 		if err != nil {
@@ -1581,6 +1608,47 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 	l.promptWrites.Wait()
 	l.turnReports.Wait()
 	return nil
+}
+
+// proveLateExit waits for the proof that a start's group is gone when its supervisor or its keeper gave
+// none in time. On a busy machine the processes can end later (issue 2948). It signals no process of
+// the agent, and it accepts only the proof of recoverGuard.
+//
+// The start keeps its place and its claim on its folder meanwhile, so no other start can take them.
+// While the runner runs, the wait for processes that stay has no end, and only this agent waits. A
+// record that cannot be read or written ends the wait after lateProofLimit. A runner that stops does
+// not wait, because its next run takes the proof.
+func (r *Runner) proveLateExit(l *lead, path string) error {
+	if record, err := readGuardJournal(path); err == nil && record.kept() && !record.GroupGone {
+		// A keeper that lost its connection would hold the agent for an hour.
+		endKeeperProcess(record)
+	}
+	began, named := time.Now(), false
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		err := recoverGuard(ctx, path, nil)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if r.ctx.Err() != nil {
+			return errGuardUnproved
+		}
+		if time.Since(began) >= lateProofLimit {
+			if errors.Is(err, errGuardJournal) {
+				return errGuardUnproved
+			}
+			if !named && r.opts.Logger != nil {
+				r.opts.Logger.Warn("agent_exit_unproved", "message", "The processes of an ended agent still run. Its folder stays held.",
+					"agent", l.agent, "start", l.id)
+			}
+			named = true
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-r.ctx.Done():
+		}
+	}
 }
 
 func (r *Runner) firstCommit(ctx context.Context, record guardJournal, checkout *folders.Reserved) *string {
