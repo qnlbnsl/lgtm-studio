@@ -49,6 +49,30 @@ model() {
         jq -r '.services[] | .ports // [] | .[] | "\(.host_ip):\(.published)"'
 }
 
+# The database has no route out, unless the settings name one on another computer.
+database_model() {
+    env "$@" LGTM_WEB_PASSWORD=fixture-password COMPOSE_ENV_FILES="$settings" LGTM_STACK_STATE_DIR="$work/state" \
+        docker compose -f "$root/deploy/compose.yaml" -p lgtm-settings-check config --format json |
+        jq -cr '.services.postgres | [(.networks | keys), .environment.LGTM_DATABASE_ADDRESS]'
+}
+
+a_database_elsewhere_is_one_setting() {
+    [[ $(database_model A=) == '[["data","vault"],""]' ]] &&
+        [[ $(database_model LGTM_DATABASE_ADDRESS=192.0.2.10:5432 LGTM_DATABASE_NETWORK=outbound) == '[["data","outbound"],"192.0.2.10:5432"]' ]]
+}
+
+# A backup of the stack's own volume would hold old data.
+a_backup_refuses_a_database_elsewhere() {
+    (
+        eval "$(sed -n '/^require_own_database() {$/,/^}$/p' "$root/deploy/stack-service.sh")"
+        settings=$work/elsewhere.env
+        printf 'LGTM_DATABASE_ADDRESS=\n' >"$settings"
+        require_own_database || exit 1
+        printf 'LGTM_DATABASE_ADDRESS=192.0.2.10:5432\n' >"$settings"
+        ! require_own_database 2>/dev/null
+    )
+}
+
 # No two services or ranges of the everyday stack publish the same port, and the display range and
 # the plain display range of the web server do not overlap.
 the_everyday_stack_publishes_each_port_once() {
@@ -189,6 +213,8 @@ compose_model_ignores_shell_settings() {
         }
 }
 
+check a_database_elsewhere_is_one_setting
+check a_backup_refuses_a_database_elsewhere
 check settings_name_the_publishing_address
 check the_everyday_stack_publishes_each_port_once
 check the_network_option_keeps_each_port_once

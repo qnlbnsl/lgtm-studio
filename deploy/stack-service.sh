@@ -384,6 +384,12 @@ resume() {
     fi
 }
 
+# The volume of a stack whose database runs on another computer holds no current data.
+require_own_database() {
+    ! grep -Eq '^LGTM_DATABASE_ADDRESS=.+' "$settings" 2>/dev/null ||
+        fail "The database of this stack runs on another computer. Back it up there, and use update --no-backup."
+}
+
 take_backup() {
     local stamp target
     [[ -d $state ]] || fail "The stack has no state folder at $state; there is nothing to back up."
@@ -542,6 +548,7 @@ cmd_update() {
         set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
+    if ((backup)); then require_own_database; fi
     local plan
     plan=$(service_network_plan)
     prepare_website_admin
@@ -573,6 +580,7 @@ cmd_backup() {
     (($# == 0)) || usage
     need_tools
     lock_home
+    require_own_database
     pause_unit
     take_backup
 }
@@ -591,6 +599,7 @@ cmd_restore() {
     tar -tzf "$source/postgres.tar.gz" 2>/dev/null | grep -Fx ./pgdata/PG_VERSION >/dev/null ||
         fail "$source holds no PostgreSQL data folder."
     lock_home
+    require_own_database
     pause_unit
     # A restore that fails leaves the stack stopped, so that it never starts on partial data.
     resume_unit=0

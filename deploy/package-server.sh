@@ -50,6 +50,9 @@ jq -e --arg version "$version" '
                                       elif .key == "website-port" then "web"
                                       else .key end) + ":" + $version))
     | .services.server.environment.LGTM_SERVER_PROFILE = "dedicated"
+    # The packaged server always runs its own database. Compose also refuses a setting as the name of a network here.
+    | .services.postgres.networks = {data: null, vault: null}
+    | .services.postgres.environment.LGTM_DATABASE_ADDRESS = ""
 ' "$work/model.json" >"$bundle/compose.yaml"
 docker compose -f "$bundle/compose.yaml" --profile '*' config --format json |
     jq -e '(.services | length == 9) and all(.services[]; .pull_policy == "never" and (has("build") | not))' >/dev/null

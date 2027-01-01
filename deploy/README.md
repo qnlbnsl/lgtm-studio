@@ -301,6 +301,26 @@ The installed service uses the same launcher.
 A service restart or update already takes the project down before startup.
 Personal mode does not use these networks.
 
+### A database on another computer
+
+The stack runs its own PostgreSQL by default.
+A busy stack can use a PostgreSQL of the same version on another computer instead.
+Set both of these settings in the settings file:
+
+```sh
+LGTM_DATABASE_ADDRESS=192.0.2.10:5432
+LGTM_DATABASE_NETWORK=outbound
+```
+
+The service `postgres` then passes every connection on to that address.
+The other database holds both `lgtm_app` and `lgtm_bao`, with the passwords in the stack's state folder.
+The connections are not encrypted, so use a network that you trust, and let only this computer connect.
+Stop the stack before you move the data, because both databases must never take writes at the same time.
+`deploy/stack-service.sh backup` and `restore` refuse such a stack, because its own volume holds no current data.
+Update it with `deploy/stack-service.sh update --no-backup`.
+Team and Enterprise stacks that run from this Compose file can use these settings.
+The packaged server and personal mode do not read them.
+
 ### Website ports
 
 The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
