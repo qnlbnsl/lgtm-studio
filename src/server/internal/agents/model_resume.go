@@ -195,6 +195,9 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 			// Pinning the saved account can exclude the only available
 			// placement. Keep the same refusal as a changed placement.
 			cause = errResumeSessionChanged
+			if accountUsedUp(out, machine, targetSignIn) {
+				cause = errResumeUsedUp
+			}
 		}
 		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, cause)
 	}
@@ -217,6 +220,14 @@ func resumeModelRefusal(out *v1.ModelResolution, machine, account string) error 
 		}
 	}
 	return modelpolicy.ErrAssignment
+}
+
+// accountUsedUp reports whether the usage limit of this account refused a model that the agent may use.
+func accountUsedUp(out *v1.ModelResolution, machine, account string) bool {
+	return slices.ContainsFunc(slices.Concat(out.Rejections, out.UnavailableShippedSuggestions), func(r *v1.ModelRungRejection) bool {
+		const used = v1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED
+		return r.MachineId == machine && r.SignInId == account && (r.Code == used || slices.Contains(r.AdditionalCodes, used))
+	})
 }
 
 func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
