@@ -73,3 +73,44 @@ func TestUIQueuePriority(t *testing.T) {
 		t.Fatal("paused recheck blocked an already valid master")
 	}
 }
+
+// A large import whose components many teams wait for never holds up a small import.
+func TestUIQueueProjectsTakeTurns(t *testing.T) {
+	list := func(project, team string, state agentactions.UIState) *uiCandidate {
+		return &uiCandidate{ready: true, uiList: uiList{project: project, role: "team_lead", team: team, input: agentactions.UIList{States: []agentactions.UIState{state}}}}
+	}
+	master := func(key string) agentactions.UIState {
+		return agentactions.UIState{Key: key, Script: &pb.UiPageScript{Selector: "button"}}
+	}
+	page := agentactions.UIState{Key: "A", Script: &pb.UiPageScript{Instances: []*pb.UiInstance{{Key: "bar"}}}}
+	masters := map[uiDependency]uiMaster{{"large", "bar"}: {team: "components"}}
+	large := []*uiCandidate{list("large", "misc", master("button")), list("large", "one", page), list("large", "components", master("bar"))}
+	small := list("small", "own", master("pill"))
+
+	var turns int
+	fair := map[string]bool{}
+	largeLast := false
+	for turn := range int64(16) {
+		queue := append([]*uiCandidate{small}, large...)
+		if !largeLast {
+			queue = append(append([]*uiCandidate{}, large...), small)
+		}
+		got := chooseUIList(queue, masters, nil, turn)
+		if got == &small.uiList {
+			turns++
+		} else if got == &large[0].uiList {
+			fair["large"] = true
+		}
+		largeLast = got != &small.uiList
+	}
+	if turns != 8 {
+		t.Fatalf("The small project took %d of 16 turns, want 8.", turns)
+	}
+	if !fair["large"] {
+		t.Fatal("The large project's ordinary team never took a turn.")
+	}
+	small.ready = false
+	if got := chooseUIList(append([]*uiCandidate{small}, large...), masters, nil, 0); got != &large[2].uiList {
+		t.Fatal("A project that waits did not give its turn away.")
+	}
+}

@@ -41,7 +41,8 @@ func (l *uiList) applyOrder() {
 func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
 	rows, err := tx.Query(ctx, "SELECT "+listColumns+","+uiListTouched+", ready_at<=clock_timestamp(), "+uiListHeld+`
  FROM ui_lists l WHERE status='queued'
- ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id`)
+ ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.project_id=l.project_id),
+  (SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,31 @@ func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
 	return chooseUIList(candidates, masters, saved, turn), nil
 }
 
+// chooseUIList gives the projects turns one after another, so that a large import never holds up a
+// small one. A project whose lists all wait gives its turn to the next. The queue names the project
+// with the oldest turn first.
 func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved map[uiDependency]*pb.UiPageScript, turn int64) *uiList {
+	var order []string
+	projects := map[string][]*uiCandidate{}
+	for _, l := range queue {
+		if l.ready && (l.staged > 0 || l.done() == len(l.input.States)) {
+			return &l.uiList
+		}
+		if projects[l.project] == nil {
+			order = append(order, l.project)
+		}
+		projects[l.project] = append(projects[l.project], l)
+	}
+	for _, project := range order {
+		// Each project takes one turn in every round, so the round counts as its turn.
+		if next := chooseProjectList(projects[project], masters, saved, turn/int64(len(order))); next != nil {
+			return next
+		}
+	}
+	return nil
+}
+
+func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved map[uiDependency]*pb.UiPageScript, turn int64) *uiList {
 	script := func(project string, state agentactions.UIState) *pb.UiPageScript {
 		if state.Script != nil {
 			return state.Script
@@ -128,9 +153,6 @@ func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved
 	producers := map[uiDependency][]*uiCandidate{}
 	waiters := map[uiDependency]map[string]bool{}
 	for _, l := range queue {
-		if l.ready && (l.staged > 0 || l.done() == len(l.input.States)) {
-			return &l.uiList
-		}
 		for _, state := range l.input.States[l.done():] {
 			ref := uiDependency{l.project, state.Key}
 			if owner, ok := masters[ref]; ok {

@@ -33264,6 +33264,17 @@ An agent that uses up the rest keeps its messages and goes on after the reset.
 The behaviour is the same in all four deployment modes.
 See `SkipBasisPoints` in `src/server/internal/usage/accounts.go`.
 
+## 2952. A large import holds up the screen captures of a small one
+
+Priority: P2. Area: server.
+Found on 2026-12-31 with two imports on one machine. State: closed on 2026-12-31.
+All captures of a machine share one queue.
+Three of four turns went to the capture that the most teams wait for, in any project.
+Captures of the small import waited more than 20 minutes while the large one went on.
+The projects now take turns, and the order inside a project is as before.
+The behaviour is the same in all four deployment modes.
+See `chooseUIList` in `src/server/internal/mockups/ui_list_schedule.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".
