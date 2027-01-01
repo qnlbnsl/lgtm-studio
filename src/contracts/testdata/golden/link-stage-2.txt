@@ -1380,6 +1380,7 @@ message lgtm.link.v1.ImportReviewAssignment
   2 reviewer string
   3 area string
   4 brief string
+  5 evidence bytes
 message lgtm.link.v1.ImportReviewProgress
   1 commit string
   2 manifest string
