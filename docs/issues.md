@@ -5212,3 +5212,16 @@ A folder that changed is still refused.
 The behaviour is the same in all four deployment modes.
 See `reservedCheckoutFacts` in `src/runner/internal/folders/reserved.go`, `acpSessionStateUpdate` in `src/runner/internal/agents/acp_session_update.go` and `joinOwnWork` in `src/runner/internal/agents/acp_wire.go`.
 
+## 2958. A restart of Studio stops the screen lists that are running
+
+Priority: P2. Area: server and runner.
+Found on 2027-01-01 during two imports. State: open.
+A list of captures or checks uses the preview of its team.
+A restart of Studio or of the runner ends that preview, and a running list then stops.
+One list named the cause with "The sample-data preview stopped.", and other lists stopped within about a minute of two installs.
+Results that the list already saved stay valid.
+The team has to queue the remaining pages again, and they wait behind the lists of other teams.
+A list should wait until its preview runs again, and then continue with its next page.
+The behaviour is the same in all four deployment modes.
+See `src/server/internal/mockups/ui_group.go`.
+
