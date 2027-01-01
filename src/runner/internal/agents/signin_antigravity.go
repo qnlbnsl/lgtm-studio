@@ -471,6 +471,11 @@ func readAntigravitySecrets(home string) []string {
 	var values []string
 	if home != "" {
 		for _, file := range []string{filepath.Join(home, antigravityToken), filepath.Join(antigravityConfigHome(home), antigravityScope)} {
+			// The output filter reads every agent's folder before each report, and few of them hold
+			// this sign-in. One look at the name is far cheaper than opening each folder on the way.
+			if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			if data, err := readAntigravityFile(file); err == nil {
 				values = append(values, antigravityFileSecrets(data)...)
 			}

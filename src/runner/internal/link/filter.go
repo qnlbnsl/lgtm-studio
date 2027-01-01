@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -36,6 +37,9 @@ type OutgoingFilter struct {
 	secrets    map[string]struct{}
 	refresh    func() ([]string, error)
 	refreshErr error
+	// reads counts the readings of the source that began, and lastRead is the newest one that ended.
+	reads    atomic.Uint64
+	lastRead uint64
 	// joinable holds the secrets that a mask's marker can complete with the text around it, and
 	// joinWindow the most bytes that one of their spellings takes (issue 1697).
 	joinable   map[string]struct{}
@@ -176,8 +180,11 @@ func (f *OutgoingFilter) lockSecrets() func() {
 	if f == nil {
 		return func() {}
 	}
+	// Callers that wait together share one reading, as long as it began after each of them asked.
+	asked := f.reads.Load()
 	f.mu.Lock()
-	if f.refresh != nil {
+	if f.refresh != nil && f.lastRead <= asked {
+		f.lastRead = f.reads.Add(1)
 		values, err := f.refresh()
 		f.addSecrets(values)
 		f.refreshErr = nil

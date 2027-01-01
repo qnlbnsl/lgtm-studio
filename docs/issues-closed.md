@@ -33227,6 +33227,18 @@ A module that does need packages, and an app on its own, still need a lockfile.
 These rules apply in all four deployment modes.
 See `insideAnother` and `nothingToInstall` in `src/runner/internal/previews/prepare.go`.
 
+## 2947. The runner slows down with every agent that it ever ran
+
+Priority: P1. Area: runner.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+The output filter reads the sign-ins again before every report, every heartbeat and every piece of an agent's text.
+That reading opened the folders of all earlier agents, and everything else waited for it.
+With 506 folders one reading took 24 milliseconds, so commands waited for minutes and new agents errored before they started.
+The reading now opens a sign-in only if its file exists.
+Callers that wait together share one reading that began after all of them asked.
+The behaviour is the same in all four deployment modes.
+See `readAntigravitySecrets` in `src/runner/internal/agents/signin_antigravity.go` and `lockSecrets` in `src/runner/internal/link/filter.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".
