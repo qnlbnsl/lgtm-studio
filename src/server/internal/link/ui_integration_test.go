@@ -72,6 +72,14 @@ type uiPeer struct {
 	loseReply                                              bool
 	missing, wrongDestination                              bool
 	clicks                                                 int
+	proves                                                 int
+	edited                                                 map[string]int
+	refuseProof                                            bool
+}
+
+// The state of a page in the sample drawing. A test counts up the pages that a design edit changed.
+func (m *uiPeer) proof(node string) string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s %d", node, m.edited[node])))
 }
 
 func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.offline }
@@ -233,9 +241,10 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	var meta struct {
 		Operation string
 		Arguments struct {
-			Action, Kind string
-			Jobs         []struct{ Key, Kind, Node string }
-			Capture      struct{ Script *pb.UiPageScript }
+			Action, Kind, Node string
+			Jobs               []struct{ Key, Kind, Node string }
+			Capture            struct{ Script *pb.UiPageScript }
+			Proofs             map[string]string
 		}
 	}
 	if err := json.Unmarshal([]byte(req.FormValue("request")), &meta); err != nil || meta.Operation != "ui_import" {
@@ -243,7 +252,20 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
-	if jobs := meta.Arguments.Jobs; meta.Arguments.Action == "flow" {
+	if meta.Arguments.Action == "prove" {
+		m.proves++
+		if m.refuseProof {
+			return &http.Response{StatusCode: http.StatusUnprocessableEntity, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"The drawing operation took too long."}`))}, nil
+		}
+		same := []string{}
+		for node, saw := range meta.Arguments.Proofs {
+			if saw == m.proof(node) {
+				same = append(same, node)
+			}
+		}
+		data, _ := json.Marshal(map[string]any{"unchanged": same})
+		w.WriteField("result", string(data))
+	} else if jobs := meta.Arguments.Jobs; meta.Arguments.Action == "flow" {
 		if m.onEdit != nil {
 			m.onEdit()
 		}
@@ -287,7 +309,7 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 				node = "2:7"
 			}
 			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes, "recreated": m.missing})
-			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders})
+			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders, "proof": m.proof(job.Node)})
 		}
 		if m.checkLimit > 0 && len(checks) > m.checkLimit {
 			checks = checks[:m.checkLimit]
@@ -305,7 +327,7 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		if meta.Arguments.Kind == "component" {
 			renders = append(renders, m.picture)
 		}
-		data, _ := json.Marshal(map[string]any{"placement": true, "interaction": true, "renders": renders, "missing": m.missing})
+		data, _ := json.Marshal(map[string]any{"placement": true, "interaction": true, "renders": renders, "missing": m.missing, "proof": m.proof(meta.Arguments.Node)})
 		w.WriteField("result", string(data))
 	} else {
 		node := "1:2"

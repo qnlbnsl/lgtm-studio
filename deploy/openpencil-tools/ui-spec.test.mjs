@@ -535,6 +535,40 @@ test('A page keeps its check only while its node and every master stay unchanged
   assert.equal(checkedRoots(graph).has('p'),false);
 });
 
+test('A check survives an edit only while its page, its masters and its destinations stay as they were', async () => {
+  const { checkProofs } = await import('./ui-spec.mjs');
+  const nodes = new Map([
+    ['m',{id:'m',type:'COMPONENT',childIds:['deep']}],
+    ['deep',{id:'deep',type:'INSTANCE',componentId:'inner'}],
+    ['inner',{id:'inner',type:'COMPONENT',childIds:['t']}],
+    ['t',{id:'t',type:'TEXT',fills:['red']}],
+    ['p',{id:'p',type:'FRAME',childIds:['i','own']}],
+    ['i',{id:'i',type:'INSTANCE',componentId:'m'}],
+    ['own',{id:'own',type:'TEXT',fills:['red']}],
+    ['next',{id:'next',type:'FRAME',childIds:['n']}],
+    ['n',{id:'n',type:'TEXT',fills:['red']}],
+    ['other',{id:'other',type:'FRAME',childIds:['o']}],
+    ['o',{id:'o',type:'TEXT',fills:['red']}],
+  ]);
+  const graph = {nodes,variables:new Map([['v',{value:1}]]),getNode:id=>nodes.get(id),getChildren:id=>(nodes.get(id).childIds||[]).map(c=>nodes.get(c))};
+  const prove = () => checkProofs(graph,id=>id==='p' ? ['next'] : [])(nodes.get('p'));
+  const { proof,roots } = prove();
+  assert.deepEqual(roots,['p','next','m','inner']);
+  nodes.get('o').fills = ['green'];
+  assert.equal(prove().proof,proof);
+  for (const id of ['own','t','n']) {
+    nodes.get(id).fills = ['green'];
+    assert.notEqual(prove().proof,proof,id);
+    nodes.get(id).fills = ['red'];
+  }
+  graph.variables.get('v').value = 2;
+  assert.notEqual(prove().proof,proof);
+  graph.variables.get('v').value = 1;
+  assert.equal(prove().proof,proof);
+  nodes.delete('inner');
+  assert.deepEqual(prove(),{roots:[],proof:''});
+});
+
 test('The proof sees raw glyph bytes and their type without changing the stored snapshot',async()=>{
   const {checkedRoots}=await import('./ui-spec.mjs');
   const glyph=new Uint8Array([1,2,3,4]);
