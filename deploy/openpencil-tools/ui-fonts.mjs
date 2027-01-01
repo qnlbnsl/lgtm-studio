@@ -4,11 +4,9 @@ import { collectGraphFontKeys, fontManager, prepareGraphFonts, sfntFont, textFon
 import { BundledFonts } from '../core/dist/text/font/bundled.js';
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style';
 
-const input = await Bun.file('arguments.json').json();
-const { Capture } = input.Jobs?.[0] ?? input;
 // An entry with `from` stands behind the font of its family: it has characters which that font lacks. With `base`,
 // the page did not load the family, and the entry is the font of the machine that the browser used for it.
-const fonts = (Capture?.fonts || []).filter(face => !face.from), behind = (Capture?.fonts || []).filter(face => face.from);
+let fonts = [], behind = [];
 const styled = (family, weight, italic) => behind.filter(f => f.family.toLowerCase() === family.toLowerCase() && Number(f.weight) === weight && (f.style === 'italic') === italic);
 const based = (family, weight, italic) => styled(family, weight, italic).find(f => f.base);
 const decoded = new Map();
@@ -24,13 +22,11 @@ function pick(family, style) {
     .sort((a, b) => distance(a) - distance(b));
 }
 
-fontManager.setOnlineFontProviders({});
-fontManager.setWebFontFetch(async () => new Response(null, { status: 404 }));
 const decode = face => {
   if (!decoded.has(face.data)) decoded.set(face.data, sfntFont(new Uint8Array(Buffer.from(face.data, 'base64')).buffer));
   return decoded.get(face.data);
 };
-fontManager.setHostFontLoader(async (family, style) => {
+async function loadFont(family, style) {
   const { weight, italic } = parseFontStyle(style), face = pick(family, style)[0] ?? based(family, weight, italic);
   if (!face) return null;
   // The browser looks for a character in the other files of the family, then in the next font. The tool does so
@@ -39,12 +35,25 @@ fontManager.setHostFontLoader(async (family, style) => {
   const more = [...like(pick(family, style)), ...others.flatMap(f => f.data ? [f] : like(pick(f.from, style)))].filter(f => f.data !== face.data);
   for (const data of new Set(await Promise.all(more.map(decode)))) fontManager.registerAndCache(family, style, data, 'fallback');
   return decode(face);
-});
-// A family that the page did not load is drawn in another font, which lacks these characters too.
-for (const [i, face] of behind.entries()) if (face.data && !based(face.family, Number(face.weight), face.style === 'italic') && !fonts.some(f => f.family.toLowerCase() === face.family.toLowerCase())) {
-  const name = `${face.from} behind ${face.family} ${i}`;
-  fontManager.registerAndCache(name, 'Regular', await decode(face), 'fallback');
-  fontManager.setCJKFallbackFamily(name);
+}
+
+/** Whether this process has drawn or measured text. The fonts stay, so it must not draw for another capture. */
+export let fontsUsed = false;
+
+export async function useFonts(faces) {
+  if (fontsUsed) return;
+  fontsUsed = true;
+  fonts = (faces || []).filter(face => !face.from);
+  behind = (faces || []).filter(face => face.from);
+  fontManager.setOnlineFontProviders({});
+  fontManager.setWebFontFetch(async () => new Response(null, { status: 404 }));
+  fontManager.setHostFontLoader(loadFont);
+  // A family that the page did not load is drawn in another font, which lacks these characters too.
+  for (const [i, face] of behind.entries()) if (face.data && !based(face.family, Number(face.weight), face.style === 'italic') && !fonts.some(f => f.family.toLowerCase() === face.family.toLowerCase())) {
+    const name = `${face.from} behind ${face.family} ${i}`;
+    fontManager.registerAndCache(name, 'Regular', await decode(face), 'fallback');
+    fontManager.setCJKFallbackFamily(name);
+  }
 }
 
 /** Whether the page has its own italic letters for a family. A family that it did not load is left to the editor. */

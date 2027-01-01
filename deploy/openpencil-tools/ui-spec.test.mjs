@@ -3,7 +3,7 @@ import test from 'node:test';
 import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, snapshots, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
-const button = new Map([['k',{name:'Button',componentPropertyDefinitions:[{name:'Label',type:'TEXT',id:'0:7'}]}]]);
+const button = new Map([['k',{id:'0:6',name:'Button',componentPropertyDefinitions:[{name:'Label',type:'TEXT',id:'0:7'}]}]]);
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
   script:{defaults:[{property:'Label',value:'Save'}]},
   spec:{ ...frame,children:[{...frame,t:'text',text:'Old',prop:'Label',font:'Inter',size:12,weight:400,lh:14,color:'#fff'}] }
@@ -19,6 +19,7 @@ test('A master default is separate from a deliberately empty instance label',()=
   const out = renderSpec(screen,button);
   assert.ok(out.jsx.includes('properties={{"0:7":""}}'));
   assert.deepEqual(out.placements,['k']);
+  assert.match(out.jsx,/<Instance\b[^>]*"0:6"/,'Two components can share a name.');
   assert.throws(()=>renderSpec(screen,new Map()));
   assert.throws(()=>renderSpec({...job,Capture:{script:{},spec:{...frame,t:'svg',markup:'<svg onload="boom"></svg>'}}},new Map()));
 });

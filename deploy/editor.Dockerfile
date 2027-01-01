@@ -62,7 +62,7 @@ RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 # Run the offline collaboration check where the upstream workspace dependencies resolve.
 RUN cp /tmp/lgtm-editor/tests/shared-document.mjs ./lgtm-shared-document.mjs \
     && bun ./lgtm-shared-document.mjs
-COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
+COPY --from=openpencil_adapter adapter.mjs drawings.mjs editor.mjs fonts.mjs ui-check.mjs ui-import.mjs ui-layout.mjs ui-fonts.mjs ui-open.mjs ui-open-verify.mjs ui-pages.mjs ui-records.mjs ui-render.mjs ui-spec.mjs ui-verify.mjs jsx.mjs /src/packages/mcp/
 RUN --network=none mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \
        | tar -xf - -C /tmp/editor-tools-runtime \
@@ -71,7 +71,7 @@ RUN --network=none mkdir /tmp/editor-tools-runtime \
        --filter @open-pencil/cli --filter @open-pencil/mcp \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
     && bun packages/mcp/editor.mjs --verify \
-    && sha256sum packages/mcp/adapter.mjs packages/mcp/editor.mjs packages/mcp/fonts.mjs packages/mcp/ui-*.mjs packages/mcp/jsx.mjs packages/cli/dist/index.mjs \
+    && sha256sum packages/mcp/adapter.mjs packages/mcp/drawings.mjs packages/mcp/editor.mjs packages/mcp/fonts.mjs packages/mcp/ui-*.mjs packages/mcp/jsx.mjs packages/cli/dist/index.mjs \
        > /tmp/editor-tools.sha256
 # Vite generates brand assets and the demo document, which Playwright's Chromium draws with a
 # loopback server inside the build container.
