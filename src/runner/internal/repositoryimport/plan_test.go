@@ -149,3 +149,32 @@ func TestImportWireLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedContainersAndNestedSourceChanges(t *testing.T) {
+	// A bare layout wrapper does not warrant an investigation. A repeated
+	// region containing controls does, even when the site uses plain divs.
+	region := func(key string) *link.ImportItem {
+		return screen(key,
+			&link.ImportObservation{Path: "0/1", Tag: "div", Shape: "region"},
+			occurrence("0/1/1", button), occurrence("0/1/2", button),
+			&link.ImportObservation{Path: "0/2", Tag: "div", Shape: "wrapper"})
+	}
+	p, err := Plan(&link.ImportInventory{Items: []*link.ImportItem{region("a"), region("b"), master("action", button)}})
+	if err != nil || len(p.GetQuestions()) != 1 || len(p.Questions[0].Occurrences) != 2 {
+		t.Fatalf("%v %v", p, err)
+	}
+	for _, o := range p.Questions[0].Occurrences {
+		if o.Path != "0/1" {
+			t.Fatal(o)
+		}
+	}
+	const panel = "panel.ts#Panel"
+	p, err = Plan(&link.ImportInventory{Items: []*link.ImportItem{
+		master("panel", panel, occurrence("0/0", button)), master("action", button),
+		master("secondary", "web/app.ts#Button@secondary"),
+		screen("changed", occurrence("0/1", panel), occurrence("0/1/0", "web/app.ts#Button@secondary")),
+	}})
+	if err != nil || len(p.GetQuestions()) != 1 || p.Questions[0].Reason != "nested-source" {
+		t.Fatalf("%v %v", p, err)
+	}
+}

@@ -167,3 +167,28 @@ export function recordDirectory(count, limits = {}) {
 }
 
 const baseTypes = new Set(['DOCUMENT','CANVAS','VARIABLE','VARIABLE_SET']);
+
+// Split only at root boundaries. Each projection still contains the complete
+// dependency graph of the root whose proof it evaluates. Release a projection
+// before reading the next one, even when many teams share the same master.
+export async function proveSelections(reader, roots, proofsFor) {
+  const same = new Set();
+  async function batch(ids) {
+    let projection;
+    try {
+      projection = await reader.read(ids);
+    } catch (error) {
+      if (!(error instanceof DrawingReadError) || error.code !== 'limit') throw error;
+      if (ids.length === 1) return;
+      const middle = Math.floor(ids.length / 2);
+      await batch(ids.slice(0, middle));
+      globalThis.Bun?.gc(true);
+      await batch(ids.slice(middle));
+      return;
+    }
+    const prove = proofsFor(projection.graph);
+    for (const id of ids) for (const key of prove(id)) same.add(key);
+  }
+  if (roots.length) await batch(roots);
+  return [...same];
+}

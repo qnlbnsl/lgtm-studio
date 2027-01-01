@@ -5270,3 +5270,13 @@ All three snapshots and proofs matched a fully updated reference.
 Verify the effective values in each affected instance after reopening the saved candidate.
 This matters in all four deployment modes.
 See `layerHash` and `checkProofs` in `deploy/openpencil-tools/ui-spec.mjs` and the [synthetic experiment](../.plans/plans/runner-import-composition/write-probe.mjs).
+
+## 2966. Capture replay still calls the retired drawing entry point
+
+Priority: P2. Area: import verification.
+Found on 2027-01-01 during a managed preview replay. State: fixed on the import refactor branch.
+The open drawing change removed `runUIImport`.
+The replay helper still imported it and failed before it rendered a frame.
+The helper now uses the drawing pool and loads the same reader modules as the editor.
+The frame regression and the nested placement replay passed in an isolated container.
+This test path is shared by all deployment modes.

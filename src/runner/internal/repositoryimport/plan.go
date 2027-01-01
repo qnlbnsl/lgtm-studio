@@ -64,7 +64,7 @@ func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape
 
 // A structure can nominate an investigation. Only a unique, exact source
 // binding in the inventory can authorize a placement. A selector is a hint.
-func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation) {
+func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region bool) {
 	if item.Component && o.Path == "0" {
 		if o.Source != "" && item.Source != o.Source {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
@@ -84,7 +84,10 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation) {
 			p.question("unidentified", shapeOf(o), item.Key, o.Path)
 		} else if !o.Atomic {
 			switch o.Tag {
-			case "button", "a", "svg", "input", "select", "textarea", "section", "nav", "aside", "header", "footer", "dialog", "form", "article":
+			case "button", "a", "svg", "img", "i", "input", "select", "textarea", "section", "nav", "aside", "header", "footer", "dialog", "form", "article":
+				region = true
+			}
+			if region {
 				p.question("repeated", shapeOf(o), item.Key, o.Path)
 			}
 		}
@@ -132,13 +135,22 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 		obs := slices.Clone(item.Observations)
 		slices.SortFunc(obs, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
 		for _, o := range obs {
-			p.observe(item, o)
+			// Paths sort descendants together. Skip similarly prefixed siblings
+			// such as 0/10 when looking for children of 0/1.
+			region := false
+			if o.Tag == "div" || o.Tag == "span" || strings.Contains(o.Tag, "-") {
+				prefix := o.Path + "/"
+				first, _ := slices.BinarySearchFunc(obs, prefix, func(a *link.ImportObservation, b string) int { return strings.Compare(a.Path, b) })
+				region = first+1 < len(obs) && strings.HasPrefix(obs[first+1].Path, prefix)
+			}
+			p.observe(item, o, region)
 		}
 		task := p.tasks[key]
 		slices.Sort(task.Requires)
 		task.Requires = slices.Compact(task.Requires)
 	}
 	ordered := p.order(keys)
+	p.checkNested(keys, items)
 	plan := &link.ImportPlan{Tasks: ordered}
 	for _, id := range slices.Sorted(maps.Keys(p.questions)) {
 		q := p.questions[id]
@@ -159,6 +171,52 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// Compare immediate child bindings at relative paths. A nested state
+// change needs a decision before a parent placement can hide it. A digest
+// keeps comparison linear even for a widely reused, complex component.
+func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) {
+	signatures := map[string]map[string][sha256.Size]byte{}
+	for _, key := range keys {
+		groups := map[string][]string{}
+		bound := map[string]bool{}
+		for _, b := range p.tasks[key].Bindings {
+			parent := b.Path
+			for {
+				cut := strings.LastIndexByte(parent, '/')
+				if cut < 0 {
+					parent = ""
+					break
+				}
+				parent = parent[:cut]
+				if bound[parent] {
+					break
+				}
+			}
+			relative := strings.TrimPrefix(b.Path, parent)
+			if parent == "" {
+				relative = strings.TrimPrefix(relative, "0")
+			}
+			groups[parent] = append(groups[parent], relative, b.Key)
+			bound[b.Path] = true
+		}
+		signatures[key] = map[string][sha256.Size]byte{}
+		for path, parts := range groups {
+			signatures[key][path] = sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+		}
+	}
+	for _, key := range keys {
+		for _, b := range p.tasks[key].Bindings {
+			if p.tasks[b.Key].Blocked || len(items[b.Key].Observations) == 0 {
+				continue
+			}
+			actual, want := signatures[key][b.Path], signatures[b.Key][""]
+			if actual != want {
+				p.question("nested-source", fmt.Sprintf("%s:%x:%x", b.Key, want, actual), key, b.Path)
+			}
+		}
+	}
 }
 
 // A strongly connected group is one question. Its callers wait on it,
@@ -201,6 +259,7 @@ func (p *planner) order(keys []string) []*link.ImportTask {
 			active[name] = false
 			ordered = append(ordered, p.tasks[name])
 			if cycle {
+				p.tasks[name].Blocked = true
 				p.question("cycle", evidence, name, "0")
 			}
 		}

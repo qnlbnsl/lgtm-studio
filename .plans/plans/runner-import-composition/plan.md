@@ -1,12 +1,14 @@
 ---
 topic: runner-import-composition
-status: self-check
+status: in-progress
 tier: L
 created: 2027-01-01
 updated: 2027-01-01
 ---
 
 # Run repository imports on the runner and review the complete result in parallel
+
+See [the implementation checkpoint](implementation.md) for working code, measurements and remaining work.
 
 ## What the owner will see
 

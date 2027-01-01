@@ -8,7 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
 import { serializeSceneGraph } from '../core/dist/kiwi/fig/parse/transfer.js';
 import { openDrawingReader } from './ui-read.mjs';
-import { DrawingReadError } from './ui-read-index.mjs';
+import { DrawingReadError, proveSelections } from './ui-read-index.mjs';
 import { openPages, partOf } from './ui-pages.mjs';
 import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
 import { checkedRoots, checkProofs, importedRoot, placingRoots, snapshot } from './ui-spec.mjs';
@@ -87,14 +87,15 @@ async function inspect(dir,input,start) {
       const missing = jobs.map(()=>({ missing:true, placement:false, interaction:false, renders:[], proof:'' }));
       return answer(dir,prove ? { unchanged:[] } : input.Jobs ? {checks:missing} : missing[0]);
     }
-    const projection = await directory.read(present);
-    if (!prove) return prepareChecks(dir,input,jobs,{},start,projection);
-    const {graph} = projection, proof = provePages(graph);
-    const same = present.flatMap(id => {
-      const root = graph.getNode(id), now = root && proof(root);
-      return now?.proof && now.proof===input.Proofs[id] ? now.roots : [];
+    if (!prove) return prepareChecks(dir,input,jobs,{},start,await directory.read(present));
+    const unchanged = await proveSelections(directory,present,graph => {
+      const proof = provePages(graph);
+      return id => {
+        const root = graph.getNode(id), now = root && proof(root);
+        return now?.proof && now.proof===input.Proofs[id] ? now.roots : [];
+      };
     });
-    return answer(dir,{ unchanged:[...new Set(same)] });
+    return answer(dir,{ unchanged });
   } catch (error) {
     if (!(error instanceof DrawingReadError)) throw error;
     return answer(dir,prove ? { unchanged:[] } : {error:error.message});

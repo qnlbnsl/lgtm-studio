@@ -84,3 +84,21 @@ test('the packaged reader agrees with OpenPencil on saved drawings', {
   const {verifyDrawingReader} = await import('./ui-read-verify.mjs');
   await verifyDrawingReader();
 });
+
+test('a large proof request partitions by closure size and cannot attest an oversized screen',async()=>{
+  const { proveSelections }=await import('./ui-read-index.mjs');
+  const d=directory(rows,{maxSelected:7});
+  const calls=[];
+  const reader={async read(ids) {
+    const selected=d.select(ids);
+    calls.push([...ids]);
+    return {graph:new Set(selected)};
+  }};
+  const prove=graph=>id=>graph.has(id) ? [id,'common'] : [];
+  const ids=['screen','other','iconDef'];
+  const result=await proveSelections(reader,ids,prove);
+  assert.deepEqual(result,['other','common','iconDef']);
+  assert.deepEqual(calls,[['other'],['iconDef']]);
+  assert.deepEqual(ids,['screen','other','iconDef']);
+  await assert.rejects(proveSelections(reader,['other','missing'],prove),/Unknown drawing root/);
+});
