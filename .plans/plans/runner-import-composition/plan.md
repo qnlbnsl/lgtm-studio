@@ -1,6 +1,6 @@
 ---
 topic: runner-import-composition
-status: discover
+status: self-check
 tier: L
 created: 2027-01-01
 updated: 2027-01-01
@@ -14,7 +14,9 @@ An owner chooses a repository, approves the work and follows one import through 
 
 A restyled button remains an instance of its original component. A button inside a sidebar remains editable through that component. A drawing that looks identical but loses the link fails verification. Every reviewer can inspect the same saved drawing, repository guide, test evidence and other selected outputs.
 
-This planning draft builds on `4c98ad6e9`. The open drawing change merged and was installed on 2027-01-01. The [evidence](scouting.md) records the deployment and checks on private copies. Keep new imports on hold until component reuse is installed as well.
+A laptop with 16 gigabytes of memory should have room for the owner’s work during an import. Studio should build only the requested screen and the layers it depends on. The [memory experiments](memory.md) reduced one Studio read from 3,516 to 377 mebibytes in an isolated process. The main remaining risk is a save that updates the component but misses some of its uses. Verify each affected instance after reopening the file.
+
+This plan builds on `4c98ad6e9`. The open drawing change merged and was installed on 2027-01-01. The [evidence](scouting.md) records the deployment and checks on private copies. Keep new imports on hold until component reuse is installed as well.
 
 ## Decisions that shape the refactor
 
@@ -61,9 +63,9 @@ Group repeated unknowns across teams. An exact match of a previously resolved so
 
 Adapt the merged worker to run where the file lives. Serialize by checkout and logical path, including edits from the client. Validate cached content against the actual file digest. Use the whole-file record index for unloaded canvases. Compute changes outside the file lock where possible. Revalidate authority and the base version before committing. Discard uncertain state after errors, cancellation or external edits.
 
-Before drawing, identify the pages and nested components each operation will read or change. Expand the dependency list for copied checks to include their component definitions, overrides and interaction targets. Perform measurement and rendering in a separate process on those copies. After a save, discard the editing process. Reopen the saved bytes in a new process and answer from that version. Retain that confirmed process for subsequent jobs when safe.
+Before drawing, identify the specific layers, enclosing layout, references and nested components each operation needs. Keep sibling positions as metadata. Opening a screen must never bring in every unrelated frame that shares its canvas. Expand the dependency list for copied checks to include their component definitions, overrides and interaction targets. Perform measurement and rendering in a separate process on those copies. After a save, discard the editing process. Reopen the saved bytes in a new process and answer from that version. Retain that confirmed process for subsequent jobs when safe.
 
-Keep partial loading as the normal path. A cache miss must give the same result as a cache hit. If an edit unexpectedly changes unloaded records or rewrites assets, retry that job from the original bytes with every canvas loaded. The five-minute limit covers the entire job including recovery. Count the canvases loaded and the frequency of full retries.
+A cache miss must give the same result as a cache hit. Keep one compact index for the file and release expanded layers as each group finishes. Bound the combined memory of the drawing processes on the machine. If an edit changes unexpected records, discard the attempt and resolve the missing dependencies. Retry only within the memory and five-minute job limits. Preserve the original if safe completion is impossible. Remove the automatic whole-file retry from the import path.
 
 A shared component edit can affect every canvas. Avoid rewriting a definition when its inputs and saved state are unchanged. Collect changes for the same definition before saving and invalidate each affected dependent once. A local style override must stay local. A shared icon change must reach every affected button, sidebar and screen. Measure this operation separately from a read or a change to one screen.
 
@@ -94,6 +96,12 @@ On 2027-01-01 the owner selected Claude for the engineering review once all six 
 
 Track findings against the reviewed revision. After fixes, rerun affected tests and recheck the affected scopes and flows on the combined build.
 
+## How to start implementation
+
+Start with the contract and a disposable test that follows a minimal repository to local delivery. Once the envelope exists, work on screen capture and bounded reads independently. Prove the nested geometry and sibling ordering checks before enabling any partial write. Connect the complete workflow after those checks pass.
+
+The [execution order](#execution-order-and-acceptance-tests) names the dependencies, edit scope and acceptance test for each task. All development uses disposable repositories or private drawing copies. The hold on real imports remains in effect.
+
 ## Rollout order
 
 1. The open drawing prerequisite was met on 2027-01-01. Pull request 264 merged into `dev` at `4c98ad6e9`. The editor was deployed. The main checkout advanced to that revision and remains on `dev`. The refactor has its own worktree based on `origin/dev`.
@@ -107,6 +115,86 @@ Track findings against the reviewed revision. After fixes, rerun affected tests 
 <!-- ⛔ implementation details and gate evidence below -->
 
 <details><summary><b>Implementation details (gates 2, 3, 5, 6, 8)</b></summary>
+
+## Execution order and acceptance tests
+
+The work starts with a small repository containing a guide and one test. It exercises the entire path through a frozen candidate, independent review and local delivery. Use scripted agent responses and temporary destinations in tests. The second fixture adds an icon inside a button inside a sidebar, two responsive layouts, an unrelated lookalike control and a button with local styles. A third fixture deliberately leaves an ambiguous binding across teams.
+
+Each task below belongs to one edit scope. Numbers in the first column identify the workstream in this plan and its smaller tasks. Prerequisites define the order. Run independent tasks concurrently when their files do not overlap. Use one writer per file. All test names starting with `TestPlanned` and new test scenarios are proposed. Add each failing case before the corresponding product change.
+
+### Establish the runner contract and deliver a small import
+
+Paths beginning with `link/` are relative to `src/contracts/proto/lgtm/`. Runner and server package paths are relative to their respective `internal/` directories. The scope names in these tables refer to the full identifiers in the execution sizing section.
+
+| Task and prerequisites | Scope and complexity | Implementation anchor and reason | Observable result |
+|---|---|---|---|
+| 1a. Contract first | imports/contracts, medium | Extend the work exchange beside `link/v1/serve.proto:PrepareDesign` and `CommitDesign`. Define versioned commands, receipts and progress for long-running imports. | Regenerate bindings. Run the contract check. Reject incompatible versions, a missing assignment and an oversized artifact. |
+| 1b. After 1a | imports-server/backend, medium | Use `projects/direct_import.go:StartImport` and `board/import_continue.go:ContinueImport` to grant one expiring assignment at a time. Keep authentication, permission checks, state transitions and synchronization on the server. | `TestPlannedImportLeaseReplay` replays, revokes and reassigns the lease. The first writer cannot commit after reassignment. |
+| 1c. After 1a | imports-runner/backend, medium | Add a coordinator in `src/runner/internal/repositoryimport/` beside `checkout/studio_import.go:SetupAt`. Journal progress before acknowledging completion and resume from verified receipts. | `TestPlannedImportRestart` kills the coordinator before and after a save. Each restart produces one durable result. |
+| 2a. After 1c | imports-runner/backend, medium | Use `checkout/studio_import.go:scanRepository` and `architecture/jobs.go:Probe` for discovery. Derive products, entry points, guide facts and tests with their source locations. | `TestPlannedDeterministicDiscovery` produces an identical ordered plan under shuffled discovery. Known inputs require no agent. Conflicting inputs yield one shared question. |
+| 2b. After 2a | imports-runner/backend, medium | Use `checkout/studio_import.go:ImportTestDefinition`, `testrun/tools_scan.go:ScanTools` and `checkout/import_memory.go:verifyMemory`. Execute only approved tests in isolated checkouts. | `TestImportUsesCommittedTestDefinition` remains green. A missing tool waits, a skipped suite launches nothing and a failed baseline remains visible. |
+| 5a. After 2b | imports-runner/backend, medium | Build final setup via `checkout/studio_import.go:CommitSetup`. Bind every selected output and omission to one immutable manifest. | `TestPlannedWholeCandidateReview` rejects substitution of the guide, setup commit, selected scope or evidence. |
+| 5b. After 1b and 5a | imports-runner/backend, medium | Add parallel assignments to the coordinator beside 5a. Exclude producers, collect findings in stable order and require independent verification after any fix. | `TestPlannedParallelImportReview` exercises concurrent reviews, conflicting changes, reviewer loss, a duplicate result and self-approval. |
+| 6a. After 5b | imports-runner/backend, medium | Use `checkout/local_import.go:advanceLocalImport` and `publish/import.go:pushVerifiedImport`. Persist a delivery receipt tied to the manifest and destination. | `TestLocalImportDelivery` and `TestLocalImportRedeliveryAfterAnotherBaseChange` cover local delivery and a changed base. A disposable remote must receive exactly the reviewed tip once. |
+| 1d. After 6a | imports-server/backend, medium | Drive the minimal path in `app/import_whole_test.go:TestWholeImport`. Relay signed-in assignments and progress by the new contract. | A guide and test reach a local checkout with one parallel review, zero planning agents and zero worker or team review rounds. |
+
+The envelope identifies the project, authorized runner, source commit, selected scope revision, checkout generation, operation, lease generation, prerequisite receipts and attempt. The operation identity remains stable across retries. An attempt identifies one execution. Check the current grant before returning a receipt. Reuse a completed receipt only for the exact original inputs. Reject a reused key with different inputs. A lease covers a single writer, including client edits. Revalidate both the generation and file digest at the moment of replacement.
+
+Keep typed domain payloads in the shared contract. Pass large bytes separately using the existing transfer pattern in `link/v1/serve.proto:HttpExchange`. Validate size, digest and authorized recipient before use. A machine may fetch only its assigned artifacts. The owner controls preview execution, checkout access, installation, test execution and publication. A missing permission goes to the owner. An unavailable runner waits or transfers ownership after its lease expires.
+
+### Build the component inventory and memory-bounded drawing worker
+
+Tool module names below refer to `deploy/openpencil-tools/`. Run the [read and write experiments](memory.md) first. Keep the experiments isolated from the shipping worker.
+
+| Task and prerequisites | Scope and complexity | Implementation anchor and reason | Observable result |
+|---|---|---|---|
+| 3a. After 1a | imports/contracts, medium | Replace manual placement enumeration in `link/v1/serve.proto:UiPageScript` and `link/v1/tools.proto:CaptureUiPageRequest`. Separate observation, binding, override and conflict records. | A nested observation with varying text, an inline vector and ambiguous source candidates survives both generated bindings. Unknown required fields stop execution. |
+| 3b. After 3a | imports-capture/backend, medium | Change `tools/ui-capture/studio.mjs:capture` and `lib/capture.js:walkOne,apart` to collect occurrences before parent reduction or vector conversion. | Chromium captures every visible nested occurrence and records clipping and interaction paths. Varying selector order produces the same inventory. |
+| 3c. After 2a and 3b | imports-runner/backend, medium | Add the resolver to `repositoryimport/` beside `serve/ui_capture.go:uiExchange.Exchange`. Group unknowns and detect dependency cycles across teams. | `TestPlannedComponentBindings` asserts zero missed known controls, zero false joins and one assignment for one ambiguous family on 200 screens. |
+| 4a. After 1a | imports-drawing/backend, medium | Replace duplicate indexes at `ui-records.mjs:readRecords` and `ui-pages.mjs:openPages` with one bounded record directory. Record references in both directions, byte offsets and ordering. | Repeated requests reuse the index for one digest. An external change rebuilds it. Corrupt lengths, duplicate identifiers and dangling required references fail without edits. |
+| 4b. After 4a | imports-drawing/backend, medium | Replace page-wide loading in `ui-pages.mjs:loadJobs,partOf`. Select the requested roots and dependencies for both the worker and its copied checks. | On both private copies, compare expanded fields to the full reference. Reject unrelated sibling expansion. Repeat after unrelated work and under memory pressure. |
+| 4c. After 4b | imports-drawing/backend, medium | Extend `ui-spec.mjs:checkProofs,checkedRoots` and `ui-records.mjs:knownRoots` to cover effective child values and transitive references. | The synthetic width change must reject the stale result of 15, 20 and 20. Verify cyclic and missing references cannot receive a pass. |
+| 4d. After 4c | imports-drawing/backend, medium | In `ui-import.mjs:save` and the pinned export integration in `deploy/editor/install.mjs`, stage record edits and stream preserved bytes. Reserve sibling ordering keys and new identifiers from the entire index. | Reopen a partially loaded section after insertion, deletion and reparenting. All siblings retain order and unique positions. Compare untouched record and asset bytes. |
+| 4e. After 4d | imports-drawing/backend, medium | In `ui-open.mjs:changedPages,confirm`, replace expansion of all user canvases with bounded dependent updates. Keep one atomic commit across every group. | Change a common style, then structurally redraw a nested icon. Verify affected users on reopening and unchanged unrelated scopes. Kill the writer after the first group. The original digest must still match. |
+| 3d. After 3c and 4e | imports-drawing/backend, medium | In `ui-spec.mjs:renderSpec,instances,placementProblem` and `ui-import.mjs:edit`, create definitions in dependency order, apply only local differences and verify the reopened occurrence paths. | A styled instance inherits an unrelated master edit. A pixel-identical detached replacement fails. A nested button retains its own click destination. |
+| 4f. After 4b | imports-runner/backend, medium | Adapt `designsession/manager.go:Manager.Call` and `install.go:Open` for isolated import jobs. Enforce one aggregate allowance with the owning runner as the only file writer. | Two competing imports and an owner save never overcommit the proposed allowance. Eviction, cancellation and unsupported capabilities preserve the last saved version. |
+| 4g. After 4f and 3d | imports/infra, medium | Build and verify the drawing runtime alongside `deploy/editor.Dockerfile` and `build-session.sh`. Bundle all dependencies for the runner. | The packaged worker passes the same fixtures on supported runner platforms, including a machine without the server editor. A missing module produces an actionable error. |
+| 3e. After 4g | imports-runner/backend, medium | Replace manual orchestration in `agents/tools.go` and route automatic captures and focused agent hints through the same resolver. | A deterministic import and an agent-requested capture of the same state yield identical component links, overrides and evidence. |
+
+A source binding includes the repository revision, adapter and source definition or explicit mapping. Separate family identity from the state key and the occurrence path. Normalize paths relative to the checkout. Use stable source or capture order to break presentation ties. Never choose a family by order when evidence conflicts. A content hash can group similar candidates but cannot establish their identity. A style variation becomes an override only when the target property can be represented faithfully. Otherwise hold the affected occurrence for a variant decision. Record unsupported observations and their cause.
+
+A browser adapter can supply source and interaction evidence. A design adapter can supply existing component identifiers. Image-only input can establish geometry and appearance but may lack a source binding. Feed each through the same inventory and verifier. Test the representation with one strongly identified control and one ambiguous observation. The first implementation uses the existing browser capture and drawing format. It must expose ambiguity explicitly when a modality lacks sufficient evidence.
+
+### Retire the old decisions and finish the full import
+
+| Task and prerequisites | Scope and complexity | Implementation anchor and reason | Observable result |
+|---|---|---|---|
+| 2c. After 1d and 3e | imports-server/backend, medium | Remove domain planning in `teams/roles/discovery_prompt.go:DiscoveryParts`, `board/import_execution.go:checkImportStage`, `testruns/import_suites.go:SelectedSuites` and the shipped import workflow. | Discovery, testing and interface work run from evidence. Refused previews stay blocked. General team workflows retain their prior behavior. |
+| 3f. After 2c | imports-server/backend, medium | Remove the import-specific component checks, naming, drawing queue and rendering in `mockups/ui_drawing.go:validUIScript,uiPlan` and `ui_group.go:renderGroup`. Keep generic synchronization and authorization. | A nested import passes through an authorized relay. A stale or unauthorized write fails. The server needs no editor binary or component inventory to route it. |
+| 5c. After 3f | imports-server/backend, medium | Replace `board/import_review.go:prepareImportReview`, `board/import_freshness.go:staleImport` and post-review setup in `mockups/import.go:CheckImport` with generic state and receipt handling. | All selected files exist before the review. No hidden setup commit appears afterward. A changed drawing requires a new verdict. |
+| 6b. After 5c | imports-runner/backend, medium | Move impact analysis from `architecture/import_components.go:unaffectedUI` to the runner coordinator. Invalidate only evidence whose dependency set intersects the edit. | Editing an icon invalidates its buttons, sidebars, screens and links. Guide evidence survives. Missing dependency data broadens the check without expanding the whole drawing. |
+| 6c. After 5c | imports-center/mobile-ui, medium | Update `src/client/ui/src/screens/import-center/plan.tsx:Plan,Review` and `progress.tsx` using the brief below. | Extend `import-progress.spec.ts` and `import-center-connected.spec.ts`. Check keyboard navigation, reconnection, multiple reviewers and a narrow viewport. |
+| 6d. After 6b and 6c | imports-server/backend, medium | Adapt `projects/import.go:PublishImport`, `board/import_status.go:FinishImport` and `board/import_recovery.go:ImportWorkerRecovery`. Remove superseded import routes, tests, tool contracts and fixtures in their owning scopes before integration. | Run the whole-import and three-team scenarios with a disconnected runner and a replayed receipt. Verify one delivery, matching status on two clients and no orphan jobs. |
+| 6e. After 6d | imports/infra, medium | Rehearse the switch in disposable installations following the deployment modes and the release procedure below. | Verify refusal while work is active, an empty queue under quiescence, a clean start, recovery from a failed smoke test and no change to unrelated files. |
+
+The tasks share one integration branch. Changes to contracts and their generated callers must land together. Use the early vertical test as an internal harness while building. Keep the replacement unreachable from real imports until the complete route is ready. The final change removes the superseded entry points. Preserve every unrelated workflow.
+
+### What the Import center shows
+
+Keep the existing progress screen. Each deliverable moves through built, checked, reviewed and delivered. Show the count of linked occurrences, local overrides and unresolved families under the drawing. Opening a family shows its source evidence, affected screens and the reason it needs judgment. An owner should see a request for permission only for an operation the owner can authorize.
+
+Show one independent review with parallel assignments underneath. Each row names the area, progress and unresolved findings. A repair reopens affected areas and shows which earlier evidence still applies. A disconnected runner, a request waiting for memory and a missing permission have distinct messages. A paused or deferred result never appears complete. On a narrow screen preserve the same order, labels and available actions. Keep focus on the active decision when progress updates arrive.
+
+### Verification and risks by workstream
+
+| Workstream | Severity and failure | Mitigation and test environment |
+|---|---|---|
+| 1. Ownership | Critical. Duplicate or unauthorized writes. | Race two runners, revoke the first lease mid-save and replay its accepted operation against both server storage configurations. |
+| 2. Discovery | High. Unexpected execution or excessive agent calls. | Run pinned local fixtures with missing permissions, failed tests and conflicting products. Assert the process and agent launch log. |
+| 3. Reuse | High. Wrong family, detached controls or lost interaction. | Capture the browser fixture in both layouts and reopen it with the packaged worker. Verify every expected instance path, override and click. |
+| 4. Memory | Critical. Lost data or a laptop that becomes unusable. | Test bounded reads, nested writes, order preservation, cancellation, pressure and eviction with private copies on a 16 gigabyte laptop. |
+| 5. Review | Critical. Self-approval or review of stale bytes. | Exercise parallel reviews on one and several runners. Replace the file during a review and confirm that the old result cannot authorize delivery. |
+| 6. Delivery | Critical. Wrong revision delivered or active work lost. | Run disposable destinations in all four deployment modes. Fail before and after publication and check the receipt on retry. |
 
 **Discovery baseline.** The linked [source and experiment record](scouting.md) gives file and symbol locations. The following test names beginning with `TestPlanned` are proposed. The remaining names identify existing checks to preserve or relocate. The tests will use isolated fixtures and temporary repositories. These are planning targets, not claims of passing behavior.
 
@@ -132,7 +220,7 @@ Verify `TestPlannedComponentBindings` and a Chromium fixture with two unrelated 
 
 Compare the merged `keepDrawings` worker with `src/runner/internal/designsession/manager.go:Manager.Call`. Reuse lifecycle and ownership controls where compatible. First prove a packaged runtime on each supported runner platform. The merged worker uses Bun, Linux memory information and package-relative imports. The existing runner helper uses restricted Node.js and small tool messages. Avoid granting general filesystem access to the worker. Provide one isolated import worker interface and a clear missing-capability result. Remove server import rendering and the server fallback for this operation.
 
-Verify `TestWarmEditorFollowsCheckoutBytes`, `TestCancellationIsLimitedToTheActiveCall`, `TestCaptureOverLiveEdit`, the open drawing fixture and a nested multi-canvas fixture. Run the same input fresh and after reordered unrelated jobs. Compare identifiers, snapshots, proof values, checks and preserved records. Compare changed roots against an independent expected set with identical proof inputs. Record page loads, elapsed time and memory on both copied drawings. The high risk is loss of unloaded data. Refuse the replacement if unrelated records, outlines or images disappear. Retain the tests for untouched variable bindings, duplicate names and the per-job retry after a full rewrite. Include new runtime modules in `deploy/editor.Dockerfile` while that image ships them and test the final runner package.
+Verify `TestWarmEditorFollowsCheckoutBytes`, `TestCancellationIsLimitedToTheActiveCall`, `TestCaptureOverLiveEdit`, the open drawing fixture and a nested multi-canvas fixture. Run the same input fresh and after reordered unrelated jobs. Compare identifiers, snapshots, proof values, checks and preserved records. Compare changed roots against an independent expected set with identical proof inputs. Record page loads, elapsed time and memory on both copied drawings. The high risk is loss of unloaded data. Refuse the replacement if unrelated records, outlines or images disappear. Retain the tests for untouched variable bindings and duplicate names. Replace the whole-file retry expectation with a bounded recovery test that preserves the original when safe streaming is unavailable. Include new runtime modules in `deploy/editor.Dockerfile` while that image ships them and test the final runner package.
 
 Update the following paths together.
 
@@ -140,7 +228,7 @@ Update the following paths together.
 - In `ui-records.mjs:knownRoots` and `ui-spec.mjs:checkedRoots`, apply the same eligibility rules to nested definitions and their users. Derive dependency order from identifiers. Include inherited changes and per-instance differences. Missing or cyclic references cannot count as unchanged. Compare both shortcuts with independent expected identifiers and a full check on synthetic fixtures.
 - In `ui-open.mjs:changedPages`, consider the dependencies before and after the edit, including a replaced inner component. Preserve the fresh-process confirmation in `drawings.mjs`. Compare the same job after unrelated jobs and from a cold start.
 
-The deployment handoff reported 129 to 142 seconds and about 9 gigabytes for a widely used component redraw. Reproduce the baseline on a private copy under the same resource limits as the replacement. Record peak memory, wall time, queue delay, retries and canvas counts for an unchanged capture, a local override and a shared edit. Check the five-minute limit and compare the affected screens against the expected set. Record how a second drawing fares during the expensive edit.
+The deployment handoff reported 129 to 142 seconds and about 9 gigabytes for a widely used component redraw. Use the [bounded experiments](memory.md) as the initial reference. Run a structural redraw on a copy under identical limits for both versions. Report any enforced stop as a failed budget check. Record peak memory, wall time, queue delay, retries and canvas counts for an unchanged capture, a local override and a shared edit. Check the five-minute limit and compare the affected screens against the expected set. Record how a second drawing fares during the expensive edit.
 
 **WS-5. Review and fix the saved files in parallel**
 
@@ -160,7 +248,7 @@ Verify `TestWholeImport`, `TestImportWithThreeInterfaceTeams`, `TestImportEndsBe
 
 <details><summary><b>Traceability (gate 4)</b></summary>
 
-The source universe for this discovery draft is decisions 1–17, the handoffs, the four deployment modes, [issue 2963](../../../docs/issues.md#2963-an-imported-screen-can-redraw-a-known-component-and-still-pass-its-placement-check) and the import rules identified in the [evidence record](scouting.md). The merged drawing queue issue is 2962. Component reuse is tracked separately as 2963.
+The source universe for this discovery draft is decisions 1–18, the handoffs, the four deployment modes, [issue 2963](../../../docs/issues.md#2963-an-imported-screen-can-redraw-a-known-component-and-still-pass-its-placement-check) and the import rules identified in the [evidence record](scouting.md). The [memory investigation](memory.md) adds issues 2964 and 2965. The merged drawing queue issue is 2962. Component reuse is tracked separately as 2963.
 
 | Input | Workstreams | Coverage |
 |---|---|---|
@@ -171,24 +259,42 @@ The source universe for this discovery draft is decisions 1–17, the handoffs, 
 | Decisions 11, 14 and 15 | 1, 4–6 | Parallel review and repairs, independent verification and one verdict per complete candidate |
 | Decision 16 | 1–6 | Claude reviews the integrated implementation in narrow scopes and then across full flows |
 | Decision 17 and the deployment handoff | 3–6 | Partial saves, nested checks, shared redraw costs and the hold on new imports |
+| Decision 18 and issues 2964–2965 | 3–5 | Screen-level reads, bounded updates, sibling order and independent verification of expanded instances |
 | Deployment modes and server audit | 1–6 | Local and remote execution, multiple runners and removal of import-specific server decisions |
 
 </details>
 
 <details><summary><b>Guardrails triggered (gate 9)</b></summary>
 
-The repository requires contract changes to start in Protocol Buffers. Replace the old path, callers, fixtures and tests in the same change. Preserve general workflows outside imports. Credit any copied third-party code. Keep private project names and machine details out of artifacts. Run `node scripts/check-private.mjs` on the staged change. Check both issue files before allocating a number and respect the first agent's reservation. Target the base through a pull request. Merging and installation require explicit authorization.
+| Repository rule | How the work satisfies it |
+|---|---|
+| Start exchanges in Protocol Buffers. | Tasks 1a and 3a define and regenerate the contract before changes to each set of callers. |
+| Remove the replaced path. | Task 6d verifies the old import workflow, routes, contracts and unused fixtures are removed together. Other workflows keep their behavior. |
+| Record problems and protect private details. | Issues 2963–2965 contain public reproductions. Keep originals and private outputs outside the repository. Run `node scripts/check-private.mjs` on the staged change. |
+| Credit copied code. | The diagnostic scripts call the packaged library. Place any copied third-party source, license and attribution under the repository’s required locations before shipping. |
+| Cover the deployment modes. | Repeat the recovery and delivery checks on one and several runners with local and remote servers. |
+| Reach the base through a pull request. | Keep the refactor on its isolated branch until the post-build reviews finish. Merging and installing require the owner’s approval. |
 
 </details>
 
 <details><summary><b>Execution sizing (gate 10)</b></summary>
 
-This draft organizes outcomes. Execution units, verified edit scopes and launch limits remain to be established during detailed planning. The existing client scope references the website. It cannot stand in for the Go runner. Split contract, runner, server, client and packaging work at separately observable tests.
+The task tables give every unit a scope and complexity. The seven scope files under `.plans/scopes/` use `AGENTS.md` directly and retain all repository rules. The website scope uses the instruction catalog’s screen category. Its edit paths cover the responsive website. No native application changes are planned.
+
+The implementation tasks describe changes and test boundaries. They require zero additional agent launches by default. The investigator used one authorized parallel slot during planning. No Claude reviews start during development. After integration, size the focused Claude assignments against the actual changed areas and available capacity. Follow those with a smaller group tracing whole flows. Check remaining limits at dispatch. Do not reserve an agent for every table row.
 
 </details>
 
 <details><summary><b>Attack log (gate 7 — M/L only)</b></summary>
 
-Claude review is scheduled after integration. Include attempts to substitute a candidate after approval, lose recovery state or dispatch agents for deterministic work. Record the revision, scope, evidence and disposition of each finding here.
+The owner scheduled Claude reviews after the complete build. No independent plan review was run. The following adversarial experiments tested the design assumptions during investigation.
+
+| Observation | Change to the plan |
+|---|---|
+| Dropping two nested users left stale widths with matching proofs. | Task 4c adds an independent check of expanded values. Task 4e verifies every transitive user on reopen. |
+| Appending with incomplete siblings duplicated an ordering key. | Task 4d reserves positions against all sibling headers and verifies their saved order. |
+| A shared edit still triggered a broad load inside the exporter. | Task 4e changes the export path as well as the reader. Task 4f checks aggregate memory. |
+
+The later Claude reviews should also attempt candidate substitution, recovery after interruption and unintended agent dispatch. Record the revision, evidence and disposition of each finding.
 
 </details>

@@ -5245,3 +5245,28 @@ A visually identical detached copy must fail that check.
 Similar appearance alone cannot establish that two controls share a definition.
 The requirement applies in all four deployment modes.
 See `validUIScript` in `src/server/internal/mockups/ui_drawing.go`, `walkOne` and `apart` in `tools/ui-capture/lib/capture.js`, and `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2964. Checking one imported screen can build hundreds of unrelated screens
+
+Priority: P2. Area: repository imports and drawing memory.
+Found on 2027-01-01 on private copies. State: open.
+One Studio screen shared a canvas with 331 other screen frames.
+A cold load built 147,094 graph nodes and peaked at 3,516 mebibytes in a disposable process.
+A read-only experiment built 601 nodes and peaked at 377 mebibytes for the same screen.
+A shared component edit can also force multiple user canvases into memory during export.
+The runner should select the required records and bound memory across its drawing processes.
+A retry must preserve the file without loading the whole drawing.
+This applies in all four deployment modes.
+See `loadJobs` in `deploy/openpencil-tools/ui-pages.mjs` and the [memory investigation](../.plans/plans/runner-import-composition/memory.md).
+
+## 2965. A drawing proof can miss stale geometry inside a nested instance
+
+Priority: P2. Area: repository imports and drawing verification.
+Found on 2027-01-01 in a synthetic incomplete save. State: open.
+An icon in a button appeared on three screens.
+A deliberately incomplete edit changed the width of the icon from 20 to 15 on only the first screen.
+The other two screens retained the previous width.
+All three snapshots and proofs matched a fully updated reference.
+Verify the effective values in each affected instance after reopening the saved candidate.
+This matters in all four deployment modes.
+See `layerHash` and `checkProofs` in `deploy/openpencil-tools/ui-spec.mjs` and the [synthetic experiment](../.plans/plans/runner-import-composition/write-probe.mjs).

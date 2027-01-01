@@ -1,0 +1,61 @@
+{
+ "id": "imports-center/mobile-ui",
+ "domain": "imports-center",
+ "work_area": "mobile-ui",
+ "source": "AGENTS.md",
+ "summary": "Implements the responsive Import center on the website, including progress, evidence, conflicts and review.",
+ "edit": [
+  "src/client/ui/src/**",
+  "src/client/ui/test/**",
+  "src/client/ui/e2e/**"
+ ],
+ "read_only": [
+  "src/contracts/**",
+  "src/server/**",
+  "src/runner/**",
+  ".plans/**",
+  "AGENTS.md"
+ ],
+ "sections": [
+  {
+   "heading": "AGENTS.md",
+   "hash": "1fc2cb7d3245",
+   "words": 22,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "What this project is",
+   "hash": "fd39fe9fdcc9",
+   "words": 165,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Where things are",
+   "hash": "d64fdf34605e",
+   "words": 37,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Habits",
+   "hash": "3886248d09b4",
+   "words": 136,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  },
+  {
+   "heading": "Writing style for documents",
+   "hash": "3aafdd9c84a7",
+   "words": 92,
+   "worker": true,
+   "lead": true,
+   "why": "The repository rules and the product boundaries apply to every import change."
+  }
+ ]
+}

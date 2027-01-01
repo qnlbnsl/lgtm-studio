@@ -158,3 +158,11 @@ Asset comparison and verified tip — **yes**. `src/server/internal/mockups/impo
 Automatic local and GitHub delivery — **yes**. `src/server/internal/board/import.go:checkDelivery:455–488,498–524`
 
 Destination and commit guards — **yes**. `src/server/internal/projects/merge_delivery.go:verifiedImport:134,matchesImport:147`, `src/runner/internal/checkout/local_import.go:advanceLocalImport:14`, `src/runner/internal/publish/import.go:pushVerifiedImport:17`
+
+## The selective drawing investigation
+
+The [measurements and reproduction instructions](memory.md) cover the installed editor, a read-only prototype and the investigator’s isolated writes. The read and synthetic write experiments were rerun with the packaged editor. The proposed implementation starts from `4c98ad6e9` with the planning commit `d629bf943`.
+
+Additional anchors checked on 2027-01-01 include `src/runner/internal/checkout/studio_import.go:SetupAt,ImportTestDefinition`, `src/runner/internal/testrun/tools_scan.go:ScanTools` and `src/runner/internal/checkout/local_import_test.go:TestLocalImportDelivery,TestLocalImportRedeliveryAfterAnotherBaseChange`. The capture entry is `tools/ui-capture/studio.mjs:capture`. The existing Import center uses `src/client/ui/src/screens/import-center/plan.tsx:Plan,Review` and `progress.tsx`. Extend the existing `src/client/ui/e2e/import-progress.spec.ts` and `import-center-connected.spec.ts` checks.
+
+The investigation identified two separate sources of canvas expansion. Studio selects component user canvases in `deploy/openpencil-tools/ui-pages.mjs:45–51`. The pinned exporter also loads user canvases before encoding derived properties. The [source anchors and failure tests](memory.md) describe why changing just the first path would be insufficient.
