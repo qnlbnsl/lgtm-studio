@@ -570,6 +570,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		if err != nil {
 			// An admission error is a local fault, such as evidence that could not be saved.
 			// The owner stops and the started receipt stays for the next run.
+			h.warnCommandFault(attempt.id, err)
 			return err
 		}
 		if run == nil {
@@ -937,6 +938,7 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 		return nil
 	}
 	if completion.err != nil {
+		h.warnCommandFault(completion.id, completion.err)
 		return completion.err
 	}
 	if work.kind == runnerCancel {
@@ -972,6 +974,14 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 		}
 	}
 	return nil
+}
+
+// warnCommandFault names the command whose local fault stops the runner. The line that ends the
+// process names only the store.
+func (h *commandHandler) warnCommandFault(id string, err error) {
+	if h.warnFault != nil && !errors.Is(err, context.Canceled) {
+		h.warnFault(id, err)
+	}
 }
 
 // tryAppendEvent numbers one runner report without waiting. It returns zero while the

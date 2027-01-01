@@ -5155,3 +5155,25 @@ The check of a pull request on GitHub runs only a fast part of the Go tests, so 
 Some of them count messages, and a start that waits for a free place adds a message.
 A test should set its own resource budget instead of reading that of the machine.
 The tests are `TestDiscoveryReportOutlivesItsTurn`, `TestInteractiveWholeMode`, `TestLeadAnswersItsWaitingWorker`, `TestPartThreeAFinish`, `TestPartThreeAPosts`, `TestPartThreeBTeamLead`, `TestPartThreeCStuck`, `TestRecovery`, `TestServerLinkRevisionThreeFeedBudget`, `TestSprintNineRestart`, `TestSprintSevenNotices`, `TestSprintSevenTools`, `TestStageOnePermissions`, `TestSurvivalMachineRestart` and `TestWorkflowRevocationReachesEveryAgent`.
+
+## 2948. One errored action of an agent stops the whole runner
+
+Priority: P1. Area: runner.
+Found on 2026-12-31 on a running installation. State: open.
+The runner stops itself when a command of an agent returns a local error, and the service starts it again.
+Every other agent of the machine loses its connection for about half a minute, and every preview ends.
+The log named only the store, so the cause of the stop on 2026-12-31 is unknown.
+The runner now logs the line `agent_command_fault` with the command and the cause.
+Some of these stops protect saved work, so each cause needs its own decision.
+See `commandError` in `src/runner/internal/link/session.go`.
+
+## 2949. A new builder cannot take over the branch of a stopped builder
+
+Priority: P2. Area: runner and server.
+Found on 2026-12-31 during an import. State: open.
+A team lead can give a new builder the branch of a builder that stopped.
+The folder of the stopped builder still holds the branch, and Git opens a branch in one folder only.
+The start ends with "The worktree could not be made.", and the lead does not learn why.
+Studio should hand over the folder, or name the builder whose folder holds the branch.
+See `preparePinnedWorktree` in `src/runner/internal/agents/worktree.go`.
+
