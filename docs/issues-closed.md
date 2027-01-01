@@ -33318,6 +33318,18 @@ The comparison of a drawing with 2,457 pages took about two minutes, and it runs
 The behaviour is the same in all four deployment modes, because the server and its drawing engine do the comparison.
 See `carryDesignEdits` in `src/server/internal/mockups/ui_drawing.go` and `checkProofs` in `deploy/openpencil-tools/ui-spec.mjs`.
 
+## 2957. A lost connection to a runner removes the checks of all pages
+
+Priority: P2. Area: server.
+Found on 2027-01-01 while issue 2956 was examined. State: closed on 2027-01-01.
+A check first reads the drawing from the runner.
+When this reading failed, Studio compared the earlier checks with an empty drawing and removed all of them.
+The fault was found in the code and repeated in a test, and no case of it in an import was proved.
+Only a drawing that was read, or the answer that it is gone, now removes checks.
+The page whose own check was interrupted still has to be checked again.
+The behaviour is the same in all four deployment modes, although a runner on another machine loses its connection more often.
+See `drawingKnown` in `src/server/internal/mockups/ui_check.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

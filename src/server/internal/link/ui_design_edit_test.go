@@ -100,3 +100,64 @@ func TestUIChecksAcrossDesignEdits(t *testing.T) {
 		})
 	}
 }
+
+// A file that cannot be read says nothing about the drawing, so it must not cost a page its check.
+func TestUIChecksAcrossFailedReads(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			inv := &pb.RecordUiInventoryRequest{Cell: "web"}
+			for _, route := range []string{"/", "/next"} {
+				inv.Screens = append(inv.Screens, &pb.UiScreen{SourcePath: "web/routes.ts", Route: route, States: []string{"Ready"}})
+			}
+			items := call(uiLead, 1, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()
+			check := func(key string) *pb.CallToolRequest {
+				return &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key}}}
+			}
+			for i, item := range items {
+				call(uiLead, 10+i, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{Key: item.Key, PreviewId: "preview", Script: &pb.UiPageScript{Route: item.Route}}}})
+			}
+			for i, item := range items {
+				if r := call(uiLead, 20+i, check(item.Key)); !r.GetCheckUiItem().GetVisualOk() {
+					t.Fatal(r)
+				}
+			}
+			kept := func(step string, want bool) {
+				t.Helper()
+				var got bool
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, "SELECT checked AND current_digest IS NOT NULL FROM ui_item_proofs WHERE item_key=$1", items[0].Key).Scan(&got)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Fatalf("After %s the other page has a check: %t, want %t.", step, got, want)
+				}
+			}
+			peer.dropOnStat = true
+			if r, err := peer.sendTool(t.Context(), uiLead, 30, check(items[1].Key)); err == nil {
+				t.Fatal("checked without the file", r)
+			}
+			kept("a lost connection", true)
+
+			list := &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: `{"list_id":"lost","states":[{"key":"` + items[1].Key + `"}]}`}}}
+			if r := call(uiLead, 31, list); r.GetRefusal() != nil {
+				t.Fatal(r)
+			}
+			peer.dropOnStat = true
+			if busy, err := peer.service.StepUILists(t.Context()); err != nil || !busy {
+				t.Fatal("interrupted file read", err)
+			}
+			if peer.dropOnStat {
+				t.Fatal("the list read no file")
+			}
+			kept("a lost connection of a list", true)
+			exec("DELETE FROM ui_lists")
+
+			// A drawing that is gone holds no page that a check could describe.
+			peer.doc = nil
+			call(uiLead, 32, check(items[1].Key))
+			kept("the loss of the drawing", false)
+		})
+	}
+}

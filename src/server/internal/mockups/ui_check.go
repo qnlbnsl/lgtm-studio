@@ -714,6 +714,10 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	return reply, nil
 }
 
+// A lost runner or a busy editor says nothing about the drawing. Only its bytes, or the answer that
+// it is gone, can show that a check no longer holds.
+func drawingKnown(err error) bool { return err == nil || errors.Is(err, errNoDesign) }
+
 // A check is bound to the entire document. In particular an editor change to
 // a master invalidates every screen that could still be using its old result.
 func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, digest []byte) error {

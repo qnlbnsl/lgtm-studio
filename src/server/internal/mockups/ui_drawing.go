@@ -874,7 +874,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	retry:
 		attempts++
 		doc, base, err := s.uiDocument(ctx, job)
-		if job.Action == "check" {
+		if job.Action == "check" && drawingKnown(err) {
 			if e := s.invalidateUI(ctx, c, role, req, job, base); e != nil {
 				return uiRefusal(e)
 			}
