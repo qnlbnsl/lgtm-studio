@@ -5807,8 +5807,10 @@ type ImportDiscovery struct {
 	MissingTools         []string                     `protobuf:"bytes,6,rep,name=missing_tools,json=missingTools,proto3" json:"missing_tools,omitempty"`
 	SuiteScopes          []*ImportSuiteScope          `protobuf:"bytes,7,rep,name=suite_scopes,json=suiteScopes,proto3" json:"suite_scopes,omitempty"`
 	Assignments          []*ImportDiscoveryAssignment `protobuf:"bytes,8,rep,name=assignments,proto3" json:"assignments,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Prepare the checkout but wait for the owner selection before prompting.
+	WaitForScope  bool `protobuf:"varint,9,opt,name=wait_for_scope,json=waitForScope,proto3" json:"wait_for_scope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportDiscovery) Reset() {
@@ -5895,6 +5897,13 @@ func (x *ImportDiscovery) GetAssignments() []*ImportDiscoveryAssignment {
 		return x.Assignments
 	}
 	return nil
+}
+
+func (x *ImportDiscovery) GetWaitForScope() bool {
+	if x != nil {
+		return x.WaitForScope
+	}
+	return false
 }
 
 type ImportDiscoveryAssignment struct {
@@ -7020,7 +7029,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
 	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimates\x126\n" +
 	"\tdiscovery\x18\x1f \x01(\v2\x18.lgtm.v1.ImportDiscoveryR\tdiscoveryB\x12\n" +
-	"\x10_test_definitionJ\x04\b\x12\x10\x13R\vbasic_setup\"\xe7\x02\n" +
+	"\x10_test_definitionJ\x04\b\x12\x10\x13R\vbasic_setup\"\x8d\x03\n" +
 	"\x0fImportDiscovery\x12)\n" +
 	"\x05facts\x18\x01 \x03(\v2\x13.lgtm.v1.ImportFactR\x05facts\x12\x1c\n" +
 	"\tquestions\x18\x02 \x03(\tR\tquestions\x12\x16\n" +
@@ -7029,7 +7038,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x16test_definition_sha256\x18\x05 \x01(\tR\x14testDefinitionSha256\x12#\n" +
 	"\rmissing_tools\x18\x06 \x03(\tR\fmissingTools\x12<\n" +
 	"\fsuite_scopes\x18\a \x03(\v2\x19.lgtm.v1.ImportSuiteScopeR\vsuiteScopes\x12D\n" +
-	"\vassignments\x18\b \x03(\v2\".lgtm.v1.ImportDiscoveryAssignmentR\vassignments\"\x84\x01\n" +
+	"\vassignments\x18\b \x03(\v2\".lgtm.v1.ImportDiscoveryAssignmentR\vassignments\x12$\n" +
+	"\x0ewait_for_scope\x18\t \x01(\bR\fwaitForScope\"\x84\x01\n" +
 	"\x19ImportDiscoveryAssignment\x12\x12\n" +
 	"\x04part\x18\x01 \x01(\tR\x04part\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +

@@ -2638,6 +2638,13 @@ export declare type ImportDiscovery = Message<"lgtm.v1.ImportDiscovery"> & {
    * @generated from field: repeated lgtm.v1.ImportDiscoveryAssignment assignments = 8;
    */
   assignments: ImportDiscoveryAssignment[];
+
+  /**
+   * Prepare the checkout but wait for the owner selection before prompting.
+   *
+   * @generated from field: bool wait_for_scope = 9;
+   */
+  waitForScope: boolean;
 };
 
 /**
