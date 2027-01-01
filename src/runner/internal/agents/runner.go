@@ -1619,8 +1619,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 // record that cannot be read or written ends the wait after lateProofLimit. A runner that stops does
 // not wait, because its next run takes the proof.
 func (r *Runner) proveLateExit(l *lead, path string) error {
-	if record, err := readGuardJournal(path); err == nil && record.kept() && !record.GroupGone {
-		// A keeper that lost its connection would hold the agent for an hour.
+	if record, err := readGuardJournal(path); err == nil && record.kept() && !record.GroupGone && r.ctx.Err() == nil {
+		// A keeper that lost its connection would hold the agent for an hour. A runner that stops leaves
+		// its keepers alone.
 		endKeeperProcess(record)
 	}
 	began, named := time.Now(), false
