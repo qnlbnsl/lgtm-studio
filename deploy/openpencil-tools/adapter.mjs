@@ -115,12 +115,7 @@ export async function runFontInspection(file, signal) {
   return result;
 }
 
-export async function runUIImport(args, file, save, signal) {
-  const script = fileURLToPath(new URL('./ui-import.mjs', import.meta.url));
-  return runDocument(file, [script], signal, { args, save, limit: maxImport, timeout: 300_000 });
-}
-
-async function runDocument(file, command, signal, { args, save, limit = maxResult, timeout = 120_000 } = {}) {
+async function runDocument(file, command, signal, { args, save } = {}) {
   const dir = await mkdtemp('/tmp/openpencil-');
   let child;
   let timer;
@@ -134,13 +129,13 @@ async function runDocument(file, command, signal, { args, save, limit = maxResul
       stdout: 'pipe',
       stderr: 'ignore',
     });
-    timer = setTimeout(stop, timeout);
+    timer = setTimeout(stop, 120_000);
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
-    const [output, status] = await Promise.all([boundedOutput(child.stdout, limit), child.exited]);
+    const [output, status] = await Promise.all([boundedOutput(child.stdout, maxResult), child.exited]);
     if (status !== 0) throw new Error('OpenPencil could not complete the operation.');
     const result = JSON.parse(output);
-    if (!save || (limit === maxImport && (result?.preserved || result?.reused)) || (result && typeof result.error === 'string')) return { result };
+    if (!save || (result && typeof result.error === 'string')) return { result };
     const edited = Bun.file(join(dir, 'edited.fig'));
     if (!(await edited.exists()) || edited.size === 0 || edited.size > maxDocument) {
       throw new Error('OpenPencil could not save the edited design.');

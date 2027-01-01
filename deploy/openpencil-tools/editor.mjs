@@ -2,7 +2,8 @@ import { ALL_TOOLS, toolJSONSchema } from '@open-pencil/core/tools';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { SceneGraph } from '@open-pencil/scene-graph';
 import { createToolDescriptors } from './dist/tools.mjs';
-import { makePencilHandler, maxDocument, maxImport, runUIImport, runFontInspection, runPinnedTool } from './adapter.mjs';
+import { makePencilHandler, maxDocument, maxImport, runFontInspection, runPinnedTool } from './adapter.mjs';
+import { keepDrawings } from './drawings.mjs';
 
 const core = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 const definitions = createToolDescriptors(false).flatMap((descriptor) => {
@@ -10,7 +11,8 @@ const definitions = createToolDescriptors(false).flatMap((descriptor) => {
   if (!tool || tool.execution.mutation === 'view') return [];
   return [{ ...descriptor, inputSchema: toolJSONSchema(tool.input, { errorMode: 'ignore' }) }];
 });
-const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection, runUIImport);
+const drawings = keepDrawings();
+const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection, drawings.run);
 
 if (process.argv.includes('--verify')) {
   const { verifyImport } = await import('./ui-verify.mjs');
@@ -46,6 +48,9 @@ if (process.argv.includes('--verify')) {
     throw new Error(`The font inspection reported ${JSON.stringify(fonts)}.`);
   }
   await verifyImport(verifyRequest);
+  const { verifyOpenDrawing } = await import('./ui-open-verify.mjs');
+  await verifyOpenDrawing(verifyRequest, drawings.close);
+  drawings.close();
   console.log('The pinned OpenPencil document tools edited and reopened a design.');
 } else {
   const server = Bun.serve({

@@ -33382,6 +33382,30 @@ The behaviour is the same in all four deployment modes, because the server and i
 A server on a laptop needs the memory for two drawings when two imports run.
 See `takeUIList` in `src/server/internal/mockups/ui_list.go`.
 
+## 2961. Each turn of a screen list loads the whole drawing
+
+Priority: P2. Area: server and drawing engine.
+Found on 2027-01-01 during two imports. State: closed on 2027-01-01.
+The drawing engine read the whole drawing for every turn and forgot it afterwards.
+A turn that captures pages read the drawing twice, because it checked the saved file.
+A drawing with 442,000 layers took about a minute for each read.
+A process now keeps the drawing open between the turns of an import, and it loads only the pages of the drawing that a turn needs.
+On that drawing and with four processors, a check of four screens on pages that are already loaded takes 2 to 4 seconds instead of 70.
+A capture of four screens takes about 30 seconds instead of 143, and it uses about 4 gigabytes of memory instead of 12.
+The drawing engine uses an open drawing only when the server sends exactly the same file.
+It opens the file again after an edit from outside, after a lost answer and after a job that failed or was stopped.
+A turn that saves compares every record of the old file and the new file.
+The saved file then opens in a new process, and everything that Studio records is read from it.
+If a save changed a part of the drawing that was not loaded, the turn starts again with the whole drawing.
+An open drawing closes after five minutes without a turn, when its process uses more than 4 gigabytes, or when the machine has less than 2 gigabytes left.
+At most two drawings are open at the same time.
+A turn still takes long when its screens stand on many pages of a large drawing, because each of these pages takes up to 14 seconds to load.
+A component that stands on many pages has the same cost when it is drawn again, and such a turn can use 9 gigabytes for a short time.
+Issue 2962 holds the idea that several lists share a turn.
+The behaviour is the same in all four deployment modes, because the drawing engine beside the server does this work.
+A server on a laptop needs the memory for up to two open drawings while imports run.
+See `deploy/openpencil-tools/drawings.mjs`, `ui-open.mjs`, `ui-pages.mjs` and `ui-records.mjs`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

@@ -25,7 +25,7 @@ function replaceText(graph, layer, text) {
 }
 
 // Exercise the production adapter in the image, including its private directory,
-// in-process tools, restricted font loader, fig exporter and a separate reopen for every call.
+// in-process tools, restricted font loader and fig exporter. Every save is read from its file again.
 export async function verifyImport(request) {
   let file;
   const assets = new URL('../core/assets/',import.meta.url);

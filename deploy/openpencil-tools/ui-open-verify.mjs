@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
+import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
+import { checkedRoots, snapshot } from './ui-spec.mjs';
+
+// A drawing that stays open answers as a new process does, and a save keeps the pages that it never loaded.
+export async function verifyOpenDrawing(request, close) {
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const frame = { t:'frame',name:'Page',x:0,y:0,w:200,h:80 }, picture = { x:0,y:0,w:200,h:80,backdrop:pixel };
+  const colour = bg => ({ ...frame,bg,w:40,h:20 });
+  const button = (Key,bg) => ({ Action:'capture',Kind:'component',Key,Name:'Button',Masters:{},Links:{},Capture:{ script:{},spec:{ ...frame,w:40,h:20,children:[colour(bg)],picture:{ ...picture,w:40,h:20 } } } });
+  const screen = (Area,masters,of) => ({ Action:'capture',Kind:'screen',Key:Area.toLowerCase(),Name:Area,Area,Screen:Area,GroupKey:Area,Masters:masters,Links:{},
+    Capture:{ script:{ instances:[{ key:of }] },spec:{ ...frame,children:[{ ...colour(),t:'instance',of,text:{},x:20,y:20 },{ ...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,'+pixel }],picture } } });
+  let file;
+  const run = async (Action,Jobs,more) => {
+    const reply = await request({ operation:'ui_import',arguments:{ Action,...more,...(Jobs && { Jobs:Jobs.map(j => ({ ...j,Action })) }) },canSave:Action==='capture' || Action==='flow' },file);
+    file = reply.get('document') ?? file;
+    return JSON.parse(reply.get('result'));
+  };
+  const save = async (Action,jobs) => {
+    const result = await run(Action,jobs);
+    result.drawings.forEach((d,i) => { assert.ok(!d.error && d.node,d.error); Object.assign(jobs[i],{ Node:d.node,Snapshot:d.snapshot }); });
+    return result;
+  };
+  const read = async () => readFigFile(file,{ populate:'all' });
+  // Both components have the same name.
+  const buttons = [button('one','#ff0000'),button('two','#00ff00')];
+  await save('capture',buttons);
+  const masters = { one:buttons[0].Node,two:buttons[1].Node };
+  const screens = [screen('Orders',masters,'one'),screen('Receipts',masters,'two'),screen('Billing',masters,'two')];
+  for (const s of screens) await save('capture',[s]);
+  const graph = await read();
+  for (const s of screens) assert.equal(graph.getChildren(s.Node)[0].componentId,masters[s.Capture.script.instances[0].key]);
+  // A page that stays unloaded also keeps its variable.
+  const variable = graph.createVariable('Opacity','FLOAT',graph.createCollection('Values').id,100);
+  graph.bindVariable(screens[1].Node,'opacity',variable.id);
+  file = new Blob([(await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{ renderThumbnail:false })).data]);
+  screens[1].Snapshot = snapshot(await read(),(await read()).getNode(screens[1].Node));
+
+  const flow = { ...screens[0],LayerCounts:{ Picture:1 },Targets:{ there:screens[2].Node },Flow:{ links:[{ layer_name:'Picture',destination_key:'there' }] } };
+  const kept = async (action,jobs,changed) => {
+    const before = await read(), was = readRecords(await file.arrayBuffer()), planned = structuredClone(jobs);
+    const result = await save(action,jobs);
+    const after = await read(), is = readRecords(await file.arrayBuffer());
+    // What the answer says about the pages that were not loaded is what a whole drawing says.
+    const now = checkedRoots(after,planned), then = checkedRoots(before,planned);
+    assert.deepEqual(result.unchanged.toSorted(),[...then.keys()].filter(id => then.get(id)===now.get(id)).sort());
+    assert.deepEqual(knownRoots(is,new Set()).sort(),[...now.keys()].sort());
+    const pages = graph => graph.getPages().filter(p => !changed.includes(p.name)).map(p => [p.name,...p.childIds.flatMap(id => [id,snapshot(graph,graph.getNode(id))])]);
+    assert.deepEqual(pages(after),pages(before));
+    assert.ok(Object.keys(after.getNode(screens[1].Node).boundVariables).length,'The page lost its variable.');
+    assert.deepEqual([after.variables,after.variableCollections],[before.variables,before.variableCollections]);
+    for (const [id,r] of was.all) if (!changed.includes(before.getNode(was.pageOf(id))?.name)) assert.deepEqual(is.all.get(id)?.value,r.value);
+    return result;
+  };
+  await kept('flow',[flow],['Orders']);
+  screens[0].Snapshot = flow.Snapshot;
+  screens[0].Links = Object.fromEntries((await read()).getChildren(screens[0].Node).filter(n => n.name==='Picture').map(n => [n.id,screens[2].Node]));
+  // The page behind the link is not needed for this capture, and the link stays.
+  screens[0].Capture.spec.children[0].x = 30;
+  await kept('capture',[screens[0]],['Orders']);
+  const { moved } = await kept('capture',[Object.assign(buttons[1],{ Capture:button('two','#0000ff').Capture })],['Components','Receipts','Billing']);
+  assert.ok(!moved?.[screens[0].Node]);
+
+  // The library always writes a file whole when a picture in it has another name than its content gives.
+  const { unzipSync,zipSync } = createRequire(new URL('../fig/src/archive/index.ts',import.meta.url))('fflate');
+  const parts = unzipSync(new Uint8Array(await file.arrayBuffer())), image = Object.keys(parts).find(name => name.startsWith('images/'));
+  parts['images/'+'0'.repeat(40)] = parts[image];
+  file = new Blob([zipSync(parts,{ level:0 })]);
+  const was = readRecords(await file.arrayBuffer()), all = await read();
+  await save('flow',[{ ...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links }]);
+  const is = readRecords(await file.arrayBuffer()), whole = await read();
+  assert.ok(!changedRecords(was,is),'The library kept the file.');
+  assert.deepEqual(screens.map(s => snapshot(whole,whole.getNode(s.Node))),screens.map(s => snapshot(all,all.getNode(s.Node))));
+
+  const checks = [[0],[1],[0,2],[2,1]].map(list => () => run('check',list.map(i => screens[i])));
+  const fresh = [];
+  for (const check of checks) { close(); fresh.push(await check()); }
+  assert.ok(fresh.every(({ checks }) => checks.every(c => c.placement && c.interaction && c.proof)),JSON.stringify(fresh.map(f => f.checks.map(({ renders,...c }) => c))));
+  close();
+  for (const i of [3,0,2,1,0,3]) assert.deepEqual(await checks[i](),fresh[i]);
+  const Proofs = Object.fromEntries(fresh.flatMap(({ checks },i) => checks.map((c,j) => [screens[[[0],[1],[0,2],[2,1]][i][j]].Node,c.proof])));
+  assert.deepEqual((await run('prove',undefined,{ Proofs })).unchanged.toSorted(),[...Object.values(masters),...screens.map(s => s.Node)].sort());
+  console.log('The open drawing answered as a new one, and every page that it had not loaded survived the save.');
+}

@@ -5212,22 +5212,17 @@ A folder that changed is still refused.
 The behaviour is the same in all four deployment modes.
 See `reservedCheckoutFacts` in `src/runner/internal/folders/reserved.go`, `acpSessionStateUpdate` in `src/runner/internal/agents/acp_session_update.go` and `joinOwnWork` in `src/runner/internal/agents/acp_wire.go`.
 
-## 2961. Each turn of a screen list loads the whole drawing
+## 2962. Each screen list takes its turn on the drawing alone
 
-Priority: P2. Area: server and drawing engine.
+Priority: P3. Area: server.
 Found on 2027-01-01 during two imports. State: open.
-The drawing engine reads the whole drawing for every turn and forgets it afterwards.
-A drawing of 5.7 megabytes with 416,000 layers took 59 to 71 seconds to load and used about 7 gigabytes of memory.
-A turn that captures pages loads the drawing twice, because it checks the saved file.
-Such a turn with four pages took 157 seconds, and about 20 of these seconds belonged to the pages and the save.
-A check of four pages took 69 seconds, and a check of 32 pages took 76 seconds.
-A turn therefore costs almost the same for four pages as for 32 pages.
+This entry holds the part of issue 2961 that is not solved.
 The five turns of lists that were observed handled between one and five pages, although the limits are 32 captures and 64 checks.
 The time limit for the browser cuts a turn after a multiple of four pages, and four of these turns had another number.
 Most of these turns were therefore short because of the list itself, or because a page in it had to wait for a component.
 A turn should take the ready pages of several lists of the same drawing together.
 This needs one turn with several owners, receipts and notices, so it is more than a change of a limit.
-The engine could also keep the last drawing loaded between turns, at the cost of its memory.
-A larger limit for captures does not help, because the checks after 32 captures stopped at their limit of 220 seconds.
-The behaviour is the same in all four deployment modes, and a slower server needs longer for each load.
-See `planGroup` in `src/server/internal/mockups/ui_group.go` and `deploy/openpencil-tools/ui-import.mjs`.
+A turn costs less since the drawing stays open, so this matters less than before.
+A turn that saves still opens the saved file again, and lists that share a turn would share that cost.
+The behaviour is the same in all four deployment modes.
+See `planGroup` in `src/server/internal/mockups/ui_group.go`.

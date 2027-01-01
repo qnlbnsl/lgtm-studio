@@ -5,25 +5,19 @@ import { installTextInkMeasurer } from '@open-pencil/core/text';
 import { ALL_TOOLS } from '@open-pencil/core/tools';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
-import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
-import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
+import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { checkedRoots, checkProofs, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
-import { prepareTextMetrics } from './ui-fonts.mjs';
-import { maxImport } from './adapter.mjs';
+import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
 
-const input = await Bun.file('arguments.json').json();
-const file = 'document.fig';
-const load = () => readFigFile(Bun.file(file),{ populate:'all' });
 async function save(graph) {
-  const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
-  await Bun.write(file,data);
+  return (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false})).data;
 }
 const render = ALL_TOOLS.find(tool=>tool.name==='render');
 
@@ -55,7 +49,7 @@ function backgroundFills(box) {
   return fills;
 }
 
-async function prepareCheck(graph,job) {
+export async function prepareCheck(graph,job) {
   const root = importedRoot(graph,job);
   if (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT')) {
     return { missing:true, placement:false, interaction:false, renders:[] };
@@ -81,7 +75,6 @@ async function prepareCheck(graph,job) {
   };
 }
 
-const provePages = graph => checkProofs(graph,id=>listPrototypeLinks(graph,id).map(l=>l.destinationId).filter(Boolean));
 const pixels = data => Uint8Array.from(atob(data),c=>c.charCodeAt(0));
 
 // The picture of a layer has the size that the layer has in the component. A placed one of another size shows only its
@@ -318,6 +311,7 @@ async function redraw(graph,root,job,begin) {
     const changed = linkContexts(graph,root,layers,linked,patch);
     for (const [id,context] of previous) if (changed.get(id)!==context) return;
   }
+  await useFonts(job.Capture.fonts);
   const measure = await prepareTextMetrics(graph,[n.id],await headlessRenderer());
   const width = Math.ceil(patch.Width);
   const fields = { name:patch.Name, text:patch.Text, width };
@@ -328,7 +322,8 @@ async function redraw(graph,root,job,begin) {
   return { id:root.id,redrawn:true,expected:redrawSnapshot(graph,root,n.id) };
 }
 
-async function edit(graph,job,begin) {
+// `exists` also knows the layers of the pages that are not loaded.
+async function edit(graph,job,exists,begin) {
   const root = importedRoot(graph,job);
   const recreated = Boolean(job.Node && root?.id !== job.Node);
   if (recreated && job.Action !== 'capture') return { error:'Recapture the missing screen before editing its links.' };
@@ -350,7 +345,7 @@ async function edit(graph,job,begin) {
     // Check the original document before rendering can reuse a deleted ID.
     const retained = {...job.Deferred,...job.Links};
     for (const [source,destination] of Object.entries(job.Deferred ?? {})) {
-      if (!graph.getNode(destination)) {
+      if (!exists(destination)) {
         missingDestinations.push(source);
         delete retained[source];
       }
@@ -361,6 +356,7 @@ async function edit(graph,job,begin) {
     }
     job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
     const { jsx,images,gradients,measurements,root:tree } = renderSpec(job,masters);
+    await useFonts(job.Capture.fonts);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
     // Measure only newly authored text with the captured fonts. Existing
@@ -509,16 +505,10 @@ async function edit(graph,job,begin) {
 // A later call may replace or remove an earlier click. Apply every accepted
 // call in order, then verify the last change to each source after reopening.
 function applyFlows(graph,edits) {
-  const last = new Map();
-  for (const edit of edits) {
-    for (const click of edit.clicks ?? []) {
-      const {source,destination,remove} = click;
-      if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
-      else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
-      last.set(source,click);
-    }
+  for (const {source,destination,remove} of edits.flatMap(edit=>edit.clicks ?? [])) {
+    if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
+    else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
   }
-  return last;
 }
 
 function describe(graph,job,{id,clicks,expected,...changes},last) {
@@ -546,104 +536,37 @@ function describe(graph,job,{id,clicks,expected,...changes},last) {
   return { ...result,...changes };
 }
 
-async function main() {
-  const start = performance.now();
-  if (input.Action==='prove') {
-    const graph = await load(), prove = provePages(graph);
-    const same = Object.entries(input.Proofs).flatMap(([id,saw]) => {
-      const root = graph.getNode(id), now = root && prove(root);
-      return now?.proof && now.proof===saw ? now.roots : [];
-    });
-    return { unchanged:[...new Set(same)] };
-  }
-  const flow = input.Action==='flow';
-  let jobs = flow ? input.Jobs : input.Jobs ?? [input];
-  if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
-  if (!flow) {
-    const fonts = jobs[0].Capture.fonts;
-    for (const job of jobs.slice(1)) {
-      if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
-      job.Capture.fonts = fonts;
+/** Draws the jobs of one capture or changes the links of one flow. Without `data` in the answer, no drawing was changed. */
+export async function draw(graph,input,jobs,exists) {
+  const flow = input.Action==='flow', result = {}, edits = [];
+  // Reserve the writer and reopen time before the five-minute limit.
+  const editUntil = performance.now()+60_000;
+  for (const job of jobs) {
+    if (!flow && edits.length && performance.now()>editUntil) break;
+    let writing = false;
+    try {
+      if (!flow) markForeignText(job);
+      const change = await edit(graph,job,exists,()=>{ writing=true; });
+      if (!flow && change.error) { result.nextError=change.error; break; }
+      edits.push(change);
+    } catch (error) {
+      // Never save a partial mutation. The server can retry the exact
+      // clean prefix in one turn instead of searching by bisection.
+      if (writing && edits.length) return { answer:{preserved:true,retryPrefix:edits.length} };
+      const problem=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+      if (flow) { edits.push({error:problem}); continue; }
+      result.nextError=problem;
+      break;
     }
   }
-  let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
-  const result = {};
-  if (input.Action!=='check') {
-    const prior = checkedRoots(graph,jobs), guards = placingRoots(graph,jobs);
-    const planned = jobs;
-    const edits = [];
-    // Reserve the writer and reopen time before the five-minute limit.
-    const editUntil = performance.now()+60_000;
-    for (const job of jobs) {
-      if (!flow && edits.length && performance.now()>editUntil) break;
-      let writing = false;
-      try {
-        if (!flow) markForeignText(job);
-        const change = await edit(graph,job,()=>{ writing=true; });
-        if (!flow && change.error) { result.nextError=change.error; break; }
-        edits.push(change);
-      } catch (error) {
-        // Never save a partial mutation. The server can retry the exact
-        // clean prefix in one turn instead of searching by bisection.
-        if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
-        const problem=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
-        if (flow) { edits.push({error:problem}); continue; }
-        result.nextError=problem;
-        break;
-      }
-    }
-    if (!input.Jobs && result.nextError) return {error:result.nextError};
-    jobs = jobs.slice(0,edits.length);
-    const last = flow && applyFlows(graph,edits);
-    if (edits.every(e=>e.preserved || e.reused || e.error)) result.preserved=true;
-    else {
-      await save(graph);
-      graph = null; // Release the working graph before materializing the proof.
-      graph = await load();
-      await Bun.write('edited.fig',Bun.file(file));
-      const current = checkedRoots(graph,planned);
-      result.unchanged = [...prior.keys()].filter(key=>prior.get(key)===current.get(key));
-      const moved = [...guards].flatMap(([id,before]) => {
-        const root = graph.getNode(id), after = root && snapshot(graph,root);
-        return after && before.some(b => b!==after) ? [[id,[...before,after]]] : [];
-      });
-      if (moved.length) result.moved = Object.fromEntries(moved);
-    }
-    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit,last));
-    if (flow) return result;
-    for (const [i,d] of result.drawings.entries()) {
-      if (d.error) return d;
-      jobs[i].Node=d.node;
-    }
-    if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged,moved:result.moved};
-  }
-  if (input.Action==='check' || input.Check) {
-    const checks = [], prove = provePages(graph);
-    // Measuring and rendering change the graph, so record every state first.
-    const proofs = jobs.map(job => { try { return prove(importedRoot(graph,job)).proof; } catch { return ''; } });
-    for (const job of jobs) {
-      try {
-        if (input.Action==='check') markForeignText(job);
-        checks.push(await prepareCheck(graph,{...job,Action:'check'}));
-      } catch { checks.push({error:'The saved layer could not be inspected.'}); }
-    }
-    let bytes = Buffer.byteLength(JSON.stringify(result))+32;
-    result.checks = [];
-    for (const [i,check] of checks.entries()) {
-      // Captures beyond the checked prefix have durable receipts. Only
-      // their checks need a later turn if time or response space runs out.
-      if (result.checks.length && performance.now()-start>220_000) break;
-      let answer;
-      try { answer = typeof check==='function' ? await check() : check; }
-      catch { answer = {error:'The saved layer could not be rendered.'}; }
-      answer.proof = proofs[i];
-      bytes += Buffer.byteLength(JSON.stringify(answer))+1;
-      if (input.Jobs && bytes>maxImport && result.checks.length) break;
-      result.checks.push(answer);
-    }
-    if (!input.Jobs) return result.checks[0];
-  }
-  return result;
+  if (!input.Jobs && result.nextError) return { answer:{error:result.nextError} };
+  if (flow) applyFlows(graph,edits);
+  if (edits.every(e=>e.preserved || e.reused || e.error)) return { result:{...result,preserved:true},edits };
+  return { result,edits,data:await save(graph) };
 }
 
-console.log(JSON.stringify(await main()));
+/** What the file holds now of each job that `draw` handled. */
+export function describeAll(graph,jobs,edits) {
+  const last = new Map(edits.flatMap(edit=>edit.clicks ?? []).map(click=>[click.source,click]));
+  return edits.map((edit,i)=>describe(graph,jobs[i],edit,last));
+}

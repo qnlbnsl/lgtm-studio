@@ -182,8 +182,9 @@ export function renderSpec(job, masters) {
         valid(def, 'has the text property "' + name + '", which its component does not have');
         return [def.id,shownText(n,name,value)];
       }));
-      n.of = master.name;
-      n.name = n.of;
+      // Two components can share a name, and the tool takes the first one that it has loaded.
+      n.of = master.id;
+      n.name = master.name;
       delete n.variant;
     }
     const image = n.image || n.src?.replace(/^data:image\/png;base64,/, '');

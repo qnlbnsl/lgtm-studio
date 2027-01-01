@@ -1,0 +1,144 @@
+// Keeps one drawing open between the jobs of an import. It is a process of its own, so that a job that fails or stops
+// takes the drawing with it. It never draws or measures text for a check, because that changes the layers and the fonts:
+// a check runs on a copy of its layers in ui-check.mjs. A drawing that was changed is never used again. The file that
+// was saved opens in a new process, which answers from what it reads there.
+import { serialize } from 'node:v8';
+import { join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { listPrototypeLinks } from '@open-pencil/scene-graph';
+import { openPages, partOf } from './ui-pages.mjs';
+import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
+import { checkedRoots, checkProofs, importedRoot, placingRoots, snapshot } from './ui-spec.mjs';
+import { describeAll, draw } from './ui-import.mjs';
+import { fontsUsed } from './ui-fonts.mjs';
+
+let drawing;
+const buffer = async file => { const data = await readFile(file); return data.buffer.slice(data.byteOffset,data.byteOffset+data.length); };
+const provePages = graph => checkProofs(graph,id=>listPrototypeLinks(graph,id).map(l=>l.destinationId).filter(Boolean));
+
+function batch(input) {
+  const flow = input.Action==='flow', jobs = flow ? input.Jobs : input.Jobs ?? [input];
+  if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
+  if (!flow) {
+    const fonts = jobs[0].Capture.fonts;
+    for (const job of jobs.slice(1)) {
+      if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
+      job.Capture.fonts = fonts;
+    }
+  }
+  return jobs;
+}
+
+// Hands the layers of the jobs to ui-check.mjs, with the proof of what they are now.
+async function prepareChecks(dir,input,jobs,result,start) {
+  const { graph } = drawing;
+  const roots = jobs.map(job => { try { return importedRoot(graph,{...job,Action:'check'}); } catch { /* The check says so. */ } });
+  drawing.loadRoots(roots.flatMap(root => root ? [root.id] : []));
+  const prove = provePages(graph), proofs = roots.map(root => { try { return prove(root).proof; } catch { return ''; } });
+  const part = partOf(graph,jobs.flatMap(job => [job.Node,...Object.values(job.Masters)]));
+  await writeFile(join(dir,'check.bin'),serialize({ part,jobs,proofs,result,start,action:input.Action,list:!!input.Jobs }));
+  return { check:true };
+}
+
+const answer = (dir,result) => writeFile(join(dir,'result.json'),JSON.stringify(result));
+
+async function finish(dir,input,jobs,result,start) {
+  if (input.Action!=='flow') {
+    for (const [i,d] of result.drawings.entries()) {
+      if (d.error) return answer(dir,d);
+      jobs[i].Node = d.node;
+    }
+    if (!input.Jobs) return answer(dir,{...result.drawings[0],unchanged:result.unchanged,moved:result.moved});
+    if (input.Check) return prepareChecks(dir,input,jobs,result,start);
+  }
+  return answer(dir,result);
+}
+
+const steps = {
+  async open(file) { drawing = await openPages(file && await buffer(file)); },
+
+  async run(dir,whole = false) {
+    const start = Date.now(), input = JSON.parse(await readFile(join(dir,'arguments.json'))), { graph } = drawing;
+    if (input.Action==='prove') {
+      drawing.loadRoots(Object.keys(input.Proofs));
+      const prove = provePages(graph);
+      const same = Object.entries(input.Proofs).flatMap(([id,saw]) => {
+        const root = graph.getNode(id), now = root && prove(root);
+        return now?.proof && now.proof===saw ? now.roots : [];
+      });
+      return answer(dir,{ unchanged:[...new Set(same)] });
+    }
+    const jobs = batch(input);
+    drawing.loadJobs(jobs);
+    if (input.Action==='check') return prepareChecks(dir,input,jobs,{},start);
+    const prior = checkedRoots(graph,jobs), guards = placingRoots(graph,jobs);
+    const planned = jobs.map(j => ({ Node:j.Node,Masters:j.Masters }));
+    const { answer:early,result,edits,data } = await draw(graph,input,jobs,drawing.exists);
+    if (early) await answer(dir,early);
+    else if (data) {
+      await writeFile(join(dir,'edited.fig'),data);
+      // Every page with another record, or with a copy of a changed component, was loaded before the change. The
+      // library writes some drawings whole, such as one with animations. The job then starts again with every page.
+      const saved = drawing.records && readRecords(await buffer(join(dir,'edited.fig')));
+      const pages = !saved ? [] : whole ? saved.pages.map(p => p.id) : changedPages(drawing.records,saved);
+      if (!pages || !whole && pages.some(page => drawing.records.all.has(page) && !drawing.loaded.has(page))) return { whole:true };
+      const still = saved ? knownRoots(drawing.records,new Set(pages)) : [];
+      await writeFile(join(dir,'drawn.json'),JSON.stringify({ input:{Action:input.Action,Jobs:!!input.Jobs,Check:input.Check},
+        jobs:jobs.slice(0,edits.length),planned,result,edits,start,pages,still,prior:[...prior],guards:[...guards] }));
+      return { saved:true };
+    } else {
+      result.drawings = describeAll(graph,jobs,edits);
+      const reply = await finish(dir,input,jobs.slice(0,edits.length),result,start);
+      return { ...reply,spent:fontsUsed };
+    }
+    return { spent:fontsUsed };
+  },
+
+  async whole(dir) {
+    drawing.records.pages.forEach(p => drawing.page(p.id));
+    return steps.run(dir,true);
+  },
+
+  // The saved file is open now. Everything that the answer says is read from it.
+  async confirm(dir) {
+    const { input,jobs,planned,result,edits,start,pages,still,prior,guards } = JSON.parse(await readFile(join(dir,'drawn.json')));
+    const { graph } = drawing;
+    pages.forEach(drawing.page);
+    drawing.loadJobs(jobs.map((job,i) => ({...job,Node:edits[i].id ?? job.Node,Action:job.Action==='flow' ? 'flow' : 'check'})));
+    const before = new Map(prior), now = checkedRoots(graph,planned), on = new Set(pages);
+    result.unchanged = [...still,...[...before.keys()].filter(key => on.has(drawing.records.pageOf(key)) && before.get(key)===now.get(key))];
+    const moved = guards.flatMap(([id,before]) => {
+      const root = graph.getNode(id), after = root && snapshot(graph,root);
+      return after && before.some(b => b!==after) ? [[id,[...before,after]]] : [];
+    });
+    if (moved.length) result.moved = Object.fromEntries(moved);
+    result.drawings = describeAll(graph,jobs,edits);
+    return finish(dir,input,jobs,result,start);
+  },
+};
+
+// The pages whose layers can differ in the saved file, if it was not written whole, by its own records and by the components that changed.
+function changedPages(before,after) {
+  const changed = changedRecords(before,after);
+  if (!changed) return;
+  const pages = new Set(), components = new Set();
+  for (const id of changed) for (const records of [before,after]) {
+    const r = records.all.get(id);
+    if (!r || r.type==='CANVAS' && before.all.has(id) && after.all.has(id)) continue;
+    const page = records.pageOf(id);
+    if (page) pages.add(page);
+    for (let n=r; n; n=records.all.get(n.parent)) if (n.type==='SYMBOL') components.add(n.id);
+  }
+  if (components.size) for (const records of [before,after]) records.usePages([...components]).forEach(page => pages.add(page));
+  return [...pages];
+}
+
+process.on('message',async ({ step,argument }) => {
+  try {
+    const reply = await steps[step](argument);
+    // Loading leaves as much garbage as data.
+    Bun.gc(true);
+    process.send({ ...reply,memory:process.memoryUsage.rss() });
+  } catch { process.exit(1); }
+});
+process.on('disconnect',() => process.exit());
