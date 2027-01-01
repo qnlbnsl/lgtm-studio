@@ -1334,10 +1334,16 @@
       pictured.push([at, n.raster, at.hasAttribute('data-uic-icon')]);
       return { ...(n.substitute && { copied: n.name }), own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
     }
+    // Missing paint data means a picture or vector owns this background.
+    // A measured transparent fill is an explicit request to clear the paint.
+    function background(n) {
+      if (n.t !== 'frame' || n.raster || n.native || n.unseen || n.letters) return {};
+      return n.gradients ? { gradients: n.gradients, bg: n.bg } : { solid: n.bg ?? null };
+    }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
         const box = { t: n.t, ...(n.t === 'frame' && n.rotate && { rotate: n.rotate }), x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
-        if (n.t === 'frame' && n.gradients) Object.assign(box, { gradients: n.gradients, bg: n.bg });
+        Object.assign(box, background(n));
         if (n.t === 'text') {
           box.text = n.text;
           if (n.name === 'ellipsis' && n.text === '…') box.ellipsis = true;
@@ -1361,7 +1367,6 @@
           const bounds = { t:'frame', ...n.nested, x:box.x, y:box.y, w:box.w, h:box.h };
           if (box.t !== 'frame' || n.raster) return { ...bounds, children:[{...box,x:0,y:0}] };
           Object.assign(box,bounds);
-          if (/^#[0-9a-f]{6}$/i.test(n.bg ?? '')) box.solid = n.bg;
         }
         return box;
       });
@@ -1373,7 +1378,7 @@
       const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
       const measured = boxes(children, root.ax, root.ay);
       if (root.raster && root.t === 'frame') measured[0].picturedRoot = true;
-      return { boxes: measured, ...(root.t === 'frame' && root.gradients && { gradients: root.gradients, bg: root.bg }) };
+      return { boxes: measured, ...background(root) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);

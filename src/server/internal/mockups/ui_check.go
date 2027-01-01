@@ -32,6 +32,7 @@ type uiRegion struct {
 type uiCheck struct {
 	Composition            *placementCounts
 	composition            []byte
+	replayed               bool
 	links                  []uiLinkCheck
 	comparisons            []uiComparison
 	Missing                bool
@@ -372,7 +373,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10,checked_proof=$12,composition=COALESCE($13,composition) WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest, check.Proof, check.composition)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10,checked_proof=$12,composition=COALESCE($13,composition),blocked_composition=CASE WHEN $14 THEN NULL ELSE blocked_composition END WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest, check.Proof, check.composition, check.replayed)
 	if err != nil {
 		return err
 	}
@@ -388,11 +389,24 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 }
 
 func refreshUIVisual(ctx context.Context, tx *store.Tx, repo, key string) error {
-	_, err := tx.Exec(ctx, `UPDATE ui_items SET visual_ok=NOT EXISTS (
+	var j uiJob
+	j.Key = key
+	var keys []byte
+	err := tx.QueryRow(ctx, `UPDATE ui_items SET visual_ok=NOT EXISTS (
  SELECT 1 FROM ui_regions r JOIN ui_evidence e ON r.repository_id=e.repository_id AND r.evidence_hash=e.evidence_hash
  WHERE r.repository_id=$1 AND r.item_key=$2 AND e.verdict IN ('review','defect'))
- WHERE repository_id=$1 AND item_key=$2 AND checked`, repo, key)
-	return err
+ WHERE repository_id=$1 AND item_key=$2 AND checked
+    RETURNING inventory_project,design_path,CASE WHEN route='' AND visual_ok AND placement_ok AND interaction_ok THEN definition_keys END`, repo, key).Scan(&j.project, &j.Path, &keys)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	if json.Unmarshal(keys, &j.Capture.Defines) != nil {
+		return errMachineReply
+	}
+	return invalidateWatches(ctx, tx, repo, &j)
 }
 
 var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIEW, "defect": pb.UiVerdict_UI_VERDICT_DEFECT, "override": pb.UiVerdict_UI_VERDICT_OVERRIDE, "false_positive": pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE}
@@ -708,10 +722,11 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		if e == errUIMaster {
 			return e
 		}
-		if e != nil || !sameUIPlan(j, again) {
+		if e != nil || !sameUIPlan(again, j) {
 			return errUIScope
 		}
 		check.validDigest = current
+		check.replayed = origin.replay != nil
 		if e = saveUICheck(ctx, tx, c.repositoryID, j.Key, check); e != nil {
 			return e
 		}

@@ -55,6 +55,7 @@ var errUIReleased = store.NewDomainError("The source of this item changed since 
 var errUIPreview = store.NewDomainError("This preview does not run the code of the import's source commit. Update its worktree to that commit, then start the preview again with start_import_preview.")
 
 type uiCapture struct {
+	Catalog                        json.RawMessage `json:"catalog,omitempty"`
 	Defines                        []string        `json:"defines,omitempty"`
 	Watches                        []string        `json:"watches,omitempty"`
 	Observations                   json.RawMessage `json:"observations,omitempty"`
@@ -78,6 +79,7 @@ type uiCapture struct {
 	Task string `json:"task,omitempty"`
 }
 type uiJob struct {
+	definitions                             map[string][]string
 	applyIntent                             string
 	project                                 string
 	inventory                               []byte
@@ -817,6 +819,9 @@ type deferUI func(context.Context, uiWork) (*pb.CallToolResponse, error)
 func singleUIJob(ctx context.Context, work uiWork) (*pb.CallToolResponse, error) {
 	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
 		reply, err := work(ctx)
+		if errors.Is(err, errUIUnconfirmed) {
+			return uiRefusal(err)
+		}
 		if errors.Is(err, errEditorWait) {
 			return pencilRefusal(err)
 		}
@@ -901,6 +906,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			}
 			var raw []byte
 			raw, updated, err = s.renderDrawing(ctx, job, base, args, job.Action != "check")
+			if errors.Is(err, errUIWriteChanged) && attempts < uiWriteAttempts {
+				goto retry
+			}
 			if err != nil {
 				if errors.Is(context.Cause(ctx), errUIStopping) {
 					return pencilRefusal(errUIStopping)
@@ -915,7 +923,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 				return s.finishUICheck(ctx, c, role, req, job, base, raw, checkOrigin{})
 			}
 
-			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(&work) || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved && !drawing.Reused {
+			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(&work) || drawing.Snapshot == "" || len(updated) == 0 && !drawing.Preserved && !drawing.Reused {
 				return toolRefusal(errMachineReply)
 			}
 
@@ -988,6 +996,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 		})
 		if errors.Is(err, errUIWriteChanged) && attempts < uiWriteAttempts {
 			goto retry
+		}
+		if errors.Is(err, errUIUnconfirmed) {
+			return nil, err
 		}
 		if err != nil {
 			return job.saveRefusal(err)
@@ -1171,7 +1182,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,observations=$7,capture_script=$8,composition=$9,blocked_composition=NULL,checked=false,valid_digest=NULL,prior_digest=NULL,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data, []byte(j.Capture.Observations), script, evidence)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,catalog=$10,observations=$7,capture_script=$8,composition=$9,blocked_composition=NULL,checked=false,valid_digest=NULL,prior_digest=NULL,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data, []byte(j.Capture.Observations), script, evidence, []byte(j.Capture.Catalog))
 	if err != nil {
 		return nil, err
 	}
@@ -1201,7 +1212,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 			return nil, err
 		}
 	}
-	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: result}}, nil
+	return placementPage(result, 0)
 }
 
 // A machine can install the file and then disconnect before the database
@@ -1302,6 +1313,10 @@ func sameUICapturePlan(now, plan, work *uiJob) bool {
 		}
 	}
 	checked := *now
+	if !sameCatalog(now, plan, work) {
+		return false
+	}
+	checked.inventory, checked.definitions = plan.inventory, plan.definitions
 	checked.permitted = plan.permitted
 	return sameUIPlan(&checked, plan)
 }
@@ -1313,6 +1328,10 @@ func sameUIPlan(a, b *uiJob) bool {
 	// A sibling in the same batch can complete its check first. The
 	// current plan already reauthorized every reference in Masters.
 	if left.Action == "check" && right.Action == "check" {
+		if !sameCatalog(a, b, b) {
+			return false
+		}
+		left.definitions, right.definitions = nil, nil
 		left.permitted, right.permitted = nil, nil
 		left.inventory, right.inventory = nil, nil
 	}

@@ -10,7 +10,7 @@ import { setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@ope
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setLayerOverride, parseInstanceLayerId, parseOverridePathKey } from '@open-pencil/scene-graph/instances';
-import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, placementCounts, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { canNest, backdropProblem, fitTextBox, flowSource, importedRoot, redrawSnapshot, instanceBoxes, instances, localFill, placementCounts, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { LayoutProblem, importKey, importName, matchesImport, onBoard, placeImport } from './ui-layout.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics, useFonts } from './ui-fonts.mjs';
@@ -37,9 +37,10 @@ function gradientPaint(paint,found,{x=0,y=0,width,height}) {
 // A translucent gradient also shows the copy's own background colour.
 function backgroundFills(box) {
   const paint = {visible:true,blendMode:'NORMAL'};
-  const fills = box.gradients.map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
-  if (box.bg) {
-    const c = parseColor(box.bg);
+  const fills = (box.gradients ?? []).map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
+  const background = box.gradients ? box.bg : box.solid;
+  if (background) {
+    const c = parseColor(background);
     fills.unshift({...paint,type:'SOLID',color:{...c,a:1},opacity:c.a});
   }
   return fills;
@@ -86,17 +87,6 @@ function ownPicture(graph, figma, node, own) {
 
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
-// Inherit the fill whenever possible. Only an actual solid paint difference
-// belongs on the instance. Preserve gradients and image paints.
-function localFill(node,colour) {
-  if (!/^#[0-9a-f]{6}$/i.test(colour)) return;
-  const visible = node.fills.filter(f=>f.visible);
-  if (visible.length>1 || visible.some(f=>f.type!=='SOLID')) return;
-  const old = visible[0], next = parseColor(colour);
-  if (old && old.opacity===1 && ['r','g','b'].every(c=>Math.abs(old.color[c]-next[c])<0.5/255)) return;
-  return backgroundFills({gradients:[],bg:colour});
-}
-
 function placeBoxes(graph, figma, instance, boxes, measure, masters) {
   const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true,masters);
   if (problem) return; // The placement check reports the incompatible layer.
@@ -110,9 +100,8 @@ function placeBoxes(graph, figma, instance, boxes, measure, masters) {
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (box.t==='frame' && (box.rotate || node.rotation)) fields.rotation = box.rotate ?? 0;
-    const fill = box.of && localFill(node,box.solid);
-    if (fill) fields.fills = fill;
-    if (box.gradients) fields.fills = backgroundFills(box);
+    const fills = localFill(node,box,backgroundFills);
+    if (fills) fields.fills = fills;
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
     if (box.ground) {
@@ -396,7 +385,7 @@ async function edit(graph,job,exists,begin) {
         labels.push(n.id);
         if (s?.t==='text' && (s.scale || s.ls)) capturedWidths.set(n.id,s.w);
       }
-      if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(s)});
+      if (s?.gradients && s.t==='frame') graph.updateNode(n.id,{fills:backgroundFills(s)});
       if (images.length || gradients.length) markers.set(n.name,n.id);
       for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }
@@ -432,8 +421,8 @@ async function edit(graph,job,exists,begin) {
       }
     }
     flushPendingLayout(graph);
-    for (const [i,{ solid,boxes,bare,inner,scale }] of measurements.entries()) {
-      const copy = copies[i];
+    for (const [i,measurement] of measurements.entries()) {
+      const copy = copies[i], { boxes,bare,inner,scale } = measurement;
       if (inner) graph.updateNode(copy.id,{ effects:inner });
       else if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
       if (scale && scale!==1) {
@@ -442,7 +431,7 @@ async function edit(graph,job,exists,begin) {
         rescaleNodeTree(graph,copy.id,scale);
         graph.updateNode(copy.id,{width,height});
       }
-      const fills = localFill(copy,solid);
+      const fills = localFill(copy,measurement,backgroundFills);
       if (fills) {
         graph.updateNode(copy.id,{fills});
         setLayerOverride(graph,copy,'fills',fills);

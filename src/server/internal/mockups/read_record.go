@@ -80,6 +80,8 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 		if err == nil {
 			revision, record = uint64(saved.number), saved.record
 		}
+	case "review_evidence":
+		return recordReply(assignmentEvidencePage(ctx, q, t.projectID, c.agent, req))
 	case "interface":
 		text, results, err := board.ReviewedInterface(ctx, q, t.projectID, c.agent)
 		if err != nil {
@@ -93,6 +95,32 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 		return nil, err
 	}
 	return recordReply(recordPage(req, revision, record))
+}
+
+// The agent can page only its own currently unanswered assignment. The
+// cursor covers the exact frozen bytes including assignment and manifest.
+func assignmentEvidencePage(ctx context.Context, q querier, project, worker string, req *linkv1.ReadDesignRecordRequest) (*linkv1.ReadDesignRecordResult, error) {
+	var data []byte
+	var assignment, manifest string
+	err := q.QueryRow(ctx, `SELECT c.pending,w.assignment_id,c.manifest FROM import_review_workers w
+ JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ WHERE w.project_id=$1 AND w.worker_id=$2 AND w.answer IS NULL AND c.verdict='' AND c.problem=''`, project, worker).Scan(&data, &assignment, &manifest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	var progress linkv1.ImportReviewProgress
+	if proto.Unmarshal(data, &progress) != nil || progress.Manifest != manifest {
+		return nil, errInvalid
+	}
+	for _, a := range progress.Assignments {
+		if a.Id == assignment && len(a.Evidence) > 0 {
+			return textPage(req, 0, a.Evidence)
+		}
+	}
+	return nil, errInvalid
 }
 
 func recordReply(page *linkv1.ReadDesignRecordResult, err error) (*linkv1.CallToolResponse, error) {

@@ -232,7 +232,36 @@ func uiDetails(ctx context.Context, tx *store.Tx, c caller, role, team, tool str
 			return uiRefusal(errUIScope)
 		}
 	}
-	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}}}, nil
+	return placementPage(&pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}, in.Offset)
+}
+
+// Pagination limits the tool reply. The saved capture keeps every placement.
+func placementPage(result *pb.CaptureUiPageResult, offset uint32) (*pb.CallToolResponse, error) {
+	all := result.Instances
+	if offset != 0 && uint64(offset) >= uint64(len(all)) {
+		return toolRefusal(errInvalid)
+	}
+	start := int(offset)
+	end := start
+	result.Instances = nil
+	reply := &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: result}}
+	remaining := (60 << 10) - proto.Size(reply) - 16
+	for end < len(all) {
+		// The repeated field costs a tag and a length prefix.
+		remaining -= proto.Size(all[end]) + 6
+		if remaining < 0 {
+			break
+		}
+		end++
+	}
+	if end < len(all) {
+		if end == start {
+			return nil, errMachineReply
+		}
+		result.NextOffset = proto.Uint32(uint32(end))
+	}
+	result.Instances = all[start:end]
+	return reply, nil
 }
 
 // uiListHeld is the SQL condition that the list l stays in the queue without a turn, because its agent has no

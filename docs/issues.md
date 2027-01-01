@@ -5230,26 +5230,26 @@ See `planGroup` in `src/server/internal/mockups/ui_group.go`.
 ## 2963. An imported screen can redraw a known component and still pass its placement check
 
 Priority: P2. Area: repository imports.
-Found on 2027-01-01 while checking copies of two drawings. State: open.
+Found on 2027-01-01 while checking copies of two drawings. State: fixed on the import refactor branch.
 The Studio drawing contained 42 definitions named “Btn” and 32 named “Icon btn”.
 Neither family had any linked instances.
 Neither drawing had an instance inside a component definition.
-The server rejects a component capture that declares child instances.
+The previous server rejected a component capture that declares child instances.
 In a controlled browser capture, marking both a sidebar and its button produced only a sidebar instance.
 An inline vector icon can also be drawn before the capture checks whether it belongs to a component.
-The placement check expects an instance only where the capture supplied one.
+The previous placement check expected an instance only where the capture supplied one.
 
 The runner should identify known components independently of the agent's placement list.
 It should verify their links in the saved file, including nested instances and local style changes.
 A visually identical detached copy must fail that check.
 Similar appearance alone cannot establish that two controls share a definition.
 The requirement applies in all four deployment modes.
-See `validUIScript` in `src/server/internal/mockups/ui_drawing.go`, `walkOne` and `apart` in `tools/ui-capture/lib/capture.js`, and `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
+See `ResolveCapture` in `src/runner/internal/repositoryimport/binding.go`, `walkOne` and `apart` in `tools/ui-capture/lib/capture.js`, and `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
 
 ## 2964. Checking one imported screen can build hundreds of unrelated screens
 
 Priority: P2. Area: repository imports and drawing memory.
-Found on 2027-01-01 on private copies. State: open.
+Found on 2027-01-01 on private copies. State: fixed on the import refactor branch.
 One Studio screen shared a canvas with 331 other screen frames.
 A cold load built 147,094 graph nodes and peaked at 3,516 mebibytes in a disposable process.
 A read-only experiment built 601 nodes and peaked at 377 mebibytes for the same screen.
@@ -5257,12 +5257,12 @@ A shared component edit can also force multiple user canvases into memory during
 The runner should select the required records and bound memory across its drawing processes.
 A retry must preserve the file without loading the whole drawing.
 This applies in all four deployment modes.
-See `loadJobs` in `deploy/openpencil-tools/ui-pages.mjs` and the [memory investigation](../.plans/plans/runner-import-composition/memory.md).
+See `editDrawing` in `deploy/openpencil-tools/ui-write.mjs` and the [memory investigation](../.plans/plans/runner-import-composition/memory.md).
 
 ## 2965. A drawing proof can miss stale geometry inside a nested instance
 
 Priority: P2. Area: repository imports and drawing verification.
-Found on 2027-01-01 in a synthetic incomplete save. State: open.
+Found on 2027-01-01 in a synthetic incomplete save. State: fixed on the import refactor branch.
 An icon in a button appeared on three screens.
 A deliberately incomplete edit changed the width of the icon from 20 to 15 on only the first screen.
 The other two screens retained the previous width.

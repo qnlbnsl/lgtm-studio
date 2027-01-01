@@ -53,7 +53,6 @@ function textProperty(master, name) {
 export function ownLooks(graph, spec, masters, parse) {
   const { look, ...rest } = spec, master = look && masters.get(spec.of), layers = [], above = [];
   if (master) {
-    if (spec.occurrence && /^#[0-9a-f]{6}$/i.test(look.ground)) rest.solid = look.ground;
     const shown = list => list.some(v => v.visible), inside = graph.getChildren(master.id);
     const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
     // The page can show the component larger or smaller, and its own values are those of the natural size.
@@ -92,6 +91,11 @@ export function renderSpec(job, masters) {
   }
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
+  function validateSolid(n) {
+    if (n.solid===undefined) return;
+    valid(!n.gradients && !n.own && (n.solid===null || typeof n.solid==='string' &&
+      /^(?:#[0-9a-f]{6}(?:[0-9a-f]{2})?|rgba\((?:\d{1,3},){3}0\.\d+\))$/i.test(n.solid)), 'has an invalid solid background');
+  }
   function validateGradients(n) {
     valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
     for (const g of n.gradients) valid(typeof g.color === 'string' ||
@@ -122,6 +126,7 @@ export function renderSpec(job, masters) {
         validateBoxes([b.whole],depth+1);
       }
       if (b.own != null) png(b.own);
+      validateSolid(b);
       if (b.gradients) {
         valid(b.t==='frame','has a background gradient outside a frame');
         validateGradients(b);
@@ -176,6 +181,7 @@ export function renderSpec(job, masters) {
       } else delete n.prop;
     }
     if (n.t === 'instance') {
+      validateSolid(n);
       const master = masters.get(n.of);
       valid(master, 'is a placed component that is not drawn yet');
       const values = Object.entries(n.text || {});
@@ -185,7 +191,7 @@ export function renderSpec(job, masters) {
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
       placed(n);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push({ solid:n.solid, boxes:n.boxes, bare:n.bare, inner:n.inner, scale:n.scale });
+      measurements.push(n);
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -531,9 +537,25 @@ function fillProblem(n,s) {
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
 }
 
+const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
+
+// A local colour can look identical to a missing fill on this particular
+// page. Verify the reopened paint, including entirely clear backgrounds.
+function differentFill(node,box) {
+  if (box.own || box.solid===undefined && !box.gradients) return false;
+  const paints = node.fills.filter(f=>f.visible);
+  if (paints.some(p=>p.type==='IMAGE')) return false;
+  if (box.gradients && fillProblem(node,{...box,t:'frame',opacity:node.opacity})) return true;
+  const colour = box.gradients ? box.bg : box.solid;
+  if (!colour) return !box.gradients && paints.length!==0;
+  const first = paints[0];
+  return paints.length!==1+(box.gradients?.length ?? 0) || first.type!=='SOLID' ||
+    Math.abs(cover(node)-alpha(colour))>1e-5 ||
+    rgb(colour).some((channel,i)=>Math.abs(channel-255*[first.color.r,first.color.g,first.color.b][i])>0.5);
+}
+
 // A border whose sides have several colours is one shape for each colour. Every shape must have its paint.
 function borderProblem(graph,n,s) {
-  const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
   const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
   const wanted = s.gradients?.map(g => g.color) ?? [...s.markup.matchAll(/ fill="([^"]+)"/g)].map(m => m[1]), drawn = shapes(n);
   const same = (v,colour) => { const f = v.fills.find(f => f.visible); return v.visible && f?.color && Math.abs(cover(v)-alpha(colour))<=0.02 &&
@@ -595,6 +617,27 @@ function otherLines(run, n) {
   return [...run.slice(0,n-1),{ ...first,text:rest.map(b => b.text).join('\n'),y:first.y-(pitch-first.h)/2,w:Math.max(...rest.map(b => b.w)),h:pitch*rest.length }];
 }
 
+// Keep the source paint linked when the only differences came from saving
+// the file's floating point channels, stop positions or gradient transform.
+export function localFill(node,box,backgroundFills) {
+  if (box.own || (!box.gradients && box.solid===undefined)) return;
+  const paints = node.fills.filter(f=>f.visible);
+  if (paints.some(f=>f.type==='IMAGE')) return;
+  const next = backgroundFills(box);
+  const near = (a,b)=>a===b || Math.abs(a-b)<=1e-5;
+  const rgb = (a,b)=>['r','g','b'].every(k=>near(a[k],b[k]));
+  function same(a,b) {
+    if (a.type!==b.type || (a.blendMode ?? 'NORMAL')!==b.blendMode) return false;
+    if (a.type==='SOLID') return rgb(a.color,b.color) && near(Math.min(a.opacity ?? 1,a.color.a ?? 1),b.opacity);
+    return near(a.opacity,b.opacity) && a.gradientStops?.length===b.gradientStops.length &&
+      b.gradientStops.every(({position,color},i)=>{
+        const stop = a.gradientStops[i];
+        return near(stop.position,position) && rgb(stop.color,color) && near(stop.color.a,color.a);
+      }) && Object.keys(b.gradientTransform).every(k=>near(a.gradientTransform?.[k],b.gradientTransform[k]));
+  }
+  if (paints.length!==next.length || paints.some((paint,i)=>!same(paint,next[i]))) return next;
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
 export function instanceBoxes(graph, instance, boxes, measure, placing = false, masters = {}) {
@@ -608,6 +651,12 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false, 
     next: for (let i=0;i<children.length;i++) {
       const child = children[i];
       let box = expected[index];
+      // ownLooks can put a shadow below, or one or more inset rings above,
+      // a nested instance. These siblings share the instance's browser box.
+      if (child.type==='FRAME' && child.name==='shadow' && !child.childIds?.length && children[i+1]?.type==='INSTANCE' && box?.of) {
+        matched.set(child,{ t:'frame',x:box.x,y:box.y,w:box.w,h:box.h });
+        continue;
+      }
       // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
       const ground = child.name==='line ground' && child.type==='FRAME', at = ground && expected.findIndex((b,j) => j>=index && b.ground);
       if (ground && at>=0 && expected.slice(index,at).every(b => b.picture)) {
@@ -695,6 +744,12 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false, 
       }
       index++;
       matched.set(child,box);
+      if (box.of) {
+        const rim = child.strokes?.some(s=>s.visible) ? child.strokeWeight ?? 0 : 0;
+        while (children[i+1]?.type==='FRAME' && children[i+1].name==='inner shadow' && !children[i+1].childIds?.length) {
+          matched.set(children[++i],{ t:'frame',x:box.x+rim,y:box.y+rim,w:box.w-2*rim,h:box.h-2*rim });
+        }
+      }
       if (box.t==='frame') {
         const problem = pair(child,box.children || []);
         if (problem) return problem;
@@ -806,12 +861,14 @@ export function placementProblem(graph,root,job,measure) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
+      if (differentFill(n,s)) return name + ' has a different background from the browser.';
       if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
       const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure,false,job.Masters);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
       for (const [layer,bounds] of matched) {
+        if (differentFill(layer,bounds)) return 'The layer "'+layer.name+'" in "'+n.name+'" has a different background from the browser.';
         // A bound layer may use its default without any entry in the list of overrides.
         if (bounds.text!=null && layer.text!==bounds.text) {
           return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;

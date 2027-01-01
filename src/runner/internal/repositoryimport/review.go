@@ -95,7 +95,16 @@ func (r Review) verdict() string {
 			return ""
 		}
 		delete(areas, record.Area)
-		reviewers[record.Reviewer] = true
+		// Slots route work. When the dispatch layer supplied an authenticated
+		// worker, count and check that identity for independence.
+		worker := reply.Worker
+		if worker == "" {
+			worker = record.Reviewer
+		}
+		if reply.Candidate == r.Candidate.Digest && !r.independent(worker) {
+			return ""
+		}
+		reviewers[worker] = true
 	}
 	if len(areas) != 0 || len(reviewers) < 2 {
 		return ""
@@ -137,7 +146,22 @@ func (r Review) assignment(record ReviewRecord) ReviewAssignment {
 	return a
 }
 
+func (r Review) independent(worker string) bool {
+	if !reviewKey(worker) || slices.Contains(r.Candidate.Authors, worker) || slices.Contains(r.RepairAuthors, worker) {
+		return false
+	}
+	for _, o := range r.Candidate.Outputs {
+		if slices.Contains(o.Authors, worker) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r Review) accepts(record ReviewRecord, result ReviewResult) bool {
+	if result.Worker != "" && !r.independent(result.Worker) {
+		return false
+	}
 	if result.Assignment != record.ID || result.Candidate != r.Candidate.Digest || result.Reviewer != record.Reviewer {
 		return false
 	}

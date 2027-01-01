@@ -143,7 +143,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
- CREATE TABLE agent_waiting_notices(lead_id text);
+ CREATE TABLE agent_waiting_notices(lead_id text,text text);
  CREATE TABLE requests(id text,project_id text,open boolean);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
@@ -235,6 +235,30 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				pending, err := b.MoveProject(ctx, tx, lead, &linkv1.MoveProjectRequest{ToPhaseId: "delivery"})
 				if err != nil || pending.GetPhaseId() != "import" {
 					t.Fatal("delivery started before independent review", pending, err)
+				}
+				if delivery == "local" {
+					b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) {
+						return "", "", &projects.ReviewWait{Message: "Enable a reviewer."}
+					}, nil)
+					before := len(f.told)
+					for _, table := range []string{"agent_waiting_notices", "thread_items"} {
+						columns := "(lead_id,text)"
+						if table == "thread_items" {
+							columns = "(agent_id,text)"
+						}
+						if _, err := tx.Exec(ctx, "INSERT INTO "+table+columns+" VALUES($1,$2)", lead, "Enable a reviewer."); err != nil {
+							return err
+						}
+						if _, err := b.MoveProject(ctx, tx, lead, &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
+							return err
+						}
+						if len(f.told) != before {
+							t.Fatal("unchanged blocked reviewer woke the lead again")
+						}
+						if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices"); err != nil {
+							return err
+						}
+					}
 				}
 				head := strings.Repeat("a", 40)
 				published := false

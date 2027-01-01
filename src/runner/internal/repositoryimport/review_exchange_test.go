@@ -100,8 +100,31 @@ func TestReviewBriefCompactsAssetInventory(t *testing.T) {
 	}
 	a := ReviewAssignment{ID: "a", Commit: "commit", Candidate: "candidate", Flow: true, Outputs: []ReviewOutput{output}}
 	digest := manifestDigest(a)
-	brief, err := reviewBrief(a)
+	brief, _, err := reviewBrief(a)
 	if err != nil || len(brief) > 32768 || !strings.Contains(brief, "1024") || !strings.Contains(brief, manifestDigest(output.Files)) || !strings.Contains(brief, output.Files[0]) || !strings.Contains(brief, "checked") || digest != manifestDigest(a) {
 		t.Fatalf("Unusable brief (%d bytes), or changed manifest: %v", len(brief), err)
+	}
+}
+
+func TestReviewBriefPagesLongEvidence(t *testing.T) {
+	a := ReviewAssignment{ID: "a", Commit: "commit", Candidate: "candidate", Flow: true}
+	for i := range 90 {
+		a.Outputs = append(a.Outputs, ReviewOutput{ID: "empty-" + manifestDigest(i), Area: "scope", Evidence: map[string]string{"empty interface": strings.Repeat("a", 256), "reason": strings.Repeat("b", 256), "source": strings.Repeat("c", 40), "receipt": manifestDigest(i)}})
+	}
+	brief, pages, err := reviewBrief(a)
+	if err != nil || len(brief) > 32768 || !strings.Contains(brief, "review_evidence") || !strings.Contains(brief, fmt.Sprintf("%x", sha256.Sum256(pages))) {
+		t.Fatalf("review could not be dispatched with long evidence: %v", err)
+	}
+	var data struct {
+		Assignment, Candidate string
+		Outputs               []ReviewOutput
+	}
+	if json.Unmarshal(pages, &data) != nil || data.Assignment != a.ID || data.Candidate != a.Candidate || len(data.Outputs) != len(a.Outputs) {
+		t.Fatal("missing paged evidence")
+	}
+	for i, o := range a.Outputs {
+		if data.Outputs[i].ID != o.ID || manifestDigest(data.Outputs[i].Evidence) != manifestDigest(o.Evidence) {
+			t.Fatal("lost evidence", i)
+		}
 	}
 }

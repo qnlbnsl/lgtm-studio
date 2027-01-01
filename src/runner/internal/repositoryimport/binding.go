@@ -15,6 +15,7 @@ import (
 // CapturePlan goes back to the same browser session. Only the observations
 // and decisions for this root can cross that boundary.
 type CapturePlan struct {
+	Catalog      []*link.ImportObservation `json:"catalog,omitempty"`
 	Defines      []string                  `json:"defines,omitempty"`
 	Watches      []string                  `json:"watches,omitempty"`
 	Script       *link.UiPageScript        `json:"script"`
@@ -240,6 +241,11 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 	}
 	watches := map[string]bool{}
 	for _, o := range r.Observations {
+		// Matching another screen needs the definition and its nested bindings.
+		// Unmatched layers stay in the complete observation and watch index.
+		if component && (o.Path == "0" || linked[o.Path]) {
+			r.Catalog = append(r.Catalog, o)
+		}
 		if linked[o.Path] || o.Atomic {
 			continue
 		}

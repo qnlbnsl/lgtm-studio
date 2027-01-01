@@ -808,3 +808,21 @@ test('configuration and a shared baseline can finish without a package denominat
   const running = { ...known, runState: 'running', testsRun: { ...known.testsRun, count: 1 } };
   expect(buildProgress({ ...input, delivery: 'queued', parts: [running] }).overall).toMatchObject({ pct: 33, done: 1, total: 2 });
 });
+
+test('a running shared suite without counts withholds the whole percentage', () => {
+  const paths = ['apps/web', 'apps/server'];
+  const shared = { sprintId: '', suite: 'unit', directory: '', sharedComponents: paths,
+    kind: 'tests' as const, testingStage: 'baseline', runState: 'running' };
+  const measured = { count: 10, total: 10, totalKnown: true };
+  const pages = { sprintId: 'site', suite: '', directory: 'site', component: 'site', kind: 'interface' as const,
+    screensRecorded: measured, screensBuilt: measured, screensVerified: measured };
+  const input: ProgressInput = { ...empty, decision: { suites: ['unit'] },
+    sprints: [{ id: 'site', name: 'Screens', stage: '', phaseId: 'done' }],
+    cells: [{ component: 'site', kind: 'interface', timing: Timing.NOW },
+      ...paths.map(component => ({ component, kind: 'tests' as const, timing: Timing.NOW }))],
+    parts: [shared, pages] };
+  expect(buildProgress(input).overall?.pct).toBeUndefined();
+  const counted = buildProgress({ ...input, parts: [{ ...shared, testsRun: measured }, pages] });
+  expect(counted.overall).toMatchObject({ total: 20, done: 20, workPct: 100 });
+  expect(counted.overall?.pct).toBeDefined();
+});

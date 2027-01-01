@@ -318,7 +318,7 @@ func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlo
 	// next turn so even a slow failing editor cannot monopolize the file.
 	result, updated, err := s.renderGroup(ctx, parts, base, capture, l.role != "builder")
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
+		if ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
 			return err
 		}
 		if len(parts) > 1 {
@@ -513,7 +513,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, base []byte, 
 			if d.Error != "" {
 				continue
 			}
-			if !d.validIdentity(parts[i].plan) || d.Snapshot == "" || d.Preserved || len(d.Instances) > 384 {
+			if !d.validIdentity(parts[i].plan) || d.Snapshot == "" || d.Preserved {
 				return result, nil, errMachineReply
 			}
 			saved = true
@@ -541,7 +541,7 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, base []byte, 
 	if capture {
 		seen := map[string]bool{}
 		for i, d := range result.Drawings {
-			if d.Node == "" || seen[d.Node] || !d.validIdentity(&parts[i].job) || d.Snapshot == "" || len(d.Instances) > 384 || !d.Preserved && !d.Reused && len(updated) == 0 {
+			if d.Node == "" || seen[d.Node] || !d.validIdentity(&parts[i].job) || d.Snapshot == "" || !d.Preserved && !d.Reused && len(updated) == 0 {
 				return result, nil, errMachineReply
 			}
 			seen[d.Node] = true

@@ -141,7 +141,8 @@ func (s *Service) applyDrawing(ctx context.Context, tx *store.Tx, j *uiJob, req 
 	if req.GetCallId() == "" {
 		return http.StatusBadGateway
 	}
-	j.applyIntent = req.AgentId + "\x00" + req.StartId + "\x00" + req.CallId
+	apply := *j
+	apply.applyIntent = req.AgentId + "\x00" + req.StartId + "\x00" + req.CallId
 	if len(updated) != sha256.Size {
 		return http.StatusBadGateway
 	}
@@ -150,7 +151,7 @@ func (s *Service) applyDrawing(ctx context.Context, tx *store.Tx, j *uiJob, req 
 		return http.StatusBadGateway
 	}
 	defer release()
-	_, err = s.drawingCall(ctx, tx, j, &pb.ImportDrawing{Path: j.Path, BaseSha256: base, StagedSha256: updated})
+	_, err = s.drawingCall(ctx, tx, &apply, &pb.ImportDrawing{Path: j.Path, BaseSha256: base, StagedSha256: updated})
 	if errors.Is(err, errUIWriteChanged) {
 		return http.StatusPreconditionFailed
 	}

@@ -85,11 +85,17 @@ type captureMachine struct {
 	*machinecalls.Hub
 	capture  []byte
 	rendered func()
+	before   *bool
 }
 
 func (m captureMachine) Call(ctx context.Context, id string, r machinecalls.Request) (machinecalls.Result, error) {
 	if r.Call.GetHttpExchange().GetCapture() != nil {
 		return machinecalls.Result{Data: m.capture, Reply: &pb.CallReply{Result: &pb.CallReply_HttpExchange{HttpExchange: &pb.HttpResponseHead{Status: 200}}}}, nil
+	}
+	// Simulate an edit after reading the base but before the first render.
+	if op := r.Call.GetPlanImport(); op.GetDrawing() && !op.Apply && m.before != nil && !*m.before {
+		*m.before = true
+		return machinecalls.Result{Reply: &pb.CallReply{Result: &pb.CallReply_Error{Error: &pb.CallError{Kind: pb.CallErrorKind_CALL_ERROR_KIND_CHANGED}}}}, nil
 	}
 	result, err := m.Hub.Call(ctx, id, r)
 	if op := r.Call.GetPlanImport(); op.GetDrawing() && !op.Apply && err == nil && result.Reply.GetError() == nil {
@@ -175,7 +181,7 @@ func TestCaptureOverLiveEdit(t *testing.T) {
 			}
 		}
 	}
-	s = New(Options{Store: db, Machines: captureMachine{hub, pixels, rendered}})
+	s = New(Options{Store: db, Machines: captureMachine{hub, pixels, rendered, new(bool)}})
 	must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		commit := strings.TrimSpace(string(head))
 		if err := setupUIImport(ctx, tx, commit); err != nil {

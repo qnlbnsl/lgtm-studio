@@ -361,7 +361,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	}
 	to := workflow.Phase(w, move.GetToPhaseId())
 	heading := "The project entered " + to.GetName() + "."
-	if err := b.moveProject(ctx, tx, p, stage, w, to, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
+	if err := b.moveProject(ctx, tx, p, stage, w, to, output{actor: caller.ID, text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err
 	}
 	if p.Import && to.GetId() == "delivery" {

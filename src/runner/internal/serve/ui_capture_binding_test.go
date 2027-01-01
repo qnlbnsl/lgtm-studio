@@ -17,6 +17,7 @@ import (
 type captureResult struct {
 	Script       *link.UiPageScript
 	Observations []*link.ImportObservation
+	Catalog      []*link.ImportObservation
 	Questions    []*link.ImportQuestion
 	Blocked      bool
 	Explanation  string
@@ -151,7 +152,7 @@ func TestUICaptureNestedAutomatic(t *testing.T) {
 		if err := json.Unmarshal(raw, &c); err != nil || c.Blocked || len(c.Script.GetInstances()) != i {
 			t.Fatalf("%s %v %+v", key, err, c)
 		}
-		item.Observations = c.Observations
+		item.Observations = c.Catalog
 		if component {
 			masters[key] = raw
 		} else {

@@ -1,5 +1,7 @@
 -- Keep the bounded runner evidence separate from screenshots and fonts.
 ALTER TABLE ui_items ADD COLUMN observations BYTEA;
+ALTER TABLE ui_items ADD COLUMN definition_keys BYTEA;
+ALTER TABLE ui_items ADD COLUMN catalog BYTEA;
 ALTER TABLE ui_items ADD COLUMN capture_script BYTEA;
 ALTER TABLE ui_items ADD COLUMN composition BYTEA;
 ALTER TABLE ui_items ADD COLUMN blocked_composition BYTEA;

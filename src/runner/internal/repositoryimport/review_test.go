@@ -243,3 +243,22 @@ func TestReviewJournalFailureAndCancellation(t *testing.T) {
 		t.Fatal("cancelled review passed", err)
 	}
 }
+
+func TestReviewUsesAuthenticatedWorkersRatherThanSlotNames(t *testing.T) {
+	c := reviewFixture(t)
+	for _, worker := range []string{"producer", "artist", "one-worker"} {
+		t.Run(worker, func(t *testing.T) {
+			r, err := RunReview(t.Context(), c, Review{}, []string{"first-slot", "second-slot"}, 2, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+				result, err := reviewApproval(ctx, a)
+				result.Worker = worker
+				if worker != "one-worker" && a.Flow {
+					result.Worker = "independent"
+				}
+				return result, err
+			})
+			if err == nil || r.Approved(c) {
+				t.Fatal("assignment labels substituted for independent authenticated workers")
+			}
+		})
+	}
+}

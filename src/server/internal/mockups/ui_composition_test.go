@@ -27,7 +27,7 @@ func TestUIRunnerComposition(t *testing.T) {
 			return err
 		}
 		obs := []byte(`[{"path":"0","tag":"button","shape":"button","anchors":["css:checked"]}]`)
-		if _, err := tx.Exec(ctx, `UPDATE ui_items SET design_path='d.fig',node_id='1:2',observations=$1,checked=true,placement_ok=true,visual_ok=true,interaction_ok=true WHERE route=''`, obs); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE ui_items SET design_path='d.fig',node_id='1:2',catalog=$1,observations=$1,checked=true,placement_ok=true,visual_ok=true,interaction_ok=true WHERE route=''`, obs); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ui_items SET design_path='another.fig' WHERE item_key='foreign'`); err != nil {
@@ -77,6 +77,16 @@ func TestUIRunnerComposition(t *testing.T) {
 		var stale int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ui_items WHERE checked<>(item_key IN ('foreign','button'))`).Scan(&stale); err != nil || stale != 0 {
 			t.Fatal("incorrect stale proof set", err, stale)
+		}
+		// A screen can pass after capture, before the master itself passes.
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true,visual_ok=false"); err != nil {
+			return err
+		}
+		if err := refreshUIVisual(ctx, tx, "r", "button"); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ui_items WHERE checked<>(item_key IN ('foreign','button'))`).Scan(&stale); err != nil || stale != 0 {
+			t.Fatal("missed the late visual verdict", stale, err)
 		}
 		if j.Masters["button"] != "1:2" {
 			t.Fatal(j.Masters)
@@ -154,4 +164,60 @@ func TestImportAssignmentCancelledDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	next()
+}
+
+func TestUIConcurrentMasterCheck(t *testing.T) {
+	inv := &pb.ImportInventory{Items: []*pb.ImportItem{{Key: "button", Component: true}}}
+	raw, err := proto.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &uiJob{Action: "capture", Key: "page", inventory: raw}
+	work := *job
+	work.Capture.Watches = []string{"button"}
+	now := *job
+	inv.Items[0].Observations = []*pb.ImportObservation{{Path: "0", Tag: "button", Shape: "same"}}
+	now.inventory, err = proto.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now.permitted = map[string]string{"button": "1:2"}
+	now.definitions = map[string][]string{"button": {"other"}}
+	if !sameUICapturePlan(&now, job, &work) {
+		t.Fatal("unrelated check rejected")
+	}
+	now.definitions["button"] = []string{"button"}
+	if sameUICapturePlan(&now, job, &work) {
+		t.Fatal("newly eligible matching master ignored")
+	}
+}
+
+func TestUIPlacementPages(t *testing.T) {
+	all := make([]*pb.UiInstanceNode, 4096)
+	for i := range all {
+		all[i] = &pb.UiInstanceNode{Key: strings.Repeat("b", 64), NodeId: strings.Repeat("1", 14)}
+	}
+	offset := uint32(0)
+	for {
+		reply, err := placementPage(&pb.CaptureUiPageResult{Instances: all}, offset)
+		if err != nil || proto.Size(reply) > 60<<10 || len(reply.GetCaptureUiPage().GetInstances()) == 0 {
+			t.Fatal(offset, err)
+		}
+		page := reply.GetCaptureUiPage()
+		for _, n := range page.Instances {
+			if n != all[offset] {
+				t.Fatal("placement out of order", offset)
+			}
+			offset++
+		}
+		if page.NextOffset == nil {
+			break
+		}
+		if page.GetNextOffset() != offset {
+			t.Fatal(page.NextOffset, offset)
+		}
+	}
+	if int(offset) != len(all) {
+		t.Fatal(offset)
+	}
 }

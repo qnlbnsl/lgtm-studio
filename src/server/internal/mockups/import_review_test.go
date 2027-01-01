@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
@@ -20,6 +21,9 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 	s.StartImportReviewer = func(ctx context.Context, tx *store.Tx, machine string, r agents.WorkerStart) (agents.StartedWorker, error) {
 		if r.InLeadCheckout || r.Review.StartPoint != "tip" || r.Review.SubjectAgent != "lead" || r.LeadID != "lead" || machine != "runner" {
 			t.Fatal("review did not use isolated tip")
+		}
+		if r.AssignmentLabel == "Import review · queued" {
+			return agents.StartedWorker{}, &agents.NoPlace{Reason: "capacity"}
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO agents(id,project_id,started_by_agent_id,role) VALUES($1,'p','lead','reviewer')", r.AssignmentLabel)
 		return agents.StartedWorker{ID: r.AssignmentLabel, ProjectID: "p"}, err
@@ -36,12 +40,48 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
 			return err
 		}
+		progress.Assignments = append(progress.Assignments, &link.ImportReviewAssignment{Id: "3", Area: "queued"})
+		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
+			t.Fatalf("existing reviewers still occupy both places: %v", err)
+		}
+		progress.Assignments = progress.Assignments[:2]
 		saved := mockRevision{number: 1, record: &link.RecordMocksRequest{
 			Screens: []*link.MockScreenRecord{{Id: "home", Kind: link.ScreenKind_SCREEN_KIND_PHONE, Path: "home.html",
 				States: []*link.MockStateRecord{{Name: "open", Path: "open.html"}}}},
 			Components: []*link.MockComponentRecord{{Id: "button", DemoPath: "button.html"}},
 		}}
 		reviewer := "Import review · integration"
+		payload := fmt.Sprintf("[%q]", strings.Repeat("à", recordPageBytes))
+		progress.Assignments[1].Evidence = []byte(payload)
+		encoded, err := proto.Marshal(progress)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET pending=$1", encoded); err != nil {
+			return err
+		}
+		req := &link.ReadDesignRecordRequest{Kind: "review_evidence"}
+		var joined strings.Builder
+		for {
+			page, err := assignmentEvidencePage(ctx, tx, "p", reviewer, req)
+			if err != nil {
+				return err
+			}
+			joined.WriteString(page.Fragment)
+			if page.NextCursor == nil {
+				break
+			}
+			req.Cursor = page.NextCursor
+		}
+		if req.Cursor == nil || joined.String() != payload {
+			t.Fatal("missing or changed evidence pages")
+		}
+		for _, other := range []string{"foreign", "Import review · guide"} {
+			if _, err := assignmentEvidencePage(ctx, tx, "p", other, req); err == nil {
+				t.Fatal("read outside assignment", other)
+			}
+		}
+		req.Cursor = nil
 		pages, token, turn, err := candidateSweep(ctx, tx, "p", reviewer, saved)
 		if err != nil || turn != 1 || token == "" || len(pages) != 3 || pages[0].Viewport != "phone" || pages[1].State != "open" || pages[2].Target != "demo:button" {
 			t.Fatal("candidate sweep coverage", pages, turn, err)
@@ -68,6 +108,9 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 			if lead, handled, err := s.ImportReviewReply(ctx, tx, worker, "duplicate"); err != nil || !handled || lead != "" {
 				t.Fatal("replayed", lead, err)
 			}
+		}
+		if _, err := assignmentEvidencePage(ctx, tx, "p", reviewer, req); err == nil {
+			t.Fatal("read after answer")
 		}
 		if _, _, _, err := candidateSweep(ctx, tx, "p", reviewer, saved); err == nil {
 			t.Fatal("completed reviewer can still inspect a candidate")

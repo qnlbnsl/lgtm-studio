@@ -202,3 +202,31 @@ test('a checked stylesheet rule survives a local restyle and anonymous utility c
   assert.equal(layers(spec).find(n => n.t === 'instance').of, 'save');
   await assert.rejects(place(changed.replaceAll('order-button', 'print-button')));
 });
+
+test('A saved card keeps the button shadow and only the three changed backgrounds override their masters', async()=>{
+  const {replay}=await import('./replay.mjs');
+  const css='<style>body{margin:0;background:white}aside{width:180px;padding:14px;background:#eee}button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}</style>';
+  const card='<aside><button style="box-shadow:0 2px 4px #0003,inset 0 0 0 3px red"></button></aside>';
+  const gradient='<button id="unchanged" style="background:linear-gradient(30deg,#ff0000,#00ff00)"></button>';
+  const state=(body,script)=>capture(css+body,{observe:false,...script});
+  const masters={
+    Button:await state('<button></button>',{selector:'button'}),
+    Gradient:await state(gradient,{selector:'button'}),
+    Card:await state(card,{selector:'aside',instances:[{selector:'button',key:'Button'}]}),
+  };
+  const screen=await state(card+'<button id="ghost" style="background:transparent"></button>'+
+    '<button id="half" style="background:rgba(0,0,255,.5)"></button>'+
+    '<button id="flat" style="background:#888"></button>'+gradient,
+    {instances:[{selector:'aside',key:'Card'},{selector:'aside button',key:'Button'},
+      {selector:'#ghost',key:'Button'},{selector:'#half',key:'Button'},
+      {selector:'#flat',key:'Gradient'},{selector:'#unchanged',key:'Gradient'}]});
+  const copies=layers(screen.spec).filter(n=>n.t==='instance');
+  assert.equal(copies[0].boxes[0].solid,'#1266ee');
+  assert.deepEqual(copies.slice(1).map(n=>n.solid),[null,'rgba(0,0,255,0.5)','#888888',undefined]);
+  const [result]=await replay([{component:'page',state:'styles',capture:screen,masters}],{jobs:1});
+  assert.equal(result.error,undefined);
+  assert.equal(result.placement,true,result.problem);
+  assert.deepEqual(result.savedCounts,{linked:6,overrides:3});
+  assert.deepEqual(result.composition,result.savedCounts);
+  assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
+});

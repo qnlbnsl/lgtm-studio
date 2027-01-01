@@ -76,13 +76,15 @@ func CompositionProgress(ctx context.Context, tx *store.ReadTx, project string, 
 }
 
 func compositionProgress(ctx context.Context, tx querier, project string, out *web.GetImportProgressResponse) error {
+	if slices.ContainsFunc(out.LeftOut, func(item *web.ImportLeftOut) bool { return item.GetKind() == "interface" }) {
+		return nil
+	}
 	extras, err := projects.ImportExtras(ctx, tx, project)
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT item_key,cell,source_path,composition FROM ui_items WHERE inventory_project=$1 AND source_commit<>'' AND composition IS NOT NULL
- UNION ALL SELECT item_key,cell,source_path,blocked_composition FROM ui_items
- WHERE inventory_project=$1 AND source_commit<>'' AND blocked_composition IS NOT NULL ORDER BY item_key`, project)
+	rows, err := tx.Query(ctx, `SELECT item_key,cell,source_path,composition,blocked_composition FROM ui_items
+ WHERE inventory_project=$1 AND source_commit<>'' AND (composition IS NOT NULL OR blocked_composition IS NOT NULL) ORDER BY item_key`, project)
 	if err != nil {
 		return err
 	}
@@ -91,16 +93,27 @@ func compositionProgress(ctx context.Context, tx querier, project string, out *w
 	count := map[string]int{}
 	for rows.Next() {
 		var key, cell, path string
-		var data []byte
-		if err = rows.Scan(&key, &cell, &path, &data); err != nil {
+		var data, blocked []byte
+		if err = rows.Scan(&key, &cell, &path, &data, &blocked); err != nil {
 			return err
 		}
 		if !selectedUI(extras, cell, path) {
 			continue
 		}
 		var e placementEvidence
-		if err = json.Unmarshal(data, &e); err != nil {
-			return err
+		if data != nil {
+			if err = json.Unmarshal(data, &e); err != nil {
+				return err
+			}
+		}
+		// A blocked attempt has no drawing. Keep the counts from the saved
+		// file, but use only the questions from the most recent capture.
+		if blocked != nil {
+			var latest placementEvidence
+			if err = json.Unmarshal(blocked, &latest); err != nil {
+				return err
+			}
+			e.Questions = latest.Questions
 		}
 		out.LinkedOccurrences += e.Linked
 		out.LocalOverrides += e.Overrides

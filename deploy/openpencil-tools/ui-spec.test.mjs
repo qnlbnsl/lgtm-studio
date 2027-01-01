@@ -766,3 +766,67 @@ test('a redraw refuses direct and transitive cycles before mutating a master', a
   graph.getNode('icon-use').componentId='missing';
   assert.equal(canNest(graph,icon,[button]),false);
 });
+
+test('A nested instance shares its measured bounds with generated shadows and inset rings',async()=>{
+  const { instanceBoxes } = await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const card=add('card','page','INSTANCE','Card');
+  const shadow=add('shadow','card','FRAME','shadow');
+  const child=add('button','card','INSTANCE','Button',{componentId:'master',strokeWeight:2,strokes:[{visible:true}]});
+  const rings=[1,2].map(i=>add('inset'+i,'card','FRAME','inner shadow'));
+  const other=add('other','card','FRAME','Next');
+  const button={t:'frame',of:'button',x:16,y:20,w:70,h:30}, next={...frame,x:90};
+  for (const placing of [true,false]) {
+    const {matched,problem}=instanceBoxes(graph,card,[button,next],undefined,placing,{button:'master'});
+    assert.equal(problem,undefined);
+    assert.deepEqual(matched.get(shadow),{t:'frame',x:16,y:20,w:70,h:30});
+    assert.equal(matched.get(child),button);
+    for (const ring of rings) assert.deepEqual(matched.get(ring),{t:'frame',x:18,y:22,w:66,h:26});
+    assert.equal(matched.get(other),next);
+  }
+  shadow.name='Unrelated';
+  assert.match(instanceBoxes(graph,card,[button,next],undefined,true,{button:'master'}).problem,/Unrelated/);
+});
+
+test('A placement check detects missing and stale local fills on a root and its nested instance',async()=>{
+  const { placementProblem }=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('c','page','COMPONENT','Card',{});
+  add('b','page','COMPONENT','Button',{});
+  const blue={visible:true,type:'SOLID',opacity:1,color:{r:0,g:0,b:1,a:1}};
+  const card=add('card','root','INSTANCE','Card',{...box,componentId:'c',fills:[blue]});
+  const button=add('button','card','INSTANCE','Button',{...box,componentId:'b',fills:[blue]});
+  const nested={...frame,of:'button',solid:'rgba(0,0,255,0.5)'};
+  const instance={...frame,t:'instance',name:'Card',of:'card',text:{},boxes:[nested],solid:null};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{button:'b',card:'c'},Capture:{spec:{...frame,children:[instance]}}});
+  assert.match(problem(),/Card.*background/);
+  card.fills=[];
+  assert.match(problem(),/Button.*background/);
+  button.fills=[{...blue,opacity:0.5}];
+  assert.equal(problem(),'');
+  nested.solid='#0000ff80';
+  assert.match(problem(),/Button.*background/);
+  button.fills=[{...blue,opacity:128/255}];
+  assert.equal(problem(),'');
+  nested.solid='#ff000080';
+  assert.match(problem(),/Button.*background/);
+});
+
+test('Only different background paints create an override, including gradient stops and geometry',async()=>{
+  const {localFill}=await import('./ui-spec.mjs');
+  const color={r:1,g:0,b:0,a:1};
+  const paint={type:'GRADIENT_LINEAR',visible:true,blendMode:'NORMAL',opacity:1,
+    gradientStops:[{position:0,color},{position:1,color}],gradientTransform:{m00:1,m01:0.3333333333}};
+  const saved={fills:[{...paint,gradientTransform:{m00:1,m01:Math.fround(1/3)}}]};
+  const fill=next=>localFill(saved,{gradients:[{}]},()=>[next]);
+  assert.equal(fill(paint),undefined);
+  for (const next of [{...paint,opacity:0.3},{...paint,gradientTransform:{m00:1,m01:0.25}},
+    {...paint,gradientStops:[{position:0,color},{position:1,color:{...color,b:1}}]}]) {
+    assert.deepEqual(fill(next),[next]);
+  }
+  assert.deepEqual(localFill(saved,{solid:null},()=>[]),[]);
+  assert.equal(localFill(saved,{},()=>[]),undefined);
+  assert.equal(localFill({fills:[{type:'IMAGE',visible:true}]},{solid:null},()=>[]),undefined);
+});

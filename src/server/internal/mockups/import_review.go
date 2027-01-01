@@ -40,7 +40,11 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
  AND state IN ('failed','stopped') AND owner_stopped_start IS DISTINCT FROM start_id)`, project, progress.Manifest); err != nil {
 		return err
 	}
-	running := 0
+	var running int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM import_review_workers w JOIN agents a ON a.id=w.worker_id AND a.project_id=w.project_id
+ WHERE w.project_id=$1 AND w.manifest=$2 AND w.answer IS NULL AND a.state IN ('starting','working')`, project, progress.Manifest).Scan(&running); err != nil {
+		return err
+	}
 	for _, a := range progress.Assignments {
 		var started bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE project_id=$1 AND assignment_id=$2)", project, a.Id).Scan(&started); err != nil {
@@ -70,8 +74,11 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
 		if err != nil {
 			// The next completion makes room for queued assignments.
 			var noPlace *agents.NoPlace
-			if running > 0 && errors.As(err, &noPlace) {
-				return nil
+			if errors.As(err, &noPlace) {
+				if running > 0 {
+					return nil
+				}
+				return &projects.ReviewWait{Message: "Independent review needs a free reviewer place. Retry delivery when capacity returns."}
 			}
 			var refused *agents.WorkerRefusal
 			needsVendor := errors.As(err, &refused) && refused.Kind == link.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR
@@ -278,6 +285,28 @@ func reviewInputs(ctx context.Context, tx *store.Tx, project string, inv *web.Re
 		}
 		add("tests", "tests", files, evidence)
 	}
+	// A team submission or an empty cell describes the delivered artifacts.
+	// Reopen its scope when any underlying receipt or selected artifact changes,
+	// even if the original goal and submission text stay unchanged.
+	var deps []string
+	var artifacts link.ImportReviewRequest
+	for _, o := range req.Outputs {
+		if o.Area != "scope" {
+			deps = append(deps, o.Id)
+			artifacts.Outputs = append(artifacts.Outputs, o)
+		}
+	}
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(&artifacts)
+	if err != nil {
+		return nil, "", err
+	}
+	receipt := fmt.Sprintf("%x", sha256.Sum256(raw))
+	for _, o := range req.Outputs {
+		if o.Area == "scope" {
+			o.DependsOn = slices.Clone(deps)
+			o.Evidence["artifacts"] = receipt
+		}
+	}
 	for _, part := range inv.OutstandingParts {
 		req.Outputs = append(req.Outputs, &link.ImportReviewOutput{Id: part, Area: "scope", Omission: "Deferred in the saved setup"})
 	}
@@ -332,6 +361,9 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
+	// Only an exhausted malformed response keeps both a pending assignment
+	// record and a problem. Substantive findings require a changed candidate.
+	explicitRetry := false
 	if oldKey != key {
 		if len(review) > 0 {
 			previous = review
@@ -344,7 +376,16 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 			return "", nil
 		}
 		if problem != "" {
-			return problem, nil
+			if len(pending) == 0 || len(review) != 0 {
+				return problem, nil
+			}
+			if !board.ExplicitImportDelivery(ctx) {
+				return "", projects.ErrImportReviewPending
+			}
+			explicitRetry = true
+			if _, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET problem='' WHERE project_id=$1`, project); err != nil {
+				return "", err
+			}
 		}
 		// A resource limit can split one review over several batches. Keep
 		// every answer until each assignment has an authenticated response.
@@ -394,7 +435,8 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		if err != nil {
 			return "", err
 		}
-		if tag.RowsAffected() == 0 {
+		if tag.RowsAffected() == 0 && !explicitRetry {
+			progress.Problem += " Automatic retry exhausted. Retry delivery explicitly to replace only the unanswered reviewers."
 			if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET problem=$2 WHERE project_id=$1", project, progress.Problem); err != nil {
 				return "", err
 			}

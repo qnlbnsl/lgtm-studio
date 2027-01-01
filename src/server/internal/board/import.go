@@ -397,6 +397,15 @@ func integrateMerge(commit string) string {
 	return "merge the commit " + commit + " into the import branch."
 }
 
+type explicitImportDelivery struct{}
+
+// ExplicitImportDelivery distinguishes an owner or lead move from a
+// continuation after a turn. Only explicit moves can retry exhausted work.
+func ExplicitImportDelivery(ctx context.Context) bool {
+	explicit, _ := ctx.Value(explicitImportDelivery{}).(bool)
+	return explicit
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -439,11 +448,21 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if b.checkImport == nil {
 		return refuse("Studio cannot check the import on this machine.")
 	}
+	if next == "delivery" && (out.byOwner || out.actor == p.LeadID && p.LeadID != "") {
+		ctx = context.WithValue(ctx, explicitImportDelivery{}, true)
+	}
 	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
 	if errors.Is(err, projects.ErrImportReviewPending) {
 		out.reviewPending = true
 		var wait *projects.ReviewWait
 		if errors.As(err, &wait) {
+			// A lead ending a turn can re-enter delivery immediately. An unchanged
+			// refusal must not schedule an unbounded series of paid turns.
+			var sent bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$1 AND text=$2)
+    OR EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1 AND text=$2)`, p.LeadID, wait.Message).Scan(&sent); err != nil || sent {
+				return err
+			}
 			return b.tellProjectLead(ctx, tx, p, wait.Message)
 		}
 		return nil

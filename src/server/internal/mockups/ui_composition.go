@@ -1,6 +1,7 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -18,7 +19,7 @@ import (
 // Send only authorized declarations. The runner chooses the dependencies.
 // Missing definitions have no placement authority, even if they are declared.
 func (j *uiJob) captureInventory(ctx context.Context, tx *store.Tx, project string, extras *web.ImportExtras) error {
-	rows, err := tx.Query(ctx, `SELECT item_key,cell,source_path,component_name,route,state,node_id,design_path,checked AND placement_ok AND interaction_ok AND visual_ok,observations
+	rows, err := tx.Query(ctx, `SELECT item_key,cell,source_path,component_name,route,state,node_id,design_path,checked AND placement_ok AND interaction_ok AND visual_ok,catalog,definition_keys
  FROM ui_items WHERE repository_id=$1 AND inventory_project=$2 AND source_commit<>'' AND
  (route='' OR item_key=$3) AND (design_path='' OR design_path=$4) ORDER BY item_key`, j.repo, project, j.Key, j.Path)
 	if err != nil {
@@ -26,14 +27,15 @@ func (j *uiJob) captureInventory(ctx context.Context, tx *store.Tx, project stri
 	}
 	defer rows.Close()
 	j.permitted = map[string]string{}
+	j.definitions = map[string][]string{}
 	inv := &pb.ImportInventory{}
 	size := 0
 	for rows.Next() {
 		d := new(pb.UiItem)
 		var cell, file string
-		var observations []byte
+		var observations, defines []byte
 		var checked bool
-		if err := rows.Scan(&d.Key, &cell, &d.SourcePath, &d.Name, &d.Route, &d.State, &d.NodeId, &file, &checked, &observations); err != nil {
+		if err := rows.Scan(&d.Key, &cell, &d.SourcePath, &d.Name, &d.Route, &d.State, &d.NodeId, &file, &checked, &observations, &defines); err != nil {
 			return err
 		}
 		if !selectedUI(extras, cell, d.SourcePath) {
@@ -42,6 +44,13 @@ func (j *uiJob) captureInventory(ctx context.Context, tx *store.Tx, project stri
 		row := &pb.ImportItem{Key: d.Key, Component: d.Route == "", Declaration: d}
 		if checked && row.Component && d.Key != j.Key && d.NodeId != "" && file == j.Path {
 			j.permitted[d.Key] = d.NodeId
+			if len(defines) > 0 {
+				var keys []string
+				if json.Unmarshal(defines, &keys) != nil {
+					return errMachineReply
+				}
+				j.definitions[d.Key] = keys
+			}
 			if len(observations) > 0 && json.Unmarshal(observations, &row.Observations) != nil {
 				return errMachineReply
 			}
@@ -146,6 +155,19 @@ func saveObservationKeys(ctx context.Context, tx *store.Tx, repo string, j *uiJo
 			return err
 		}
 	}
+	var encoded []byte
+	if len(j.Capture.Defines) > 0 {
+		encoded, _ = json.Marshal(j.Capture.Defines)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET definition_keys=$3 WHERE repository_id=$1 AND item_key=$2", repo, j.Key, encoded); err != nil {
+		return err
+	}
+	return invalidateWatches(ctx, tx, repo, j)
+}
+
+// Check again when a captured definition becomes eligible. A screen may
+// have been checked while the master was waiting for its visual verdict.
+func invalidateWatches(ctx context.Context, tx *store.Tx, repo string, j *uiJob) error {
 	if len(j.Capture.Defines) == 0 {
 		return nil
 	}
@@ -175,4 +197,39 @@ func saveObservationKeys(ctx context.Context, tx *store.Tx, repo string, j *uiJo
 		return err
 	}
 	return invalidateDependents(ctx, tx, repo, stale...)
+}
+
+// A check on a sibling can change while the browser is open. The declaration
+// set, the evidence for placed masters and any new match must remain stable.
+func sameCatalog(now, plan, work *uiJob) bool {
+	if bytes.Equal(now.inventory, plan.inventory) {
+		return true
+	}
+	var old, current pb.ImportInventory
+	if proto.Unmarshal(plan.inventory, &old) != nil || proto.Unmarshal(now.inventory, &current) != nil || len(old.Items) != len(current.Items) {
+		return false
+	}
+	watches := map[string]bool{}
+	for _, key := range work.Capture.Watches {
+		watches[key] = true
+	}
+	for i, item := range current.Items {
+		before := old.Items[i]
+		if work.Masters[item.Key] == "" && plan.Masters[item.Key] == "" {
+			if now.permitted[item.Key] != "" && !proto.Equal(item, before) {
+				keys := now.definitions[item.Key]
+				if len(keys) == 0 || slices.ContainsFunc(keys, func(key string) bool { return watches[key] }) {
+					return false
+				}
+			}
+			item.Observations, before.Observations = nil, nil
+			if item.Declaration != nil && before.Declaration != nil && item.Key != plan.Key {
+				item.Declaration.NodeId, before.Declaration.NodeId = "", ""
+			}
+		}
+		if !proto.Equal(before, item) {
+			return false
+		}
+	}
+	return true
 }
