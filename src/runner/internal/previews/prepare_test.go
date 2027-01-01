@@ -203,3 +203,37 @@ func TestEmptyModuleFolderDoesNotSkipPreparation(t *testing.T) {
 		t.Fatal(steps, err)
 	}
 }
+
+func TestPreviewSkipsAModuleWithoutPackages(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+	write("pnpm-workspace.yaml", "packages: ['apps/*']\n")
+	write("package.json", `{"name":"shop"}`)
+	write("apps/mobile/package.json", `{"name":"mobile","dependencies":{"expo":"1.0.0"}}`)
+	module := "apps/mobile/modules/camera/package.json"
+	write(module, `{"name":"camera","version":"1.0.0","main":"src/index.ts","private":true}`)
+	manifests, locks := []string{module, "apps/mobile/package.json"}, []string{"pnpm-lock.yaml"}
+	plan, err := packageSteps(dir, manifests, locks, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if script := strings.Join(plan, "\n"); strings.Count(script, "pnpm install") != 1 || strings.Contains(script, "modules/camera") {
+		t.Fatalf("The plan is:\n%s", script)
+	}
+	// A module that needs packages still needs a lockfile that pins them.
+	write(module, `{"name":"camera","dependencies":{"left":"1.0.0"}}`)
+	if _, err := packageSteps(dir, manifests, locks, false); err == nil || !strings.Contains(err.Error(), "one package manager lockfile") {
+		t.Fatalf("The refusal is %v.", err)
+	}
+}

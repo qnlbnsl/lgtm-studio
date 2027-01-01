@@ -33215,6 +33215,18 @@ The server now leaves both out when the website watches the agents, so a record 
 These rules apply in all four deployment modes, and a desktop app that is already installed profits without a new build.
 See `listedAgent` in `src/server/internal/agents/collection_watch.go`.
 
+## 2946. A preview of an app with a native module inside is refused
+
+Priority: P1. Area: runner.
+Found on 2026-12-31 during an import. State: closed on 2026-12-31.
+Studio prepared every package folder below the app, and a native module inside the app is such a folder.
+The module named no packages and was no member of the workspace, so it had no lockfile.
+Studio then refused the whole app with "The preview app needs one package manager lockfile."
+A module inside another named app that needs no packages is now skipped.
+A module that does need packages, and an app on its own, still need a lockfile.
+These rules apply in all four deployment modes.
+See `insideAnother` and `nothingToInstall` in `src/runner/internal/previews/prepare.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".
