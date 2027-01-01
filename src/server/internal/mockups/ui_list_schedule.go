@@ -26,6 +26,11 @@ type uiCandidate struct {
 }
 
 func (l *uiList) applyOrder() {
+	for i, v := range l.input.States {
+		if script := l.progress.Scripts[v.Key]; script != nil {
+			l.input.States[i].Script = script
+		}
+	}
 	if len(l.progress.Order) == 0 {
 		return
 	}
@@ -94,20 +99,20 @@ func nextUIList(ctx context.Context, tx *store.ReadTx, turns map[string]*uiTurn)
 	// being checked beside a queued master, without loading unrelated files.
 	saved := map[uiDependency]*pb.UiPageScript{}
 	if len(checks) > 0 && len(masters) > 0 {
-		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,coalesce(convert_from(capture,'UTF8')::json->>'script','null') FROM ui_items
- WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND capture IS NOT NULL`, projects, checks)
+		rows, err = tx.Query(ctx, `SELECT inventory_project,item_key,capture_script FROM ui_items
+ WHERE inventory_project=ANY($1) AND item_key=ANY($2) AND capture_script IS NOT NULL`, projects, checks)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var dep uiDependency
-			var data string
+			var data []byte
 			var script *pb.UiPageScript
 			if err := rows.Scan(&dep.project, &dep.key, &data); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			if json.Unmarshal([]byte(data), &script) == nil {
+			if json.Unmarshal(data, &script) == nil {
 				saved[dep] = script
 			}
 		}
@@ -209,7 +214,7 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 		}
 		// Only untouched lists can be reordered. Freeze this permutation at
 		// first claim so every recovered cursor and child receipt stays valid.
-		if !candidate.touched && !l.progress.Started && l.done() == 0 {
+		if !candidate.touched && !l.progress.Started && !l.progress.Planned && l.done() == 0 {
 			order := make([]int, len(l.input.States))
 			for i := range order {
 				order[i] = i
@@ -256,7 +261,10 @@ func chooseProjectList(queue []*uiCandidate, masters map[uiDependency]uiMaster, 
 					priority = max(priority, 1+count)
 				}
 			}
-			placements := script(l.project, state).GetInstances()
+			placements := slices.Clone(script(l.project, state).GetInstances())
+			for _, key := range l.progress.Requires[state.Key] {
+				placements = append(placements, &pb.UiInstance{Key: key})
+			}
 			// A later state in a mixed group must wait, even if the first
 			// page is independent. Never commit a refusal just for waiting.
 			blocked := slices.ContainsFunc(placements, func(in *pb.UiInstance) bool {

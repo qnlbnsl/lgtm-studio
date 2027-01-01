@@ -341,17 +341,17 @@ test('a local merge that did not finish waits for the owner', async ({ page, stu
 });
 
 test('a measured import keeps its percentage in the tree and marks what waits', async ({ page, studio }) => {
-  // The owner skipped all extras, so the tasks of the guide and the delivery measure the import.
+  // The owner skipped all extras, so the five guide tasks, the candidate review and delivery measure the import.
   studio.server.change(ProjectService.method.watchProjects, id, { importScopeReady: true, settings: { importExtras: { suites: [], cells: [] } } });
   stage(studio, 'import', { ...written, statements: statements.slice(0, 1), agreed: true, agreedRevision: 2, agreedByExtras: true });
   const sprint = { id: 'guide', projectId: id, number: 1, name: 'Repository guide', goal: 'Guide', phaseId: 'execute', lane: SprintLane.IN_PROGRESS,
     statements: [1], label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: { done: 3, queued: 2 } };
   studio.server.save(WorkService.method.watchSprints, sprint as { id: string });
   await open(page, studio, '/center/import');
-  await expect(tree(page)).toHaveText('50%');
+  await expect(tree(page)).toHaveText('43%');
   await expect(tree(page).getByRole('img')).toHaveCount(0);
   studio.server.save(WorkService.method.watchSprints, { ...sprint, phaseId: 'paused' } as { id: string });
   await expect(tree(page).getByRole('img', { name: 'Waiting for your decision', ...exact })).toBeVisible();
-  await expect(tree(page)).toHaveText('50%');
+  await expect(tree(page)).toHaveText('43%');
   await shoot(page, '9-percentage-and-wait');
 });

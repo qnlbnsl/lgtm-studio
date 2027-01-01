@@ -66,6 +66,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	if err != nil {
 		return err
 	}
+	// A runner that is still completing a granted operation owns the next
+	// transition. A repeated lead turn cannot speed up the pending result.
+	if b.ImportOperationPending != nil {
+		if pending, err := b.ImportOperationPending(ctx, tx, projectID); err != nil || pending {
+			return err
+		}
+	}
 	// The list will send its own completion notice. Do not start another
 	// final pass between its submission and its first check.
 	if b.UIListPending != nil {
@@ -92,17 +99,12 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	var id, phase string
 	var number, revision int
 	err = tx.QueryRow(ctx, `SELECT s.id,s.phase_id,s.number,(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)
- FROM sprints s WHERE s.project_id=$1 AND s.phase_id NOT IN ('done','paused')
- AND (s.phase_id IN ('queued','verify') OR NOT EXISTS (
+ FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done'
+ AND (s.phase_id='queued' OR NOT EXISTS (
  SELECT 1 FROM teams t WHERE s.id=ANY(t.sprint_ids) AND NOT t.deleted))
- AND NOT EXISTS(SELECT 1 FROM import_reviews r WHERE r.sprint_id=s.id)
- AND NOT EXISTS(SELECT 1 FROM import_browser_waits bw WHERE bw.sprint_id=s.id AND bw.waiting>0 AND bw.submission=(SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id=s.id AND o.phase_id='collect'))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
  AND NOT EXISTS(SELECT 1 FROM work_waits ww WHERE ww.sprint_id=s.id AND ww.task_id='' AND `+OpenWait+`)
- AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
- AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
- AND (v.text LIKE $2 OR v.text LIKE $3))
- ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%", verificationHold+"%").Scan(&id, &phase, &number, &revision)
+ ORDER BY CASE s.phase_id WHEN 'queued' THEN 0 ELSE 1 END,s.number LIMIT 1`, p.ID).Scan(&id, &phase, &number, &revision)
 	if err == nil {
 		var assigned bool
 		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE project_id=$1 AND event_key=$2)`, p.ID, importStepKey(id, phase, revision)).Scan(&assigned); e != nil || assigned {
@@ -115,15 +117,6 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		var unfinished bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done')", p.ID).Scan(&unfinished); err != nil || unfinished {
 			return err
-		}
-		if workflow.Phase(w, "verify") != nil {
-			stale, problem, err := staleImport(ctx, tx, p.ID)
-			if err != nil {
-				return err
-			}
-			if stale != "" {
-				return b.reopenImportReview(ctx, tx, p, stale, w, problem)
-			}
 		}
 		// On refresh the lead still has to reconcile the guide with the
 		// map. An idle turn (even the map notification) is not that signal.
@@ -150,24 +143,15 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		if !errors.As(err, &refusal) {
 			return err
 		}
-		next = "All deliverables passed independent review. Resolve the reported issue on the import branch, then call move_project to delivery. Studio creates the setup file. " + refusal.Sentence
+		next = "All teams have submitted their work. Resolve the reported issue on the import branch, then call move_project to delivery. Studio creates the setup file. " + refusal.Sentence
 	case err != nil:
 		return err
 	case phase == "queued":
 		next = "Start the next approved team_lead for sprint_id " + id + "."
-	case phase == "verify":
-		team, err := sprintTeam(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		next = "Integrate the team's work locally. " + importReviewerStart(team)
 	case phase == "inventory" || phase == "decompose" || phase == "execute":
 		next = "Start a replacement team for sprint_id " + id + ". Resume its " + phase + " phase. " + workflow.Phase(w, phase).GetSteps()
 	case phase == "collect":
-		if paused, err := importReviewPause(ctx, tx, id, w, ""); err != nil || paused {
-			return err
-		}
-		next = "Start a replacement team for sprint_id " + id + ". Resolve any blocker and have it submit its evidence with move_sprint to verify."
+		next = "Start a replacement team for sprint_id " + id + ". Resolve any blocker and have it submit its evidence with move_sprint to done."
 	default:
 		return nil
 	}
@@ -203,11 +187,6 @@ func (b *Board) importHandoff(ctx context.Context, tx *store.Tx, p project, spri
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM sprint_outputs WHERE sprint_id=$1", sprint).Scan(&revision); err != nil {
 		return err
 	}
-	if phase == "verify" {
-		// The same team and reviewer can handle several revisions.
-		// Leave the submission and attempt visible even for identical evidence.
-		text = fmt.Sprintf("Verification for sprint %s, revision %d. %s", sprint, revision, text)
-	}
 	return b.WorkerEvent(ctx, tx, actor, to, "", importStepKey(sprint, phase, revision), text, linkv1.PostKind_POST_KIND_HANDOFF)
 }
 
@@ -224,9 +203,7 @@ func pendingWorkflowDelivery(ctx context.Context, q querier, p postRow) (bool, e
 		var revision int
 		err := q.QueryRow(ctx, `SELECT s.phase_id,(SELECT count(*) FROM sprint_outputs WHERE sprint_id=s.id)
  FROM sprints s JOIN project_stages ps ON ps.project_id=s.project_id
- WHERE s.id=$1 AND ps.phase_id='import'
- AND NOT EXISTS(SELECT 1 FROM import_reviews WHERE sprint_id=s.id)
- AND NOT EXISTS(SELECT 1 FROM import_browser_waits WHERE sprint_id=s.id AND waiting>0)`, fields[1]).Scan(&phase, &revision)
+ WHERE s.id=$1 AND ps.phase_id='import'`, fields[1]).Scan(&phase, &revision)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
@@ -257,17 +234,4 @@ func pendingWorkflowDelivery(ctx context.Context, q querier, p postRow) (bool, e
 		return pendingTaskDelivery(ctx, q, p)
 	}
 	return true, nil
-}
-
-// The project lead only has to intervene if a replacement is needed.
-func repairTeam(ctx context.Context, q querier, p project, sprint string) (string, error) {
-	team, err := sprintTeam(ctx, q, sprint)
-	if err != nil || team == "" || team == p.LeadID {
-		return "", err
-	}
-	var active bool
-	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND (state NOT IN ('stopped','failed') OR resume_mark IS NOT NULL))", team).Scan(&active); err != nil || !active {
-		return "", err
-	}
-	return team, nil
 }

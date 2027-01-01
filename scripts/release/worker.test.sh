@@ -45,6 +45,11 @@ runner=payload/linux-amd64/lgtm-runner
 printf '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n' >"$runner"
 chmod 0755 "$runner"
 echo 'server revision' >payload/runner-downloads/lgtm-runner-linux-amd64
+mkdir -p runtime/bin
+printf '#!/bin/sh\necho "$fixture/runtime/bin/node"\n' >runtime/bin/node
+chmod 0755 runtime/bin/node
+ln -s "$fixture/runtime/bin/node" tools/node
+echo 'Runtime licence' >runtime/LICENSE
 cat >tools/docker <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -54,9 +59,12 @@ case "$1" in
         shift 2
         [[ $2 == --platform=linux/amd64 && $3 == -f && $4 -ef src/runner/windows-worker/Dockerfile ]]
         [[ $5 == -t && $6 == lgtm-windows-worker:v1.2.3 ]]
-        [[ $(ls -A "$7") == lgtm-runner-linux-amd64 ]]
+        [[ $(ls -A "$7" | wc -l) == 3 ]]
+        cmp "$7/node" runtime/bin/node
+        cmp "$7/Node-LICENSE" runtime/LICENSE
         cmp "$7/lgtm-runner-linux-amd64" payload/linux-amd64/lgtm-runner
-        mkdir -p image/{usr/local/bin,etc}
+        mkdir -p image/{usr/local/bin/lgtm-ui,etc}
+        cp -p "$7/node" "$7/Node-LICENSE" image/usr/local/bin/lgtm-ui/
         cp -p "$7/lgtm-runner-linux-amd64" image/usr/local/bin/lgtm-runner
         printf '%s\n' '[automount]' 'enabled=false' 'mountFsTab=false' '[interop]' 'enabled=false' \
             'appendWindowsPath=false' '[user]' 'default=lgtm' >image/etc/wsl.conf
@@ -73,6 +81,7 @@ case "$1" in
         case "$fault" in
             export) exit 1 ;;
             truncated) echo bad >"$3"; exit 0 ;;
+            corrupt-node) echo changed >>image/usr/local/bin/lgtm-ui/node ;;
             runner) echo changed >>image/usr/local/bin/lgtm-runner ;;
             mode) chmod 0777 image/usr/local/bin/lgtm-runner ;;
             owner) owner=1000 ;;
@@ -86,7 +95,7 @@ case "$1" in
 esac
 DOCKER
 chmod +x tools/docker
-for fault in none version arch missing-tools export truncated runner mode owner interop account; do
+for fault in none version arch missing-tools export truncated runner corrupt-node mode owner interop account; do
     export fault
     version=v1.2.3
     if [[ $fault == version ]]; then version=v1.2.4; fi

@@ -71,6 +71,8 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text, kind text);
+CREATE TABLE import_candidate_reviews(project_id text,manifest text,verdict text DEFAULT '',problem text DEFAULT '',blocked_assignment text DEFAULT '');
+CREATE TABLE import_review_workers(project_id text,manifest text,assignment_id text,area text,worker_id text,answer text);
 CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false,waived boolean DEFAULT false,waived_commit text NOT NULL DEFAULT '');
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
 CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',test_definition text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);

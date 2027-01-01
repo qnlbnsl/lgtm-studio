@@ -671,7 +671,7 @@ func TestSetupAndAgentStartDoNotDeadlock(t *testing.T) {
 					inv.IsolatedSetup, inv.Summary, inv.SetupObject = true, "", ""
 					inv.SetupRead = web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
 				})
-				f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, _, point string, _ *web.ImportLeadChoice, _ []string, _ bool) (string, error) {
+				f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, _, point string, _ *web.ImportLeadChoice, _ []string, _ bool, _ *web.ImportDiscovery) (string, error) {
 					if _, err := tx.Exec(ctx, "SELECT id FROM machines WHERE id=$1 FOR NO KEY UPDATE", machine); err != nil {
 						return "", err
 					}

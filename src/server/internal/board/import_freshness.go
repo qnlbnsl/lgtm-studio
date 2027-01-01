@@ -18,8 +18,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -226,7 +224,7 @@ func interfaceStates(ctx context.Context, q querier, project, sprint string) (st
 	}
 	rows, err := q.Query(ctx, `SELECT i.item_key,i.inventory_team,i.cell,i.source_path,i.component_name,i.route,i.state,i.source_commit,i.screen_ids,i.agreed_states
  FROM ui_items i JOIN projects p ON p.id=i.inventory_project AND p.repository_id=i.repository_id
- WHERE p.id=$1 AND (i.inventory_team='' OR EXISTS(SELECT 1 FROM teams t WHERE t.id=i.inventory_team AND t.project_id=p.id AND $2=ANY(t.sprint_ids)))
+ WHERE p.id=$1 AND ($2='' OR i.inventory_team='' OR EXISTS(SELECT 1 FROM teams t WHERE t.id=i.inventory_team AND t.project_id=p.id AND $2=ANY(t.sprint_ids)))
  ORDER BY i.cell,i.source_path,i.component_name,i.route,i.state`, project, sprint)
 	if err != nil {
 		return nil, "", false, err
@@ -482,19 +480,14 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 	if _, err = importItems(items); err != nil {
 		return "", "", err
 	}
-	exclusions, err := importExclusions(ctx, q, project)
-	if err != nil {
-		return "", "", err
-	}
-	rows, err := q.Query(ctx, "SELECT id,number,goal,coalesce(acceptance_result,''),accepted_sha256 FROM sprints WHERE project_id=$1 ORDER BY number", project)
+	rows, err := q.Query(ctx, "SELECT id,number,goal,phase_id FROM sprints WHERE project_id=$1 ORDER BY number", project)
 	if err != nil {
 		return "", "", err
 	}
 	type result struct {
-		ID           string
-		Number       int
-		Goal, Result string
-		Snapshot     []byte
+		ID          string
+		Number      int
+		Goal, Phase string
 	}
 	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[result])
 	if err != nil {
@@ -507,21 +500,9 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		}
 		delete(items, r.Number)
 		checks := acceptance.Checks("sprint/"+r.ID, r.Goal, "")
-		snapshot, err := importSnapshot(ctx, q, project, r.ID, checks, exclusions)
-		if err != nil {
-			return "", "", err
+		if r.Phase != "done" {
+			return r.ID, "Wait for the team to submit its work.", nil
 		}
-		problem := fmt.Sprintf("Deliverable %d needs an independent review of the current scope and records.", r.Number)
-		if !bytes.Equal(snapshot[:], r.Snapshot) || !acceptance.Restore(checks, r.Result) {
-			return r.ID, problem, nil
-		}
-		for _, c := range checks {
-			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {
-				return r.ID, problem, nil
-			}
-		}
-		// An unrelated screen may change without changing this team's
-		// digest, but dropping a retained inventory item still blocks delivery.
 		if reason, err := inventoryGap(ctx, q, project, r.ID, checks); reason != "" || err != nil {
 			return r.ID, reason, err
 		}
@@ -551,37 +532,4 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		return "", problem, nil
 	}
 	return "", "", nil
-}
-
-// On the next idle turn recheck the existing submission. Preserve its original
-// evidence and history. The team only redoes work if the new review finds a gap.
-func (b *Board) reopenImportReview(ctx context.Context, tx *store.Tx, p project, id string, w *webv1.Workflow, reason string) error {
-	s, ok, err := readSprint(ctx, tx, p.ID, id)
-	if err != nil || !ok {
-		return err
-	}
-	team, err := sprintTeam(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if team == "" || team == p.LeadID {
-		if _, err = tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$2,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1`, id, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
-			return err
-		}
-		if err = recordSprint(tx, p, id); err != nil {
-			return err
-		}
-		return b.tellProjectLead(ctx, tx, p, reason+" Start a replacement team lead for sprint_id "+id+" to check the existing work and resubmit.")
-	}
-	var text string
-	err = tx.QueryRow(ctx, "SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect' ORDER BY number DESC LIMIT 1", id).Scan(&text)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	if text == "" {
-		text = reason
-	}
-	// Resubmit the original collect output through the normal notification path.
-	s.PhaseID = "collect"
-	return b.moveSprint(ctx, tx, p, s, w, workflow.Phase(w, "verify"), output{actor: team, text: text}, "")
 }

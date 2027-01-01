@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
@@ -540,6 +541,12 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		if len(index) > importlimits.InlineBytes {
 			x.AssetIndex, x.AssetIndexSize = nil, uint64(len(index))
 		}
+		if r := kind.RepositoryScan; r.GetImportSnapshot() && !r.GetSetupOnly() && r.GetSetupCommit() == "" {
+			if err := s.discoverImport(ctx, opened, x, r.ImportSelection, r.ImportParts); err != nil {
+				failed(err)
+				return
+			}
+		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 		if x.AssetIndexSize > 0 {
 			c.finishBytes(0, index)
@@ -782,6 +789,18 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 			return
 		}
+	}
+	if request.GetCapture() != nil && request.ItemKey != "" {
+		if len(request.Inventory) > 0 {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadCall))
+			return
+		}
+		request.Inventory, err = repositoryimport.CaptureInventory(body)
+		if err != nil {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadCall))
+			return
+		}
+		body = nil
 	}
 	if request.GetCapture() != nil || request.GetCompareUi() {
 		backend = uiExchange{backend}

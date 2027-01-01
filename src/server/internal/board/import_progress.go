@@ -43,6 +43,11 @@ func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[we
 		if err := importReviewProgress(ctx, tx, project, response); err != nil {
 			return err
 		}
+		if s.board.CompositionProgress != nil {
+			if err := s.board.CompositionProgress(ctx, tx, project, response); err != nil {
+				return err
+			}
+		}
 		if s.board.DrawingProgress != nil {
 			drawing, err := s.board.DrawingProgress(ctx, tx, project)
 			if err != nil {
@@ -279,14 +284,11 @@ func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, 
 }
 
 func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
-	// ApplyImportReview accepts only the latest collect output. Once it deletes
-	// the reviewer binding, that output and accepted_sha256 identify the pass.
 	rows, err := q.Query(ctx, `SELECT s.id,s.goal,s.phase_id,
  coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),''),
  coalesce((SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect'),0),
- CASE WHEN s.phase_id='done' THEN s.accepted_sha256
- WHEN s.phase_id='verify' AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect') THEN r.scope_sha256 END
- FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id WHERE s.project_id=$1 ORDER BY s.number`, project)
+ CASE WHEN s.phase_id='done' THEN s.accepted_sha256 END
+ FROM sprints s WHERE s.project_id=$1 ORDER BY s.number`, project)
 	if err != nil {
 		return err
 	}
@@ -370,18 +372,8 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			}
 		}
 		var passed, demos map[string]bool
-		// An incomplete verdict or hold releases the worker but keeps the
-		// submission. Only observations keyed to today's scope can be reused.
-		retained := false
-		if sp.phase == "verify" && sp.submission > 0 && len(sp.scope) == 0 {
-			history, err := verificationHistory(ctx, q, sp.id, sp.submission)
-			if err != nil {
-				return err
-			}
-			retained = len(history) > 0 && strings.HasPrefix(history[0], IncompleteReview)
-		}
 		stale := sp.phase == "done"
-		if (retained || len(sp.scope) > 0) && sp.submission > 0 {
+		if len(sp.scope) > 0 && sp.submission > 0 {
 			if !readExclusions {
 				exclusions, err = importExclusions(ctx, q, project)
 				if err != nil {
@@ -393,7 +385,7 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			if err != nil {
 				return err
 			}
-			if retained || bytes.Equal(current[:], sp.scope) {
+			if bytes.Equal(current[:], sp.scope) {
 				result, err := browserCheck(ctx, q, project, sp.id, sp.submission, current[:], checks)
 				if err != nil {
 					return err
@@ -525,9 +517,7 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 	return left, nil
 }
 
-// The active review binding is consumed at verdict time. The assignment
-// survives it. Select one reviewer per sprint even when policy required
-// a fresh session, and never treat that history as a live binding.
+// A reviewer belongs to a candidate assignment, independent of the team's sprint.
 func importReviewProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
 	var phase, problem string
 	var status int32
@@ -549,46 +539,27 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 	default:
 		out.Delivery = "queued"
 	}
-	stale := map[string]bool{}
-	for _, part := range out.Parts {
-		if part.AcceptanceStale {
-			stale[part.SprintId] = true
-		}
-	}
-	items, err := ImportDeliverables(ctx, q, project)
+	// The runner's assignments describe the complete candidate. A team
+	// submission is never enough to show a positive verdict.
+	candidate, err := q.Query(ctx, `SELECT w.assignment_id,w.area,w.worker_id,
+ CASE WHEN c.problem<>'' OR w.answer='' THEN 'blocked'
+      WHEN c.verdict<>'' THEN 'done'
+      ELSE 'running' END
+ FROM import_review_workers w JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ WHERE w.project_id=$1
+ UNION ALL SELECT blocked_assignment,'Reviewer permission','','blocked' FROM import_candidate_reviews
+ WHERE project_id=$1 AND blocked_assignment<>'' AND verdict=''
+ ORDER BY 2,1`, project)
 	if err != nil {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT s.id,s.number,s.name,
- coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
- coalesce(r.worker_id,(SELECT a.id FROM agents a WHERE a.project_id=s.project_id AND a.role='reviewer'
- AND a.assignment_sprint_id=s.id ORDER BY a.created_at DESC,a.id DESC LIMIT 1),''),
- CASE WHEN s.phase_id='done' AND s.accepted_sha256 IS NOT NULL THEN 'done'
- WHEN s.phase_id IN ('paused','blocked') THEN 'blocked'
- WHEN s.phase_id='verify' AND (coalesce(w.waiting,0)>0 OR coalesce(r.browser_blocked,0)>0) THEN 'blocked'
- WHEN s.phase_id='verify' AND active.state IN ('working','starting','idle') THEN 'running'
- WHEN s.phase_id='verify' AND (SELECT o.text FROM sprint_outputs o WHERE o.sprint_id=s.id ORDER BY o.number DESC LIMIT 1) LIKE $2 THEN 'blocked'
- ELSE 'queued' END
- FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id
- LEFT JOIN agents active ON active.id=r.worker_id
- LEFT JOIN import_browser_waits w ON w.sprint_id=s.id AND w.submission=(SELECT max(n.number) FROM sprint_outputs n WHERE n.sprint_id=s.id AND n.phase_id='collect')
- WHERE s.project_id=$1 ORDER BY s.number`, project, verificationHold+"%")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		review := new(webv1.ImportReviewProgress)
-		if err := rows.Scan(&review.SprintId, &review.Number, &review.Title, &review.TeamId, &review.ReviewerId, &review.State); err != nil {
+	defer candidate.Close()
+	for candidate.Next() {
+		a := &webv1.ImportReviewProgress{Number: uint32(len(out.Reviews) + 1)}
+		if err := candidate.Scan(&a.AssignmentId, &a.Title, &a.ReviewerId, &a.State); err != nil {
 			return err
 		}
-		if item := items[review.Number]; item != nil {
-			review.Title = item.Title
-		}
-		if stale[review.SprintId] && review.State == "done" {
-			review.State = "queued"
-		}
-		out.Reviews = append(out.Reviews, review)
+		out.Reviews = append(out.Reviews, a)
 	}
-	return rows.Err()
+	return candidate.Err()
 }

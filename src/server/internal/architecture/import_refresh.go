@@ -2,8 +2,8 @@ package architecture
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"path"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -11,8 +11,6 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -83,20 +81,23 @@ func (s *Service) checkImport(ctx context.Context, w importWatch) error {
 	if probe.GetBranch() != w.Branch || probe.GetRevision() == "" || probe.Revision == w.Since {
 		return nil
 	}
+	proof, err := s.refreshDecision(ctx, w, request, probe)
+	if err != nil {
+		return err
+	}
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return s.applyImportCommits(ctx, tx, w, request, probe)
+		return s.applyImportCommits(ctx, tx, w, request, probe, proof)
 	})
 }
 
 // Check the cursor again under lock. A delayed probe cannot close or
 // invalidate a session that the owner has already restarted.
-func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply) error {
-	var raw string
+func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply, proof *refreshProof) error {
 	var data []byte
 	// A local merge can hold the cursor only for its command's lifetime.
 	// Allow a minute from GitHub approval for the receipt. The retry timer
 	// moves every 15 seconds and must never extend that window.
-	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects p WHERE id=$1 AND repository_id=$2
+	err := tx.QueryRow(ctx, `SELECT import_session FROM projects p WHERE id=$1 AND repository_id=$2
  AND kind='import' AND NOT archived AND NOT deleted AND import_status IN ($3,$4)
  AND NOT EXISTS(SELECT 1 FROM agents WHERE id=p.lead_agent_id AND state='starting')
  AND NOT EXISTS(SELECT 1 FROM project_merges m JOIN projects target ON target.id=m.project_id
@@ -105,7 +106,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
      SELECT 1 FROM link_commands c WHERE c.id=m.command_id AND c.outcome IS NULL AND c.expires_at>clock_timestamp()))
    OR (m.state='waiting' AND m.delivery_phase='merge'
      AND coalesce(m.decided_at,m.requested_at)>clock_timestamp() - interval '1 minute')))
- AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5`+currentImport+` FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
+ AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5`+currentImport+` FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -122,9 +123,15 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	if !proto.Equal(request, current) {
 		return nil
 	}
-	extras, err := importscope.DecodeExtras(raw)
+	in, payload, err := s.refreshInput(ctx, tx, w, request, probe)
 	if err != nil {
 		return err
+	}
+	if proof == nil || sha256.Sum256(payload) != proof.input {
+		return nil
+	}
+	if !acceptsRefresh(in, proof.result) {
+		return errBadReply
 	}
 	session := new(link.ImportSession)
 	if err = proto.Unmarshal(data, session); err != nil {
@@ -136,68 +143,25 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	if !session.Archived {
 		return nil
 	}
-	var scanData []byte
-	err = tx.QueryRow(ctx, `SELECT g.scan FROM architecture_graphs g JOIN import_discovery d ON d.job_id=g.job_id
- WHERE d.project_id=$1 AND d.part='architecture' AND g.repository_id=$2 AND g.scan IS NOT NULL ORDER BY g.seq DESC LIMIT 1`, w.Project, w.Repo).Scan(&scanData)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	nextStatus := webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH
+	left := session.Remaining
+	result := proof.result
+	missing := slices.Clone(left.Cells)
+	left.UnaffectedCells = nil
+	left.UnaffectedUiKeys = result.UnaffectedUiKeys
+	left.Architecture = left.Architecture || result.Architecture
+	left.ChangedPaths = result.ChangedPaths
+	touched := result.Cells
+	for _, cell := range touched {
+		if !slices.ContainsFunc(left.Cells, func(c *webv1.ImportExtraChoice) bool { return cell.Component == c.Component && cell.Part == c.Part }) {
+			left.Cells = append(left.Cells, cell)
+		}
+	}
+	if err := advanceInterfaceEvidence(ctx, tx, w, probe.Revision, result.UnaffectedCells, result.UnaffectedUiKeys); err != nil {
 		return err
 	}
-	covered := map[string]bool{}
-	if len(scanData) > 0 {
-		scan, err := decodeScan(scanData, s.limits.MaxScanBytes)
-		if err != nil {
-			return err
-		}
-		for _, f := range scan.Files {
-			covered[f.Path] = true
-		}
-	}
-	nextStatus := webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH
-	// A cell that only misses its first evidence keeps what it has, unless a change touches it.
-	missing := session.Remaining.Cells
-	session.Remaining.UnaffectedCells = nil
-	session.Remaining.UnaffectedUiKeys = nil
-	var touched []*webv1.ImportExtraChoice
-	var changed bool
-	if probe.ImportCompared && !probe.ImportCommitsTruncated {
-		var affected map[string]bool
-		if len(request.ImportComponents) == 0 {
-			var recorded bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND inventory_project=$2)", w.Repo, w.Project).Scan(&recorded); err != nil {
-				return err
-			}
-			if !recorded {
-				affected = map[string]bool{}
-			}
-		} else if classified := classifiedComponents(request, probe, extras); classified != nil {
-			// A component outside the changed file can also import it. The
-			// declaration partition proves nothing about such a dependency.
-			independent := probe.IndependentSources
-			if len(probe.ChangedComponents) == 0 {
-				independent = request.ImportDependencySources
-			}
-			session.Remaining.UnaffectedUiKeys, affected, err = unaffectedUI(ctx, tx, w, classified, independent)
-			if err != nil {
-				return err
-			}
-		}
-		touched, changed = outsideChanges(probe.ImportCommits, covered, extras, session.Remaining, affected)
-		if err := advanceInterfaceEvidence(ctx, tx, w, probe.Revision, extras, touched, session.Remaining.UnaffectedUiKeys); err != nil {
-			return err
-		}
-	}
-	if !probe.ImportCompared || probe.ImportCommitsTruncated {
-		// History was rewritten or the complete set of paths is unknown.
-		// Recheck the saved selection without inventing any changed paths.
-		session.Remaining.Architecture = true
-		session.Remaining.Cells = nil
-		for _, cell := range extras.GetCells() {
-			if cell.Timing == webv1.ImportExtraChoice_TIMING_NOW {
-				session.Remaining.Cells = append(session.Remaining.Cells, cell)
-			}
-		}
-	} else if !changed {
-		session.Remaining.UnaffectedCells = missing
+	if !result.Architecture && len(touched) == 0 {
+		left.UnaffectedCells = missing
 		// A pending automatic delivery is pinned to an exact base. Even
 		// an unrelated change can invalidate it. Keep the Partial status
 		// and update the next start without reopening unaffected cells.
@@ -233,10 +197,10 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 
 // Move the evidence with the cursor, including when a partial import needs
 // no refresh or only a new architecture map. Never bridge a missing comparison.
-func advanceInterfaceEvidence(ctx context.Context, tx *store.Tx, w importWatch, revision string, extras *webv1.ImportExtras, touched []*webv1.ImportExtraChoice, kept []string) error {
+func advanceInterfaceEvidence(ctx context.Context, tx *store.Tx, w importWatch, revision string, cells []*webv1.ImportExtraChoice, kept []string) error {
 	var untouched []string
-	for _, cell := range extras.GetCells() {
-		if cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && !slices.Contains(touched, cell) {
+	for _, cell := range cells {
+		if cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
 			untouched = append(untouched, cell.Component)
 		}
 	}
@@ -283,52 +247,4 @@ func (s *Service) importTips(ctx context.Context, tx querier, w importWatch, req
 		return err
 	}
 	return importComponents(ctx, tx, w, request)
-}
-
-// A nested component owns its files even when the owner skipped it.
-// Use the same boundary for the comparison and the subsequent refresh.
-func ownsImportFile(extras *webv1.ImportExtras, cell *webv1.ImportExtraChoice, file string) bool {
-	dir := path.Dir(file)
-	return importpaths.OwnsDirectory(cell.Component, dir) && !slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
-		return c.Part == cell.Part && len(c.Component) > len(cell.Component) && importpaths.OwnsDirectory(c.Component, dir)
-	})
-}
-
-// outsideChanges adds the changed cells and paths to the remainder. It returns every selected cell
-// that a commit touched, and whether anything that the import covers changed.
-func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder, affected map[string]bool) (touched []*webv1.ImportExtraChoice, changed bool) {
-	seen := map[string]bool{}
-	for _, commit := range commits {
-		for _, file := range commit.Paths {
-			if seen[file] {
-				continue
-			}
-			seen[file] = true
-			hit := covered[file]
-			if hit {
-				left.Architecture = true
-			}
-			for _, cell := range extras.GetCells() {
-				if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW {
-					continue
-				}
-				shared := cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && (affected[cell.Component] || affected == nil && interfaceInput(file))
-				if !shared && !ownsImportFile(extras, cell, file) {
-					continue
-				}
-				hit = true
-				touched = append(touched, cell)
-				if !slices.ContainsFunc(left.Cells, func(c *webv1.ImportExtraChoice) bool { return c.Component == cell.Component && c.Part == cell.Part }) {
-					left.Cells = append(left.Cells, cell)
-				}
-			}
-			if hit {
-				changed = true
-				if len(left.ChangedPaths) < 20 && len(file) <= 1024 {
-					left.ChangedPaths = append(left.ChangedPaths, file)
-				}
-			}
-		}
-	}
-	return touched, changed
 }

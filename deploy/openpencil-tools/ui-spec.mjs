@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
 import { beforeOrganization, importKey, importName, matchesImport, onBoard } from './ui-layout.mjs';
 
@@ -963,4 +964,46 @@ export function checkProofs(graph, destinations) {
     }
     return { roots:[...roots],proof:hash.digest('hex') };
   };
+}
+
+// Expanded instances include overrides for measured geometry even when
+// nothing visible changed. Compare the saved effective appearance instead.
+// A nested change belongs to its nearest instance. Its inherited baseline
+// is the corresponding occurrence in the outer master, including that
+// master's own local changes. Moving an instance on a page is immaterial.
+const appearanceFields = [
+  'visible','opacity','rotation','fills','strokes','effects','strokeWeight','strokeAlign',
+  'cornerRadius','topLeftRadius','topRightRadius','bottomLeftRadius','bottomRightRadius',
+  'borderTopWeight','borderRightWeight','borderBottomWeight','borderLeftWeight',
+];
+const typeFields = ['text','fontFamily','fontSize','fontWeight','italic','textDecoration','letterSpacing','lineHeight','styleRuns'];
+
+function differentAppearance(layer,base) {
+  if (Math.abs(layer.width-base.width)>0.5 || Math.abs(layer.height-base.height)>0.5) return true;
+  const changed = field => !isDeepStrictEqual(layer[field],base[field]);
+  return appearanceFields.some(changed) || layer.type==='TEXT' && typeFields.some(changed);
+}
+
+export function placementCounts(graph,root) {
+  let linked = 0, overrides = 0;
+  function visit(layer,baseline,owner) {
+    if (layer.type==='INSTANCE') {
+      const master = graph.getNode(layer.componentId);
+      if (master?.type!=='COMPONENT') return;
+      linked++;
+      const nested = baseline?.type==='INSTANCE';
+      const current = { changed:nested && baseline.componentId!==layer.componentId };
+      compare(layer,nested ? baseline : master,current);
+      if (current.changed) overrides++;
+    } else compare(layer,baseline,owner);
+  }
+  function compare(layer,baseline,owner) {
+    if (owner && !owner.changed && (!baseline || differentAppearance(layer,baseline))) owner.changed = true;
+    const children = graph.getChildren(layer.id);
+    const defaults = baseline && graph.getChildren(baseline.id);
+    if (owner && children.length!==defaults?.length) owner.changed = true;
+    children.forEach((child,i)=>visit(child,defaults?.[i],owner));
+  }
+  visit(root);
+  return { linked, overrides };
 }

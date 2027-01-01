@@ -10,9 +10,9 @@
 
   // Observed captures keep the editable tree. A selector is evidence about a place,
   // never an instruction to replace that place or skip its children.
-  const hints = new WeakMap();
+  const hints = new WeakMap(), selectors = new WeakMap();
   let occurrences, hintCount = 0;
-  function hint(elements, key) {
+  function hint(elements, key, index) {
     if (!key || typeof key !== 'string' || key.trim() !== key || /\p{Cc}/u.test(key) ||
         new TextEncoder().encode(key).length > 256) throw Error('Invalid hint');
     for (const el of elements) {
@@ -20,6 +20,10 @@
       if (!hints.has(el)) hints.set(el, new Set());
       const keys = hints.get(el);
       keys.add(key);
+      if (index !== undefined) {
+        if (!selectors.has(el)) selectors.set(el, []);
+        selectors.get(el).push(index);
+      }
       if (keys.size > 64) return false;
     }
     return true;
@@ -66,8 +70,89 @@
     return (hash >>> 0).toString(16).padStart(8, '0');
   }
 
-  function observe(root, viewport) {
-    const rows = [], paths = new WeakMap();
+  // Index simple component-scoped definitions once per observation. A utility
+  // class, bare tag, inherited rule or class with no definition is not a source.
+  function styleSources() {
+    const byClass = new Map();
+    let count = 0;
+    function index(rules, sheet, depth) {
+      if (depth > 16) return;
+      for (const rule of rules) {
+        if (++count > 32768) return;
+        if (rule instanceof CSSMediaRule && matchMedia(rule.conditionText).matches ||
+            rule instanceof CSSSupportsRule && CSS.supports(rule.conditionText) ||
+            rule instanceof CSSLayerBlockRule) {
+          index(rule.cssRules, sheet, depth + 1);
+          continue;
+        }
+        if (!(rule instanceof CSSStyleRule) || !rule.style.length || rule.selectorText.length > 256) continue;
+        const match = /^([a-z][\w-]*)?\.([a-zA-Z_][\w-]*)$/.exec(rule.selectorText);
+        if (!match) continue;
+        const [, tag, name] = match;
+        // Require a component convention, e.g. .order-button, .sidebar or
+        // a generated module scope. Do not promote utility rules like .flex.
+        if (!/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(name) &&
+            !/^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(name)) continue;
+        if (!byClass.has(name)) byClass.set(name, []);
+        byClass.get(name).push({ tag, definition: sheet + '#' + rule.selectorText });
+      }
+    }
+    let i = 0;
+    for (const sheet of document.styleSheets) {
+      if (++i > 1024 || count > 32768) break;
+      if (sheet.disabled || sheet.media.mediaText && !matchMedia(sheet.media.mediaText).matches) continue;
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      const origin = sheet.href ? new URL(sheet.href).pathname :
+        sheet.ownerNode?.getAttribute('data-vite-dev-id') || location.pathname + '#inline-' + i;
+      if (origin.length <= 1024) index(rules, origin, 0);
+    }
+    return byClass;
+  }
+
+  // Source information never leaves the browser in clear text. In particular
+  // framework debug paths and local stylesheet names can include home folders.
+  function anchorReader() {
+    const styles = styleSources(), cache = new Map(), encoder = new TextEncoder();
+    function digest(kind, value) {
+      const key = kind + ':' + value;
+      if (!cache.has(key)) cache.set(key, crypto.subtle.digest('SHA-256', encoder.encode(key)).then(bytes =>
+        kind + ':' + Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('')));
+      return cache.get(key);
+    }
+    return el => {
+      const found = new Set();
+      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:' + el.localName));
+      // Only the root of a source component can offer its definition. Relative
+      // file paths and exported names must match the checked declaration.
+      function definition(file, name) {
+        if (typeof file !== 'string' || typeof name !== 'string' || file.length + name.length > 256) return;
+        file = file.replace(/^\.\//, '');
+        if (/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(file) && /^[a-zA-Z_$][\w$]*$/.test(name))
+          found.add(digest('component', 'source:' + file + '#' + name));
+      }
+      const vue = el.__vueParentComponent;
+      if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
+      if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
+        found.add(digest('component', 'vue:' + vue.type.__file));
+      const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+      const child = fiber && el[fiber], location = child?._debugSource;
+      const owner = child?._debugOwner;
+      if (owner && owner === child.return) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
+      if (typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+        found.add(digest('component', 'react:' + location.fileName + ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+      for (const name of el.classList) {
+        for (const rule of styles.get(name) ?? []) {
+          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', rule.definition));
+          if (found.size > 16) return null;
+        }
+      }
+      return [...found];
+    };
+  }
+
+  async function observe(root, viewport, retain = true) {
+    const rows = [], paths = new WeakMap(), anchors = anchorReader(), pending = [];
     const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
       bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
     const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
@@ -101,6 +186,12 @@
         if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
         row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
         if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
+        const tokens = anchors(el);
+        if (!tokens) { full = true; return; }
+        if (tokens.length) {
+          size += 13 + tokens.length * 77;
+          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.sort(); }));
+        }
         rows.push(row);
         paths.set(el, path);
       }
@@ -137,7 +228,8 @@
     }
     visit(root, '0', 0, clip);
     if (full) return null;
-    occurrences = paths;
+    await Promise.all(pending);
+    if (retain) occurrences = paths;
     return rows;
   }
 
@@ -2175,6 +2267,19 @@
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
     hint, withinLimits, observe,
+    selectorMatches(root) {
+      const matches = {};
+      for (const el of [root, ...root.querySelectorAll('*')]) {
+        if (selectors.has(el) && occurrences.has(el)) matches[occurrences.get(el)] = selectors.get(el);
+      }
+      return matches;
+    },
+    resetMeasurements(before) {
+      this.restore(before);
+      counter = 0;
+      occurrences = undefined;
+      letters.clear();
+    },
     ascents,
     /** Takes back what the capture changed on the page. */
     changes: () => undo.length,

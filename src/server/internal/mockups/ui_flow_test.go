@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -24,11 +21,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"google.golang.org/protobuf/proto"
 )
-
-type flowEditor func(*http.Request) (*http.Response, error)
-
-func (edit flowEditor) RoundTrip(req *http.Request) (*http.Response, error) { return edit(req) }
 
 func TestUIFlowQueue(t *testing.T) {
 	for _, backend := range []string{"SQLite", "PostgreSQL"} {
@@ -68,73 +62,75 @@ func TestUIFlowQueue(t *testing.T) {
 			doc := []byte("before")
 			writes, reads := 0, 0
 			lost, offline := false, false
-			machine := designMachineFunc(func(_ string, r machinecalls.Request) machinecalls.Result {
-				sum := sha256.Sum256(doc)
-				info := &pb.FileInfo{Size: uint64(len(doc)), Sha256: sum[:]}
-				answer := &pb.CallReply{}
-				result := machinecalls.Result{Reply: answer}
-				switch {
-				case r.Call.GetStatFile() != nil:
-					if offline {
-						return result
-					}
-					answer.Result = &pb.CallReply_StatFile{StatFile: info}
-				case r.Call.GetReadFile() != nil:
-					reads++
-					result.Data = doc
-					answer.Result = &pb.CallReply_ReadFile{ReadFile: info}
-				case r.Call.GetWriteFile() != nil:
-					writes++
-					doc = r.Upload
-					digest := sha256.Sum256(doc)
-					if lost {
-						offline = true
-					} else {
-						answer.Result = &pb.CallReply_WriteFile{WriteFile: &pb.WriteFileReply{Sha256: digest[:]}}
-					}
-				default:
-					t.Error("unexpected call")
-				}
-				return result
-			})
 			var groups [][]string
 			var during func()
-			editor := flowEditor(func(r *http.Request) (*http.Response, error) {
-				var meta struct {
-					Arguments struct {
-						Jobs []uiJob
+			var staged []byte
+			machine := designMachineFunc(func(_ string, r machinecalls.Request) machinecalls.Result {
+				sum := sha256.Sum256(doc)
+				answer := &pb.CallReply{}
+				result := machinecalls.Result{Reply: answer}
+				if r.Call.GetStatFile() != nil {
+					if !offline {
+						answer.Result = &pb.CallReply_StatFile{StatFile: &pb.FileInfo{Size: uint64(len(doc)), Sha256: sum[:]}}
 					}
+					return result
 				}
-				if err := json.Unmarshal([]byte(r.FormValue("request")), &meta); err != nil {
-					return nil, err
+				op := r.Call.GetPlanImport()
+				var in pb.ImportDrawing
+				if !op.GetDrawing() || op.Apply != r.Call.Changes || proto.Unmarshal(r.Upload, &in) != nil || !bytes.Equal(in.BaseSha256, sum[:]) {
+					t.Error("expected a conditional runner drawing call")
+					return result
 				}
-				jobs := meta.Arguments.Jobs
-				var names []string
-				var drawings []any
-				for _, job := range jobs {
-					source := job.Flow.Links[0].InstanceId
-					names = append(names, source)
-					if source == "bad" {
-						drawings = append(drawings, map[string]string{"error": "Missing instance."})
-					} else {
-						drawings = append(drawings, map[string]string{"node": job.Node, "snapshot": fmt.Sprint("new", len(groups))})
+				var out pb.ImportDrawingResult
+				if op.Apply {
+					digest := sha256.Sum256(staged)
+					if !bytes.Equal(in.StagedSha256, digest[:]) {
+						t.Error("unstaged edit")
+						return result
 					}
+					writes++
+					doc = staged
+					if lost {
+						offline = true
+						return result
+					}
+					out.StagedSha256 = digest[:]
+				} else {
+					reads++
+					var meta uiBatch
+					if json.Unmarshal(in.Arguments, &meta) != nil {
+						t.Error("bad batch")
+						return result
+					}
+					jobs := meta.Jobs
+					var names []string
+					var drawings []any
+					for _, job := range jobs {
+						source := job.Flow.Links[0].InstanceId
+						names = append(names, source)
+						if source == "bad" {
+							drawings = append(drawings, map[string]string{"error": "Missing instance."})
+						} else {
+							drawings = append(drawings, map[string]string{"node": job.Node, "snapshot": fmt.Sprint("new", len(groups))})
+						}
+					}
+					groups = append(groups, names)
+					if run := during; run != nil {
+						during = nil
+						run()
+					}
+					out.Result, _ = json.Marshal(map[string]any{"drawings": drawings})
+					staged = []byte(fmt.Sprint(len(groups), names))
+					digest := sha256.Sum256(staged)
+					out.StagedSha256 = digest[:]
 				}
-				groups = append(groups, names)
-				if run := during; run != nil {
-					during = nil
-					run()
-				}
-				var b bytes.Buffer
-				form := multipart.NewWriter(&b)
-				data, _ := json.Marshal(map[string]any{"drawings": drawings})
-				form.WriteField("result", string(data))
-				form.WriteField("document", fmt.Sprint(len(groups), names))
-				form.Close()
-				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {form.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
+				result.Data, _ = proto.Marshal(&out)
+				hash := sha256.Sum256(result.Data)
+				answer.Result = &pb.CallReply_PlanImport{PlanImport: &pb.ImportReceipt{Operation: op, PlanSize: uint64(len(result.Data)), PlanSha256: hash[:]}}
+				return result
 			})
 			restart := func() *Service {
-				return New(Options{Store: db, Machines: machine, EditorToolsURL: "http://editor", EditorTransport: editor})
+				return New(Options{Store: db, Machines: machine})
 			}
 			s := restart()
 			type edit struct{ id, team, source, dest string }

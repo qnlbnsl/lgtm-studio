@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
@@ -182,7 +183,8 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 				return "", "", err
 			}
 			slices.Sort(assets)
-			setup.AssetPaths = slices.Compact(assets)
+			assets = slices.Compact(assets)
+			setup.AssetPaths = assets
 			pending, err := testruns.PendingBaseline(ctx, tx, project)
 			if err != nil {
 				return "", "", err
@@ -238,15 +240,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if direct && (inv.StaleAssets != "" || !bytes.Equal(inv.AssetIndex, index)) {
 		return "", "Recheck the current design sources and interactive preview files. Their saved index is missing or stale.", nil
 	}
-	if direct {
-		if _, err = tx.Exec(ctx, "UPDATE import_options SET verified_source=$2 WHERE project_id=$1", project, inv.Source); err != nil {
-			return "", "", err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
-  ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, inv.RepositoryGuide); err != nil {
-			return "", "", err
-		}
-	}
+
 	if inv.Design != designFile {
 		return "", "The setup design path must match the recorded design.", nil
 	}
@@ -259,6 +253,26 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		}
 	}
 	if direct {
+		if s.StartImportReviewer == nil {
+			return "", "Independent import review is unavailable.", nil
+		}
+		if problem, err := s.reviewCandidate(ctx, tx, p, project, inv, assets); err != nil || problem != "" {
+			return "", problem, err
+		}
+		manifest, err := projects.ReviewedImport(ctx, tx, project, inv.Head)
+		if err != nil {
+			return "", "", err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sprints SET accepted_sha256=$2 WHERE project_id=$1 AND phase_id='done'`, project, manifest); err != nil {
+			return "", "", err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET verified_source=$2 WHERE project_id=$1", project, inv.Source); err != nil {
+			return "", "", err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
+  ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, inv.RepositoryGuide); err != nil {
+			return "", "", err
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO verified_import_results(repository_id,project_id,commit_id) VALUES($1,$2,$3)
    ON CONFLICT(repository_id) DO UPDATE SET project_id=excluded.project_id,commit_id=excluded.commit_id,applied=false
    WHERE verified_import_results.commit_id<>excluded.commit_id OR verified_import_results.project_id<>excluded.project_id`, repo, project, inv.Head)

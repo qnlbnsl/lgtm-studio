@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
@@ -17,7 +18,7 @@ func TestImportPlanRelay(t *testing.T) {
 			defer cancel()
 			inventory := []byte("opaque inventory")
 			hash := sha256.Sum256(inventory)
-			op := &link.ImportOperation{Version: 1, ProjectId: "project", OperationId: "compose", AssignmentId: "owner", LeaseGeneration: 2, ScopeRevision: "selection", SourceCommit: "source", InventorySize: uint64(len(inventory)), InventorySha256: hash[:]}
+			op := &link.ImportOperation{Version: 1, RunnerId: "runner", CheckoutGeneration: 1, AttemptId: "attempt", ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli(), ProjectId: "project", OperationId: "compose", AssignmentId: "owner", LeaseGeneration: 2, ScopeRevision: "selection", SourceCommit: "source", InventorySize: uint64(len(inventory)), InventorySha256: hash[:]}
 			req := Request{Call: &link.MachineCall{Kind: &link.MachineCall_PlanImport{PlanImport: op}}, Upload: inventory}
 			out := startCall(hub, t.Context(), "runner", req)
 			id := stream.next(t).GetCall().GetCallId()

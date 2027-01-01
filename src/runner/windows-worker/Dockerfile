@@ -1,4 +1,4 @@
-# Only the version-matched Linux runner belongs in the build context.
+# The build context holds the matching Linux runner, the pinned Node binary and its licence.
 # Use the server's pinned certificate bundle to bootstrap HTTPS on Debian slim.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS certs
 FROM debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
@@ -41,9 +41,13 @@ apt_worker clean
 rm -f "$sources"
 rm -rf /var/lib/apt/lists/*
 BUILD
-RUN dir=/usr/local/bin/lgtm-ui && mkdir "$dir" && \
+# The desktop and Linux guest share the release's tested Node runtime.
+# Keep the system tools available for independent checkout builds.
+COPY --chmod=0755 node /usr/local/bin/lgtm-ui/node
+COPY --chmod=0644 Node-LICENSE /usr/local/bin/lgtm-ui/Node-LICENSE
+RUN dir=/usr/local/bin/lgtm-ui && \
     npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund --save-exact @playwright/test@1.64.1 && \
-    PLAYWRIGHT_BROWSERS_PATH="$dir/browsers" node "$dir/node_modules/playwright/cli.js" install chromium
+    PLAYWRIGHT_BROWSERS_PATH="$dir/browsers" "$dir/node" "$dir/node_modules/playwright/cli.js" install chromium
 RUN bwrap --help | grep -q -- '--ro-bind-fd' && \
     useradd --create-home --home-dir /var/lib/lgtm-worker --shell /bin/bash lgtm && \
     chmod 0700 /var/lib/lgtm-worker && \

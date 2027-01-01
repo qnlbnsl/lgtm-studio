@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
@@ -15,7 +16,7 @@ import (
 )
 
 func TestImportPlanExchange(t *testing.T) {
-	stream, root := start(t)
+	stream, root := startWithOptions(t, Options{ImportStateDir: t.TempDir(), RunnerID: "runner"})
 	architectureCheckout(t, root)
 	commit := strings.TrimSpace(architectureGit(t, root, "rev-parse", "HEAD"))
 	const source = "web/app.ts#things"
@@ -31,7 +32,7 @@ func TestImportPlanExchange(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(data)
-		op := &link.ImportOperation{Version: 1, ProjectId: "project", OperationId: "compose", AssignmentId: "assignment", LeaseGeneration: 1, ScopeRevision: "revision", SourceCommit: commit, InventorySize: uint64(len(data)), InventorySha256: sum[:]}
+		op := &link.ImportOperation{Version: 1, RunnerId: "runner", CheckoutGeneration: 1, AttemptId: "attempt", ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli(), ProjectId: "project", OperationId: "compose", AssignmentId: "assignment", LeaseGeneration: 1, ScopeRevision: "revision", SourceCommit: commit, InventorySize: uint64(len(data)), InventorySha256: sum[:]}
 		if change != nil {
 			change(op)
 		}

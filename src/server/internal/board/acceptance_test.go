@@ -181,7 +181,7 @@ func TestImportIndependentInventory(t *testing.T) {
 			return err
 		}
 		plain, err := importSnapshot(ctx, tx, "p1", "", tagged, "")
-		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") || !strings.Contains(reviewRecordInstructions(records.String()), "verify_design") {
+		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") {
 			t.Fatal(records.String(), err)
 		}
 		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen"})

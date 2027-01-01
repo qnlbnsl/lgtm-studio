@@ -3,12 +3,9 @@ package board
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // A stateResult is what Studio's own check of a declared state found. A check counts only while it is
@@ -196,7 +193,7 @@ func readReviewedInterface(ctx context.Context, q querier, project, sprint strin
 		return out, err
 	}
 	out.declaration = interfaceText(states)
-	missing := found && !slices.ContainsFunc(states, func(s declaredState) bool { return s.team != "" })
+	missing := sprint != "" && found && !slices.ContainsFunc(states, func(s declaredState) bool { return s.team != "" })
 	if missing {
 		extras, err := capturedInterface(ctx, q, project)
 		if err != nil {
@@ -263,17 +260,25 @@ func readReviewedInterface(ctx context.Context, q querier, project, sprint strin
 	return out, nil
 }
 
-// ReviewedInterface returns the declared interface of the sprint that a reviewer checks, and Studio's
-// result for each of its states. Both are empty for every other agent.
-func ReviewedInterface(ctx context.Context, q querier, project, worker string) (string, []string, error) {
-	var sprint string
-	err := q.QueryRow(ctx, "SELECT r.sprint_id FROM import_reviews r JOIN sprints s ON s.id=r.sprint_id WHERE r.worker_id=$1 AND s.project_id=$2", worker, project).Scan(&sprint)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, nil
-	}
+// CandidateInterfaceDigest covers the same evidence that reviewers can page
+// through, including changes to checks that leave the drawing bytes intact.
+func CandidateInterfaceDigest(ctx context.Context, q querier, project string) (string, error) {
+	view, err := readReviewedInterface(ctx, q, project, "")
 	if err != nil {
+		return "", err
+	}
+	return workVersion(view.declaration, view.results)
+}
+
+// ReviewedInterface exposes the joined, current declarations and evidence
+// only to a worker assigned to the pending candidate on this project.
+func ReviewedInterface(ctx context.Context, q querier, project, worker string) (string, []string, error) {
+	var active bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers w JOIN import_candidate_reviews r ON r.project_id=w.project_id AND r.manifest=w.manifest
+ WHERE w.project_id=$1 AND w.worker_id=$2 AND w.area IN ('interface','integration') AND w.answer IS NULL AND r.verdict='' AND r.problem='')`, project, worker).Scan(&active)
+	if err != nil || !active {
 		return "", nil, err
 	}
-	reviewed, err := readReviewedInterface(ctx, q, project, sprint)
+	reviewed, err := readReviewedInterface(ctx, q, project, "")
 	return reviewed.declaration, reviewed.results, err
 }

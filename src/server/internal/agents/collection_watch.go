@@ -96,7 +96,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.state IN ('stopped', 'failed') AND coalesce(` + heldByPause("a") + `, false),
        coalesce(a.state = 'stopped' AND a.finished_start = a.start_id, false),
        CASE WHEN pk.import_request_id IS NOT NULL AND a.role='reviewer'
-         AND a.started_by_agent_id=pk.lead_agent_id AND a.assignment_sprint_id IS NOT NULL
+         AND a.started_by_agent_id=pk.lead_agent_id
          THEN 'reviews:' || a.project_id ELSE '' END,
        -- The development tool that the start waits for.
        CASE WHEN a.state = 'starting' THEN a.start_installing_tool END

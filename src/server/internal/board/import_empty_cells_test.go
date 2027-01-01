@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -117,20 +116,6 @@ func testImportWithAnEmptyInterfaceCell(t *testing.T, f *fixture) {
 			}
 			return at
 		}
-		review := func() {
-			t.Helper()
-			r, err := PrepareImportReview(ctx, tx, lead, builder1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := r.Bind(ctx, tx, builder2); err != nil {
-				t.Fatal(err)
-			}
-			verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Opened the drawing."}],"findings":[]}`, acceptance.Checks("sprint/"+sprint, goal, "")[0].Id)
-			if handled, err := b.ApplyImportReview(ctx, tx, builder2, verdict); err != nil || !handled {
-				t.Fatal(handled, err)
-			}
-		}
 		advanceImport(t, b, ctx, tx, sprint, "decompose", "One drawing.")
 		advanceImport(t, b, ctx, tx, sprint, "execute", "Solo: One existing page needs a drawing.")
 		// The checkout of this test has no history to compare with the start of the import.
@@ -138,27 +123,15 @@ func testImportWithAnEmptyInterfaceCell(t *testing.T, f *fixture) {
 			t.Helper()
 			exec("UPDATE projects SET import_start_commit=NULL WHERE id='p1'")
 			advanceImport(t, b, ctx, tx, sprint, "collect", "Drew the page.")
-			advanceImport(t, b, ctx, tx, sprint, "verify", "The drawing is committed.")
+			advanceImport(t, b, ctx, tx, sprint, "done", "The drawing is committed.")
 			exec("UPDATE projects SET import_start_commit='start' WHERE id='p1'")
 		}
 		submit()
-		// The review of the last sprint that draws the interface names the cell. Without this finding the
-		// review passes, the delivery refuses, and the next idle turn asks for the same review again.
-		before := len(f.told)
-		review()
-		if at := phase(); at != "execute" && at != "collect" {
-			if err := b.ContinueImport(ctx, tx, lead); err != nil {
-				return err
-			}
-			first := phase()
-			review()
-			if err := b.ContinueImport(ctx, tx, lead); err != nil {
-				return err
-			}
-			t.Fatalf("the review passed with an undeclared cell, was reopened to %q, passed again and was reopened to %q", first, phase())
+		if at := phase(); at != "done" {
+			t.Fatal("team not submitted", at)
 		}
-		if told := strings.Join(f.told[before:], "\n"); !strings.Contains(told, "The selected interface in lib has no drawing inventory.") {
-			t.Fatal("the team does not learn which cell is open", told)
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "lib") {
+			t.Fatal("candidate lost the missing interface cell", gap, err)
 		}
 		progress := func() *web.GetImportProgressResponse {
 			t.Helper()
@@ -171,7 +144,7 @@ func testImportWithAnEmptyInterfaceCell(t *testing.T, f *fixture) {
 		if left := remainingCells(extras, progress()); len(left) != 1 || left[0].Component != "lib" {
 			t.Fatal("wrong remainder without a declaration", left)
 		}
-		if refusal, err := DeclareEmptyCell(ctx, tx, "p1", builder1, extras, "lib", "It only exports date helpers."); err != nil || refusal != "" {
+		if refusal, err := DeclareEmptyCell(ctx, tx, "p1", "", extras, "lib", "It only exports date helpers."); err != nil || refusal != "" {
 			t.Fatal(refusal, err)
 		}
 		if left := remainingCells(extras, progress()); len(left) != 0 {
@@ -179,15 +152,6 @@ func testImportWithAnEmptyInterfaceCell(t *testing.T, f *fixture) {
 		}
 		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap != "" {
 			t.Fatal(gap, err)
-		}
-		submit()
-		r, err := PrepareImportReview(ctx, tx, lead, builder1)
-		if err != nil || !strings.Contains(r.Brief, `"lib" at commit start: "It only exports date helpers."`) {
-			t.Fatal("the reviewer does not learn about the empty cell", r.Brief, err)
-		}
-		review()
-		if at := phase(); at != "done" {
-			t.Fatal("the review did not accept the empty cell", at)
 		}
 		if err := b.ContinueImport(ctx, tx, lead); err != nil {
 			return err
@@ -260,22 +224,8 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 			t.Helper()
 			exec("UPDATE projects SET import_start_commit=NULL WHERE id='p1'")
 			advanceImport(t, b, ctx, tx, sprint, "collect", "Drew the page.")
-			advanceImport(t, b, ctx, tx, sprint, "verify", "The drawing is committed.")
+			advanceImport(t, b, ctx, tx, sprint, "done", "The drawing is committed.")
 			exec("UPDATE projects SET import_start_commit='start' WHERE id='p1'")
-		}
-		review := func(n int, team, reviewer string) {
-			t.Helper()
-			r, err := PrepareImportReview(ctx, tx, lead, team)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := r.Bind(ctx, tx, reviewer); err != nil {
-				t.Fatal(err)
-			}
-			verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Opened the drawing."}],"findings":[]}`, acceptance.Checks("sprint/"+sprints[n], goals[n-1], "")[0].Id)
-			if handled, err := b.ApplyImportReview(ctx, tx, reviewer, verdict); err != nil || !handled {
-				t.Fatal(handled, err)
-			}
 		}
 		if err := b.StartTeam(ctx, tx, lead, builder1, sprints[1], ""); err != nil {
 			return err
@@ -293,22 +243,14 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 			advanceImport(t, b, ctx, tx, sprints[n], "execute", "Solo: One existing page needs a drawing.")
 			submit(sprints[n])
 		}
-		review(1, builder1, builder2)
-		if at := phases(); at != "done verify" {
-			t.Fatal("wrong start", at, f.told)
+		if at := phases(); at != "done done" {
+			t.Fatal("the teams cannot submit independently", at)
 		}
-		// The second team declared nothing. The finding belongs to it, although both sprints draw.
-		review(2, "second-team", "second-reviewer")
-		if at := phases(); !strings.HasPrefix(at, "done ") || at == "done done" {
-			t.Fatal("the second team passed with an undeclared path", at)
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap == "" {
+			t.Fatal("undeclared path passed", gap, err)
 		}
 		exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,inventory_team,design_path,node_id,snapshot,checked,placement_ok,interaction_ok,visual_ok)
  VALUES('r1','lib','badge','lib/badge.ts','second-team','','','',false,false,false,false)`)
-		submit(sprints[2])
-		review(2, "second-team", "second-reviewer")
-		if at := phases(); at == "done done" {
-			t.Fatal("the second team passed without a drawing of its own component", at)
-		}
 		// The component of another team lost its check, and only the Import lead can restore that.
 		captured := func(master string) string {
 			t.Helper()
@@ -327,14 +269,8 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		}
 		// A later edit of the shared drawing can take the check back. The team has passed it once.
 		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1,placement_ok=true,interaction_ok=true,visual_ok=true WHERE item_key='badge'`, digest)
-		submit(sprints[2])
-		before := len(f.told)
-		review(2, "second-team", "second-reviewer")
-		if at := phases(); at != "done done" {
-			t.Fatal("the missing registration is a finding against a team", at, f.told[before:])
-		}
 		// Each idle turn of the Import lead checks the delivery. The lead learns about the gap once.
-		before = len(f.told)
+		before := len(f.told)
 		tellsLead := func(want string) {
 			t.Helper()
 			for range 3 {

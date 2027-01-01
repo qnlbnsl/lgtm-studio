@@ -2,7 +2,6 @@ package app
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,7 +34,16 @@ type importCheckouts struct {
 func newImportCheckouts(head string) *importCheckouts {
 	suites := importTestSuites
 	inventory := func(branch string) *webv1.RepositoryInventory {
-		return &webv1.RepositoryInventory{Head: head, Branch: branch, IsolatedSetup: true, LocalImportDelivery: true, TestDefinition: &suites,
+		discovery := &webv1.ImportDiscovery{TestDefinitionSha256: fmt.Sprintf("%x", sha256.Sum256([]byte(suites)))}
+		discovery.Assignments = []*webv1.ImportDiscoveryAssignment{
+			{Part: "products", State: "reported"}, {Part: "dependencies", State: "reported"},
+			{Part: "interface", State: "reported"}, {Part: "tests", State: "reported"},
+			{Part: "architecture", State: "pending"},
+		}
+		for _, name := range []string{"web", "api", "worker"} {
+			discovery.SuiteScopes = append(discovery.SuiteScopes, &webv1.ImportSuiteScope{Key: name, Packages: []*webv1.ImportPackageScope{{Owners: []string{name}}}})
+		}
+		return &webv1.RepositoryInventory{Head: head, Branch: branch, IsolatedSetup: true, LocalImportDelivery: true, TestDefinition: &suites, Discovery: discovery,
 			SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING, Components: []*webv1.ArchitectureComponent{
 				{Name: "web", Screens: 66, Tests: 12, WorkspaceLockfiles: []string{"pnpm-lock.yaml"}, PackageManifests: []string{"web/ui/package.json"}}, {Name: "api", Tests: 8}, {Name: "worker", Tests: 4}, {Name: "legacy", Tests: 2}}}
 	}
@@ -209,7 +217,7 @@ func (i *wholeImport) decided(work ...*linkv1.StatementSpec) {
 	i.stage("import")
 }
 
-// build ends the approved work. The reviewer accepted the guide and the three suites ran once.
+// build ends the approved work. The team submitted the guide and the three suites ran once.
 func (i *wholeImport) build() {
 	i.t.Helper()
 	i.guided()
@@ -219,14 +227,10 @@ func (i *wholeImport) build() {
 // guided ends the first deliverable, which is the guide.
 func (i *wholeImport) guided() {
 	i.t.Helper()
-	var sprint, goal string
-	i.read("SELECT id,goal FROM sprints WHERE project_id=$1 AND number=1", []any{i.project}, &sprint, &goal)
-	key := sha256.Sum256([]byte("sprint/" + sprint + "\x00" + goal))
-	check := fmt.Sprintf("%x-1", key[:8])
-	scope := sha256.Sum256([]byte("\x00" + check))
-	result, err := json.Marshal([]*webv1.AcceptanceCheck{{Id: check, ExpectedResult: goal, State: "verified", VerifierAgentId: projectTestID(i.t), Evidence: "The guide names the entry point."}})
-	sqliteCheck(i.t, err)
-	i.write("UPDATE sprints SET phase_id='done',lane=$2,accepted_sha256=$3,acceptance_result=$4 WHERE id=$1", sprint, int32(webv1.SprintLane_SPRINT_LANE_DONE), scope[:], string(result))
+	var sprint string
+	i.read("SELECT id FROM sprints WHERE project_id=$1 AND number=1", []any{i.project}, &sprint)
+	i.write("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,gate_overridden) VALUES($1,1,'collect','The guide names the entry point.',false,false)", sprint)
+	i.write("UPDATE sprints SET phase_id='done',lane=$2 WHERE id=$1", sprint, int32(webv1.SprintLane_SPRINT_LANE_DONE))
 }
 
 // tested records one run of the three suites.
@@ -246,9 +250,17 @@ func (i *wholeImport) tested() {
 }
 
 // deliver verifies the import and merges it into the local base.
-func (i *wholeImport) deliver() {
+func (i *wholeImport) reviewAndDeliver() {
+	i.reviewAccount()
 	i.t.Helper()
 	i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveProject{MoveProject: &linkv1.MoveProjectRequest{ToPhaseId: "delivery", Output: "The guide is complete."}}})
+	i.answerCandidateReview()
+	i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveProject{MoveProject: &linkv1.MoveProjectRequest{ToPhaseId: "delivery", Output: "Check the reviewed candidate."}}})
+}
+
+func (i *wholeImport) deliver() {
+	i.t.Helper()
+	i.reviewAndDeliver()
 	i.stage("handover")
 	i.checkouts.mu.Lock()
 	defer i.checkouts.mu.Unlock()
@@ -355,7 +367,7 @@ func TestWholeImport(t *testing.T) {
 		i.approved(i.delivers("The guide describes the repository."))
 		i.open(false, true, nil, allSuites, 1)
 		i.build()
-		i.open(false, true, nil, nil, 0)
+		i.open(false, true, nil, nil, 1)
 		i.refused()
 		i.deliver()
 		i.open(false, false, nil, nil, 0)

@@ -183,9 +183,10 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		t.Helper()
 		wantBuilder, authors, wantReviewer := "anthropic", "anthropic", "openai"
 		switch outcome {
-		case "failed", "stopped", "blocked", "observed", "unnamed":
+		case "observed":
 			wantBuilder, authors, wantReviewer = "openai", "openai", "anthropic"
-		case "quota", "forbidden", "owner", "unavailable", "shared", "old_branch", "restarted":
+			// Ordinary reviews exclude both assigned authors, including an interrupted first attempt.
+		case "failed", "stopped", "blocked", "unnamed", "quota", "forbidden", "owner", "unavailable", "shared", "old_branch", "restarted":
 			wantBuilder, authors, wantReviewer = "openai", "anthropic,openai", ""
 		case "unknown":
 			wantBuilder = "openai"
@@ -195,6 +196,7 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		}
 		exec("UPDATE agents SET state='working' WHERE id=$1", next.WorkerId)
 		head := strings.Repeat("e", 40)
+		exec("UPDATE projects SET import_request_id=NULL")
 		must(next.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Fixed the icon.", Commit: &head, HeadCommit: &head, TreeId: proto.String(strings.Repeat("b", 40))})
 		tasks := must(lead, &linkv1.ListTasksRequest{}).GetListTasks().Tasks
 		review := tasks[len(tasks)-1].TaskId
@@ -300,6 +302,8 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		checkReplacement(next)
 		return
 	}
+	// Only ordinary project tasks receive an individual review.
+	exec("UPDATE projects SET import_request_id=NULL")
 	must(builder.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Added the icon.", Commit: &commit, HeadCommit: &commit, TreeId: proto.String(strings.Repeat("c", 40))})
 	exec("UPDATE agents SET state='idle' WHERE id=$1", builder.WorkerId)
 	review := must(lead, &linkv1.ListTasksRequest{}).GetListTasks().Tasks[1].TaskId
@@ -307,6 +311,7 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 	reader := must(lead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, TaskId: &review}).GetStartWorker()
 	exec("UPDATE agents SET state='working' WHERE id=$1", reader.WorkerId)
 
+	exec("UPDATE projects SET import_request_id='import'")
 	// The author's account is unavailable when the verdict tries to wake it.
 	author.SignedIn = false
 	must(reader.WorkerId, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Fix the icon size.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Grade: proto.Uint32(4)})

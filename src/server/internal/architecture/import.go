@@ -228,12 +228,12 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 type importMap struct {
 	Project, Repository, Folder, Machine, Head, Path string
 	State, Detail, Job, Phase, LeadState             string
-	Resumed, Extras                                  bool
+	Resumed, Extras, ScopePending                    bool
 }
 
 func readImportMap(ctx context.Context, q querier, project, lock string) (importMap, bool, error) {
 	rows, err := q.Query(ctx, `SELECT p.id,p.repository_id,p.folder_id,p.machine_id,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),
- coalesce(a.worktree_path,''),d.state,d.detail,d.job_id,ps.phase_id,a.state,p.import_session IS NOT NULL,p.import_extras<>'' FROM import_discovery d
+ coalesce(a.worktree_path,''),d.state,d.detail,d.job_id,ps.phase_id,a.state,p.import_session IS NOT NULL,p.import_extras<>'', EXISTS(SELECT 1 FROM import_discovery i WHERE i.project_id=p.id AND i.part='products' AND i.single_product) FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  JOIN project_stages ps ON ps.project_id=p.id
  WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')
@@ -348,7 +348,7 @@ func (s *Service) saveImportStep(ctx context.Context, tx *store.Tx, m importMap,
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: m.Project, Change: store.Saved}); err != nil {
 		return err
 	}
-	if step.state != "pending" && importMapNotice(m.Phase, step.state, m.Resumed, m.Extras) && s.importNotices != nil && (m.LeadState == "working" || m.LeadState == "idle") {
+	if (m.Extras || m.Resumed || !m.ScopePending) && step.state != "pending" && importMapNotice(m.Phase, step.state, m.Resumed, m.Extras) && s.importNotices != nil && (m.LeadState == "working" || m.LeadState == "idle") {
 		return s.importNotices.ArchitectureReady(ctx, tx, m.Project)
 	}
 	return nil

@@ -111,6 +111,14 @@ func moduleObject(ctx context.Context, root, revision, file string) (string, int
 }
 
 func probeComponents(ctx context.Context, root string, req *link.ArchitectureProbe, reply *link.ArchitectureProbeReply) {
+	analyzeImportComponents(ctx, root, req, reply)
+	if proto.Size(reply) > probeReplyBytes {
+		reply.IndependentSources = nil
+		reply.AnalyzedPaths, reply.UnchangedComponents, reply.ChangedComponents = nil, nil, nil
+	}
+}
+
+func analyzeImportComponents(ctx context.Context, root string, req *link.ArchitectureProbe, reply *link.ArchitectureProbeReply) {
 	if len(req.ImportComponents) == 0 || !reply.ImportCompared || reply.ImportCommitsTruncated {
 		return
 	}
@@ -137,10 +145,7 @@ func probeComponents(ctx context.Context, root string, req *link.ArchitecturePro
 	if len(changes) > 0 {
 		reply.IndependentSources = independentSources(ctx, root, req, reply.Revision, changes, touched, dependencies)
 	}
-	if proto.Size(reply) > probeReplyBytes {
-		reply.IndependentSources = nil
-		reply.AnalyzedPaths, reply.UnchangedComponents, reply.ChangedComponents = nil, nil, nil
-	}
+
 }
 
 // A module can be narrowed only when the entire edit is in named

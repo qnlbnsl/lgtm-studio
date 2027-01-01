@@ -107,7 +107,7 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("The grant is not known.")
 	}
 	if req.GetSameVendorReview() && (req.GetGrant() != 0 || req.ImportChoice != "" || (req.GetTaskId() == "") == (req.GetReviewedSubjectId() == "")) {
-		return askInvalid("A same_vendor_review names the review task in task_id, or the import team in reviewed_subject_id, and no other grant.")
+		return askInvalid("A same_vendor_review names the review task in task_id, or the import lead in reviewed_subject_id, and no other grant.")
 	}
 	if !req.GetSameVendorReview() && (req.GetReviewedSubjectId() != "" || req.GetWorkArea() != 0 || req.GetComplexity() != 0 || len(req.GetRequiredCapabilities()) > 0) {
 		return askInvalid("Use reviewed_subject_id, work_area, complexity and required_capabilities only with same_vendor_review.")
@@ -388,6 +388,9 @@ func (s *Service) allowSameVendorReview(ctx context.Context, tx *store.Tx, reque
 	if changed {
 		return "The owner allowed a reviewer of the author's vendor, but the review or the chosen reviewer changed after your question, " +
 			"so the permission does not count. Start the reviewer again, and ask again when it is refused.", nil
+	}
+	if request.review.Task == "" && request.review.Subject == request.review.Lead && request.review.Commit != "" {
+		return "The owner allowed one independent reviewer of the author's vendor for " + request.review.Label + ". Retry delivery within an hour. Studio uses the grant for this assignment only and rechecks the candidate and reviewer.", nil
 	}
 	subject, start := "the import deliverable of team "+request.review.Subject, "role reviewer, reviewed_subject_id \""+request.review.Subject+
 		"\", the same work_area, complexity and required_capabilities"

@@ -7,7 +7,7 @@ import { useFonts } from './ui-fonts.mjs';
 import { prepareCheck } from './ui-import.mjs';
 import { markForeignText } from './ui-spec.mjs';
 
-const { part,jobs,proofs,result,start,action,list } = deserialize(await readFile('check.bin'));
+const { part,jobs,proofs,compositions,result,start,action,list } = deserialize(await readFile('check.bin'));
 const graph = deserializeSceneGraph(part), checks = [];
 await useFonts(jobs[0]?.Capture.fonts);
 for (const job of jobs) {
@@ -26,6 +26,7 @@ for (const [i,check] of checks.entries()) {
   try { answer = typeof check==='function' ? await check() : check; }
   catch { answer = {error:'The saved layer could not be rendered.'}; }
   answer.proof = proofs[i];
+  answer.composition = compositions[i];
   bytes += Buffer.byteLength(JSON.stringify(answer))+1;
   if (list && bytes>maxImport && result.checks.length) break;
   result.checks.push(answer);

@@ -143,7 +143,7 @@ func TestPlannedComponentBindings(t *testing.T) {
 }
 
 func TestImportWireLimits(t *testing.T) {
-	for _, data := range [][]byte{{0x10, 1}, {0x0a, 1}, {0x0a, 2, 0x10, 2}, {0x0a, 2, 0x32, 0}, bytes.Repeat([]byte{0x0a, 0}, maxItems+1)} {
+	for _, data := range [][]byte{{0x10, 2}, {0x0a, 1}, {0x0a, 2, 0x10, 2}, {0x0a, 2, 0x32, 0}, bytes.Repeat([]byte{0x0a, 0}, maxItems+1)} {
 		if bounded(data) {
 			t.Fatal("accepted malformed, unknown or excessive fields")
 		}
@@ -176,5 +176,25 @@ func TestRepeatedContainersAndNestedSourceChanges(t *testing.T) {
 	}})
 	if err != nil || len(p.GetQuestions()) != 1 || p.Questions[0].Reason != "nested-source" {
 		t.Fatalf("%v %v", p, err)
+	}
+}
+
+func TestLateMasterLookup(t *testing.T) {
+	root := occurrence("0", button)
+	root.Anchors = []string{"component:button"}
+	master := CapturePlan{Observations: []*link.ImportObservation{root}}
+	master.indexOccurrences(true)
+	copy := proto.CloneOf(root)
+	copy.Path = "0/1"
+	copy.Source = ""
+	page := CapturePlan{Observations: []*link.ImportObservation{copy}}
+	page.indexOccurrences(false)
+	if len(page.Watches) != 1 || !slices.Contains(master.Defines, page.Watches[0]) {
+		t.Fatal(master.Defines, page.Watches)
+	}
+	linked := CapturePlan{Script: &link.UiPageScript{Instances: []*link.UiInstance{{Path: copy.Path}}}, Observations: page.Observations}
+	linked.indexOccurrences(false)
+	if len(linked.Watches) != 0 {
+		t.Fatal("linked item added to discovery queue")
 	}
 }

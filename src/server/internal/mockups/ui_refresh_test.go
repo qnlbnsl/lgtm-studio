@@ -39,12 +39,18 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		refreshed + ":web/routes.ts": "routes = ['/', '/new']",
 	}
 	s := New(Options{Machines: designMachineFunc(func(_ string, req machinecalls.Request) machinecalls.Result {
-		read := req.Call.GetReadFile()
-		data, ok := sources[read.GetCommit()+":"+read.GetPath()]
-		if !ok {
-			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}}}
+		read := req.Call.GetResolveObjects()
+		got := &link.ResolvedObjects{}
+		for _, d := range read.Declarations {
+			data := sources[read.Commit+":"+d.SourcePath]
+			object := ""
+			if data != "" {
+				object = strings.Repeat("a", 40)
+			}
+			got.Objects = append(got.Objects, object)
+			got.Matches = append(got.Matches, strings.Contains(data, d.Name+d.Route))
 		}
-		return machinecalls.Result{Data: []byte(data), Reply: &link.CallReply{Result: &link.CallReply_ReadFile{ReadFile: &link.FileInfo{Size: uint64(len(data))}}}}
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: got}}}
 	})})
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if err := setupUIImport(ctx, tx, started); err != nil {
@@ -251,7 +257,8 @@ func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('sprint',1,'collect','Drawn.',false)"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO import_reviews(sprint_id,worker_id,submission,scope_sha256) VALUES ('sprint','check',1,$1)", make([]byte, 32)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest) VALUES ('import','commit','key','scope','candidate');
+INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('import','candidate','a','interface','check')`); err != nil {
 			return err
 		}
 		read := func(agent, cursor string) *link.ReadDesignRecordResult {

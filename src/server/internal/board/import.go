@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -284,9 +285,6 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
      SELECT $1,coalesce(max(number),0)+1,$2,$3,true FROM sprint_outputs WHERE sprint_id=$1`, current.ID, current.Phase, item.Text); err != nil {
 					return "", err
 				}
-				if _, err := tx.Exec(ctx, "DELETE FROM import_reviews WHERE sprint_id=$1", current.ID); err != nil {
-					return "", err
-				}
 				if current.Phase != "queued" {
 					w, err := workflow.Kept(ctx, tx, stage.Workflow)
 					if err != nil {
@@ -442,6 +440,14 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("Studio cannot check the import on this machine.")
 	}
 	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
+	if errors.Is(err, projects.ErrImportReviewPending) {
+		out.reviewPending = true
+		var wait *projects.ReviewWait
+		if errors.As(err, &wait) {
+			return b.tellProjectLead(ctx, tx, p, wait.Message)
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}

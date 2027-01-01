@@ -401,7 +401,7 @@ func (p *prepared) release() {
 // fits says whether a part may take the folder of a list: it names the list, and runs the same
 // suite of the same tree and definition on the same system.
 func (p *prepared) fits(spec jobSpec) bool {
-	return !spec.list && spec.listJobID == p.listJob && spec.treeID == p.spec.treeID &&
+	return spec.importApproval == p.spec.importApproval && !spec.list && spec.listJobID == p.listJob && spec.treeID == p.spec.treeID &&
 		spec.suiteKey == p.spec.suiteKey && spec.os == p.spec.os && spec.definition == p.spec.definition
 }
 

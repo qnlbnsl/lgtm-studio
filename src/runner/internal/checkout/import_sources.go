@@ -56,3 +56,21 @@ func (c *Checkout) ImportSources(ctx context.Context, commit string, names []str
 		}
 	}
 }
+
+// ImportFiles resolves literal names to regular files in a pinned commit.
+// It never follows links or opens file bodies, even for large drawings.
+func (c *Checkout) ImportFiles(ctx context.Context, commit string, paths []string) (map[string]string, bool) {
+	if _, err := c.ResolveObjects(ctx, &link.ResolveObjects{Commit: commit}); err != nil {
+		return nil, false
+	}
+	objects, ok := c.treeObjects(ctx, commit, paths, map[string]bool{})
+	if !ok {
+		return nil, false
+	}
+	for _, path := range paths {
+		if objects[path] == "" {
+			return nil, false
+		}
+	}
+	return objects, true
+}

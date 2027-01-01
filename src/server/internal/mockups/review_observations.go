@@ -149,6 +149,27 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, report []byte, imagePresent bool, inputFiles []byte) (string, error) {
 	var outcome string
 	err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// A candidate review returns the observation to the assigned agent.
+		// The runner records its checked response against the frozen manifest.
+		// Never promote a browser request to a pass on a team's submission.
+		var assigned bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_review_workers w
+   JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+   JOIN agents a ON a.id=w.worker_id AND a.project_id=w.project_id
+   WHERE w.worker_id=$1 AND w.project_id=$2 AND w.area IN ('interface','integration') AND w.answer IS NULL
+   AND c.problem='' AND c.verdict='' AND a.role='reviewer' AND a.state='working' AND a.active_turn=$3
+   AND (SELECT max(revision) FROM mockup_revisions WHERE scope=$4)=$5)`, key.agent, t.projectID, key.turn, t.key(), key.revision).Scan(&assigned); err != nil {
+			return err
+		}
+		if assigned {
+			if report != nil {
+				outcome = previewOutcome(report, len(req.Clicks), "", imagePresent)
+				if req.GetKind() == "preview_review" {
+					outcome = sweepOutcome(report, imagePresent, outcome, req.GetCursor())
+				}
+			}
+			return nil
+		}
 		var id, goal string
 		var current bool
 		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT r.sprint_id FROM import_reviews r

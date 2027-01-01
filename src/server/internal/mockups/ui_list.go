@@ -42,16 +42,19 @@ type uiList struct {
 }
 
 type uiProgress struct {
-	Started        bool                `json:"started,omitempty"`
-	Order          []int               `json:"order,omitempty"`
-	DrawingChanges int                 `json:"drawing_changes,omitempty"`
-	Limit          int                 `json:"limit,omitempty"`
-	Calls          []string            `json:"calls"`
-	Retries        int                 `json:"retries,omitempty"`
-	PreviewWaits   int                 `json:"preview_waits,omitempty"`
-	AddressOnly    map[string][]string `json:"address_only,omitempty"`
-	Passed         []string            `json:"passed"`
-	Failed         []uiFailure         `json:"failed"`
+	Planned        bool                        `json:"planned,omitempty"`
+	Scripts        map[string]*pb.UiPageScript `json:"scripts,omitempty"`
+	Requires       map[string][]string         `json:"requires,omitempty"`
+	Started        bool                        `json:"started,omitempty"`
+	Order          []int                       `json:"order,omitempty"`
+	DrawingChanges int                         `json:"drawing_changes,omitempty"`
+	Limit          int                         `json:"limit,omitempty"`
+	Calls          []string                    `json:"calls"`
+	Retries        int                         `json:"retries,omitempty"`
+	PreviewWaits   int                         `json:"preview_waits,omitempty"`
+	AddressOnly    map[string][]string         `json:"address_only,omitempty"`
+	Passed         []string                    `json:"passed"`
+	Failed         []uiFailure                 `json:"failed"`
 }
 
 type uiFailure struct {
@@ -359,7 +362,11 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
 		call := &drawingCall{project: l.project, list: l.id, running: true}
 		s.beginDrawing(call)
-		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
+		planned, e := s.automaticList(work, l)
+		err = e
+		if !planned && err == nil {
+			err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
+		}
 		s.endDrawing(call, false)
 		cancel()
 		if errors.Is(context.Cause(work), errUIStopping) {
@@ -519,6 +526,9 @@ var errUIOffline = errors.New("The runner disconnected during the interface list
 
 func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check bool, part *uiPart) (*pb.CallToolResponse, error) {
 	state := l.input.States[index]
+	if !check && l.progress.Planned && proto.Size(state.Script) == 0 {
+		return previewUnavailable("The runner needs the route and state actions for " + state.Key + ". Supply a script for this state."), nil
+	}
 	req := &pb.CallToolRequest{AgentId: l.agent, StartId: l.start, CallId: l.progress.Calls[index]}
 	if check {
 		request := &pb.CheckUiItemRequest{Key: state.Key}

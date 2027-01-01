@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/workload"
 	capture "github.com/qnlbnsl/lgtm-studio/tools/ui-capture"
+	"google.golang.org/protobuf/proto"
 )
 
 // Route all browser requests back through the same managed preview as the
@@ -36,11 +37,23 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	job := struct {
-		Capture   *link.UiPageScript `json:"capture,omitempty"`
-		Compare   json.RawMessage    `json:"compare,omitempty"`
-		LinkClick string             `json:"linkClick,omitempty"`
-	}{req.Capture, body, req.LinkClick}
+	job := uiJob{Capture: req.Capture, Compare: body, LinkClick: req.LinkClick}
+	if len(req.Inventory) > 0 || req.ItemKey != "" {
+		if req.Capture == nil || req.LinkClick != "" || req.ItemKey == "" || len(req.Inventory) == 0 {
+			return refused("The component inventory does not match the capture request.")
+		}
+		job.Resolve = true
+		job.request = req
+		if len(req.Capture.Instances) > 0 && req.Capture.Instances[0].Path != "" {
+			// Recompute a saved script from today's authorized catalog. Only
+			// explicit mappings can act as hints. Prior automatic decisions
+			// cannot vouch for themselves or hide newly available components.
+			job.request = &link.HttpExchange{Capture: repositoryimport.ReplayHints(req.Capture), ItemKey: req.ItemKey, ComponentCapture: req.ComponentCapture, Inventory: req.Inventory}
+			job.prior = req.Capture
+		}
+		job.Capture = proto.CloneOf(job.request.Capture)
+		job.Capture.Observe = true
+	}
 	var packet uiPacket
 	var err error
 	if req.CompareUi {
@@ -54,7 +67,7 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	if err != nil {
 		return refused(err.Error())
 	}
-	if req.Capture.GetObserve() {
+	if req.Capture.GetObserve() && !job.Resolve && req.LinkClick == "" {
 		if _, err := repositoryimport.Observations(packet.Result); err != nil {
 			return refused("The captured occurrences do not match the editable layers.")
 		}
@@ -66,7 +79,19 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	return head, io.NopCloser(bytes.NewReader(packet.Result)), nil
 }
 
+// Only the fixed capture program and selectors leave the runner. The checked
+// component inventory stays here while the browser waits for its placement plan.
+type uiJob struct {
+	prior     *link.UiPageScript
+	Capture   *link.UiPageScript `json:"capture,omitempty"`
+	Compare   json.RawMessage    `json:"compare,omitempty"`
+	LinkClick string             `json:"linkClick,omitempty"`
+	Resolve   bool               `json:"resolve,omitempty"`
+	request   *link.HttpExchange
+}
+
 type uiPacket struct {
+	Inventory  json.RawMessage
 	Comparator string
 	Method     string
 	Target     string
@@ -304,6 +329,8 @@ func (proc *uiProcess) exchange(ctx context.Context, p uiExchange, id string, jo
 	if err := writer.Encode(job); err != nil {
 		return uiPacket{}, errUIRuntime
 	}
+	request, _ := job.(uiJob)
+	waiting := request.Resolve
 	var err error
 	for i := 0; i < 1024 && scanner.Scan(); i++ {
 		var msg uiPacket
@@ -335,7 +362,27 @@ func (proc *uiProcess) exchange(ctx context.Context, p uiExchange, id string, jo
 			}
 			return uiPacket{}, errUICapture
 		}
+		if msg.Inventory != nil {
+			if !waiting || msg.Result != nil {
+				return uiPacket{}, errUIRuntime
+			}
+			plan, e := repositoryimport.ResolveCapture(request.request, msg.Inventory)
+			if e != nil {
+				return uiPacket{}, errors.New("The captured occurrences do not match the checked component inventory.")
+			}
+			if request.prior != nil {
+				repositoryimport.RestoreOverrides(request.prior, plan.Script)
+			}
+			if writer.Encode(plan) != nil {
+				return uiPacket{}, errUIRuntime
+			}
+			waiting = false
+			continue
+		}
 		if msg.Result != nil {
+			if waiting {
+				return uiPacket{}, errUIRuntime
+			}
 			return msg, nil
 		}
 		if err = writer.Encode(p.resource(ctx, id, msg)); err != nil {

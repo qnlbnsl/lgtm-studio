@@ -29,22 +29,13 @@ export function teamHold(s: State, project: Project, team: Team): Hold | undefin
 export const fullyPaused = ({ pause }: Project): boolean => !!pause && pause.stopped >= pause.agents;
 
 export type ReviewState = 'queued' | 'running' | 'blocked' | 'done';
-export interface ReviewRow { sprint: Id; deliverable?: Deliverable; label: string; agent?: Agent; state?: ReviewState }
+export interface ReviewRow { assignmentId: Id; number: number; label: string; agent?: Agent; state: ReviewState }
 
-/** The independent reviewers of an import, one row for each deliverable. A later reviewer replaces an earlier one. */
-export function reviewRows(s: State, project: Id, reviews: readonly { sprintId: string; number: number; title: string; reviewerId: string; state: string }[] = []): ReviewRow[] {
-  const agents = new Map<Id, Agent>();
-  for (const a of s.agents) {
-    if (a.project !== project || !a.reviewTeamId || !a.assignmentSprintId) continue;
-    const old = agents.get(a.assignmentSprintId);
-    if (!old || a.startedAt >= old.startedAt) agents.set(a.assignmentSprintId, a);
-  }
-  if (!agents.size) return [];
-  if (!reviews.length) return [...agents].map(([sprint, agent]) => ({ sprint, agent, label: agent.assignmentLabel || agent.name }))
-    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+/** The current candidate decides which reviewers appear, including replacement workers. */
+export function reviewRows(s: State, project: Id, reviews: readonly { assignmentId: string; number: number; title: string; reviewerId: string; state: string }[] = []): ReviewRow[] {
   return reviews.map((r) => {
-    const agent = s.agents.find((a) => a.id === r.reviewerId) ?? agents.get(r.sprintId);
-    return { sprint: r.sprintId, deliverable: { number: r.number, title: r.title }, label: r.title, ...(agent && { agent }), state: r.state as ReviewState };
+    const agent = s.agents.find((a) => a.project === project && a.id === r.reviewerId);
+    return { assignmentId: r.assignmentId, number: r.number, label: r.title, ...(agent && { agent }), state: r.state as ReviewState };
   });
 }
 

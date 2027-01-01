@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string, bool) (string, error)
+type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string, bool, *web.ImportDiscovery) (string, error)
 
 type stageImport func(context.Context, *store.Tx, string, *string, []string, []string, string) error
 
@@ -107,7 +107,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 				return errImportBranchOccupied
 			}
 		}
-		out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead, m.ImportParts, replacement)
+		out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead, m.ImportParts, replacement, inv.Discovery)
 		if err == nil {
 			var source string
 			if targeted {
@@ -120,7 +120,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 			if targeted {
 				triggers = inv.ActionTriggers
 			}
-			snapshot := &web.RepositoryInventory{ActionTriggers: triggers, Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
+			snapshot := &web.RepositoryInventory{Discovery: inv.Discovery, ActionTriggers: triggers, Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
 			data, err := protojson.Marshal(snapshot)
 			if err != nil {
 				return err

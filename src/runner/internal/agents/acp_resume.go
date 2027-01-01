@@ -22,7 +22,8 @@ const acpSessionMissing = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_RE
 // resume of an idle agent, or a keeper of the runner's current build after a handover. The agent supervisor
 // resumes the session, writes nothing, and reports the start once the session is configured.
 func resumeWithoutTurn(request *linkv1.StartAgent) bool {
-	return request.GetResumeSessionId() != "" && strings.TrimSpace(request.GetGoal()) == ""
+	return request.GetResumeSessionId() != "" && strings.TrimSpace(request.GetGoal()) == "" ||
+		request.ImportLead && request.WorktreeStartPoint != nil && !request.KeepCheckout && request.OpeningTurn == 0 && request.Goal == ""
 }
 
 // finishedTurn stands for the turn before the first message of a start that resumed without a turn.

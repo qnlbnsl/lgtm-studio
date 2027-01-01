@@ -242,9 +242,26 @@ func TestRefreshOfLeadComponentKeepsIndependentReview(t *testing.T) {
 				exec("UPDATE ui_items SET source_commit='next' WHERE item_key='master'")
 				check := func(want string) {
 					t.Helper()
-					got, reason, err := staleImport(ctx, tx, "p1")
-					if err != nil || got != want {
-						t.Fatalf("got %s (%s), want %s: %v", got, reason, want, err)
+					// Compare the scoped evidence here. The runner makes the actual
+					// candidate decision after the combined drawing is saved.
+					var got string
+					for _, id := range []string{login.SprintId, cart.SprintId} {
+						var goal string
+						var digest []byte
+						if err := tx.QueryRow(ctx, "SELECT goal,accepted_sha256 FROM sprints WHERE id=$1", id).Scan(&goal, &digest); err != nil {
+							t.Fatal(err)
+						}
+						current, err := importSnapshot(ctx, tx, "p1", id, acceptance.Checks("sprint/"+id, goal, ""), "")
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !slices.Equal(current[:], digest) {
+							got = id
+							break
+						}
+					}
+					if got != want {
+						t.Fatalf("got %s, want %s", got, want)
 					}
 				}
 				check(login.SprintId)
@@ -287,10 +304,7 @@ func TestRefreshOfLeadComponentKeepsIndependentReview(t *testing.T) {
 				acceptBoth()
 				check("")
 				exec("UPDATE ui_items SET source_commit='next' WHERE item_key='master'")
-				got, reason, err := staleImport(ctx, tx, "p1")
-				if err != nil || got != login.SprintId {
-					t.Errorf("unassigned Cart had no review: %s %s %v", got, reason, err)
-				}
+				check(login.SprintId)
 
 				// A check made at the current commit and a check carried across
 				// a map-only change describe exactly the same screen.

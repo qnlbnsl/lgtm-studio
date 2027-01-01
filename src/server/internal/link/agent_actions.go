@@ -486,10 +486,9 @@ func validReadOnlyFolders(folders []string) bool {
 	return true
 }
 
-// validStartGoal requires a nonblank goal, except on a resume that writes no message: such a start
-// names the session to resume, has an empty goal, and has the opening turn 0. Stage 1, part 1.
+// An idle resume or a runner-planned import awaiting scope has no opening message.
 func validStartGoal(start *linkv1.StartAgent) bool {
-	if start.Goal == "" && start.ResumeSessionId != nil && start.OpeningTurn == 0 {
+	if start.Goal == "" && (start.ResumeSessionId != nil || start.ImportLead && start.WorktreeStartPoint != nil && !start.KeepCheckout) && start.OpeningTurn == 0 {
 		return true
 	}
 	return strings.TrimSpace(start.Goal) != ""

@@ -196,16 +196,6 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 		return invalid("Sprint " + sprint.label() + " is done, so it gets no team lead.")
 	}
 	if p.Import {
-		if w, err := workflow.Kept(ctx, tx, sprint.Workflow); err != nil {
-			return err
-		} else if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
-			return err
-		} else if paused {
-			return invalid(importPaused + "Wait for the owner’s review decision.")
-		}
-		if sprint.PhaseID == "verify" {
-			return invalid("This deliverable is awaiting an independent reviewer.")
-		}
 		if err := checkImportOrder(ctx, tx, sprint); err != nil {
 			return err
 		}
@@ -256,19 +246,15 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 			return "", err
 		}
 		head.WriteString(open)
-		targetPhase := "done"
-		if workflow.Phase(w, "verify") != nil {
-			targetPhase = "verify"
-		}
 		if sprint.PhaseID == "queued" {
 			sprint.PhaseID = importStartPhase(w)
 		}
 		if importStartPhase(w) == "inventory" {
-			history, err := executionBrief(ctx, q, sprint.ID, 0)
+			history, err := executionBrief(ctx, q, sprint.ID)
 			if err != nil {
 				return "", err
 			}
-			head.WriteString("Follow the current phase. Use move_sprint in order: inventory to decompose to execute to collect to verify. Do not skip ahead. A reviewer checks any Solo: justification. Resume unfinished tasks under their original task_id. For a repair after integration, use add_tasks and complete an independent review of the repair task. Never switch to solo work to bypass review. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, maxInventoryBytes+maxOutputBytes+80) + "\n")
+			head.WriteString("Follow the current phase. Move the sprint from inventory to decompose, execute, collect and done. Resume unfinished tasks under their original task_id. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, maxInventoryBytes+maxOutputBytes+80) + "\n")
 		}
 		preview, err := importPreviewInstructions(ctx, q, sprint.ProjectID)
 		if err != nil {
@@ -278,7 +264,7 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		head.WriteString("Omit permission_level for builders. If read-only access blocks a build, pause that assignment and report it to the import lead. Only the owner can change the setting. Only Now cells are assigned during import. As you go defers test proposals until first use and screen capture until before the first edit. Skip excludes the cell. Only the Import lead finishes the import and files the report. For a separate design file, call record_design on the committed file before using openpencil in the same worktree. Sample pages can follow. For [design:path], leave the original unchanged. Ask before every change allows registration and inspection of .fig and .pen files. Omit base_sha256 for inspection. For [design-edit:path], OpenPencil saves only .fig files and checks permission to edit without a prompt on each save. If blocked, pause the edit and report it to the import lead for an owner decision. Commit and register edits to that separate file again.\n")
 		head.WriteString("Give builders distinct page keys and your team's preview_id. Builders capture no components. Check only your team's states.\n")
 		head.WriteString(importDrawingChecks)
-		head.WriteString("You are the team lead for one approved import deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Do not create a plan, change product code or build architecture. Include source_paths for supporting files and directories when registering a design. Use record_mocks for sample screens and component demos. For [components:standalone] list the assigned component IDs on a Components: line in inventory. Build a separate interactive demo per component and verify each saved demo with desktop clicks. For [components:linked] also compose interactive pages. Record source_path, demo_path, real and every applicable screen_ids link. Send empty screens and screen_ids arrays for a library alone. Preserve earlier screens and components with add_to_record, which adds a part to the saved record. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. For Prepare when needed or Run with existing packages, use start_import_preview in the team checkout without installation steps. Set component to the path of the interface cell on Now that the command runs. Give the shared preview_id and route to assigned workers and include them in submission evidence. Reviewers inspect the submitted commit in their read-only worktree. Integrate only after review. " + importBrowserChecks + " Always verify the integrated record separately through read_design_record kind preview with clicks. Check the commit matches first. A simulated page is not browser evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a saved preview fails to load, check one other saved page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Only after integration call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
+		head.WriteString("You are the team lead for one approved import deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Do not create a plan, change product code or build architecture. Include source_paths for supporting files and directories when registering a design. Use record_mocks for sample screens and component demos. For [components:standalone] list the assigned component IDs on a Components: line in inventory. Build a separate interactive demo per component and verify each saved demo with desktop clicks. For [components:linked] also compose interactive pages. Record source_path, demo_path, real and every applicable screen_ids link. Send empty screens and screen_ids arrays for a library alone. Preserve earlier screens and components with add_to_record, which adds a part to the saved record. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. For Prepare when needed or Run with existing packages, use start_import_preview in the team checkout without installation steps. Set component to the path of the interface cell on Now that the command runs. Give the shared preview_id and route to assigned workers and include them in submission evidence. Studio reviews the integrated candidate in independent read-only worktrees. " + importBrowserChecks + " Always verify the integrated record separately through read_design_record kind preview with clicks. Check the commit matches first. A simulated page is not browser evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a saved preview fails to load, check one other saved page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Only after integration call move_sprint with to_phase_id done and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 	} else {
 		head.WriteString("You lead a team for one sprint of the project.\n")
 	}

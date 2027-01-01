@@ -303,6 +303,7 @@ const goesOn = `NOT p.deleted AND NOT p.archived AND (p.import_request_id IS NUL
     AND NOT EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = p.id AND u.team_id = '')`
 
 const hasWork = `EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed')
+    OR EXISTS (SELECT 1 FROM import_review_workers w WHERE w.worker_id = a.id AND w.answer IS NULL)
     OR EXISTS (SELECT 1 FROM import_reviews i JOIN sprints s ON s.id = i.sprint_id WHERE i.worker_id = a.id AND s.phase_id = 'verify')
     OR EXISTS (SELECT 1 FROM teams tm JOIN sprints s ON s.id = ANY(tm.sprint_ids) WHERE tm.id = a.id AND NOT tm.deleted AND s.phase_id NOT IN ('paused', 'done'))`
 

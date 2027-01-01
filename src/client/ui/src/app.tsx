@@ -184,23 +184,20 @@ function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: Stat
 }
 type LeadLink = Pick<TreeRowProps, 'to' | 'onLeadClick'>;
 
-/** The independent reviewers of an import, in a team of their own with one row for each deliverable. */
+/** The current candidate has one row for each independent review assignment. */
 function ReviewTeam({ s, project, current }: { s: State; project: Project; current: string | null | undefined }) {
   const key = 'reviews:' + project.id; const open = s.expanded[key] ?? false;
-  if (!reviewRows(s, project.id).length) return null;
+  const { reviews } = useServerProgress(s, project);
+  if (!reviews?.length) return null;
   return <div>
     <TreeRow kind="team" depth={2} open={open} onToggle={() => act.toggleExpanded(key)} to={resultRoute(project.id)} current={false}
       icon={<Icon name="eye" size={13} class="faint" />} label={tx('reviews.team')} />
-    {open && <ReviewTeamRows s={s} project={project} current={current} />}
-  </div>;
-}
-function ReviewTeamRows({ s, project, current }: { s: State; project: Project; current: string | null | undefined }) {
-  const { reviews } = useServerProgress(s, project);
-  return <div class="tree-children" style="--guide:41px">
-    {reviewRows(s, project.id, reviews).map(({ sprint, deliverable: d, label, agent, state }) => <TreeRow key={sprint} kind="agent review" depth={3}
-      to={agent ? routeForAgent(s, agent) : resultRoute(project.id)} current={!!agent && current === agent.id}
-      icon={<span class="tree-num num">{d?.number}</span>} label={label} title={[d ? d.number + ' ' + d.title : label, agent?.name].filter(Boolean).join(' · ')}
-      state={<ReviewMark state={state} agent={agent} />} tone={state === 'blocked' ? 'warn' : null} />)}
+    {open && <div class="tree-children" style="--guide:41px">
+      {reviewRows(s, project.id, reviews).map(({ assignmentId, number, label, agent, state }) => <TreeRow key={assignmentId} kind="agent review" depth={3}
+        to={agent ? routeForAgent(s, agent) : resultRoute(project.id)} current={!!agent && current === agent.id}
+        icon={<span class="tree-num num">{number}</span>} label={label} title={[number + ' ' + label, agent?.name].filter(Boolean).join(' · ')}
+        state={<ReviewMark state={state} agent={agent} />} tone={state === 'blocked' ? 'warn' : null} />)}
+    </div>}
   </div>;
 }
 
@@ -299,7 +296,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
                   </div>}
                 </div>;
               })}
-              {importing && <ReviewTeam s={s} project={p} current={active} />}
+              {importing && s.agents.some(a => a.project === p.id && a.reviewTeamId) && <ReviewTeam s={s} project={p} current={active} />}
             </div>}
           </div>;
         })}
@@ -776,7 +773,10 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
 }) {
   const beside = useMedia('(min-width: 1101px)');
   const stopped = beside && !navigation.settled && discoveryStopped(s, project);
-  const [talk, setTalk] = useState(navigation.shown === 'import' || stopped);
+  // On a narrow screen the conversation replaces the progress pane. Leave
+  // progress visible unless a person opens the conversation or a request.
+  const [manual, setTalk] = useState<boolean>();
+  const talk = manual ?? (beside && (navigation.shown === 'import' || stopped));
   useEffect(() => { if (stopped) setTalk(true); }, [stopped]);
   const [requested, setRequested] = useQuery('req');
   useEffect(() => {

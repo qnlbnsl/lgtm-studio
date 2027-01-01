@@ -325,7 +325,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, migrations()...)
+	err = projects.CheckImportUpgrade(migration, s)
+	if errors.Is(err, projects.ErrImportsDraining) {
+		cancelMigration()
+		return nil, st.unreconciled("Finish the outstanding repository imports on the previous release before switching. No migration ran.")
+	}
+	if err == nil {
+		err = s.Migrate(migration, migrations()...)
+	}
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -587,6 +594,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	work := board.New(s, registry, workflows)
 	work.UIListPending = mockups.UIListPending
+	work.ImportOperationPending = projects.ImportOperationPending
 	work.ImportHistory = machineCalls.Call
 	notices.SetImportBoard(work)
 	agentService.LeadChanged = notices.LeadChanged
@@ -957,7 +965,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		ImportPage:       previewService.ImportPage,
 		EditorToolsURL:   os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
-	st.workers.Go(func() { work.WatchReviewBrowser(st.life, mockupService.ReviewBrowserHealthy) })
 	tools.SetMockups(mockupService.CallTool)
 	st.workers.Go(func() { mockupService.RunUILists(st.life) })
 	tools.WorkerStatus = machineCalls.Call
@@ -1022,7 +1029,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetLevels(agents.EffectiveLevel, agents.HighestLevel)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
+	work.ImportReviewReply = mockupService.ImportReviewReply
+	mockupService.StartImportReviewer = agentService.StartWorker
 	work.SetImportSettings(testruns.PromoteImport)
+	work.CompositionProgress = mockups.CompositionProgress
 	work.DrawingProgress = mockupService.DrawingProgress
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)

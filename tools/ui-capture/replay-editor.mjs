@@ -22,12 +22,13 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
     return { id, ...result };
   }
   let start = null;
-  const nodes = {};
+  const nodes = {}, masterCounts = {};
   for (const [of, master] of Object.entries(masters)) {
     const { result, document } = await drawings.run({ Kind: 'component', Key: key(of), Name: of, Masters: { ...nodes }, Links: {}, Action: 'capture', Capture: master }, start, true, signal);
     if (result.error) return { id, error: result.error };
     start = new File([document], 'document.fig');
     nodes[of] = result.node;
+    masterCounts[of] = result.composition;
   }
   const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: nodes, Links: {}, Capture: capture };
   const drawn = await drawings.run({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, start, true, signal);
@@ -66,7 +67,7 @@ async function draw({ id, component, state, capture, spec, masters = {}, group, 
     }
   }
   const { result } = await drawings.run({ ...job, Action: 'check', Node: drawn.result.node, Snapshot: drawn.result.snapshot }, file, false, signal);
-  return { id, ...result, lines, document: Buffer.from(await file.arrayBuffer()).toString('base64') };
+  return { id, ...result, lines, masterCounts, savedCounts:drawn.result.composition, document: Buffer.from(await file.arrayBuffer()).toString('base64') };
 }
 
 async function worker() {

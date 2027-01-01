@@ -30,6 +30,8 @@ type uiRegion struct {
 	Picture bool
 }
 type uiCheck struct {
+	Composition            *placementCounts
+	composition            []byte
 	links                  []uiLinkCheck
 	comparisons            []uiComparison
 	Missing                bool
@@ -76,7 +78,14 @@ func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []by
 		return check, errMachineReply
 	}
 	if check.Missing {
-		return uiCheck{Missing: true}, nil
+		check = uiCheck{Missing: true, Composition: &placementCounts{}}
+	}
+	if check.Composition != nil {
+		var err error
+		check.composition, err = captureEvidence(j.Key, &j.Capture, check.Composition)
+		if err != nil || check.Missing {
+			return check, err
+		}
 	}
 	if check.Proof != "" && len(check.Proof) != hex.EncodedLen(sha256.Size) {
 		return check, errMachineReply
@@ -363,7 +372,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10,checked_proof=$12 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest, check.Proof)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10,checked_proof=$12,composition=COALESCE($13,composition) WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest, check.Proof, check.composition)
 	if err != nil {
 		return err
 	}
@@ -559,7 +568,7 @@ type uiReplay struct {
 
 func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
 	var r uiReplay
-	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, ComponentCapture: j.Kind == "component", Capture: j.Capture.Script}, []byte{}, &r.capture)
+	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, ComponentCapture: j.Kind == "component", Capture: j.Capture.Script, ItemKey: j.Key}, j.inventory, &r.capture)
 	return r
 }
 
@@ -606,6 +615,17 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return uiWorkRefusal(origin.replay.err)
 		}
 		live = origin.replay.capture
+		if live.Blocked {
+			if len(live.Questions) > 0 {
+				if err := s.recordMappingQuestions(ctx, c, role, req, j, &live); err != nil {
+					return uiWorkRefusal(err)
+				}
+			}
+			return uiWorkRefusal(j.useCapture(&live))
+		}
+		if sameNavigation(j.Capture.Script, live.Script) && !proto.Equal(live.Script, j.Capture.Script) {
+			return previewUnavailable("The checked component placements changed. Recapture the item with the current components."), nil
+		}
 		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
 			return toolRefusal(errMachineReply)
 		}

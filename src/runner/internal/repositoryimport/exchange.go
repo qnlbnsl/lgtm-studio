@@ -22,7 +22,18 @@ const (
 
 // Bound repeated allocations before decoding. A stream of empty submessages
 // fits in a small upload but expands to millions of objects in memory.
-func bounded(data []byte) bool {
+func bounded(data []byte) bool { return boundedInventory(data, true) }
+
+// CaptureInventory decodes a byte-stream inventory only for a managed preview.
+func CaptureInventory(data []byte) ([]*link.ImportItem, error) {
+	var inv link.ImportInventory
+	if len(data) > 8<<20 || !boundedInventory(data, false) || proto.Unmarshal(data, &inv) != nil || len(inv.Items) == 0 {
+		return nil, invalid
+	}
+	return inv.Items, nil
+}
+
+func boundedInventory(data []byte, planning bool) bool {
 	items, rows, hints := 0, 0, 0
 	var check func([]byte, int) bool
 	check = func(raw []byte, level int) bool {
@@ -32,7 +43,7 @@ func bounded(data []byte) bool {
 				return false
 			}
 			raw = raw[n:]
-			if level == 1 && field == 2 || level == 2 && (field == 6 || field == 7) {
+			if level == 0 && planning && field == 2 || level == 1 && field == 2 || level == 2 && (field == 6 || field == 7) || level == 4 && field == 8 {
 				if typ != protowire.VarintType {
 					return false
 				}
@@ -57,16 +68,47 @@ func bounded(data []byte) bool {
 				if items > maxItems || !check(part, 1) {
 					return false
 				}
+			case level == 1 && field == 6 && planning:
+				if len(part) == 0 || len(part) > 1<<20 || !check(part, 4) {
+					return false
+				}
+			case level == 4 && (field == 6 || field == 7), level == 5 && field == 3:
+				hints++
+				nested := 6
+				if level == 4 && field == 6 {
+					nested = 5
+				}
+				if hints > maxOccurrences || len(part) == 0 || !check(part, nested) {
+					return false
+				}
+			case level == 4 && (field >= 1 && field <= 5 || field == 9 || field == 10), level == 5 && field >= 1 && field <= 7, level == 6 && (field == 1 || field == 2):
+				if len(part) > 64<<10 {
+					return false
+				}
+				if level == 4 && field == 3 {
+					hints++
+					if hints > maxOccurrences {
+						return false
+					}
+				}
+			case level == 1 && field == 5:
+				if len(part) > 4096 || !check(part, 3) {
+					return false
+				}
+			case level == 3 && field >= 1 && field <= 6:
+				if len(part) > 2048 {
+					return false
+				}
 			case level == 1 && field == 4:
 				rows++
 				if rows > maxOccurrences || !check(part, 2) {
 					return false
 				}
-			case level == 1 && (field == 1 || field == 3), level == 2 && field >= 1 && field <= 5:
+			case level == 1 && (field == 1 || field == 3), level == 2 && ((field >= 1 && field <= 5) || field == 8):
 				if len(part) > 512 {
 					return false
 				}
-				if level == 2 && field == 5 {
+				if level == 2 && (field == 5 || field == 8) {
 					hints++
 					if hints > maxOccurrences {
 						return false
@@ -88,14 +130,22 @@ func Exchange(ctx context.Context, repo *checkout.Checkout, op *link.ImportOpera
 	if !importlimits.MatchesInventory(op, data) || !bounded(data) || proto.Unmarshal(data, &inv) != nil {
 		return nil, nil, invalid
 	}
-	plan, err := Plan(&inv)
-	if err != nil {
+	strict := map[string]bool{}
+	for _, item := range inv.Items {
+		if item.Source != "" {
+			strict[item.Key] = true
+		}
+	}
+	if err := resolveDeclarations(&inv); err != nil {
 		return nil, nil, err
 	}
 	// Check source tokens once per file, independently of how many states
 	// or screens reference them. A substring of another symbol is not evidence.
 	symbols := map[string]map[string]bool{}
 	for _, item := range inv.Items {
+		if validate(item) != nil {
+			return nil, nil, invalid
+		}
 		file, source, ok := strings.Cut(item.Source, "#")
 		if !ok {
 			continue
@@ -106,7 +156,7 @@ func Exchange(ctx context.Context, repo *checkout.Checkout, op *link.ImportOpera
 		}
 		symbols[file][name] = true
 	}
-	err = repo.ImportSources(ctx, op.SourceCommit, slices.Sorted(maps.Keys(symbols)), func(file string, content []byte) error {
+	err := repo.ImportSources(ctx, op.SourceCommit, slices.Sorted(maps.Keys(symbols)), func(file string, content []byte) error {
 		wanted := symbols[file]
 		if bytes.IndexByte(content, 0) >= 0 {
 			return invalid
@@ -124,8 +174,24 @@ func Exchange(ctx context.Context, repo *checkout.Checkout, op *link.ImportOpera
 			}
 			start = i + 1
 		}
-		return invalid
+		return nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	// A checked inventory can include display labels that are not exported
+	// symbols. Keep those as unresolved declarations, never as source proof.
+	for _, item := range inv.Items {
+		file, source, _ := strings.Cut(item.Source, "#")
+		name, _, _ := strings.Cut(source, "@")
+		if symbols[file][name] {
+			if strict[item.Key] {
+				return nil, nil, invalid
+			}
+			item.Source = ""
+		}
+	}
+	plan, err := plan(&inv, false)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -21,8 +21,9 @@ func (c *Checkout) ImportSnapshot(ctx context.Context) (*web.RepositoryInventory
 }
 
 type scanSource struct {
-	checkout *Checkout
-	blobs    map[string][]byte
+	testFiles map[string]bool
+	checkout  *Checkout
+	blobs     map[string][]byte
 }
 
 func (s scanSource) sample(name string, limit int64) []byte {

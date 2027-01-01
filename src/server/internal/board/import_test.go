@@ -10,6 +10,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -202,78 +203,6 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				advanceImport(t, b, ctx, tx, sprint, "decompose", "One app view")
 				advanceImport(t, b, ctx, tx, sprint, "execute", "Solo: A single existing page needs registration.")
-				var lastPost string
-				reviewStarts := 0
-				submit := func(previous string) {
-					advanceImport(t, b, ctx, tx, sprint, "collect", "Checked the single page.")
-					before := len(f.told)
-					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
-						t.Fatal(err)
-					}
-					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], importReviewerStart("builder-1")) || !strings.Contains(f.told[before], "1. Capture the app") {
-						t.Fatal("missing review instructions on submission")
-					}
-					handoffs := len(f.told)
-					project, _, err := readProject(ctx, tx, "p1")
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err = b.importHandoff(ctx, tx, project, sprint, "verify", builder1, lead, "Duplicate"); err != nil {
-						t.Fatal(err)
-					}
-					if err := b.ContinueImport(ctx, tx, "lead-1"); err != nil {
-						t.Fatal(err)
-					}
-					if len(f.told) != handoffs {
-						t.Fatal("Verification repeated after the lead finished")
-					}
-					reminder := f.told[len(f.told)-1]
-					for _, part := range []string{"awaiting independent review", "reviewed_subject_id builder-1", "permission_level read_only", "work_area", "complexity_reason", "Omit read_only_boundary"} {
-						if !strings.Contains(reminder, part) {
-							t.Fatalf("missing %q in review reminder %q", part, reminder)
-						}
-					}
-					var post string
-					if err := tx.QueryRow(ctx, "SELECT id FROM posts WHERE project_id='p1' AND event_key LIKE 'import/%/verify/%' ORDER BY sequence DESC LIMIT 1").Scan(&post); err != nil {
-						t.Fatal(err)
-					}
-					if lastPost != "" {
-						if ok, err := PendingDelivery(ctx, tx, lastPost, lead); err != nil || ok || lastPost == post {
-							t.Fatal("Old verification returned", err)
-						}
-					}
-					lastPost = post
-					if ok, err := PendingDelivery(ctx, tx, post, lead); err != nil || !ok {
-						t.Fatal("missing verification action", err)
-					}
-					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
-					if err != nil || r.Sprint != sprint || r.Previous != previous || !strings.Contains(r.Brief, "Capture the app") {
-						t.Fatalf("review missing %v %v", err, r)
-					}
-					if err = r.Bind(ctx, tx, "builder-2"); err != nil {
-						t.Fatal(err)
-					}
-					// Reopening a reviewer is a new attempt even when its
-					// previous brief and submitted evidence match exactly.
-					reviewStarts++
-					start := fmt.Sprintf("review-%d", reviewStarts)
-					if _, err := tx.Exec(ctx, "UPDATE agents SET start_id=$1 WHERE id='builder-2'", start); err != nil {
-						t.Fatal(err)
-					}
-					for range 2 {
-						if err := b.Opening(ctx, tx, lead, builder2, "", ""); err != nil {
-							t.Fatal(err)
-						}
-					}
-					var launches, distinct int
-					if err := tx.QueryRow(ctx, `SELECT count(*),count(distinct text) FROM posts WHERE project_id='p1'
-                        AND event_key LIKE 'launch/%' AND text LIKE 'Verify deliverable %' AND NOT action_required`).Scan(&launches, &distinct); err != nil || launches != reviewStarts || distinct != reviewStarts || len(f.told) != handoffs {
-						t.Fatal("Expected one distinct record per reviewer launch without an extra prompt", launches, distinct, err)
-					}
-					if ok, err := PendingDelivery(ctx, tx, post, lead); err != nil || ok {
-						t.Fatal("stale verification after binding a reviewer", err)
-					}
-				}
 				child, _, err := insertTask(ctx, tx, "p1", sprint, build("Check sample", []string{"sample.go"}), nil, false)
 				if err != nil {
 					t.Fatal(err)
@@ -284,34 +213,14 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if _, err = tx.Exec(ctx, "UPDATE tasks SET state='dropped' WHERE id=$1", child); err != nil {
 					t.Fatal(err)
 				}
-				submit("")
+				advanceImport(t, b, ctx, tx, sprint, "collect", "Checked the single page.")
+				before = len(f.told)
+				advanceImport(t, b, ctx, tx, sprint, "done", "Local mockup commit")
+				if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], "parallel review") {
+					t.Fatal("missing candidate handoff", f.told[before:])
+				}
 				if _, _, err := insertTask(ctx, tx, "p1", sprint, build("Late work", []string{"late.go"}), nil, false); err == nil {
-					t.Fatal("added work during verification")
-				}
-				good := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Examined every requested sample state."}],"findings":[]}`, acceptance.Checks("sprint/"+sprint, "Capture the app", "")[0].Id)
-				if handled, err := b.ApplyImportReview(ctx, tx, "builder-1", good); err != nil || handled {
-					t.Fatal("the author was able to review their own work", err)
-				}
-				before = len(f.told)
-				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", `{"pass":false,"checks":[],"findings":["4 error pages"]}`); err != nil || !handled {
-					t.Fatal("review not processed", err)
-				}
-				if err = b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.HasPrefix(f.told[before], builder1+": ") {
-					t.Fatal("repair belongs to the team lead alone", err, f.told[before:])
-				}
-				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil {
-					t.Fatal("failed review bypassed")
-				}
-				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || handled {
-					t.Fatal("stale result accepted", err)
-				}
-				submit("builder-2")
-				before = len(f.told)
-				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || !handled {
-					t.Fatal("review not applied", err)
-				}
-				if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") {
-					t.Fatal("expected one delivery handoff", f.told[before:])
+					t.Fatal("added work after submission")
 				}
 				if _, err = b.UpdateSprint(ctx, tx, "lead-1", &linkv1.UpdateSprintRequest{SprintId: sprint, Goal: new("Just open the site")}); err == nil {
 					t.Fatal("a lead replaced an agreed requirement")
@@ -320,32 +229,12 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit=$1 WHERE id='p1'", wantBase); err != nil {
 					return err
 				}
-				if delivery == "local" {
-					if _, err = tx.Exec(ctx, "UPDATE sprints SET accepted_sha256=NULL WHERE id=$1", sprint); err != nil {
-						return err
-					}
-					if _, err = b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "independent review") {
-						t.Fatal("invalidated result did not block delivery", err)
-					}
-					before = len(f.told)
-					for range 2 {
-						if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
-							t.Fatal("Reopening the review failed", err)
-						}
-					}
-					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") {
-						t.Fatal("expected one renewed verification handoff", f.told[before:])
-					}
-					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
-					if err != nil || r.Sprint != sprint || !strings.Contains(r.Brief, "Local mockup commit") {
-						t.Fatal("submission unavailable for recheck", err)
-					}
-					if err = r.Bind(ctx, tx, "builder-2"); err != nil {
-						return err
-					}
-					if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); !handled || err != nil {
-						t.Fatal("recheck failed", err)
-					}
+				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) {
+					return "", "", projects.ErrImportReviewPending
+				}, nil)
+				pending, err := b.MoveProject(ctx, tx, lead, &linkv1.MoveProjectRequest{ToPhaseId: "delivery"})
+				if err != nil || pending.GetPhaseId() != "import" {
+					t.Fatal("delivery started before independent review", pending, err)
 				}
 				head := strings.Repeat("a", 40)
 				published := false
@@ -692,19 +581,8 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
 		advanceImport(t, b, ctx, tx, first, "decompose", "One workspace")
 		advanceImport(t, b, ctx, tx, first, "execute", "Solo: A single workspace is indivisible.")
 		advanceImport(t, b, ctx, tx, first, "collect", "Checked workspace.")
-		if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Recorded workspace pages."}); err != nil {
+		if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Recorded workspace pages."}); err != nil {
 			return err
-		}
-		review, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
-		if err != nil {
-			return err
-		}
-		if err = review.Bind(ctx, tx, "builder-2"); err != nil {
-			return err
-		}
-		answer := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Opened each requested workspace page with its data."}],"findings":[]}`, acceptance.Checks("sprint/"+first, goal, "")[0].Id)
-		if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", answer); !handled || err != nil {
-			t.Fatal("review not applied", err)
 		}
 		next := "sprint_id " + second
 		if msg := f.told[len(f.told)-1]; !strings.Contains(msg, next) {
@@ -712,9 +590,6 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
 		}
 		if _, err = b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), next) {
 			t.Fatal("missing pending sprint", err)
-		}
-		if _, err = PrepareImportReview(ctx, tx, "lead-1", "builder-1"); err == nil || !strings.Contains(err.Error(), next) {
-			t.Fatal("allowed redundant review", err)
 		}
 		return nil
 	})

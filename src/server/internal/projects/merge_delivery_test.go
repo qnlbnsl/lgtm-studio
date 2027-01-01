@@ -64,6 +64,10 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 		f.exec(t, `UPDATE projects SET import_request_id=$1, import_start_commit=$2 WHERE id=$1`, project, f.mainCommit)
 	}
 	head, remote, merged := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	if direct {
+		f.exec(t, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest,verdict,review)
+		VALUES($1,$2,'key','scope',$3,'reviewed',$4)`, project, head, strings.Repeat("d", 64), []byte("checked"))
+	}
 	if direct && !auto {
 		f.exec(t, "CREATE TABLE project_outputs(project_id text,phase_id text,number int,text text)")
 		f.exec(t, "INSERT INTO project_outputs VALUES($1,'import',1,$2)", project, "Verified setup commit "+head)

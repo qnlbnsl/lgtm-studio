@@ -71,18 +71,23 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	if c.Kind == agents.WorkerStarted {
 		return workerStartNotice(ctx, tx, b, c, a)
 	}
-	if finished && a.Role == "reviewer" {
-		var assigned bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_reviews WHERE worker_id=$1)", a.ID).Scan(&assigned); err != nil {
-			return err
-		}
-		if assigned {
-			full, err := agents.LastTurnText(ctx, tx, a.ID)
+	if a.Role == "reviewer" && b.ImportReviewReply != nil && (c.Kind == agents.WorkerTurnEnded || c.Kind == agents.WorkerEnded) {
+		var full string
+		if finished {
+			full, err = agents.LastTurnText(ctx, tx, a.ID)
 			if err != nil {
 				return err
 			}
-			_, err = b.ApplyImportReview(ctx, tx, a.ID, full)
+		}
+		lead, assigned, err := b.ImportReviewReply(ctx, tx, a.ID, full)
+		if err != nil {
 			return err
+		}
+		if assigned {
+			if lead != "" {
+				return b.ContinueImport(ctx, tx, lead)
+			}
+			return nil
 		}
 	}
 	again := ""
@@ -172,17 +177,10 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM worker_retirements WHERE agent_id=$1)", a.ID).Scan(&retired); err != nil || retired {
 			return err
 		}
-		if a.Role == "reviewer" {
-			var assigned bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_reviews WHERE worker_id=$1)", a.ID).Scan(&assigned); err != nil || assigned {
-				return err
-			}
-		}
 		if c.State == "stopped" && detail == "" {
 			var unfinished bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams tm JOIN sprints s ON s.id=ANY(tm.sprint_ids)
-      WHERE tm.id=$1 AND NOT tm.deleted AND s.phase_id NOT IN ('done','paused','verify'))
-      OR EXISTS(SELECT 1 FROM import_reviews WHERE worker_id=$1)
+      WHERE tm.id=$1 AND NOT tm.deleted AND s.phase_id<>'done')
       OR EXISTS(SELECT 1 FROM import_discovery WHERE worker_id=$1 AND state='interrupted')`, a.ID).Scan(&unfinished); err != nil || !unfinished {
 				return err
 			}

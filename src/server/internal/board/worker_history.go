@@ -46,7 +46,7 @@ func retireWorker(ctx context.Context, tx *store.Tx, worker string) error {
 const retirable = ` FROM worker_retirements r JOIN agents a ON a.id=r.agent_id
  WHERE a.state='idle' AND a.active_turn IS NULL AND a.role IN ('builder','test_writer','reviewer','team_lead')
  AND NOT EXISTS (SELECT FROM tasks t WHERE t.holder_agent_id=a.id)
- AND NOT EXISTS (SELECT FROM import_reviews v WHERE v.worker_id=a.id)
+ AND NOT EXISTS (SELECT FROM import_review_workers v WHERE v.worker_id=a.id AND v.answer IS NULL)
  AND NOT EXISTS (SELECT FROM agent_waiting_messages m WHERE m.agent_id=a.id)
  AND NOT EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id=a.id)
  AND NOT EXISTS (SELECT FROM posts p WHERE p.author_agent_id=a.id AND p.status=2 AND NOT p.purged)

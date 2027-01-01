@@ -25,7 +25,7 @@ CREATE TABLE machines (id text); CREATE TABLE repositories (id text); CREATE TAB
 CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', setup_object text NOT NULL DEFAULT '')`)
 		head := strings.Repeat("a", 40)
 		inv := &web.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, ImportTip: tip, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
-		f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, _ []string, replacement bool) (string, error) {
+		f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, _ []string, replacement bool, _ *web.ImportDiscovery) (string, error) {
 			if !replacement || point != head || branch != "main" {
 				t.Fatalf("wrong replacement %t %s %s", replacement, branch, point)
 			}
@@ -78,7 +78,7 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 			inv := &web.RepositoryInventory{Head: head, Source: source, Branch: "main", TargetedImport: true, IsolatedSetup: true, Summary: "Current setup", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, ImportGithubRepository: "team/shop", Design: "design/app.fig"}
 			f.machines.answer = reply(&link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}})
 			var starts, restores int
-			f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, parts []string, replacement bool) (string, error) {
+			f.files.SetStartImport(func(ctx context.Context, tx *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, parts []string, replacement bool, _ *web.ImportDiscovery) (string, error) {
 				starts++
 				if repo != "r1" || folder != "f2" || machine != other || branch != "main" || point != head || len(parts) != 1 || parts[0] != "interface" {
 					t.Fatal("wrong import target")

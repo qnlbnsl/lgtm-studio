@@ -437,6 +437,9 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 
 func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining int) (*web.RepositoryInventory, error) {
 	source := scanSource{checkout: c}
+	if committed {
+		source.testFiles = map[string]bool{}
+	}
 	inv, err := c.SetupInventory(ctx)
 	if err != nil {
 		return nil, err
@@ -631,6 +634,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	for _, g := range inv.Components {
 		inv.Tests += g.Tests
 		inv.ScreenFiles += g.Screens
+	}
+	if committed {
+		source.discoveryFacts(inv, packages, files, views)
 	}
 	return inv, nil
 }

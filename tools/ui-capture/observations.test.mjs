@@ -169,8 +169,36 @@ test('the saved screen retains a panel, a restyled button and its nested vector 
   };
   const masters={Icon:await state('svg'),Button:await state('button',html.replace('#1266ee','#aa2211')),Panel:await state('aside')};
   const page=await state('');
-  const [result]=await replay([{component:'page',state:'default',capture:page,masters}],{jobs:1});
+  const custom=await state('', html.replace('#1266ee','#16aa46'));
+  const [result,change]=await replay([{component:'page',state:'default',capture:page,masters},
+    {component:'page',state:'custom',capture:custom,masters}],{jobs:1});
   assert.equal(result.error,undefined);
+  assert.deepEqual(result.masterCounts, { Icon:{ linked:0, overrides:0 }, Button:{ linked:1, overrides:0 },
+    Panel:{ linked:2, overrides:1 } });
+  assert.deepEqual(result.savedCounts,{linked:3,overrides:0});
+  assert.deepEqual(result.composition,result.savedCounts);
+  assert.equal(change.error,undefined);
+  assert.deepEqual(change.savedCounts,{linked:3,overrides:1});
+  assert.deepEqual(change.composition,change.savedCounts);
+  assert.equal(change.placement,true,change.problem);
+  assert.equal(change.pass,true,JSON.stringify(change.regions).slice(0,400));
   assert.equal(result.placement,true,result.problem ?? JSON.stringify({...result,document:null,renders:null}).slice(0,600));
   assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
+});
+
+test('a checked stylesheet rule survives a local restyle and anonymous utility classes provide no binding', async () => {
+  const page = `<style>.order-button{display:block;color:blue}.flex{display:flex}</style>
+    <button class="order-button">Save</button><button class="flex">Generic</button>`;
+  const master = await capture(page, { selector: '.order-button' });
+  const changed = page.replace('class="order-button"', 'class="order-button flex" style="color:red"').replace('Save', 'Now');
+  const { observations } = await capture(changed);
+  assert.match(master.observations[0].anchors[0], /^css:[a-f0-9]{64}$/);
+  assert.deepEqual(observations[0].anchors, master.observations[0].anchors);
+  assert.equal(observations[1].anchors, undefined);
+  const [row] = observations;
+  const binding = { path: row.path, source: 'src/Order.tsx#Button', shape: row.shape, key: 'save', anchor: row.anchors[0] };
+  const place = html => capture(html, { observe: false, instances: [binding] });
+  const { spec } = await place(changed);
+  assert.equal(layers(spec).find(n => n.t === 'instance').of, 'save');
+  await assert.rejects(place(changed.replaceAll('order-button', 'print-button')));
 });

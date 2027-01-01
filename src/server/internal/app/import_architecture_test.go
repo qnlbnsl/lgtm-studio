@@ -174,7 +174,7 @@ func (r *importRunner) serve(ctx context.Context) {
 				call, upload = waiting[end.CallId], uploads[end.CallId]
 				delete(waiting, end.CallId)
 				delete(uploads, end.CallId)
-			} else if call.GetHttpExchange() != nil || call.GetWriteFile() != nil {
+			} else if call.GetHttpExchange() != nil || call.GetWriteFile() != nil || call.GetPlanImport().GetDrawing() || call.GetPlanImport().GetReview() {
 				waiting[call.CallId] = call
 				continue
 			}
@@ -185,6 +185,8 @@ func (r *importRunner) serve(ctx context.Context) {
 			var part []byte
 			var offset uint64
 			switch {
+			case call.GetPlanImport().GetReview():
+				part = r.reviewReply(call.GetPlanImport(), upload, reply)
 			case r.gitHub != nil && call.GetGitStatus() != nil:
 				r.checkouts.mu.Lock()
 				reply.Result = &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Branch: proto.String(r.branch()), Head: r.checkouts.work.Head}}
@@ -201,7 +203,11 @@ func (r *importRunner) serve(ctx context.Context) {
 				reply = r.objects(call.GetResolveObjects())
 				reply.CallId = call.GetCallId()
 			case call.GetRepositoryScan() != nil:
-				reply.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: r.head, Branch: "main", IsolatedSetup: true,
+				discovery := &webv1.ImportDiscovery{}
+				for _, part := range []string{"products", "dependencies", "interface", "tests", "architecture"} {
+					discovery.Assignments = append(discovery.Assignments, &webv1.ImportDiscoveryAssignment{Part: part, State: "pending"})
+				}
+				reply.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: r.head, Branch: "main", IsolatedSetup: true, Discovery: discovery,
 					SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
 			case call.GetArchitecture() != nil:
 				answer := &linkv1.ArchitectureCallReply{}

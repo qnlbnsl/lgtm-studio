@@ -4,22 +4,31 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
 func TestRunnerImportDrawing(t *testing.T) {
 	dir := os.Getenv("IMPORT_WORKER")
-	if dir == "" {
-		t.Skip("requires the installed drawing bundle")
+	if dir == "" && len(archive) == 0 {
+		t.Skip("requires the drawing bundle")
 	}
-	node, err := exec.LookPath("node")
-	if err != nil {
+	m, err := Open(t.Context(), t.TempDir(), func(k string) string {
+		if k == "LGTM_OPENPENCIL_WORKER" {
+			if dir != "" {
+				return filepath.Join(dir, workerName)
+			}
+			return ""
+		}
+		return os.Getenv(k)
+	})
+	if err != nil || m == nil {
 		t.Fatal(err)
 	}
-	m := New([]string{node, filepath.Join(dir, workerName)})
 	defer m.Close()
+	if err := m.ImportIssue(); err != nil {
+		t.Fatal(err)
+	}
 	args := []byte(`{"Action":"capture","Check":true,"Jobs":[{"Action":"capture","Kind":"component","Key":"one","Name":"Button","Masters":{},"Links":{},"Capture":{"script":{},"spec":{"t":"frame","name":"Button","x":0,"y":0,"w":40,"h":20,"bg":"#ffaa00","picture":{"x":0,"y":0,"w":40,"h":20,"backdrop":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}}}}]}`)
 	result, data, err := m.Import(t.Context(), "a", nil, args, true)
 	var r struct {

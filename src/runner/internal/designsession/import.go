@@ -23,7 +23,7 @@ type importReply struct {
 }
 
 func (m *Manager) importCommand(dir, script string) ([]string, error) {
-	if len(m.command) < 2 {
+	if m.ImportIssue() != nil {
 		return nil, ErrUnsupported
 	}
 	bundle := filepath.Dir(m.command[len(m.command)-1])
@@ -82,16 +82,32 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 		return nil, nil, err
 	}
 	defer m.release(s)
+	// An idle import worker on another checkout holds a separate drawing.
+	// Evict it before allocating this job's working set.
+	m.mu.Lock()
+	var idle *slot
+	for i := range m.slots {
+		other := &m.slots[i]
+		if other != s && !other.busy && other.importing && m.ctx.Err() == nil {
+			if other.timer != nil {
+				other.timer.Stop()
+			}
+			other.busy = true
+			m.active.Add(1)
+			idle = other
+			break
+		}
+	}
+	m.mu.Unlock()
+	if idle != nil {
+		idle.discard()
+		m.release(idle)
+	}
 	digest := sha256.Sum256(document)
 	if s.editor != nil && (!s.importing || s.editor.key != key || s.digest != digest) {
 		s.discard()
 	}
 	keep := false
-	defer func() {
-		if !keep {
-			s.discard()
-		}
-	}()
 	dir := ""
 	if s.editor != nil {
 		dir = s.editor.cmd.Dir
@@ -100,14 +116,17 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 		if err != nil {
 			return nil, nil, err
 		}
+		created := dir
 		dir, err = filepath.EvalSymlinks(dir)
 		if err != nil {
+			_ = os.RemoveAll(created)
 			return nil, nil, err
 		}
 	}
 	part := func(name string) string { return filepath.Join(dir, name) }
 	defer func() {
 		if !keep {
+			s.discard()
 			_ = os.RemoveAll(dir)
 			return
 		}

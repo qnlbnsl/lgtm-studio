@@ -630,7 +630,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		op := &linkv1.OpenPencilRequest{Operation: "call", Tool: name, ArgumentsJson: string(raw)}
 		list, ok := agentactions.ParseUIList(op)
 		if !ok {
-			return nil, "Give list_id and up to 128 distinct states, with preview_id and a script per state for capture. To read, give only list_id or detail_key and optionally offset. Leads can list_queued or give cancel with a list_id."
+			return nil, "Give list_id and up to 128 distinct states, with preview_id for capture and optional navigation scripts. To read, give only list_id or detail_key and optionally offset. Leads can list_queued or give cancel with a list_id."
 		}
 		compact, _ := json.Marshal(list)
 		op.ArgumentsJson = string(compact)
@@ -1243,8 +1243,8 @@ func askToolDefinitions(str func(string) map[string]any,
 				"or start_work to start workers. Absent for another question."},
 			"same_vendor_review": map[string]any{"type": "boolean", "description": "For a lead whose start of a reviewer was " +
 				"refused because no other vendor can review: true asks the owner to allow a reviewer of the author's vendor for the " +
-				"review task in task_id, or for the import team in reviewed_subject_id with the work_area, complexity and " +
-				"required_capabilities of the refused start. The owner's acceptance gives you the user_model_grant_id of one start."},
+				"review task in task_id. For a blocked import candidate assignment set reviewed_subject_id to the import lead. " +
+				"Studio supplies the assignment requirements and applies the owner's one-use grant when you retry delivery."},
 			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"},
 				"description": "The complexity of the import review. Only with same_vendor_review and reviewed_subject_id."},
 		}, "question")},
@@ -1282,12 +1282,12 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"clicks":   list(12, str("A selector."), "Selectors to click in order."),
 		"hover":    str("An optional hover selector."), "focus": str("An optional focus selector."),
 		"defaults":  list(64, uiText, "Component defaults in text layer order."),
-		"instances": list(128, record(map[string]any{"selector": str("A selector for matching placements."), "key": uiKey, "overrides": list(64, uiText, "Only explicitly overridden properties.")}, "selector", "key"), "Placements of drawn components on this screen."),
+		"instances": list(128, record(map[string]any{"selector": str("A selector for matching placements."), "key": uiKey, "overrides": list(64, uiText, "Only explicitly overridden properties.")}, "selector", "key"), "Optional mappings for unresolved occurrences and explicit text changes. The runner places known components automatically."),
 	}, "route")
 	uiList := func(capture bool) map[string]any {
 		state := record(map[string]any{"key": uiKey}, "key")
 		if capture {
-			state = record(map[string]any{"key": uiKey, "script": uiScript}, "key", "script")
+			state = record(map[string]any{"key": uiKey, "script": uiScript}, "key")
 		}
 		return map[string]any{
 			"list_queued": map[string]any{"type": "boolean", "description": "Leads can send true alone to find pending batches for this tool and see which can be cancelled."},
@@ -1301,7 +1301,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"offset":      map[string]any{"type": "integer", "minimum": 0, "description": "A returned next_offset for more results or evidence."},
 		}
 	}
-	uiScript["description"] = "The route, state actions and component placements for this capture."
+	uiScript["description"] = "Optional navigation, source mappings and local overrides. Omit for a known state."
 	state := record(map[string]any{
 		"name":         str("The name of the state."),
 		"path":         str("The path of the state's page in the commit."),
@@ -1399,7 +1399,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 				"agreed_states": list(512, record(map[string]any{"screen_id": str("One of this route's screen_ids."), "agreed_state": str("The name of the state in the mockup record."), "state": str("The state of this route that shows it.")}, "screen_id", "agreed_state", "state"), "The states that show an agreed state under another name. A state with the agreed name needs no entry. A state shows at most one agreed state of a screen. The import stays open while an agreed state has no captured and checked state.")}, "route", "source_path", "states"), "Screen routes."),
 			"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "A returned next_offset. It reads the next items of the same declaration."},
 			"nothing_to_draw": map[string]any{"type": "string", "minLength": 1, "maxLength": 300, "description": "The reason why the whole cell has nothing to draw, on one line. Omit components, screens and offset."}}, "cell")},
-		{"capture_ui_page", object("Queue one list on the Import lead's shared drawing (default "+importpaths.DefaultDrawing+"). Team leads capture and check their declared components and pages. Builders only capture their task's pages on the team preview. Wait for one completion notice. Use detail_key for instance identifiers, preserved edits and recreated nodes. After a master is recreated remove obsolete links, recapture affected screens and restore flows.", uiList(true))},
+		{"capture_ui_page", object("Queue one list on the Import lead's shared drawing (default "+importpaths.DefaultDrawing+"). Request declared keys. The runner derives scripts for known states and reuses checked components inside components and screens. Resolve only reported gaps. Team leads capture and check their declared components and pages. Builders only capture their task's pages on the team preview. Wait for one completion notice. Use detail_key for instance identifiers, preserved edits and recreated nodes. After a master is recreated remove obsolete links, recapture affected screens and restore flows.", uiList(true))},
 		{"check_ui_item", object("Queue a list of checks on the combined drawing. Keep previews running. Check masters and fresh instances before screens. The Import lead checks only the states that still lack a valid pass on the registered drawing. Wait for one completion notice. Use detail_key to inspect paired browser and drawing crops, scores and verdicts. The address_only field names links checked without comparing the sample data of the prepared destination. Follow next_offset.", uiList(false))},
 		{"decide_ui_region", object("Leads decide each evidence hash once before handoff. On every page, accept text one pixel higher or lower, slightly different shading at the edges of letters, icons and lines, slightly softer previews, complete lines, icons and dots one pixel off, and tiny differences at corners as known limits. Never excuse missing items, wrong text, wrong colour, wrong position or broken links. "+
 			"If a region under review shows only a known limit, use false_positive with a reason. Do not recapture or ask the owner. Explain defects before repair. Leads can change an explained defect to false_positive if it is a known limit or the owner accepted it, except where all four measures found it. Override requires three changed fix rounds and a reason.", map[string]any{"evidence_hash": str("The hash from check_ui_item."), "verdict": words("The decision.", "defect", "false_positive", "override"), "reason": str("The difference or reason for accepting it.")}, "evidence_hash", "verdict", "reason")},

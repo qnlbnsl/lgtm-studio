@@ -9,6 +9,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 )
 
+const (
+	ReviewMajor   = 150
+	ReviewBlocker = 400
+)
+
 // The findings of the review of a single task. They belong to no review round, so they count no
 // points and get no record of their own. The server puts them before the summary of the review, and
 // they go wherever the summary goes.

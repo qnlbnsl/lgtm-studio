@@ -41,25 +41,30 @@ The deployed image keeps the upstream licence, the generated dependency notices,
 
 ## Running the headless editor on a runner
 
-The published runners for Linux x64, Linux arm64 and macOS arm64 carry the [worker](../../deploy/openpencil-tools/session.mjs).
+The published runners for Linux x64, Linux arm64 and macOS arm64 carry the [editing worker](../../deploy/openpencil-tools/session.mjs), the [drawing worker](../../deploy/openpencil-tools/ui-worker.mjs) and the [check worker](../../deploy/openpencil-tools/ui-check.mjs).
 The server downloads and desktop releases use the same pinned engine.
 The managed updater verifies and replaces the entire runner.
 On first use of a build, the runner unpacks its archive under `openpencil/<digest>` in its private state folder.
 It renames the finished directory into place and removes old versions while holding the state lock.
-The archive measured 8.44 mebibytes and expanded to 23.87 mebibytes on 2026-12-30.
+It checks the scripts, the rendering libraries and the fonts before using either a fresh or a cached bundle.
 
-In both desktop and server deployments, the runner looks for Node.js 22.14.0 or later in the same trusted installations it searches for agent tools.
-It starts a worker on demand without Docker.
-If discovery fails, the runner logs one warning and omits both `design_session` and `design_room` from the connection.
-The server then uses the editor service.
-Windows uses the server editor.
-A plain `go build` also leaves out the engine.
+In all [four deployment modes](../../docs/modes.md), the runner that owns the checkout draws the interface.
+The runner starts the drawing worker on demand without Docker.
+The desktop carries its own Node.js runtime on Linux and macOS.
+On Windows, the desktop runs the Linux runner and its runtime in the isolated guest.
+A separately installed runner searches the trusted Node.js installations it uses for agent tools.
+It checks for the Zstandard compression functions that the drawing reader and writer use.
+Node.js 24 and 26 passed the worker tests on 2027-01-01.
+An older installation can still support ordinary editing with Node.js 22.14 or later.
+The runner logs a warning if the installation only supports editing.
+A plain `go build` leaves out the engine.
+For development, use the exported bundle described below.
 
 ### What an agent can do on the runner
 
 The [tool module](../../deploy/openpencil-tools/tools.mjs) runs the editor's document tools on a recorded working `.fig` file.
 It supports text with the bundled fonts, inline artwork and pictures of a page or layer.
-The server editor still handles whole interface imports, `.pen` files and drawings kept on a branch.
+The server editor still handles `.pen` files and drawings kept on a branch.
 The runner supplies the drawing as bytes and restricts file reads to the worker bundle.
 Network access is disabled.
 The [worker build](../../deploy/openpencil-tools/build-session.mjs) replaces the upstream markup compiler with a reader for drawing elements, literal values and built-in drawing helpers.
@@ -159,10 +164,13 @@ docker buildx build --platform linux/amd64 -f deploy/editor.Dockerfile --target 
 
 Keep the whole output folder together outside the project being edited.
 For development, `LGTM_OPENPENCIL_WORKER` overrides the embedded worker with an absolute path to the exported `openpencil-worker.mjs` or a standalone executable.
-The tests use a separate variable to select the exported worker.
+A standalone executable supports ordinary editing only.
+The tests use separate variables to select the exported worker and its drawing bundle.
 
 ```sh
-export LGTM_TEST_OPENPENCIL_WORKER="$PWD/out/design-worker/openpencil-worker.mjs"
+export IMPORT_WORKER="$PWD/out/design-worker"
+export LGTM_TEST_OPENPENCIL_WORKER="$IMPORT_WORKER/openpencil-worker.mjs"
+go test -count=1 -run TestRunnerImportDrawing ./src/runner/internal/designsession
 go test -count=1 -run TestDesignSessionOpenPencil ./src/runner/internal/serve
 bash deploy/test/with-postgres.sh -- go test -count=1 -run TestOpenPencilRunnerAgents ./src/server/integration/link
 ```

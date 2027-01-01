@@ -315,34 +315,23 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 	u.Path, u.RawPath, u.RawQuery, u.Fragment = "/tool", "", "", ""
 	// Allow the two-minute child deadline plus the document transfer.
 	timeout := 150 * time.Second
-	if input.Operation == "ui_import" {
-		// Leave time for the five-minute editor job and both file transfers.
-		timeout = 330 * time.Second
-	}
 	// Queueing and the request share the same deadline.
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var report fontReport
-	if input.Operation != "ui_import" {
-		select {
-		case s.editorOther <- struct{}{}:
-			defer func() { <-s.editorOther }()
-		case <-ctx.Done():
-			return nil, nil, errEditorWait
-		}
-		if input.Operation == "inspect_fonts" {
-			report.digest, report.extension = sha256.Sum256(document), extension
-			if cached := s.lastFonts; cached.result != nil && cached.digest == report.digest && cached.extension == extension {
-				return cached.result, nil, nil
-			}
-		}
-	}
 	select {
 	case s.editorSlots <- struct{}{}:
 		defer func() { <-s.editorSlots }()
 	case <-ctx.Done():
 		return nil, nil, errEditorWait
 	}
+	if input.Operation == "inspect_fonts" {
+		report.digest, report.extension = sha256.Sum256(document), extension
+		if cached := s.lastFonts; cached.result != nil && cached.digest == report.digest && cached.extension == extension {
+			return cached.result, nil, nil
+		}
+	}
+
 	if ctx.Err() != nil {
 		return nil, nil, errEditorWait
 	}
@@ -382,9 +371,6 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	limit := int64(pencilResultLimit)
-	if input.Operation == "ui_import" {
-		limit = uiBytes
-	}
 	result, updated, err := readOpenPencilResponse(response, limit)
 	if input.Operation == "inspect_fonts" && err == nil && updated == nil {
 		var names []string

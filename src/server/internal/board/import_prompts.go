@@ -23,14 +23,14 @@ const importPictureLimits = "On every page, accept text one pixel higher or lowe
 // The opening and the team brief give both leads the same order for shared work.
 const importDrawingChecks = "The Import lead owns the shared drawing. For authorized Now cells use your team's sample preview or the Import lead's. Report preview_failure and pause only affected work until recovery. " +
 	"The preview host team makes the sample site open its start page at / and records the repository-root command and port in record_mocks under preview_site. Before bulk capture of linked screens, the preview host team lead saves two linked pages of agreed screens in the first record_mocks call. That lead clicks the saved link with read_design_record kind preview, the first screen_id and clicks, omitting preview_id and route. Continue only when the second page is visible. Keep linked pages in the same folder and use relative filenames without a leading slash (details.html) to preserve the frame key.\n" +
-	"In record_ui_inventory declare only assigned components and routes. Supply source_path at the import's source commit, all states (each list replaces the last) and agreed screen_ids for routes. The preview branch must contain that commit. After refresh, merge it, redeclare and restart. Share checked master keys for instances.\n" +
+	"In record_ui_inventory declare only assigned components and routes. Supply source_path at the import's source commit, all states (each list replaces the last) and agreed screen_ids for routes. The preview branch must contain that commit. After refresh, merge it, redeclare and restart. The runner matches checked components across teams. Resolve only the reported gaps.\n" +
 	"Name screens and states in words. Keep routes and fingerprints out of titles. Reuse the agreed screen ID for every state of that screen. Before review, check that each screen has one named section, its states sit side by side, and each link reaches its intended state. Report duplicates or missing states to the Import lead.\n" +
-	"Send capture_ui_page a list_id, preview_id and states with key and script. Capture components before laptop pages with explicit instances. Studio checks each state and sends one notice. Reuse list_id on timeout, send it alone for results and change it for repairs. Send detail_key alone for placements. " +
+	"Send capture_ui_page a list_id, preview_id and state keys. The runner matches checked components and nested occurrences across teams. Supply a script for navigation the runner cannot infer. Give an instance selector and key only to resolve an ambiguous occurrence or supply a local override. Studio checks each state and sends one notice. Reuse list_id on timeout, send it alone for results and change it for repairs. Send detail_key alone for placements. " +
 	"Batch add_ui_flow pages (up to 32 screens and 64 KiB per call) with screen_key and links. Give a unique layer_name or instance_id and a destination_key or remove=true per link. Correct and retry only refused pages. " +
 	"Keep previews running. Use check_ui_item with a new list_id and key-only states for builder captures, changed flows and final checks. Check masters and fresh instances before screens. Send detail_key alone for evidence and follow next_offset.\n" +
 	"Undecided regions block completion. Team leads divide the regions and decide their own before handoff. Reviewers cannot decide regions. Use decide_ui_region once per evidence hash with a reason. " + importPictureLimits +
 	" If a region under review shows only a known limit, use false_positive without recapturing or asking the owner. Describe defects before repair and recapture. Leads can change an explained defect to false_positive if it is a known limit or the owner accepted it, except where all four measures found it. An override needs three changed fix rounds and a reason. Correct placement and interaction failures. Preserve editor changes.\n" +
-	"Each team lead checks its captures and compares declared states with the agreed result for both themes before registration. Only the Import lead commits and registers the drawing once with record_design after all requested states are present and before Verify. Register earlier only if a blocked or dependent team would hold up others. Register again after a correction. That lead rechecks only states lacking a valid pass with its own preview_id.\n"
+	"Each team lead checks its captures and compares declared states with the agreed result for both themes before registration. Only the Import lead commits and registers the drawing once with record_design after all requested states are present and before submitting the candidate. Register earlier only if a blocked or dependent team would hold up others. Register again after a correction. That lead rechecks only states lacking a valid pass with its own preview_id.\n"
 
 // Share the public choice labels, never private owner notes. The agreed
 // requirement carries any custom strategy from the conversation.
@@ -224,7 +224,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	if err := rows.Err(); err != nil || stage.PhaseID != "import" {
 		return b.String(), err
 	}
-	b.WriteString("Continue the approved assignments. Check list_workers before starting another team or review. Keep completed work intact. When a shared example is readable at an approved commit, use update_sprint to replace a queued sprint’s depends_on with its remaining writing prerequisites. Start ready teams now. Keep checks that need the host for later.\n")
+	b.WriteString("Continue the approved assignments. Check list_workers before starting another team. Studio assigns the final review automatically. Keep completed work intact. When a shared example is readable at an approved commit, use update_sprint to replace a queued sprint’s depends_on with its remaining writing prerequisites. Start ready teams now. Keep checks that need the host for later.\n")
 	items, err := ImportDeliverables(ctx, q, stage.ProjectID)
 	if err != nil {
 		return "", err
@@ -249,11 +249,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			line += " Waiting for dependencies."
 		}
 		if team != "" {
-			if phase == "verify" {
-				line += " reviewed_subject_id=" + team
-			} else {
-				line += " team_lead=" + team
-			}
+			line += " team_lead=" + team
 		}
 		// Reserve room in the start message for phase steps and a follow-up.
 		const assignmentLimit = 24 << 10

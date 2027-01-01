@@ -7,19 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
-	"path"
-	"regexp"
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -224,83 +221,6 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
 	return projects.ImportExtras(ctx, tx, c.projectID)
 }
 
-// Confirm source references against the commit that the import covers. Literal
-// routes, parameterized router paths and file-based pages all occur in
-// normal imports. The live check still has to reach the exact URL.
-var routeLiteral = regexp.MustCompile("['\"`](/[^'\"`\\s]*)['\"`]")
-
-// A relative child can be nested below a parent in a different module.
-// Only accept such suffixes from router path declarations.
-var relativeRoute = regexp.MustCompile("(?i)\\bpath['\"]?\\s*[:=]\\s*['\"`]([^/'\"`\\s][^'\"`\\s]*)['\"`]")
-
-var routeParameter = regexp.MustCompile(`^(?::.+|\$[a-zA-Z_][a-zA-Z0-9_]*|\$?\{[^{}]+\}|\[.+\])$`)
-
-func uiSourceMatches(item *link.UiItem, data []byte) bool {
-	if len(data) == 0 {
-		return false
-	}
-	if item.Route == "" {
-		return regexp.MustCompile("(^|[^a-zA-Z0-9_$])" + regexp.QuoteMeta(item.Name) + "([^a-zA-Z0-9_$]|$)").Match(data)
-	}
-	u, err := url.Parse(item.Route)
-	if err != nil {
-		return false
-	}
-	want := strings.Trim(u.Path, "/")
-	matches := func(pattern string, relative bool) bool {
-		parts := strings.Split(strings.Trim(pattern, "/"), "/")
-		actual := strings.Split(want, "/")
-		if relative && len(parts) < len(actual) {
-			actual = actual[len(actual)-len(parts):]
-		}
-		if len(parts) != len(actual) {
-			return false
-		}
-		for i, s := range parts {
-			if s == actual[i] {
-				continue
-			}
-			if actual[i] == "" || !routeParameter.MatchString(s) {
-				return false
-			}
-		}
-		return true
-	}
-	for _, m := range routeLiteral.FindAllSubmatch(data, -1) {
-		if matches(string(m[1]), false) {
-			return true
-		}
-	}
-	for _, m := range relativeRoute.FindAllSubmatch(data, -1) {
-		if matches(string(m[1]), true) {
-			return true
-		}
-	}
-	file := strings.TrimSuffix(item.SourcePath, path.Ext(item.SourcePath))
-	for _, prefix := range []string{"/pages/", "/app/", "/routes/"} {
-		if _, suffix, ok := strings.Cut("/"+file, prefix); ok {
-			if prefix == "/routes/" {
-				suffix = strings.ReplaceAll(suffix, ".", "/")
-			}
-			switch path.Base(suffix) {
-			case "index", "_index", "page", "+page":
-				suffix = strings.TrimSuffix(path.Dir(suffix), ".")
-			}
-			var segments []string
-			for _, part := range strings.Split(suffix, "/") {
-				if strings.HasPrefix(part, "(") && strings.HasSuffix(part, ")") {
-					continue
-				}
-				segments = append(segments, part)
-			}
-			if matches(strings.Join(segments, "/"), false) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, work designWork, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
 	c, role := work.c, work.role
 	if role == "builder" {
@@ -402,14 +322,37 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, work desi
 	ref := func(item *link.UiItem) sourceRef { return sourceRef{item.SourcePath, item.Name, item.Route} }
 	matches, err := outsideDesign(ctx, s, work, "inventory", commit, func(ctx context.Context) (map[sourceRef]bool, error) {
 		found := map[sourceRef]bool{}
-		for file, refs := range sources {
-			data, err := s.readDesignBytes(ctx, c.place, &commit, file)
-			missing := connect.CodeOf(err) == connect.CodeNotFound
-			if err != nil && (!missing || slices.ContainsFunc(refs, func(item *link.UiItem) bool { return item.State != "" })) {
+		var refs []*link.UiItem
+		for _, item := range slices.Concat(items, declared.gone) {
+			id := ref(item)
+			if _, seen := found[id]; seen {
+				continue
+			}
+			found[id] = false
+			refs = append(refs, item)
+		}
+		for len(refs) > 0 {
+			batch := &link.ResolveObjects{Commit: commit}
+			// Leave headroom for the call envelope on the runner link.
+			for len(refs) > 0 && len(batch.Paths) < 256 && proto.Size(batch) < 192<<10 {
+				item := refs[0]
+				refs = refs[1:]
+				batch.Paths = append(batch.Paths, item.SourcePath)
+				batch.Declarations = append(batch.Declarations, item)
+			}
+			res, e := s.call(ctx, c.place, machinecalls.Request{Call: &link.MachineCall{Kind: &link.MachineCall_ResolveObjects{ResolveObjects: batch}}})
+			if e != nil {
 				return nil, errDesignUnread
 			}
-			for _, item := range refs {
-				found[ref(item)] = !missing && uiSourceMatches(item, data)
+			got := res.Reply.GetResolveObjects()
+			if len(got.GetObjects()) != len(batch.Paths) || len(got.GetMatches()) != len(batch.Paths) {
+				return nil, errDesignUnread
+			}
+			for i, item := range batch.Declarations {
+				if got.Objects[i] == "" && (item.State != "" || got.Matches[i]) {
+					return nil, errDesignUnread
+				}
+				found[ref(item)] = got.Matches[i]
 			}
 		}
 		return found, nil
@@ -727,6 +670,10 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
  prior_digest=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path THEN ui_items.prior_digest END,
  prior_source_commit=CASE WHEN ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path THEN ui_items.prior_source_commit ELSE '' END,
  prior_checked=ui_items.prior_checked AND ui_items.inventory_project=excluded.inventory_project AND ui_items.source_path=excluded.source_path,
+ observations=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.observations END,
+ capture_script=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.capture_script END,
+ blocked_composition=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.blocked_composition END,
+ composition=CASE WHEN ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell THEN ui_items.composition END,
  capture=CASE WHEN ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
  checked=ui_items.checked AND ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
  RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, sourceCommit).Scan(&item.NodeId)

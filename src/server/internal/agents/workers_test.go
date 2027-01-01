@@ -563,14 +563,14 @@ func TestImportReviewerNamesSurviveStops(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 6)
 	lead := f.leadReport
-	r := WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true, AssignmentSprintID: "s", AssignmentLabel: "1. Capture pages"}
+	r := WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true, AssignmentLabel: "Import review · Components"}
 	one, err := f.start(t, r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	storetest.Exec(t, f.observer, "UPDATE projects SET import_request_id='import' WHERE id=$1", lead.project)
 	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", one.ID)
-	if a := f.record(t, one.ID); a.ReviewTeamId == "" || a.GetAssignmentSprintId() != "s" || a.GetStartedByAgentId() != lead.agent {
+	if a := f.record(t, one.ID); a.ReviewTeamId == "" || a.GetAssignmentSprintId() != "" || a.GetStartedByAgentId() != lead.agent {
 		t.Fatal(a)
 	}
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {

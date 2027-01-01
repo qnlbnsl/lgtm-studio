@@ -1,4 +1,4 @@
-// The progress of an import in four steps: built, checked automatically, reviewed by an independent agent, and delivered.
+// The progress of an import in four steps: built, checked automatically, reviewed independently, and delivered.
 //
 // Each deliverable has a row. Below the rows stands the work: what runs, what comes next and what finished last on the
 // left, and the queue of the drawing on the right. Each count names what it counts.
@@ -11,7 +11,7 @@ import { finishedAt, tasksOfProject, TaskEventKind, TaskState, type WireTask } f
 import { fullyPaused, type ReviewState } from '../../project-run';
 import { t } from '../../texts';
 import type { Agent, Deliverable, Id, Ms, Project, State } from '../../types';
-import { scopeWork } from './progress-scope';
+import { scopeWork, type ComponentReuse } from './progress-scope';
 import type { DrawingWork, Overall, ProgressInput } from './progress-model';
 import { planRows, type Count, type PlanRow } from './plan-rows';
 import '../../css/import-plan.css';
@@ -60,7 +60,7 @@ function drawingRow(s: State, x: DrawingWork, i: number): WorkRow {
 }
 
 /** The delivery is next when every review is accepted. Until then the reviews name what comes. */
-const deliveryDue = (rows: PlanRow[]) => rows.length > 0 && rows.every(r => r.review === 'done');
+const deliveryDue = (rows: PlanRow[]) => rows.length > 0 && rows.every(r => r.submitted && r.review === 'done');
 
 /** The work of the import now, from its board, its reviews, its scouts and the queue of the drawing. */
 function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[]): Work {
@@ -76,26 +76,25 @@ function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[
   // Work of a paused agent does not run. It stands before the work that nobody began.
   const still = fullyPaused(project);
   const paused = (agent?: Id) => still || !!(agentOf(s, agent) as Agent | undefined)?.paused;
-  const review = (r: PlanRow, since?: Ms): WorkRow => ({ id: 'review:' + r.sprintId, title: t('import_plan.review', { title: r.title }), team: t('reviews.team'), deliverable: r.number, since });
-  const reviewer = (sprint: Id) => agentOf(s, input.reviews?.find(r => r.sprintId === sprint)?.reviewerId) as Agent | undefined;
   const parts = (state: string, halted?: boolean) => (project.importDiscovery ?? []).filter(d => !d.waived && d.state === state && (halted === undefined || paused(d.workerId) === halted)).map((d): WorkRow => ({
     id: 'part:' + d.part, title: t('import_plan.discover', { part: t(`import_center.progress.part.${d.part}` as 'import_center.progress.part.products') }),
     team: (agentOf(s, d.workerId) as Agent | undefined)?.name ?? '' }));
-  const suites = scopeWork(input.sprints, input).rows.filter(x => x.kind === 'tests' && !x.sprintIds && x.runState === 'running')
+  const suites = scopeWork(input.sprints, input).rows.filter(x => x.kind === 'tests' && x.runState === 'running' &&
+    !tasks.some(task => task.state === TaskState.CLAIMED && x.sprintIds?.includes(task.sprintId)))
     .map((x): WorkRow => ({ id: x.id, title: t('import_plan.run_tests', { name: x.name }), team: '' }));
   const lead = agentLabel(s, agentOf(s, project.lead));
   const delivery: WorkRow = { id: 'delivery', title: t('import_plan.deliver', { count: rows.length }), team: lead };
   const finished = tasks.flatMap(x => { const at = finishedAt(x); return at ? [{ x, at }] : []; }).sort((x, y) => y.at - x.at)[0];
   const claimed = (halted: boolean) => tasks.filter(x => x.state === TaskState.CLAIMED && paused(x.holderAgentId) === halted);
-  const reviewing = (halted: boolean) => rows.filter(r => r.review === 'running' && paused(reviewer(r.sprintId)?.id) === halted);
+  const halted = (input.reviews ?? []).filter(r => r.state === 'running' && paused(r.reviewerId));
   const drawing = (state: string, halted?: boolean) => (input.drawing ?? []).filter(x => x.state === state && (halted === undefined || paused(x.agentId) === halted)).map((x, i) => drawingRow(s, x, i));
   return {
-    halted: new Set(reviewing(true).map(r => r.sprintId)),
+    halted: new Set(halted.map(r => r.assignmentId)),
     running: [...claimed(false).map(x => task(x, { since: begun(x) })),
-      ...reviewing(false).map(r => review(r, reviewer(r.sprintId)?.startedAt)), ...(still ? [] : suites), ...parts('working', false),
+      ...(still ? [] : suites), ...parts('working', false),
       ...(input.delivery === 'running' && !still ? [delivery] : [])],
-    next: [...claimed(true).map(x => task(x)), ...reviewing(true).map(r => review(r)), ...(still ? suites : []), ...parts('working', true),
-      ...(input.delivery === 'queued' && deliveryDue(rows) || input.delivery === 'running' && still ? [delivery] : []), ...rows.filter(r => r.submitted && r.review === 'queued').map(r => review(r)), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts('pending')],
+    next: [...claimed(true).map(x => task(x)), ...(still ? suites : []), ...parts('working', true),
+      ...(input.delivery === 'queued' && deliveryDue(rows) || input.delivery === 'running' && still ? [delivery] : []), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts('pending')],
     last: finished && task(finished.x, { finished: finished.at }),
     drawing: { now: drawing('running', false), waiting: [...drawing('running', true), ...drawing('queued')], last: drawing('finished')[0] },
   };
@@ -111,9 +110,9 @@ function Cell({ counts }: { counts: Count[] }) {
 }
 
 /** A review that was not asked for yet has no word. */
-function Review({ row, paused }: { row: PlanRow; paused: boolean }) {
-  const state = row.review as ReviewState;
-  if (!REVIEW_ICON[state] || state === 'queued' && !row.submitted) return <span class="faint">—</span>;
+function Review({ value, paused }: { value: string | undefined; paused: boolean }) {
+  const state = value as ReviewState;
+  if (!REVIEW_ICON[state]) return <span class="faint">—</span>;
   if (paused) return <span class="pl-verdict queued"><Icon name="pause" size={12} />{t('pause.word')}</span>;
   return <span class={cx('pl-verdict', state)}><Icon name={REVIEW_ICON[state]} size={12} class={state === 'running' ? 'ip-spin' : undefined} />{t(`reviews.state.${state}`)}</span>;
 }
@@ -144,10 +143,54 @@ function Block({ title, list, icon, numbered = false }: { title: string; list: W
   </ul></section>;
 }
 
+function DrawingEvidence({ reuse }: { reuse: ComponentReuse }) {
+  const { linkedOccurrences, localOverrides, unresolvedFamilies } = reuse;
+  const title = t('import_plan.reuse');
+  return <section class="ip-card pl-evidence" aria-label={title}>
+    <h3 class="ip-head"><Icon name="layers" size={14} />{title}</h3>
+    <div class="pl-stats">
+      <span>{t('import_plan.linked', { count: linkedOccurrences, b })}</span>
+      <span>{t('import_plan.overrides', { count: localOverrides, b })}</span>
+      <span class={unresolvedFamilies.length ? 'pl-attention' : undefined}>{t('import_plan.families', { count: unresolvedFamilies.length, b })}</span>
+    </div>
+    {unresolvedFamilies.map(family => <details key={family.id}>
+      <summary>{family.reason || family.id}</summary>
+      {family.source && <div class="pl-source"><span>{t('import_plan.source')}</span> <code>{family.source}</code></div>}
+      {family.screens.length > 0 && <div class="pl-source"><span>{t('import_plan.affected')}</span>
+        <ul>{family.screens.map(name => <li key={name}>{name}</li>)}</ul>
+      </div>}
+    </details>)}
+  </section>;
+}
+
+/** The review is of the entire candidate. The rows name the parallel
+ * assignments and the evidence that has to be checked again after a repair. */
+function IndependentReview({ s, input, halted }: { s: State; input: ProgressInput; halted: Set<Id> }) {
+  const rows = [...input.reviews ?? []].sort((a, b) => a.number - b.number);
+  if (!rows.length) return null;
+  const title = t('import_plan.independent');
+  const accepted = rows.filter(r => r.state === 'done').length;
+  return <section class="ip-card pl-review" aria-label={title}>
+    <header><h3 class="ip-head"><Icon name="users" size={14} />{title}</h3>
+      <span>{t('import_plan.accepted', { accepted, total: rows.length })}</span>
+    </header>
+    {input.parts.some(p => p.acceptanceStale) && <p class="pl-attention">{t('import_plan.recheck')}</p>}
+    <ul>{rows.map(row => {
+      const reviewer = agentOf(s, row.reviewerId) as Agent | undefined;
+      return <li key={row.assignmentId}>
+        <span>{row.title}</span>
+        <span class="pl-reviewer">{reviewer ? agentLabel(s, reviewer) : t('import_plan.unassigned')}</span>
+        <Review value={row.state} paused={halted.has(row.assignmentId)} />
+      </li>;
+    })}</ul>
+  </section>;
+}
+
 /** The share of all four steps, a row for each deliverable, and the work and the drawing side by side. */
 export function Plan({ s, project, input, overall, before, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; before?: string | undefined; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
   const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
+  const pending = input.paused || !!input.reuse?.unresolvedFamilies.length || input.parts.some(p => p.acceptanceStale);
   const left = running.length || next.length || last, right = drawing.now.length || drawing.waiting.length || drawing.last;
   return <>
     {(overall || rows.length > 0 || before || button) && <div class="ip-card pl-card" role="group" aria-label={t('import_center.progress.overall.label')}>
@@ -160,11 +203,15 @@ export function Plan({ s, project, input, overall, before, button }: { s: State;
         <thead><tr><th scope="col">{t('import_plan.deliverable')}</th>{STEPS.map(step => <th key={step} scope="col">{t(`import_plan.step.${step}`)}</th>)}</tr></thead>
         <tbody>{rows.map(r => <tr key={r.sprintId}>
           <th scope="row"><DeliverableTag d={r} to={resultRoute(project.id)} /></th>
-          <td><Cell counts={r.built} /></td><td><Cell counts={r.checked} /></td><td><Review row={r} paused={halted.has(r.sprintId)} /></td>
-          <td><Delivered state={input.delivery} due={deliveryDue(rows)} paused={fullyPaused(project)} /></td>
+          <td data-label={t('import_plan.step.built')}><Cell counts={r.built} /></td>
+          <td data-label={t('import_plan.step.checked')}><Cell counts={r.checked} /></td>
+          <td data-label={t('import_plan.step.reviewed')}><Review value={r.submitted ? r.review : undefined} paused={!!input.paused && r.review === 'running'} /></td>
+          <td data-label={t('import_plan.step.delivered')}><Delivered state={pending && input.delivery === 'done' ? undefined : input.delivery} due={!pending && deliveryDue(rows)} paused={!!input.paused} /></td>
         </tr>)}</tbody>
       </table></div>}
     </div>}
+    {input.reuse && <DrawingEvidence reuse={input.reuse} />}
+    <IndependentReview s={s} input={input} halted={halted} />
     {!!(left || right) && <div class="ip-card pl-blocks">
       {!!left && <div>
         <Block title={t('import_plan.running')} list={running} icon="loader-circle" numbered />

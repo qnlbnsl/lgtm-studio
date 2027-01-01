@@ -23,10 +23,10 @@ export function progressInputOf(s: State, project: Project, server: Scope & { re
   }));
   const sprints = sprintsOf(s, project.id).map((sp): SprintInput => {
     const counts = sprintCounts(sp.id);
-    return { id: sp.id, name: sp.name, stage: sp.phase, phaseId: sp.phaseId ?? '', ...(counts && { counts }) };
+    return { id: sp.id, number: sp.number, name: sp.name, stage: sp.phase, phaseId: sp.phaseId ?? '', ...(counts && { counts }) };
   });
   return {
-    discovery, sprints, requests, ...server,
+    discovery, sprints, requests, ...server, paused: !!project.pause,
     agentsWorking: agentsOfProject(s, project.id).filter((a) => a.state === 'working').length,
     loaded: (projectBoardLoaded(project.id) && server.ready),
   };

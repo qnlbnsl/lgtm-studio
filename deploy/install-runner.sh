@@ -108,6 +108,13 @@ install_capture() {
         printf '%s\n' 'Skipping interface capture. Install Node.js and npm and rerun the installer to enable it.' >&2
         return 0
     fi
+    # Other trusted installations may also be available to the runner.
+    if ! node --permission --disallow-code-generation-from-strings -e '
+        const z = require("node:zlib");
+        if (!z.createZstdCompress || !z.zstdCompressSync || !z.zstdDecompressSync) process.exit(1)
+    ' >/dev/null 2>&1; then
+        printf '%s\n' 'Drawing imports need Node.js with Zstandard support. Provide Node.js 24 or later on the runner.' >&2
+    fi
     check_install_folder "$runtime"
     (
         mkdir -p -- "$runtime" && cd -- "$runtime" || exit 1

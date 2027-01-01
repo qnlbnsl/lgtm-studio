@@ -107,7 +107,26 @@
     "other": "pages"
   },
   "import_plan.shared": "shared",
-  "import_plan.review": "Review {title}",
+  "import_plan.reuse": "Component reuse",
+  "import_plan.linked": {
+    "one": "<b>{count}</b> linked instance",
+    "other": "<b>{count}</b> linked instances"
+  },
+  "import_plan.overrides": {
+    "one": "<b>{count}</b> local override",
+    "other": "<b>{count}</b> local overrides"
+  },
+  "import_plan.families": {
+    "one": "<b>{count}</b> unresolved family",
+    "other": "<b>{count}</b> unresolved families"
+  },
+  "import_plan.source": "Source",
+  "import_plan.affected": "Affected screens",
+  "import_plan.independent": "Independent review",
+  "import_plan.accepted": "{accepted} of {total} accepted",
+  "import_plan.unassigned": "Awaiting a reviewer",
+  "import_plan.recheck": "The drawing changed and needs a fresh check.",
+  "import_plan.disconnected": "{machine} is disconnected.",
   "import_plan.discover": "Discover {part}",
   "import_plan.run_tests": "Run the tests of {name}",
   "import_plan.deliver": {

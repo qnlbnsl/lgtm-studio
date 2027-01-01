@@ -60,7 +60,7 @@ func TestEditorQueue(t *testing.T) {
 		second := start(waiting, "call")
 		start(ctx, "inspect_fonts")
 		if len(peer.entered) != 0 {
-			t.Error("reads and fonts took the slot reserved for drawing work")
+			t.Error("the editor did not serialize other reads and fonts")
 		}
 		stop()
 		synctest.Wait()
@@ -69,9 +69,7 @@ func TestEditorQueue(t *testing.T) {
 		default:
 			t.Error("cancelled call stayed queued")
 		}
-		start(ctx, "ui_import")
-		expect("ui_import")
-		start(ctx, "ui_import")
+		start(ctx, "call")
 		if len(peer.entered) != 0 {
 			t.Error("a third operation reached the editor")
 		}
@@ -94,8 +92,8 @@ func TestEditorQueueDeadline(t *testing.T) {
 			service.editorSlots <- struct{}{}
 		}
 		start := time.Now()
-		_, _, err := service.runOpenPencil(t.Context(), openPencilInput{Operation: "ui_import"}, ".fig", []byte("drawing"))
-		if !errors.Is(err, errEditorWait) || len(peer.entered) != 0 || time.Since(start) != 330*time.Second {
+		_, _, err := service.runOpenPencil(t.Context(), openPencilInput{Operation: "call"}, ".fig", []byte("drawing"))
+		if !errors.Is(err, errEditorWait) || len(peer.entered) != 0 || time.Since(start) != 150*time.Second {
 			t.Fatalf("waiting for a drawing slot took %v, returned %v and sent %d requests", time.Since(start), err, len(peer.entered))
 		}
 	})

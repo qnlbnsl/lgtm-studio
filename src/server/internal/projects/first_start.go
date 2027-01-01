@@ -302,6 +302,11 @@ func (s *Service) launchLead(ctx context.Context, tx *store.Tx, l leadLaunch) er
 	if err := s.agents.BindLeadStart(ctx, tx, lead.Id, startID); err != nil {
 		return err
 	}
+	if start.ImportLead && start.OpeningTurn == 0 && start.Goal == "" {
+		// The checkout and its map can start without a model turn.
+		_, err := tx.Exec(ctx, "UPDATE agents SET start_without_turn=true WHERE id=$1 AND start_id=$2", lead.Id, startID)
+		return err
+	}
 	if s.stages != nil {
 		if err := s.stages.FirstStartQueued(ctx, tx, id, lead.Id, startID, int64(start.GetOpeningTurn())); err != nil {
 			return err

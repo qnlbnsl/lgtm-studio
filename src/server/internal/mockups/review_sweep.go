@@ -146,6 +146,40 @@ func sweepOutcome(report []byte, imagePresent bool, outcome, cursor string) stri
 	return "failed"
 }
 
+// A candidate can include pages from multiple teams. Its sweep follows the
+// saved record in order and pins the cursor to this independent assignment.
+func candidateSweep(ctx context.Context, q querier, project, agent string, saved mockRevision) ([]board.ReviewTarget, string, int64, error) {
+	var assignment, manifest string
+	var turn int64
+	err := q.QueryRow(ctx, `SELECT w.assignment_id,w.manifest,a.active_turn FROM import_review_workers w
+ JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ JOIN agents a ON a.id=w.worker_id AND a.project_id=w.project_id
+ WHERE w.project_id=$1 AND w.worker_id=$2 AND w.area IN ('interface','integration') AND w.answer IS NULL
+ AND c.problem='' AND c.verdict='' AND a.role='reviewer' AND a.state='working' AND a.active_turn IS NOT NULL`, project, agent).Scan(&assignment, &manifest, &turn)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	var pages []board.ReviewTarget
+	for _, screen := range saved.record.Screens {
+		t := board.ReviewTarget{Target: "screen:" + screen.Id, Entry: screen.Path, Viewport: "desktop"}
+		if screen.Kind == pb.ScreenKind_SCREEN_KIND_PHONE {
+			t.Viewport = "phone"
+		}
+		pages = append(pages, t)
+		for _, state := range screen.States {
+			t.State, t.Entry = state.Name, state.Path
+			pages = append(pages, t)
+		}
+	}
+	for _, component := range saved.record.Components {
+		if component.DemoPath != "" {
+			pages = append(pages, board.ReviewTarget{Target: "demo:" + component.Id, Entry: component.DemoPath, Viewport: "desktop"})
+		}
+	}
+	h := sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%d", agent, assignment, manifest, saved.number)))
+	return pages, fmt.Sprintf("%x", h[:16]), turn, nil
+}
+
 func (s *Service) reviewSweep(ctx context.Context, q querier, c caller, cursor string) (*pb.CallToolResponse, error) {
 	saved, err := selectMock(ctx, q, c.key(), "", 0)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -157,7 +191,10 @@ func (s *Service) reviewSweep(ctx context.Context, q querier, c caller, cursor s
 	if !fullCommit(saved.record.Commit) {
 		return toolRefusal(errInvalid)
 	}
-	targets, token, turn, err := board.ReviewTargets(ctx, q, c.projectID, c.agent, saved.number)
+	targets, token, turn, err := candidateSweep(ctx, q, c.projectID, c.agent, saved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		targets, token, turn, err = board.ReviewTargets(ctx, q, c.projectID, c.agent, saved.number)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return previewUnavailable("This assignment no longer matches the submitted mockups. Request a fresh review."), nil
 	}

@@ -16,19 +16,12 @@ func TestSelectedSuites(t *testing.T) {
 		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW},
 	}}
-	d, err := ParseDefinition(`{"suites":[
-      {"key":"frontend","kind":"go","paths":["services/api/**"],"go":{"packages":["./apps/web/...","./apps/web/cmd"]}},
-      {"key":"service","kind":"go","paths":["apps/web/**"],"go":{"packages":["./services/api/..."]}},
-      {"key":"global","kind":"go","paths":["apps/web/**"],"go":{"packages":["./..."]}},
-      {"key":"default","kind":"go","paths":["apps/web/**"]},
-      {"key":"mixed","kind":"go","go":{"packages":["./apps/web","./services/api"]}},
-      {"key":"whole","kind":"command","paths":["apps/web/**"],"command":{"whole":"make test"}},
-      {"key":"browser","kind":"playwright","paths":["apps/web/**"]}
-    ]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.Suites = SelectedSuites(d.Suites, e.Cells)
+	e.Suites = ConsentedSuites([]*web.ImportTestSuite{
+		{Key: "frontend", Components: []string{"apps/web"}},
+		{Key: "service", Components: []string{"services/api"}},
+		{Key: "global"},
+		{Key: "mixed", Components: []string{"apps/web", "services/api"}},
+	}, e.Cells)
 	if !slices.Equal(e.Suites, []string{"frontend"}) {
 		t.Fatal(e.Suites)
 	}
@@ -78,7 +71,10 @@ func TestImportSuitesShowWhatRuns(t *testing.T) {
       {"key":"browser","kind":"playwright"},
       {"key":"python","kind":"pytest"}
     ]}`
-	suites, digest, err := ImportSuites(definition, []string{"apps/web", "services/api", "services/api/admin"})
+	discovery := &web.ImportDiscovery{TestDefinitionSha256: DefinitionDigest(definition), SuiteScopes: []*web.ImportSuiteScope{
+		{Key: "api", Packages: []*web.ImportPackageScope{{Owners: []string{"services/api"}, Below: []string{"services/api/admin"}}, {Owners: []string{"apps/web"}}}},
+	}}
+	suites, digest, err := ImportSuites(definition, []string{"apps/web", "services/api", "services/api/admin"}, discovery)
 	if err != nil || len(suites) != 6 || digest != DefinitionDigest(definition) || len(digest) != 64 {
 		t.Fatal(suites, digest, err)
 	}
@@ -108,7 +104,7 @@ func TestImportSuitesShowWhatRuns(t *testing.T) {
 			t.Error("an unlimited suite belongs to components", suite)
 		}
 	}
-	if suites, digest, err := ImportSuites("", nil); err != nil || suites != nil || digest != "" {
+	if suites, digest, err := ImportSuites("", nil, nil); err != nil || suites != nil || digest != "" {
 		t.Error("shown without a definition", suites, digest, err)
 	}
 }
@@ -123,12 +119,14 @@ func TestImportSuiteComponentsMatchTheSelection(t *testing.T) {
       {"key":"foreign","kind":"go","go":{"packages":["./src","./elsewhere"]}},
       {"key":"module","kind":"go","go":{"packages":["./..."]}}
     ]}`
-	d, err := ParseDefinition(definition)
-	if err != nil {
-		t.Fatal(err)
-	}
+	discovery := &web.ImportDiscovery{TestDefinitionSha256: DefinitionDigest(definition), SuiteScopes: []*web.ImportSuiteScope{
+		{Key: "src", Packages: []*web.ImportPackageScope{{Owners: []string{"src"}}}},
+		{Key: "tree", Packages: []*web.ImportPackageScope{{Owners: []string{"apps/web"}, Below: []string{"apps/web/admin"}}}},
+		{Key: "both", Packages: []*web.ImportPackageScope{{Owners: []string{"apps/web/cmd", "apps/web"}}, {Owners: []string{"Root"}}}},
+		{Key: "foreign", Packages: []*web.ImportPackageScope{{Owners: []string{"src"}}, {Owners: []string{"elsewhere"}}}},
+	}}
 	components := []string{"Root", "src", "apps/web", "apps/web/admin"}
-	suites, _, err := ImportSuites(definition, components)
+	suites, _, err := ImportSuites(definition, components, discovery)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +147,7 @@ func TestImportSuiteComponentsMatchTheSelection(t *testing.T) {
 				shown = append(shown, suite.Key)
 			}
 		}
-		if selected := SelectedSuites(d.Suites, cells); !slices.Equal(shown, selected) {
+		if selected := ConsentedSuites(suites, cells); !slices.Equal(shown, selected) {
 			t.Errorf("with %v the page shows %v and Finish selects %v", now, shown, selected)
 		}
 	}

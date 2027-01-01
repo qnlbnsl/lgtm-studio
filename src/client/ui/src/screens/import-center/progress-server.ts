@@ -63,8 +63,13 @@ export function useServerProgress(s: State, project: Project): Scope & { ready: 
   const { response, estimates = [] } = current ?? {};
   const settings = live ? projectSettings(project.id) : project;
   const parts = response?.parts ?? [];
+  // Only show zeroes once the runner has reported a drawing.
+  const recorded = parts.some(p => p.componentsRecorded?.count || p.screensRecorded?.count);
+  const reuse = response && (recorded || response.linkedOccurrences || response.localOverrides || response.unresolvedFamilies.length)
+    ? { linkedOccurrences: response.linkedOccurrences, localOverrides: response.localOverrides, unresolvedFamilies: response.unresolvedFamilies }
+    : undefined;
   return { ready: !live || !!response, parts: parts.map(p => ({ ...p, testingStage: testingStages[p.testingStage],
     runState: p.runState ? TestRunState[p.runState]?.toLowerCase() : undefined, kind: kindOf(p.capability) })),
-    reviews: response?.reviews, delivery: response?.delivery, drawing: response?.drawing,
+    reuse, reviews: response?.reviews, delivery: response?.delivery, drawing: response?.drawing,
     buildWork: response?.buildWork, emptyScreenSprintIds: response?.emptyScreenSprintIds, leftOut: response?.leftOut ?? [], estimates, ...decisionOf(settings) };
 }

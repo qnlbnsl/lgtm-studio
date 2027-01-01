@@ -449,7 +449,7 @@ func optionalCommandString(value *string, limit int) bool {
 // resumeWithoutTurn accepts the empty goal of a resume that writes no message: the start names a
 // saved session, and its opening turn is 0. Stage 1 resumes an idle agent in this way.
 func resumeWithoutTurn(start *linkv1.StartAgent) bool {
-	return start.GetGoal() == "" && start.ResumeSessionId != nil && start.GetOpeningTurn() == 0
+	return start.GetGoal() == "" && (start.ResumeSessionId != nil || start.ImportLead && start.WorktreeStartPoint != nil && !start.KeepCheckout) && start.GetOpeningTurn() == 0
 }
 
 // attachedMessage accepts the text and the files of a Prompt or a Steer: a nonblank text, or files

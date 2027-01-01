@@ -6,7 +6,7 @@ import {
   mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { buildMac } from '../../src/client/packaging/mac.mjs';
 import { measure } from './release.mjs';
 
@@ -226,6 +226,9 @@ function stageClient(input, resources, version) {
   const dir = join(resources, 'bin/lgtm-ui');
   mkdirSync(dir);
   copyFileSync(process.execPath, join(dir, 'node'));
+  copyFileSync(join(dirname(process.execPath), '..', 'LICENSE'), join(dir, 'Node-LICENSE'));
+  run(join(dir, 'node'), ['--permission', '--disallow-code-generation-from-strings', '-e',
+    'const z=require("node:zlib"); if (!z.createZstdCompress || !z.zstdCompressSync || !z.zstdDecompressSync) process.exit(1)']);
   run('npm', ['install', '--prefix', dir, '--no-audit', '--no-fund', '--ignore-scripts', '--save-exact', '@playwright/test@1.64.1']);
   run(join(dir, 'node'), [join(dir, 'node_modules/playwright/cli.js'), 'install', 'chromium'], {
     env: { PLAYWRIGHT_BROWSERS_PATH: join(dir, 'browsers') },

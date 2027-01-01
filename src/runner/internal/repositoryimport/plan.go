@@ -30,10 +30,15 @@ func validate(item *link.ImportItem) error {
 	}
 	paths := map[string]bool{}
 	for _, o := range item.Observations {
-		if o == nil || len(o.Path) > 512 || !pathPattern.MatchString(o.Path) || paths[o.Path] || len(o.Source) > 256 || o.Source != "" && !sourcePattern.MatchString(o.Source) || len(o.Hints) > 64 || !validKey(o.Tag) || !validKey(o.Shape) {
+		if o == nil || len(o.Anchors) > 16 || len(o.Path) > 512 || !pathPattern.MatchString(o.Path) || paths[o.Path] || len(o.Source) > 256 || o.Source != "" && !sourcePattern.MatchString(o.Source) || len(o.Hints) > 64 || !validKey(o.Tag) || !validKey(o.Shape) {
 			return invalid
 		}
 		paths[o.Path] = true
+		for _, token := range o.Anchors {
+			if !anchorPattern.MatchString(token) {
+				return invalid
+			}
+		}
 		for _, hint := range o.Hints {
 			if !validKey(hint) {
 				return invalid
@@ -44,6 +49,7 @@ func validate(item *link.ImportItem) error {
 }
 
 type planner struct {
+	anchors   anchorIndex
 	tasks     map[string]*link.ImportTask
 	questions map[string]*link.ImportQuestion
 	masters   map[string][]string
@@ -64,7 +70,7 @@ func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape
 
 // A structure can nominate an investigation. Only a unique, exact source
 // binding in the inventory can authorize a placement. A selector is a hint.
-func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region bool) {
+func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool) {
 	if item.Component && o.Path == "0" {
 		if o.Source != "" && item.Source != o.Source {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
@@ -75,20 +81,34 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	slices.Sort(hints)
 	hints = slices.Compact(hints)
 	evidence := o.Source + "\x00" + strings.Join(hints, "\x00")
-	candidates := p.masters[o.Source]
+	source, anchor, problem := o.Source, "", ""
+	if source == "" {
+		source, anchor, problem = p.anchors.match(o, hints)
+		if problem != "" {
+			tokens := slices.Clone(o.Anchors)
+			slices.Sort(tokens)
+			p.question(problem, evidence+"\x00"+shapeOf(o)+"\x00"+strings.Join(tokens, "\x00"), item.Key, o.Path)
+			return
+		}
+		evidence = source + "\x00" + strings.Join(hints, "\x00")
+	}
+	candidates := p.masters[source]
 	switch {
-	case o.Atomic && (o.Source != "" || len(hints) > 0):
+	case o.Atomic && (source != "" || len(hints) > 0):
 		p.question("atomic", evidence, item.Key, o.Path)
-	case o.Source == "" && len(hints) == 0:
+	case source == "" && len(hints) == 0:
+		tokens := slices.Clone(o.Anchors)
+		slices.Sort(tokens)
+		group := shapeOf(o) + "\x00" + strings.Join(tokens, "\x00")
 		if p.shapes[shapeOf(o)] {
-			p.question("unidentified", shapeOf(o), item.Key, o.Path)
-		} else if !o.Atomic {
+			p.question("unidentified", group, item.Key, o.Path)
+		} else if !o.Atomic && !inInstance {
 			switch o.Tag {
 			case "button", "a", "svg", "img", "i", "input", "select", "textarea", "section", "nav", "aside", "header", "footer", "dialog", "form", "article":
 				region = true
 			}
 			if region {
-				p.question("repeated", shapeOf(o), item.Key, o.Path)
+				p.question("repeated", group, item.Key, o.Path)
 			}
 		}
 	case len(candidates) != 1:
@@ -97,7 +117,7 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 		p.question("conflicting-hint", evidence, item.Key, o.Path)
 	default:
 		task := p.tasks[item.Key]
-		task.Bindings = append(task.Bindings, &link.UiInstance{Path: o.Path, Key: candidates[0], Source: o.Source, Shape: o.Shape})
+		task.Bindings = append(task.Bindings, &link.UiInstance{Path: o.Path, Key: candidates[0], Source: source, Shape: o.Shape, Anchor: anchor})
 		task.Requires = append(task.Requires, candidates[0])
 	}
 }
@@ -105,10 +125,30 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 // Plan has no drawing, file system or agent side effects. Sorting roots,
 // occurrences and edges makes equivalent discoveries produce identical plans.
 func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
+	if inventory == nil {
+		return nil, invalid
+	}
+	// Reuse large immutable observation lists while resolving each declaration locally.
+	inv := &link.ImportInventory{Chunk: inventory.Chunk}
+	for _, item := range inventory.Items {
+		if item == nil {
+			return nil, invalid
+		}
+		inv.Items = append(inv.Items, &link.ImportItem{Key: item.Key, Component: item.Component, Source: item.Source, Observations: item.Observations, Declaration: item.Declaration, Script: item.Script})
+	}
+	if err := resolveDeclarations(inv); err != nil {
+		return nil, err
+	}
+	return plan(inv, false)
+}
+
+// During incremental capture an unknown repeat with no component candidate
+// is advisory. It remains a question for the complete inventory.
+func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, error) {
 	if len(inventory.GetItems()) == 0 || len(inventory.Items) > maxItems {
 		return nil, invalid
 	}
-	p := planner{map[string]*link.ImportTask{}, map[string]*link.ImportQuestion{}, map[string][]string{}, map[string]bool{}}
+	p := planner{newAnchorIndex(), map[string]*link.ImportTask{}, map[string]*link.ImportQuestion{}, map[string][]string{}, map[string]bool{}}
 	items := map[string]*link.ImportItem{}
 	count := 0
 	for _, item := range inventory.Items {
@@ -119,6 +159,7 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 		items[item.Key] = item
 		p.tasks[item.Key] = &link.ImportTask{Key: item.Key}
 		if item.Component {
+			p.anchors.add(item)
 			if item.Source != "" {
 				p.masters[item.Source] = append(p.masters[item.Source], item.Key)
 			}
@@ -134,6 +175,9 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 		item := items[key]
 		obs := slices.Clone(item.Observations)
 		slices.SortFunc(obs, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
+		// An instance already accounts for its anonymous descendants. Ask
+		// about these at their defining master, never again at every use.
+		outer := ""
 		for _, o := range obs {
 			// Paths sort descendants together. Skip similarly prefixed siblings
 			// such as 0/10 when looking for children of 0/1.
@@ -143,22 +187,34 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 				first, _ := slices.BinarySearchFunc(obs, prefix, func(a *link.ImportObservation, b string) int { return strings.Compare(a.Path, b) })
 				region = first+1 < len(obs) && strings.HasPrefix(obs[first+1].Path, prefix)
 			}
-			p.observe(item, o, region)
+			if outer != "" && !strings.HasPrefix(o.Path, outer) {
+				outer = ""
+			}
+			before := len(p.tasks[key].Bindings)
+			p.observe(item, o, region, outer != "")
+			if outer == "" && len(p.tasks[key].Bindings) > before {
+				outer = o.Path + "/"
+			}
 		}
 		task := p.tasks[key]
 		slices.Sort(task.Requires)
 		task.Requires = slices.Compact(task.Requires)
+	}
+	if !incremental {
+		p.captureScripts(keys, items)
 	}
 	ordered := p.order(keys)
 	p.checkNested(keys, items)
 	plan := &link.ImportPlan{Tasks: ordered}
 	for _, id := range slices.Sorted(maps.Keys(p.questions)) {
 		q := p.questions[id]
-		if q.Reason == "repeated" && len(q.Occurrences) < 2 {
+		if !inventory.Chunk && q.Reason == "repeated" && len(q.Occurrences) < 2 {
 			continue
 		}
-		for _, occ := range q.Occurrences {
-			p.tasks[occ.Item].Blocked = true
+		if !incremental && !inventory.Chunk || q.Reason != "repeated" {
+			for _, occ := range q.Occurrences {
+				p.tasks[occ.Item].Blocked = true
+			}
 		}
 		plan.Questions = append(plan.Questions, q)
 	}

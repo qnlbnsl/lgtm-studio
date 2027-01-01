@@ -25,16 +25,17 @@ var errClosed = errors.New("design sessions closed")
 // Manager serializes calls for each checkout file. A slot stays reserved through
 // process teardown, so replacing an editor never starts a third process.
 type Manager struct {
-	command    []string
-	idle       time.Duration
-	ctx        context.Context
-	cancel     context.CancelFunc
-	closeOnce  sync.Once
-	mu         sync.Mutex
-	changed    chan struct{}
-	active     sync.WaitGroup
-	slots      [2]slot
-	importSlot chan struct{}
+	importIssue error
+	command     []string
+	idle        time.Duration
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closeOnce   sync.Once
+	mu          sync.Mutex
+	changed     chan struct{}
+	active      sync.WaitGroup
+	slots       [2]slot
+	importSlot  chan struct{}
 }
 
 type slot struct {

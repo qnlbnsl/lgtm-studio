@@ -156,19 +156,16 @@ func TestImportPathsBeforeReview(t *testing.T) {
 		if err := finish(&head); err != nil {
 			t.Fatal(err)
 		}
-		review := f.task(task).GetReviewTaskIds()[0]
-		if _, err := f.claim("reviewer-1", &review); err != nil {
-			t.Fatal(err)
+		if reviews := f.task(task).GetReviewTaskIds(); len(reviews) != 0 {
+			t.Fatal("task review bypassed candidate scheduling", reviews)
 		}
-		f.finish("reviewer-1", &link.FinishTaskRequest{TaskId: review, Commit: &head, Outcome: link.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Checked.", Verdict: link.ReviewVerdict_REVIEW_VERDICT_PASS})
 		f.write("check the team's integration", func(ctx context.Context, tx *store.Tx) error {
 			advanceImport(t, b, ctx, tx, sprint, "collect", "Integrated the guide.")
 			return nil
 		})
 		verify := func() error {
 			return submit(func(ctx context.Context, tx *store.Tx) error {
-				_, err := b.MoveSprint(ctx, tx, builder1, &link.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Checked the guide."})
+				_, err := b.MoveSprint(ctx, tx, builder1, &link.MoveSprintRequest{SprintId: sprint, ToPhaseId: "done", Output: "Checked the guide."})
 				return err
 			})
 		}

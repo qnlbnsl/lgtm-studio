@@ -70,6 +70,16 @@ func (s *Server) architectureCall(c *call, root string, request *linkv1.Architec
 	manager := s.architectureManager()
 	switch action := request.GetAction().(type) {
 	case *linkv1.ArchitectureCall_Probe:
+		if action.Probe.GetRefreshSize() > 0 {
+			reply, body, err := s.refreshImport(c, root, action.Probe)
+			if err != nil {
+				failed(err)
+				return
+			}
+			answer(&linkv1.ArchitectureCallReply{Result: &linkv1.ArchitectureCallReply_Probe{Probe: reply}})
+			c.finishBytes(0, body)
+			return
+		}
 		probed, err := manager.Probe(c.ctx, root, action.Probe)
 		if err != nil {
 			failed(err)

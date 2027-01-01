@@ -413,7 +413,7 @@ func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, s
 		}
 	}
 	var reviewing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('verify','done','paused','inventory'))`, sprintID).Scan(&reviewing); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('done','inventory'))`, sprintID).Scan(&reviewing); err != nil {
 		return "", 0, err
 	}
 	if reviewing {
@@ -1573,11 +1573,15 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
-		review, err := goesToReview(ctx, tx, task)
-		if err != nil {
-			return nil, err
+		review := false
+		if !importing {
+			review, err = goesToReview(ctx, tx, task)
+			if err != nil {
+				return nil, err
+			}
+			review = review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0)
 		}
-		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
+		if review {
 			state = stateReview
 			// The reviewer starts at the commit of the work, and the owner's permission holds it. The
 			// runner names the tree of a commit that it found in the checkout. An assignment that may

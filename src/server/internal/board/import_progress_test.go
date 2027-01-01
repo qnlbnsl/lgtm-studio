@@ -803,21 +803,18 @@ func TestImportReviewProgress(t *testing.T) {
 				if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
 					t.Fatal(err)
 				}
-				if len(out.Reviews) != 1 || out.Reviews[0].SprintId != sprint || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
+				if len(out.Reviews) != 1 || out.Reviews[0].AssignmentId != "a" || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
 					t.Fatal(out)
 				}
 			}
-			exec("UPDATE sprints SET phase_id='verify' WHERE id=$1", sprint)
-			read("queued", "queued", builder2)
-			exec("UPDATE agents SET state='working' WHERE id='builder-1'")
-			exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'collect','Ready',false)", sprint)
-			if err := (ImportReview{Sprint: sprint, Submission: 1}).Bind(ctx, tx, builder1); err != nil {
-				return err
-			}
-			read("running", "queued", builder1)
-			exec("UPDATE sprints SET phase_id='paused' WHERE id=$1", sprint)
-			read("blocked", "queued", builder1)
-			exec("DELETE FROM import_reviews")
+			exec(`INSERT INTO import_candidate_reviews(project_id,manifest) VALUES('p1','current');
+			INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('p1','old','expired','Wrong','builder-1'),('p1','current','a','Guide','builder-2')`)
+			read("running", "queued", builder2)
+			exec("UPDATE import_review_workers SET answer='Observed'")
+			read("running", "queued", builder2)
+			exec("UPDATE import_candidate_reviews SET problem='A gap.'")
+			read("blocked", "queued", builder2)
+			exec("UPDATE import_candidate_reviews SET problem='',verdict='approved'")
 			exec("UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32))
 			exec("UPDATE project_stages SET phase_id='delivery'")
 			read("done", "queued", builder2)

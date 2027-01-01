@@ -10,9 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // A lead whose reviewer cannot come from another vendor asks the owner to allow the author's vendor
@@ -85,7 +87,7 @@ FROM sprints s JOIN project_stages e ON e.project_id = s.project_id WHERE s.id =
 }
 
 // AskReview returns the permission that a lead asks the owner for: a reviewer of the author's
-// vendor for one review task, or for the submitted deliverable of an import team.
+// vendor for one review task.
 func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID string, req *linkv1.AskOwnerRequest) (*modelpolicy.ReviewAsk, error) {
 	if b.modelPolicy == nil {
 		return nil, errors.New("board: a review permission needs the model policy")
@@ -133,6 +135,9 @@ func (b *Board) AllowReview(ctx context.Context, tx *store.Tx, ask *modelpolicy.
 	work, err := b.askedWork(ctx, tx, ask)
 	if err == nil {
 		grant, err = b.modelPolicy.GrantSameVendorReview(ctx, tx, *ask, work, requestID)
+		if err == nil && ask.Task == "" {
+			_, err = tx.Exec(ctx, "UPDATE import_candidate_reviews SET reviewer_grant=$2 WHERE project_id=$1", ask.Project, grant)
+		}
 	}
 	var refusal *Refusal
 	if errors.As(err, &refusal) || errors.Is(err, modelpolicy.ErrAssignment) || errors.Is(err, modelpolicy.ErrReviewChanged) {
@@ -145,18 +150,36 @@ func (b *Board) askedWork(ctx context.Context, tx *store.Tx, ask *modelpolicy.Re
 	if ask.Task != "" {
 		return ReviewWork(ctx, tx, ask.Task)
 	}
-	if ask.WorkArea == webv1.ModelWorkArea_MODEL_WORK_AREA_UNSPECIFIED || ask.Complexity == linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED {
-		return "", invalid("Name the work_area and the complexity of the review, as in start_worker.")
+	// Only the lead of a pending candidate can request this exception.
+	// Its assignment and classification are supplied by Studio at both checks.
+	changed := invalid("No matching import review is waiting for a vendor exception. Retry delivery.")
+	if ask.Subject != ask.Lead || len(ask.Capabilities) != 0 {
+		return "", changed
 	}
-	// Use the very same selection, evidence and label as start_worker.
-	review, err := prepareImportReview(ctx, tx, ask.Lead, ask.Subject, false)
+	var assignment, key, commit, manifest string
+	var pending []byte
+	err := tx.QueryRow(ctx, `SELECT c.blocked_assignment,c.input_key,c.commit_id,c.manifest,c.pending
+ FROM import_candidate_reviews c JOIN projects p ON p.id=c.project_id
+ WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_status=1 AND NOT p.deleted AND NOT p.archived
+ AND c.verdict='' AND c.problem='' AND c.blocked_assignment<>'' AND c.reviewer_grant=''
+ AND NOT EXISTS(SELECT 1 FROM import_review_workers w WHERE w.project_id=p.id AND w.assignment_id=c.blocked_assignment)
+ FOR UPDATE OF c`, ask.Project, ask.Lead).Scan(&assignment, &key, &commit, &manifest, &pending)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", changed
+	}
 	if err != nil {
 		return "", err
 	}
-	if review.Sprint == "" {
-		return "", invalid("No import deliverable of this team waits for a review.")
+	var review linkv1.ImportReviewProgress
+	if proto.Unmarshal(pending, &review) != nil || review.Commit != commit || review.Manifest != manifest {
+		return "", changed
 	}
-	ask.ImageReview = review.VisualSweep
-	ask.Sprint, ask.Statement, ask.Label = review.Sprint, review.Number, review.Label
-	return review.Work, nil
+	for _, a := range review.Assignments {
+		if a.Id == assignment {
+			ask.Commit, ask.Label = commit, "candidate "+commit+" · "+a.Area
+			ask.WorkArea, ask.Complexity = web.ModelWorkArea_MODEL_WORK_AREA_ANY, linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH
+			return projects.CandidateReviewWork(ask.Project, ask.Lead, key, assignment, pending), nil
+		}
+	}
+	return "", changed
 }

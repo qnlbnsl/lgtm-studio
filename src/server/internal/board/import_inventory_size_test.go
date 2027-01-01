@@ -172,10 +172,10 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		}
 		advanceImport(t, f.board, ctx, tx, id, "execute", "Solo: only one worker is available.")
 		advanceImport(t, f.board, ctx, tx, id, "collect", "Integrated the existing record.")
-		advanceImport(t, f.board, ctx, tx, id, "verify", "Checked the retained pages.")
-		review, err := PrepareImportReview(ctx, tx, lead, builder1)
-		if err != nil || !strings.Contains(review.Brief, inventory) {
-			t.Fatal("reviewer lost the original inventory", err)
+		advanceImport(t, f.board, ctx, tx, id, "done", "Checked the retained pages.")
+		if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,manifest) VALUES('p1','candidate');
+INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES ('p1','candidate','a','interface','interface-reviewer')`); err != nil {
+			return err
 		}
 		testReviewedInterface(t, ctx, tx, ids, inventory)
 		return nil
@@ -204,38 +204,19 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 		}
 	}
 	// One line per state, as the freshness hash holds them, is longer than a whole brief.
-	if rows, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || len(rows) <= reviewBriefBytes {
+	if rows, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || len(rows) <= 32768 {
 		t.Fatal(len(rows), err)
-	}
-	review, err := PrepareImportReview(ctx, tx, lead, builder1)
-	if err != nil {
-		t.Fatal("the reviewer cannot start", err)
-	}
-	if len(review.Brief) > reviewBriefBytes || strings.Count(review.Brief, `"Offline after a change"`) != len(ids) && !strings.Contains(review.Brief, "kind interface") {
-		t.Fatal("the brief hides a part of the interface", len(review.Brief))
 	}
 	// Longer names do not fit any brief. The reviewer reads them in pages.
 	states[5] += strings.Repeat(" with unsaved work", 20)
 	if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=$1 WHERE state='Offline after a change'", states[5]); err != nil {
 		t.Fatal(err)
 	}
-	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
-		t.Fatal("the reviewer cannot start", err)
-	}
-	if len(review.Brief) > reviewBriefBytes || !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, "66 routes with 396 states") {
-		t.Fatal("the brief lost a part of the assignment", len(review.Brief))
-	}
-	if !strings.Contains(review.Brief, "kind interface") {
-		t.Fatal("the brief does not say where the whole inventory is")
-	}
-	if err := review.Bind(ctx, tx, "interface-reviewer"); err != nil {
-		t.Fatal(err)
-	}
 	text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.Brief, digest) {
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(interfaceSummary(nil, text), digest) {
 		t.Fatal("the brief is not bound to the whole inventory")
 	}
 	for _, id := range ids {
@@ -256,16 +237,13 @@ func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids 
 		t.Fatal("an agent without this review read its inventory", err)
 	}
 	testReviewedResults(t, ctx, tx, inventory)
-	// A small inventory stands in the brief itself.
-	if _, err := tx.Exec(ctx, "DELETE FROM import_reviews; DELETE FROM ui_items WHERE screen_ids<>'"+ids[0]+"'"); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE import_review_workers SET answer='answered'"); err != nil {
 		t.Fatal(err)
 	}
-	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
-		t.Fatal(err)
+	if text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer"); err != nil || text != "" || len(results) != 0 {
+		t.Fatal("a completed worker retained access", err)
 	}
-	if strings.Contains(review.Brief, "longer than this brief") || !strings.Contains(review.Brief, states[5]) {
-		t.Fatal("a small inventory is not in the brief")
-	}
+
 }
 
 // The reviewer of 1,006 states reads what Studio found for each of them. An accepted review stays
@@ -298,25 +276,22 @@ func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, invent
 	if again, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || again != declared {
 		t.Fatal("a check changed the text that an accepted review is bound to", err)
 	}
-	review, err := PrepareImportReview(ctx, tx, lead, builder1)
+	review, err := readReviewedInterface(ctx, tx, "p1", "")
 	if err != nil {
-		t.Fatal("the reviewer cannot start", err)
+		t.Fatal(err)
 	}
-	if len(review.Brief) > reviewBriefBytes {
-		t.Fatal("the brief is too long", len(review.Brief))
-	}
-	for _, want := range []string{inventory, "with 1006 states", "1005 are drawn, 1003 have a check of the current drawing, 1000 passed, 1 have open picture differences and 1 have link problems",
-		"kind interface", "evidence for matching frames and prototype links", "The border is missing.", `\"Save\" landed`, "The label moved."} {
-		if !strings.Contains(review.Brief, want) {
-			t.Error("the brief lacks", want)
+	for _, want := range []string{"with 1006 states", "1005 are drawn, 1003 have a check of the current drawing, 1000 passed, 1 have open picture differences and 1 have link problems",
+		"evidence for matching frames and prototype links", "The border is missing.", `\"Save\" landed`, "The label moved."} {
+		if !strings.Contains(review.summary+review.evidence+review.problems, want) {
+			t.Error("the record lacks", want)
 		}
 	}
 	text, results, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
 	if err != nil || len(results) != 1006 {
 		t.Fatal(len(results), err)
 	}
-	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.Brief, digest) {
-		t.Fatal("the brief is not bound to the declaration")
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.summary, digest) {
+		t.Fatal("the summary is not bound to the declaration")
 	}
 	whole := strings.Join(results, "") + "\n"
 	for _, want := range []string{`"part-0" "Default" not drawn`, `"part-1" "Default" drawn, without a check of the current drawing`, `"part-2" "Default" drawn, without a check of the current drawing`,

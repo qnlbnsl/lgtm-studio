@@ -26,6 +26,11 @@ func ValidScript(component bool, script *pb.UiPageScript) bool {
 			return false
 		}
 	}
+	if script.RootAnchor != "" || script.RootShape != "" {
+		if !component || !validKey(script.RootShape) || script.RootAnchor != "source" && !anchorPattern.MatchString(script.RootAnchor) {
+			return false
+		}
+	}
 	if component {
 		if strings.TrimSpace(script.Selector) == "" {
 			return false
@@ -49,11 +54,18 @@ func ValidScript(component bool, script *pb.UiPageScript) bool {
 			return false
 		}
 		if planned {
-			if i.Selector != "" || i.Path == "0" || len(i.Path) > 512 || !pathPattern.MatchString(i.Path) || paths[i.Path] || len(i.Source) > 256 || !sourcePattern.MatchString(i.Source) || !validKey(i.Shape) {
+			if i.Anchor == "mapping" {
+				if strings.TrimSpace(i.Selector) == "" {
+					return false
+				}
+			} else if i.Selector != "" || i.Anchor != "" && !anchorPattern.MatchString(i.Anchor) {
+				return false
+			}
+			if i.Path == "0" || len(i.Path) > 512 || !pathPattern.MatchString(i.Path) || paths[i.Path] || len(i.Source) > 256 || !sourcePattern.MatchString(i.Source) || !validKey(i.Shape) {
 				return false
 			}
 			paths[i.Path] = true
-		} else if strings.TrimSpace(i.Selector) == "" || i.Path != "" || i.Source != "" || i.Shape != "" {
+		} else if strings.TrimSpace(i.Selector) == "" || i.Path != "" || i.Source != "" || i.Shape != "" || i.Anchor != "" {
 			return false
 		}
 	}

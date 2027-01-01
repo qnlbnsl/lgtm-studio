@@ -10,7 +10,7 @@ import { serializeSceneGraph } from '../core/dist/kiwi/fig/parse/transfer.js';
 import { openDrawingReader } from './ui-read.mjs';
 import { DrawingReadError, proveSelections } from './ui-read-index.mjs';
 import { editDrawing, verifyEdits } from './ui-write.mjs';
-import { checkProofs, importedRoot } from './ui-spec.mjs';
+import { checkProofs, importedRoot, placementCounts } from './ui-spec.mjs';
 import { describeAll, draw } from './ui-import.mjs';
 import { fontsUsed } from './ui-fonts.mjs';
 
@@ -38,8 +38,11 @@ async function prepareChecks(dir,input,jobs,result,start,projection) {
   const { graph } = projection;
   const roots = jobs.map(job => { try { return importedRoot(graph,{...job,Action:'check'}); } catch { /* The check says so. */ } });
   const prove = provePages(graph), proofs = roots.map(root => { try { return prove(root).proof; } catch { return ''; } });
+  // Read the same saved layers that produced the proof before the
+  // disposable renderer can measure or adjust a text layer.
+  const compositions = roots.map(root => root && placementCounts(graph,root));
   const part = serializeSceneGraph(graph);
-  await writeFile(join(dir,'check.bin'),serialize({ part,jobs,proofs,result,start,action:input.Action,list:!!input.Jobs }));
+  await writeFile(join(dir,'check.bin'),serialize({ part,jobs,proofs,compositions,result,start,action:input.Action,list:!!input.Jobs }));
   return { check:true };
 }
 

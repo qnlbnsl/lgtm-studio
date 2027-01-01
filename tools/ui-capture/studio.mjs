@@ -295,7 +295,7 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
   return names.map((name, i) => ({ name: name.slice(0, 60), share: all ? Math.round(1000 * counts[i + 2] / all) / 1000 : 0 }));
 }
 
-async function capture(script, linkClick) {
+async function capture(script, linkClick, resolve) {
   const browser = await launch();
   if (!browser) return;
   let page;
@@ -360,33 +360,52 @@ async function capture(script, linkClick) {
     const planned = script.instances?.some(item => item.path);
     // Verify the whole occurrence set before collapsing a parent. The same
     // path may now contain a different control or another component state.
-    const applyPlan = () => root.evaluate((root, script) => {
+    const applyPlan = () => root.evaluate(async (root, script) => {
       const lib = window.uiCapture;
-      const rows = lib.observe(root, !script.selector);
+      const rows = await lib.observe(root, !script.selector);
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
-      const known = new Map(rows.filter(r => r.source && r.path !== '0').map(r => [r.path,r]));
+      const known = new Map(rows.filter(r => r.path !== '0').map(r => [r.path,r]));
       const placements = [];
       for (const item of script.instances) {
         const row = known.get(item.path);
-        if (!row || item.source !== row.source || item.shape !== row.shape || item.selector) throw Error('The observed component changed.');
+        const matches = row && (row.source ? item.source === row.source && !item.anchor :
+          item.anchor === 'mapping' ? item.selector && row.hints?.includes(item.key) :
+          item.anchor && row.anchors?.includes(item.anchor));
+        if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
         known.delete(item.path);
         let el = root;
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
-      if (known.size) throw Error('The plan missed a component.');
+      const selected = new Set(script.instances.map(i => i.anchor).filter(Boolean));
+      if ([...known.values()].some(r => r.source || r.hints?.length || r.anchors?.some(a => selected.has(a))))
+        throw Error('The plan missed a component.');
       for (const [el,item] of placements) {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));
         lib.markInstance(el,item.key,{},text,item.path+' >> nth=0');
       }
     }, script);
+    if (planned) {
+      const mappings = new Map();
+      for (const item of script.instances) if (item.anchor === 'mapping') {
+        const id = JSON.stringify([item.key, item.selector]);
+        if (mappings.has(id)) continue;
+        mappings.set(id, true);
+        const matches = page.locator(item.selector);
+        if (!await matches.evaluateAll((els, key) => window.uiCapture.hint(els, key), item.key)) return { tooLarge: true };
+      }
+    }
     if (observe && (script.instances?.length > 512 || !await root.evaluate(el => window.uiCapture.withinLimits(el)))) return { tooLarge: true };
     if (linkClick) {
       // The locator can be positional. Wait for the source page's placements
       // before using it, even when the destination has no such placements.
       if (planned) await applyPlan();
       else for (const item of script.instances || []) await page.locator(item.selector).first().waitFor({ state: observe ? 'attached' : 'visible' });
-      await page.locator(linkClick).click();
+      const placement = planned && script.instances.find(i => i.path + ' >> nth=0' === linkClick);
+      if (placement) {
+        const steps = placement.path.split('/').slice(1).map(i => ' > :nth-child(' + (Number(i) + 1) + ')').join('');
+        await root.locator(':scope' + steps).click();
+      } else await page.locator(linkClick).click();
       await root.waitFor({ state: 'visible' });
     }
     // The picture shows the whole page, so a frame that waits until somebody scrolls to it has to load now.
@@ -408,11 +427,11 @@ async function capture(script, linkClick) {
       await document.fonts.ready;
     }, !!script.focus);
     if (!linkClick && planned) await applyPlan();
-    if (!linkClick && !planned) for (const item of script.instances || []) {
+    if (!linkClick && !planned) for (const [index, item] of (script.instances || []).entries()) {
       const matches = page.locator(item.selector);
       if (observe) {
-        await matches.first().waitFor({ state: 'attached' });
-        if (!await matches.evaluateAll((els, key) => window.uiCapture.hint(els, key), item.key)) return { tooLarge: true };
+        if (!resolve) await matches.first().waitFor({ state: 'attached' });
+        if (!await matches.evaluateAll((els, [key, index]) => window.uiCapture.hint(els, key, index), [item.key, index])) return { tooLarge: true };
         continue;
       }
       await matches.first().waitFor({ state: 'visible' });
@@ -423,7 +442,7 @@ async function capture(script, linkClick) {
     }
     // Record behaviour separately from the bitmap. Ignore changing copy
     // and layout when comparing a reached state with its destination.
-    const { state, attributes } = await root.evaluate(el => {
+    const { state, attributes } = await root.evaluate((el, planned) => {
       const controls = [el,...el.querySelectorAll('button,input,select,textarea,a,[role],[aria-expanded],[aria-selected],dialog')];
       const visible = controls.filter(n => n.getClientRects().length);
       const state = visible.map(n => [
@@ -432,9 +451,9 @@ async function capture(script, linkClick) {
       ]);
       // State comparison for navigation intentionally ignores the attributes
       // that matter when deciding whether to redraw a label in place.
-      const attributes = visible.map(n => [...n.attributes].filter(a => a.name !== 'aria-label').map(a => [a.name, a.value]));
+      const attributes = visible.map(n => [...n.attributes].filter(a => a.name !== 'aria-label' && (!planned || a.name !== 'data-uic-instance')).map(a => [a.name, a.value]));
       return { state, attributes };
-    });
+    }, !!planned);
     if (linkClick) {
       const final = new URL(page.url());
       if (final.origin !== origin) throw Error('navigation');
@@ -516,10 +535,17 @@ async function capture(script, linkClick) {
       return found;
     });
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
-    const draw = () => root.evaluate((el, script) => {
+    const draw = () => root.evaluate(async (el, script) => {
       const lib = window.uiCapture;
-      const observations = script.observe === true ? lib.observe(el, !script.selector) : undefined;
+      const observations = script.observe === true ? await lib.observe(el, !script.selector) : undefined;
       if (observations === null) return { tooLarge: true };
+      if (script.root_anchor || script.root_shape) {
+        const rows = observations ?? await lib.observe(el, false, false);
+        const root = rows?.find(o => o.path === '0');
+        const same = script.root_anchor === 'source' ? !!root?.source : root?.anchors?.includes(script.root_anchor);
+        if (!same || root.shape !== script.root_shape || root.clipped) throw Error('The planned component root changed.');
+      }
+      const matches = observations && script.instances?.length ? lib.selectorMatches(el) : undefined;
       if (!script.selector) {
         // Index the page before capture inserts temporary elements for painting.
         // The browser replays the click against this same unmodified structure.
@@ -535,15 +561,40 @@ async function capture(script, linkClick) {
         // used for link destinations. A title can also name its dialog.
         const labels = [...el.querySelectorAll('[aria-label]')].filter(n => n.getClientRects().length)
           .map(n => [locators.get(n), n.getAttribute('aria-label')]);
-        return { spec: { ...lib.node(el, { viewport: true, locators }), labels }, observations };
+        return { spec: { ...lib.node(el, { viewport: true, locators }), labels }, observations, matches };
       }
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       const { spec } = lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? ''])));
-      return { spec, observations };
+      return { spec, observations, matches };
     }, script);
-    const untouched = await page.evaluate(() => window.uiCapture.changes());
+    let untouched = await page.evaluate(() => window.uiCapture.changes());
     let drawn = await draw();
     if (drawn.tooLarge) return drawn;
+    let decision;
+    if (resolve) {
+      // Keep the browser open and serialize this message with preview requests.
+      // Send only occurrence markers, never duplicate the picture or layer data.
+      const children = [], editable = new Set();
+      function index(n) {
+        if (n.occurrence) { children.push({ occurrence: n.occurrence }); editable.add(n.occurrence); }
+        for (const child of n.children ?? []) index(child);
+      }
+      index(drawn.spec);
+      for (const row of drawn.observations) if (!editable.has(row.path)) row.atomic = true;
+      const answer = pending.then(() => {
+        send({ inventory: { observations: drawn.observations, matches: drawn.matches, spec: { children } } });
+        return read();
+      });
+      pending = answer.then(() => {});
+      decision = await answer;
+      if (!decision.blocked) {
+        script = decision.script;
+        await page.evaluate(before => window.uiCapture.resetMeasurements(before), untouched);
+        if (script.instances?.length) await applyPlan();
+        untouched = await page.evaluate(() => window.uiCapture.changes());
+        drawn = await draw();
+      }
+    }
     const { entries, pictures: unknown } = await missingFonts(browser, page, loaded);
     if (unknown.length) {
       await page.evaluate(([n, list]) => { window.uiCapture.restore(n); window.uiCapture.picture(list); }, [untouched, unknown]);
@@ -552,7 +603,7 @@ async function capture(script, linkClick) {
     }
     const { spec, observations } = drawn;
     if (screen) spec.controls = createHash('sha256').update(JSON.stringify(attributes)).digest('hex');
-    if (!observe && script.instances?.length) {
+    if (!script.observe && script.instances?.length) {
       const apart = await page.evaluate(spec => window.uiCapture.apart(spec), spec);
       if (apart.length) spec.apart = apart;
     }
@@ -647,7 +698,7 @@ async function capture(script, linkClick) {
     if (scaled.length) spec.picture.scaled = scaled;
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, observations, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length) };
+    return { spec, observations, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length), ...decision };
   } finally {
     // A page that does not answer must not keep the browser open, or hide why the capture failed.
     let timer;
@@ -749,7 +800,7 @@ try {
       if (!job.compare) throw Error('Expected a comparison.');
     }
   } else {
-    const result = await capture(job.capture, job.linkClick);
+    const result = await capture(job.capture, job.linkClick, job.resolve);
     if (result?.tooLarge) send({ tooLarge:true });
     else if (result) send({ result, comparator:comparisonVersion() });
   }

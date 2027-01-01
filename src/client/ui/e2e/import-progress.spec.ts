@@ -45,7 +45,7 @@ function measure(studio: StudioSite, extras: MessageInitShape<typeof ImportExtra
   studio.server.change(ProjectService.method.watchProjects, PROJECT, { settings: { importExtras: extras } });
   studio.server.answer(WorkService.method.getImportProgress, () => ({ delivery, parts: parts.map((part) => create(ImportProgressPartSchema, part)), reviews: reviews(deliverables) }));
 }
-const reviews = (deliverables: [sprintId: string, title: string][]) => deliverables.map(([sprintId, title], i) => ({ sprintId, title, number: i + 1, state: 'queued' }));
+const reviews = (deliverables: [string, string][]) => deliverables.map(([, title], i) => ({ assignmentId: 'scope-' + i, title, number: i + 1, state: 'queued' }));
 /** The cells of a deliverable: built, checked automatically, reviewed and delivered. */
 const cells = (page: Page, title: string) => page.locator('.pl-table tbody tr').filter({ hasText: title }).getByRole('cell');
 const share = (page: Page) => page.locator('.pl-pct');
@@ -83,6 +83,7 @@ test('the Import step lists questions and discovery without inventing measuremen
 });
 
 test('the desktop stepper opens a measured import with saved Extras and a deferred component', async ({ page, studio }) => {
+    studio.server.save(WorkService.method.watchSprints, sprint('suites', 'Test suites', 'execute', SprintLane.IN_PROGRESS));
     measure(studio, { suites: ['web'], cells: [
       { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
       { component: 'client', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
@@ -145,7 +146,7 @@ test('the agreed screens stand as totals before any team lists its work', async 
 });
 
 test('the completed library counts 46 verified components with no screens', async ({ page, studio }) => {
-    studio.server.save(WorkService.method.watchSprints, sprint('kit', 'User interface · Kit', 'done', SprintLane.DONE));
+    studio.server.save(WorkService.method.watchSprints, sprint('kit', 'Component library', 'done', SprintLane.DONE));
     measure(studio, { suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
       Array.from({ length: 46 }, (_, i) => ({
         capability: ImportPart.INTERFACE, sprintId: 'kit', component: 'kit', componentId: 'control-' + i, directory: 'kit/src',
@@ -189,11 +190,11 @@ function unfinishedInterface(studio: StudioSite, recorded = 0, captured = 0) {
   }));
 }
 
-// 109 assets at three steps each, 12 guide and design tasks, five reviews and one delivery.
+// 109 assets at three steps each, 12 guide and design tasks, one review with five assignments and one delivery.
 // The first snapshot earns 128 + 40.5 + 12 steps. The second earns 128 + 54 + 12.
 for (const [moment, recorded, captured, whole] of [
-  ['before any page is recorded', 0, 0, 52],
-  ['with a part of the pages recorded', 42, 12, 56],
+  ['before any page is recorded', 0, 0, 53],
+  ['with a part of the pages recorded', 42, 12, 57],
 ] as const) test(`the deliverables of an interface show their built and checked work ${moment}`, async ({ page, studio }) => {
     unfinishedInterface(studio, recorded, captured);
     const open = await openDiscovery(page, studio, false);
@@ -234,6 +235,7 @@ test('a blocked and an unresolved interface row show their reason', async ({ pag
 
 test('a shared baseline shows its execution count only once', async ({ page, studio }) => {
     const paths = ['apps/web', 'apps/server'];
+    studio.server.save(WorkService.method.watchSprints, sprint('suites', 'Test suites', 'done', SprintLane.DONE));
     measure(studio, { suites: ['unit'], cells: paths.map(component => ({ component, part: ImportPart.TESTS, timing: Timing.NOW })) }, [{
       capability: ImportPart.TESTS, sprintId: 'suites', sharedComponents: paths, suite: 'unit',
       testingStage: TestingStage.BASELINE, runState: TestRunState.PASSED, testsMapped: {}, testsRun: { count: 2 },
@@ -241,7 +243,7 @@ test('a shared baseline shows its execution count only once', async ({ page, stu
     const open = await openDiscovery(page, studio);
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
-    await expect(cells(page, 'Test suites')).toHaveText(['0 tests', '2 tests', '—', '—']);
+    await expect(cells(page, 'Test suites')).toHaveText(['0 tests', '2 tests', 'Queued', '—']);
     await expect(step).not.toContainText('waiting for a confirmed count');
     // The run has no count of its own. The review and the delivery are open.
     await expect(share(page)).toHaveText('0%');
@@ -259,4 +261,49 @@ test('delivery settles configured tests when the owner waived a blocked explorer
   const step = page.getByRole('region', { name: 'Import', exact: true });
   await expect(step.getByRole('list', { name: 'Needs you' })).toHaveCount(0);
   await expect(share(page)).toHaveText('100%');
+});
+
+test('one parallel review and the drawing evidence stay usable in a narrow column', async ({ page, studio }, info) => {
+  const reviewers = [
+    { assignmentId: 'controls', number: 1, title: 'Button states', reviewerId: PROJECT + '-s1', state: 'running' },
+    { assignmentId: 'navigation', number: 2, title: 'Navigation', reviewerId: PROJECT + '-s2', state: 'running' },
+  ];
+  let repaired = false;
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    linkedOccurrences: repaired ? 38 : 35, localOverrides: 3,
+    unresolvedFamilies: [{ id: 'button', reason: 'Two definitions share this source.', source: 'controls/Button.tsx', screens: ['Orders', 'Invoices'] }],
+    parts: repaired ? [{ sprintId: 'site', acceptanceStale: true, capability: ImportPart.INTERFACE }] : [],
+    reviews: repaired ? [{ ...reviewers[0]!, state: 'done' }, { ...reviewers[1]!, state: 'blocked' }] : reviewers,
+  }));
+  const open = await openDiscovery(page, studio, false);
+  await open.click();
+  const review = page.getByRole('region', { name: 'Independent review', exact: true });
+  await expect(review.getByRole('listitem')).toHaveCount(2);
+  await expect(review.getByRole('listitem').first()).toContainText('Explorer 1');
+  await expect(review.getByRole('listitem').last()).toContainText('Explorer 2');
+  await expect(review.getByText('Reviewing', { exact: true })).toHaveCount(2);
+  const reuse = page.getByRole('region', { name: 'Component reuse' });
+  await expect(reuse).toContainText('35 linked instances');
+  await expect(reuse).toContainText('3 local overrides');
+  await expect(reuse).toContainText('1 unresolved family');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const family = reuse.locator('summary');
+  await family.focus();
+  await page.keyboard.press('Enter');
+  await expect(reuse.getByText('controls/Button.tsx')).toBeVisible();
+  await expect(reuse).toContainText('Two definitions share this source.');
+  await expect(reuse).toContainText('Orders');
+  await expect(reuse).toContainText('Invoices');
+  repaired = true;
+  await expect(reuse).toContainText('38 linked instances', { timeout: 12000 });
+  await expect(family).toBeFocused();
+  await expect(review).toContainText('Accepted');
+  await expect(review).toContainText('Blocked');
+  await expect(review).toContainText('The drawing changed and needs a fresh check.');
+  await expect(reuse.getByText('controls/Button.tsx')).toBeVisible();
+  await expect.poll(() => page.locator('.ic-progress').evaluate(el =>
+    [...el.querySelectorAll('.pl-scroll, .ip-card, summary')].every(card => card.scrollWidth <= card.clientWidth + 1))).toBe(true);
+  await page.screenshot({ path: info.outputPath('component-review.png') });
+  await page.keyboard.press('Space');
+  await expect(reuse.getByText('controls/Button.tsx')).toBeHidden();
 });

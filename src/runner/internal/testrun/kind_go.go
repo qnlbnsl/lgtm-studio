@@ -33,6 +33,7 @@ type goPackage struct {
 
 // goKind is the kind go. An item is the import path and a test's name, separated by one space.
 type goKind struct {
+	imported bool
 	suite    *Suite
 	mu       sync.Mutex
 	packages map[string]goPackage
@@ -152,6 +153,24 @@ func (k *goKind) ready(ctx context.Context, w *workspace, items []string) (strin
 	}
 	if len(paths) == 0 {
 		return "", nil
+	}
+	// A detached part must not extend the approved package list through
+	// the names of its test items. A kept list already knows its packages.
+	if k.imported {
+		allowed, output, err := k.findPackages(ctx, w, k.settings().Packages, true)
+		if err != nil {
+			return output, err
+		}
+		set := map[string]bool{}
+		for _, name := range allowed {
+			set[name] = true
+		}
+		for _, name := range paths {
+			if !set[name] {
+				return "The test package was not approved for this import.", errDefinitionBad
+			}
+		}
+		return k.build(ctx, w, paths)
 	}
 	if output, err := k.locate(ctx, w, paths); err != nil {
 		return output, err

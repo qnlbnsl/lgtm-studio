@@ -218,6 +218,7 @@ echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env
   execFileSync('dpkg-deb', ['-x', artifact, unpacked]);
   assert.equal(lstatSync(join(unpacked, 'opt/lgtm-studio/chrome-sandbox')).mode & 0o7777, 0o4755);
   assert.ok(existsSync(join(unpacked, 'opt/lgtm-studio/resources/bin/lgtm-ui/node_modules/playwright/cli.js')));
+  assert.ok(existsSync(join(unpacked, 'opt/lgtm-studio/resources/bin/lgtm-ui/Node-LICENSE')));
   rmSync(artifact);
   writeFileSync(join(input, 'bin/lgtm-runner'), '#!/bin/sh\necho 9.9.9\n');
   assert.throws(build, /Wrong installed runner version/);

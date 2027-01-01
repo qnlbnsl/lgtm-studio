@@ -344,7 +344,7 @@ func (h *Hub) Call(ctx context.Context, machineID string, req Request) (Result, 
 		return Result{}, NotConnected()
 	}
 	call := req.Call
-	if op := call.GetPlanImport(); op != nil && (call.Changes || !importlimits.MatchesInventory(op, req.Upload)) {
+	if op := call.GetPlanImport(); op != nil && (op.RunnerId != machineID || op.ExpiresUnixMs <= time.Now().UnixMilli() || call.Changes != op.Apply || !importlimits.MatchesInventory(op, req.Upload)) {
 		return Result{}, connect.NewError(connect.CodeInvalidArgument, errors.New("The import inventory does not match the requested operation."))
 	}
 	if call.GetGitRemote() != nil && !c.gitRemote {
@@ -415,6 +415,9 @@ func (w waiter) run(req Request) (Result, error) {
 	}
 
 	limit := w.h.limits.Reply
+	if req.Call.GetPlanImport().GetDrawing() {
+		limit = max(limit, 5*time.Minute+10*time.Second)
+	}
 	// The runner allows two minutes for a changing call. A promotion
 	// checks out the whole tree before copying edits and the session.
 	if req.Call.GetStageChatPromotion() != nil {
@@ -455,7 +458,7 @@ func (w waiter) run(req Request) (Result, error) {
 	}
 	if op := req.Call.GetPlanImport(); op != nil && result.Reply.GetError() == nil {
 		receipt := result.Reply.GetPlanImport()
-		if !proto.Equal(op, receipt.GetOperation()) || receipt.PlanSize == 0 || receipt.PlanSize > importlimits.PlanBytes {
+		if op.ExpiresUnixMs <= time.Now().UnixMilli() || !proto.Equal(op, receipt.GetOperation()) || receipt.PlanSize == 0 || receipt.PlanSize > importlimits.PlanBytes {
 			return Result{}, broken()
 		}
 		result, err := w.download(result, int(receipt.PlanSize), nil)
