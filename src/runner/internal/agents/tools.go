@@ -893,7 +893,8 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"requests_from": map[string]any{"type": "integer", "minimum": 0,
 				"description": "The position of the first open request to read, from 0. Absent for 0."},
 		}, "worker_id")},
-		{"stop_worker", object("Ask one of your workers to stop. An idle worker that still owes its closing report files it first and then stops. "+
+		{"stop_worker", object("Ask one of your workers to stop, or a worker that an ended team lead left to you. Those are the workers of "+
+			"the earlier lead of your sprint, and for the project's lead those of every ended team lead. An idle worker that still owes its closing report files it first and then stops. "+
 			"The reply then says closing, and a message tells you when the worker has ended and its place is free. Never ask again meanwhile.", worker, "worker_id")},
 		{"list_workers", object("List your workers with their identifier, name, role and state, and what a waiting worker asked and who must answer it. "+
 			"The lead of a project that you started is not your worker and is never in this list. A worker whose requests_left_out is above 0 has more open requests, which read_worker returns.", map[string]any{})},
@@ -1197,8 +1198,10 @@ func askToolDefinitions(str func(string) map[string]any,
 	}
 	option := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"label"},
 		"properties": map[string]any{
-			"label":       text(256, "The option's label."),
+			"label":       text(256, "The option's label. Studio writes it for an option with stop_agent_id."),
 			"description": text(1024, "What the option means. Absent for none."),
+			"stop_agent_id": map[string]any{"type": "string", "description": "For a lead: the worker or team lead of your project that Studio stops when the owner chooses this option. " +
+				"The owner then reads Stop, its name and its lead. Absent for an option that stops nothing."},
 			"component_paths": map[string]any{"type": "array", "items": text(1024, "An exact component or subpath name from read_import_extras."), "maxItems": 32,
 				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Separate inventory components such as src and src/web are independent. Within one component, use distinct subpaths and never combine a folder with its descendant. Include each shared dependency in every product that uses it. Omit for other questions."},
 		}}
@@ -1217,7 +1220,8 @@ func askToolDefinitions(str func(string) map[string]any,
 			"in a message. For a decision or permission, give your brief report BEFORE asking. Make this the final "+
 			"action of the turn. End immediately without another report or waiting message. The request ID is "+
 			"not approval. Never do work requiring consent until the owner explicitly approves it. For an optional "+
-			"question you may continue independent work.", map[string]any{
+			"question you may continue independent work. Never ask the owner to stop an agent by hand: a lead gives an "+
+			"option with stop_agent_id, and the owner's choice stops that agent.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "environment"},
 				"description": "During Define for a direct import. Consult read_import_extras first. The discovery comes first: Studio refuses every import choice until the architecture map is ready and each explorer has reported, or the owner goes on without the missing part. Resolve Products before Extras. For one product use set_read_up with single_product true without asking. For several products give one option per product (up to 32) with a label, a reason and component_paths, plus active_products. Wait for the answer. The owner decides about tests, coverage, design and previews in Extras. Ask no question about them. After the owner saves Extras, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Resolve it again, also in Import, when Studio reports that the owner selected the interface again after refusing previews. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options of environment. Omit grants and recommendations."},

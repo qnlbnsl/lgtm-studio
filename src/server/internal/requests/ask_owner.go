@@ -210,8 +210,12 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		statement = &number
 	}
 
+	options, recommendation, err := s.stopOptions(ctx, tx, agentID, role, req)
+	if err != nil {
+		return nil, err
+	}
 	question := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{
-		Header: req.GetHeader(), Text: req.GetQuestion(), Options: req.GetOptions(), Multiple: req.GetMultiple(),
+		Header: req.GetHeader(), Text: req.GetQuestion(), Options: options, Multiple: req.GetMultiple(),
 		// The owner may always answer in words of their own.
 		OwnText: true,
 	}}}
@@ -258,7 +262,7 @@ INSERT INTO requests (id, agent_id, project_id, machine_id, start_id, run_id, tu
     asked_at, kind, body, action, by_tool, recommendation, rationale, reference_links, task_id, sprint_id, statement, lead_grant, review_permission)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, transaction_timestamp(), $9, $10, 0, true, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		id, agentID, projectID, machineID, *startID, run, turn, item, questionKind, body,
-		req.Recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant), review); err != nil {
+		recommendation, req.Rationale, references, req.TaskId, sprintID, statement, int16(grant), review); err != nil {
 		return nil, err
 	}
 	return &linkv1.AskOwnerResult{RequestId: id}, recordRequest(ctx, tx, link.UseFeedRefresh(ctx), id)
@@ -353,7 +357,11 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 			return err
 		}
 	}
-	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, text)
+	stops, err := s.stopChosen(ctx, tx, request, question, msg)
+	if err != nil {
+		return err
+	}
+	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, text+stops)
 }
 
 // ReviewPermissions checks the same-vendor review that a lead asks for, and gives its permission

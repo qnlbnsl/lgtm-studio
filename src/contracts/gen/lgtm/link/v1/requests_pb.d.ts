@@ -432,6 +432,15 @@ export declare type QuestionOption = Message<"lgtm.link.v1.QuestionOption"> & {
    * @generated from field: repeated string component_paths = 3;
    */
   componentPaths: string[];
+
+  /**
+   * The agent of the same project that Studio stops when the owner chooses this option. Only a lead's
+   * ask_owner names one. The server then writes the label, which names the agent and its lead.
+   * Empty for an option that stops nothing.
+   *
+   * @generated from field: string stop_agent_id = 4;
+   */
+  stopAgentId: string;
 };
 
 /**

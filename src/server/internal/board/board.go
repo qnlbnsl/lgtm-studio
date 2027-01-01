@@ -198,6 +198,12 @@ func (a Agent) isChat() bool {
 // Ended reports whether the agent stopped or failed.
 func (a Agent) Ended() bool { return a.State == "stopped" || a.State == "failed" }
 
+// EndedForGood is the SQL condition that the agent with this alias has ended and does not start
+// again by itself, after a restart of its machine, a pause or the renewal of its sign-in.
+func EndedForGood(agent string) string {
+	return "(" + agent + ".state IN ('stopped', 'failed') AND " + agent + ".resume_mark IS NULL AND coalesce(" + agent + ".sign_in_renewal, '') <> 'stopping')"
+}
+
 // ReadAgent returns the Board's view of an agent. It returns the refusal "unknown worker" when no
 // agent has the identifier.
 func ReadAgent(ctx context.Context, q querier, agentID string) (Agent, error) {

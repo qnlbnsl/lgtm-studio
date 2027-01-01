@@ -4181,3 +4181,42 @@ On a Mac, which has no such networks, Studio chooses a free port and passes it t
 A later step gives each preview a local name, so that one preview can reach another.
 See [the design](specs/2026-12-31-preview-networks.md), which lists the steps, the checks and the open questions.
 It resolves issue 2890 for the previews that Studio starts.
+
+## An answer that stops an agent
+
+State: **built** (2027-01-01).
+A lead sometimes asks the owner to stop an agent that the lead cannot stop itself.
+Before this change the answer was only a message, so the owner also had to find the agent and stop it by hand.
+
+An option of `ask_owner` can name one agent in `stop_agent_id`.
+When the owner chooses that option, Studio stops the agent in the same write as the answer, in the way of the owner's Stop button.
+Accepting a recommendation that equals the option does the same.
+Any other option, and an answer in the owner's own words, stops nothing.
+
+Studio writes the label of the option from its own records, such as "Stop Builder 3 of Team lead 11".
+The label names the agent and the lead that started it, because several agents can share a name.
+The option keeps the description of the lead that asks.
+Only the project's lead or a team lead can offer a stop.
+In an import only the import lead asks the owner.
+Studio refuses an agent of another project, the asking lead itself, the project's lead, and an agent that has ended.
+
+The answer tells the lead that Studio is stopping the agent, and another message tells it when the agent has ended.
+An agent that ended before the answer is not stopped again, and the lead reads that it had already ended.
+An agent that got a new start since the question is still the same agent, so it stops.
+Another agent that took over its name keeps running.
+An agent that waits to start again after a restart of its machine is not stopped, and the lead reads that.
+The same is true of the owner's Stop button.
+
+A lead can also stop what an earlier lead left behind, so most of these questions are not needed.
+A team lead stops the workers of the ended team leads that were started for a sprint of its team.
+The project's lead stops the workers of every ended team lead.
+The workers of a lead that runs, or that starts again by itself, stay with that lead.
+The lead that took over cannot read, answer or assign those workers.
+When such a worker has ended, its task is free for another worker.
+
+Single node local mode and single node remote mode have one runner, so the agent and the lead share a machine.
+In multi node local mode and multi node remote mode the agent can run on another machine than the lead.
+When that machine is not connected, the lead reads that the agent is not stopped yet, and Studio stops it when the machine connects.
+The rules are otherwise the same in all four deployment modes.
+
+The stop is in `src/server/internal/agents/stop_choice.go`, and the option is in `src/server/internal/requests/stop_option.go`.

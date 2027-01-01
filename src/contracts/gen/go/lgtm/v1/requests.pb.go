@@ -3626,11 +3626,11 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"background\x88\x01\x01\x12\x1b\n" +
 	"\x06impact\x18\a \x01(\tH\x01R\x06impact\x88\x01\x01B\r\n" +
 	"\v_backgroundB\t\n" +
-	"\a_impact\"q\n" +
+	"\a_impact\"w\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12'\n" +
-	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPaths\"D\n" +
+	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPathsJ\x04\b\x04\x10\x05\"D\n" +
 	"\x0fQuestionAnswers\x121\n" +
 	"\aanswers\x18\x01 \x03(\v2\x17.lgtm.v1.QuestionAnswerR\aanswers\"a\n" +
 	"\x0eQuestionAnswer\x12\x18\n" +

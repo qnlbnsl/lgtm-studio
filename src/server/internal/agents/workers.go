@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -1690,6 +1691,19 @@ WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
 	return worker, err
 }
 
+// stoppableWorker reads a worker that the lead may stop: one that it started, or one that an ended
+// team lead left to it.
+func (s *Service) stoppableWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (Worker, error) {
+	worker, err := WorkerOf(ctx, tx, leadID, workerID)
+	if !errors.Is(err, errWorkerUnknown) || s.WorkerBoard == nil {
+		return worker, err
+	}
+	if left, leftErr := board.LeftBehind(ctx, tx, leadID, workerID); leftErr != nil || !left {
+		return Worker{}, cmp.Or(leftErr, err)
+	}
+	return scanWorker(tx.QueryRow(ctx, workerSelect+" WHERE w.id = $1", workerID))
+}
+
 // ListWorkers lists the current team. Archived sessions remain readable by ID.
 // Chats and project leads can share a parent with workers but have independent threads.
 func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
@@ -1755,10 +1769,10 @@ func AnswerPreview(answer string, limit int) (string, bool) {
 	return answer[:cut], true
 }
 
-// StopWorker asks one of the lead's workers to stop, as the owner's StopAgent does. The caller
+// StopWorker asks a worker that the lead may stop to stop, as the owner's StopAgent does. The caller
 // holds the lock of the machine. The lead hears of the end in a notice.
 func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, workerID string) error {
-	worker, err := WorkerOf(ctx, tx, leadID, workerID)
+	worker, err := s.stoppableWorker(ctx, tx, leadID, workerID)
 	if err != nil {
 		return err
 	}
@@ -1778,6 +1792,10 @@ func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, worke
 		return errWorkerEnded
 	} else if err != nil {
 		return err
+	}
+	// The notice of a worker's end goes to the lead that started it.
+	if worker.LeadID != leadID {
+		return s.awaitEnd(ctx, tx, worker.MachineID, workerID, leadID)
 	}
 	return nil
 }
