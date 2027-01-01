@@ -568,7 +568,7 @@ On the website contract, `PauseProject` and `ResumeProject` do the same for a pr
 `Project.stall` is the one stall notice of a project, and `Project.waits` lists the waits.
 A stall notice is not a request, so it takes no answer.
 Each piece of stalled work names its cause and the one action that a person can take, and `ActOnStalledWork` carries that action out.
-Work of the kind `DELIVERY`, and a review with the cause `OTHER`, waits for the owner in Deliverables.
+Work of the kind `DELIVERY` waits for the owner in Deliverables.
 `StalledWork.revision` names the assignment and the starts that the notice shows.
 The call sends that revision back, and the server refuses work that was assigned, started, stopped or paused since then.
 `AgentPause` counts the agents of the pause and those that have stopped, and names the machines of the others.
@@ -581,11 +581,11 @@ On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number
 Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
 Editing the requirement or renaming the sprint leaves the deliverable title unchanged.
 An amendment names the original deliverable and keeps its own statement number for the decision.
-A request to use the same vendor for an import review names the submitted sprint and its statement.
-If one team submits several deliverables, the request and the reviewer select the lowest number in Verify.
+A same-vendor permission names the import lead and the blocked candidate assignment.
+The permission expires when the candidate or the selected reviewer changes.
 
 Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
-A review has one row per sprint, even when another reviewer must take over.
+The independent review has one row per assignment, even when another reviewer must take over.
 Field 102 of `Agent` groups these rows in the review team.
 The agent that started the reviewer still controls its work.
 The drawing list names the team, the current state or page, and the number processed.

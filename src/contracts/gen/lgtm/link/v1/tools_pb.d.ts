@@ -6790,42 +6790,20 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
   activeProducts: string[];
 
   /**
-   * True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
-   * review is the review task of task_id, or the submitted import deliverable of the team in
-   * reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
-   * user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+   * A lead asks for one review by the author's vendor after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR.
+   * Name a review task in task_id or the import lead in reviewed_subject_id.
+   * A change to the work or the chosen reviewer ends the grant.
    *
    * @generated from field: bool same_vendor_review = 150;
    */
   sameVendorReview: boolean;
 
   /**
-   * The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+   * The import lead of the blocked candidate. Studio supplies the assignment requirements.
    *
    * @generated from field: string reviewed_subject_id = 151;
    */
   reviewedSubjectId: string;
-
-  /**
-   * The classification of a review without a task, as the lead gives it to start_worker.
-   *
-   * @generated from field: lgtm.v1.ModelWorkArea work_area = 152;
-   */
-  workArea: ModelWorkArea;
-
-  /**
-   * The complexity of that review.
-   *
-   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 153;
-   */
-  complexity: WorkerComplexity;
-
-  /**
-   * The capabilities that that review requires.
-   *
-   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 154;
-   */
-  requiredCapabilities: ModelCapability[];
 
   /**
    * The commit at the head of the asking agent's checkout, which the runner names itself. It is
