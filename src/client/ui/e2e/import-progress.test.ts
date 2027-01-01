@@ -780,7 +780,8 @@ test('a large total never rounds up while delivery or a review is pending', () =
   expect(buildProgress({ ...input, delivery: 'done', requests: SAMPLE_PROGRESS.requests }).overall!.pct).toBeLessThan(100);
   expect(buildProgress({ ...input, delivery: 'done', paused: true }).overall!.pct).toBeLessThan(100);
   const reuse = { linkedOccurrences: 1, localOverrides: 0, unresolvedFamilies: [{ id: 'a', source: 'Button', reason: 'Ambiguous', screens: ['Orders'] }] };
-  expect(buildProgress({ ...input, delivery: 'done', reuse }).overall!.pct).toBeLessThan(100);
+  // An advisory remains visible after the independent reviewers clear it.
+  expect(buildProgress({ ...input, delivery: 'done', reuse }).overall!.pct).toBe(100);
 });
 
 test('a waived explorer no longer blocks delivery', () => {

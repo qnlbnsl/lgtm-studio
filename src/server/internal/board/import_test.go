@@ -239,7 +239,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						return "", "", &projects.ReviewWait{Message: "Enable a reviewer."}
 					}, nil)
 					before := len(f.told)
-					if _, err := tx.Exec(ctx, "ALTER TABLE import_candidate_reviews ADD COLUMN last_wait text DEFAULT ''; INSERT INTO import_candidate_reviews(project_id) VALUES ('p1')"); err != nil {
+					if _, err := tx.Exec(ctx, "INSERT INTO import_candidate_reviews(project_id) VALUES ('p1')"); err != nil {
 						return err
 					}
 					for _, want := range []int{1, 1, 2} {

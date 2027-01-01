@@ -128,3 +128,36 @@ func TestReviewBriefPagesLongEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestInterfaceApprovalRequiresAuthenticatedPreviewObservations(t *testing.T) {
+	a := ReviewAssignment{ID: "work", Candidate: "candidate", Commit: "tip", Area: "interface", Previews: []string{"home.html", "orders.html"}, Outputs: []ReviewOutput{{ID: "drawing"}}}
+	raw, _ := json.Marshal(reviewAnswer{Commit: a.Commit, Candidate: a.Candidate, Assignment: a.ID, Approved: true, Checks: map[string]string{"drawing": "Checked drawing in both previews."}})
+	answer := &link.ImportReviewAnswer{Text: string(raw), Reviewer: "worker"}
+	for _, observed := range [][]string{nil, {"home.html", "home.html"}, {"orders.html", "unrelated.html"}} {
+		answer.ObservedPreviews = observed
+		if _, err := evaluateAnswer(a, answer); err == nil {
+			t.Fatal("accepted incomplete observation coverage", observed)
+		}
+	}
+	answer.ObservedPreviews = []string{"orders.html", "home.html"}
+	if _, err := evaluateAnswer(a, answer); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReviewFixBindsTheActualProposal(t *testing.T) {
+	a := ReviewAssignment{ID: "work", Candidate: "candidate", Commit: "tip"}
+	for _, proposal := range []string{"", strings.Repeat("a", 4097), "Replace the stale command with npm test."} {
+		raw, _ := json.Marshal(reviewAnswer{Commit: a.Commit, Candidate: a.Candidate, Assignment: a.ID, Fixes: []ReviewFix{{Output: "guide", Target: "example", Proposal: proposal, Digest: "untrusted"}}})
+		result, err := evaluateAnswer(a, &link.ImportReviewAnswer{Text: string(raw), Reviewer: "worker"})
+		if !utf8Text(proposal) {
+			if err == nil {
+				t.Fatal("accepted an empty or unbounded fix")
+			}
+			continue
+		}
+		if err != nil || len(result.Fixes) != 1 || result.Fixes[0].Proposal != proposal || result.Fixes[0].Digest != proposalDigest(proposal) {
+			t.Fatal(result, err)
+		}
+	}
+}

@@ -460,7 +460,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			if err != nil || changed.RowsAffected() == 0 {
 				return err
 			}
-			return b.tellProjectLead(ctx, tx, p, wait.Message)
+			return b.tellProjectLead(ctx, tx, p, importNotice(wait.Message))
 		}
 		return nil
 	}
@@ -695,4 +695,11 @@ func importTitle(ctx context.Context, q querier, project string, number int) (st
 		return "", err
 	}
 	return items[uint32(number)].GetTitle(), nil
+}
+
+func importNotice(text string) string {
+	if len(text) <= 32768 {
+		return text
+	}
+	return strings.ToValidUTF8(text[:32600], "") + "\nAdditional findings are saved in the candidate review."
 }

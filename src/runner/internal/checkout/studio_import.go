@@ -222,7 +222,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 					pending = change
 				}
 			case " M", "M ":
-				if req.PreviousSetupSource != "" && importdestination.IsLocalBranch(branch) {
+				if req.PreviousSetupSource != "" && (req.RequireGuide || importdestination.IsLocalBranch(branch)) {
 					pending = change
 				}
 			}
@@ -308,7 +308,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		}
 	}
 	// An import may upgrade its own committed basic document only in a clean worktree.
-	if pending == nil && (edit || automatic && req.PreviousSetupSource != "" && importdestination.IsLocalBranch(req.ImportBranch)) {
+	if pending == nil && (edit || automatic && req.PreviousSetupSource != "" && (req.RequireGuide || importdestination.IsLocalBranch(req.ImportBranch))) {
 		// Git status can miss an assume-unchanged entry. Check the actual
 		// file against the selected commit before replacing it atomically.
 		info, err := c.root.Lstat(setupPath)

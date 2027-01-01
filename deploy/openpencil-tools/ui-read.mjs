@@ -249,6 +249,21 @@ export function decodeRecord(reader,id) {
   return schema.decode(recordType,new ByteBuffer(raw.subarray(range.start,range.end)));
 }
 
+// Loose content only contributes bounds and order to the layout pass.
+// Its original records stay in the archive. Actual dependent instances
+// are read with their definitions later, in bounded groups.
+export function layoutArchive(reader,ids) {
+  const changes = new Map();
+  for (const id of reader.headers()) {
+    if (['FRAME','SYMBOL','SECTION'].includes(reader.record(id).type)) continue;
+    const {guid,parentIndex,size,transform,name,visible} = decodeRecord(reader,id);
+    const buffer = new ByteBuffer();
+    schema.encode(recordType,{guid,parentIndex,size,transform,name,visible,type:'RECTANGLE'},buffer);
+    changes.set(id,buffer.toUint8Array());
+  }
+  return workingArchive(reader,ids,{changes,images:new Map()});
+}
+
 export function workingArchive(reader,ids,stage) {
   const source = drawingSource(reader);
   return project(source,source,ids,stage);

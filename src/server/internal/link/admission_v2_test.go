@@ -27,8 +27,8 @@ import (
 
 const (
 	// The active revision is pinned here independently of the production constant.
-	admissionRevision = 10
-	revisionRefusal   = "The server speaks revision 10 of the link."
+	admissionRevision = 11
+	revisionRefusal   = "The server speaks revision 11 of the link."
 	maxRunFirst       = uint64(1) << 63
 	rejectedRunMarker = "fixture-credential-in-rejected-run"
 )

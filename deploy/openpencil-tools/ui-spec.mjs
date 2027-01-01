@@ -92,6 +92,12 @@ export function renderSpec(job, masters) {
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
   function validateSolid(n) {
+    if (n.edge!==undefined) {
+      valid(typeof n.edge==='string','has an invalid edge');
+      validateSolid({solid:n.edge});
+    }
+    if (n.iconPaint!==undefined) valid(n.t==='svg' && Array.isArray(n.iconPaint) && n.iconPaint.length<=12000 &&
+      n.iconPaint.every(p=>p && Object.entries(p).every(([field,c])=>['fills','strokes'].includes(field) && /^#[0-9a-f]{6}$/i.test(c))), 'has invalid icon colours');
     if (n.solid===undefined) return;
     valid(!n.gradients && !n.own && (n.solid===null || typeof n.solid==='string' &&
       /^(?:#[0-9a-f]{6}(?:[0-9a-f]{2})?|rgba\((?:\d{1,3},){3}0\.\d+\))$/i.test(n.solid)), 'has an invalid solid background');
@@ -541,6 +547,39 @@ const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16))
 
 // A local colour can look identical to a missing fill on this particular
 // page. Verify the reopened paint, including entirely clear backgrounds.
+// Preserve vector geometry and stroke settings. Only a measured channel
+// on the corresponding shape can be overridden.
+export function measuredPaints(graph,node,box) {
+  const paints = [];
+  if (box.edge) paints.push([node,'strokes',box.edge]);
+  if (box.iconPaint) {
+    const vectors = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(vectors);
+    const paths = vectors(node);
+    if (paths.length!==box.iconPaint.length) return null;
+    for (const [i,p] of box.iconPaint.entries()) {
+      for (const [field,colour] of Object.entries(p)) {
+        if (field==='fills' && !paths[i].fills.some(f=>f.visible) && paths[i].strokes.some(f=>f.visible)) continue;
+        paints.push([paths[i],field,colour]);
+      }
+    }
+  }
+  return paints;
+}
+
+export function paintMatches(node,field,colour) {
+  const visible = node[field].filter(p=>p.visible);
+  const p = visible[0];
+  return visible.length===1 && p.type==='SOLID' && Math.abs(Math.min(p.opacity??1,p.color.a??1)-alpha(colour))<=1e-5 &&
+    rgb(colour).every((c,i)=>Math.abs(c-255*[p.color.r,p.color.g,p.color.b][i])<=0.5);
+}
+
+function paintProblem(graph,node,box) {
+  if (!measuredPaints(graph,node,box)?.every(args=>paintMatches(...args))) {
+    return box.iconPaint ? ' has different icon colours from the browser.' : ' has a different border colour from the browser.';
+  }
+  if (differentFill(node,box)) return node.type==='TEXT' ? ' has a different text colour from the browser.' : ' has a different background from the browser.';
+}
+
 function differentFill(node,box) {
   if (box.own || box.solid===undefined && !box.gradients) return false;
   const paints = node.fills.filter(f=>f.visible);
@@ -861,14 +900,16 @@ export function placementProblem(graph,root,job,measure) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
-      if (differentFill(n,s)) return name + ' has a different background from the browser.';
+      const paint = paintProblem(graph,n,s);
+      if (paint) return name + paint;
       if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
       const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure,false,job.Masters);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
       for (const [layer,bounds] of matched) {
-        if (differentFill(layer,bounds)) return 'The layer "'+layer.name+'" in "'+n.name+'" has a different background from the browser.';
+        const mismatch = paintProblem(graph,layer,bounds);
+        if (mismatch) return 'The layer "'+layer.name+'" in "'+n.name+'"'+mismatch;
         // A bound layer may use its default without any entry in the list of overrides.
         if (bounds.text!=null && layer.text!==bounds.text) {
           return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;

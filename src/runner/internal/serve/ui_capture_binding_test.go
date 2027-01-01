@@ -107,6 +107,13 @@ func TestUICaptureComponentBinding(t *testing.T) {
 // Send the same observations a future call receives through the checked inventory.
 // The hierarchy is inferred from actual scoped style definitions, without annotations.
 func TestUICaptureNestedAutomatic(t *testing.T) {
+	t.Run("nested", func(t *testing.T) {
+		checkCaptureHierarchy(t, `<svg class="sales-icon" width="16" height="16"><path d="M1 1H9V9Z"/></svg>`, []string{"svg", "button", "aside", ""})
+	})
+	t.Run("leaf", func(t *testing.T) { checkCaptureHierarchy(t, `<span>Save</span>`, []string{"button", "aside", ""}) })
+}
+
+func checkCaptureHierarchy(t *testing.T, content string, selectors []string) {
 	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
 		t.Skip("requires sandboxed Chromium")
 	}
@@ -115,13 +122,13 @@ func TestUICaptureNestedAutomatic(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LGTM_UI_NODE_MODULES", deps)
-	const html = `<!doctype html><style>body{margin:0}.sales-panel{width:180px;height:70px;background:#eee}.sales-button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}.sales-icon{display:block}</style>
- <aside class="sales-panel"><button class="sales-button"><svg class="sales-icon" width="16" height="16"><path d="M1 1H9V9Z"/></svg></button></aside>`
+	html := `<!doctype html><style>body{margin:0}.sales-panel{width:180px;height:70px;background:#eee}.sales-button{display:block;padding:0;border:1px solid #235678;color:#234567;width:80px;height:32px;background:#1266ee}.sales-icon{display:block;fill:#456789}</style>
+ <aside class="sales-panel"><button class="sales-button">` + content + `</button></aside>`
 	fake := &fakePreviews{}
 	var inventory []*link.ImportItem
 	masters := map[string]json.RawMessage{}
 	var page json.RawMessage
-	for i, selector := range []string{"svg", "button", "aside", ""} {
+	for i, selector := range selectors {
 		key := string(rune('A' + i))
 		component := selector != ""
 		item := &link.ImportItem{Key: key, Component: component}
@@ -131,7 +138,12 @@ func TestUICaptureNestedAutomatic(t *testing.T) {
 		inventory = append(inventory, item)
 		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", ItemKey: key, Inventory: inventory, ComponentCapture: component, Capture: &link.UiPageScript{Selector: selector, Route: "/demo"}}
 		fake.response = []byte(html)
+		if selector == "svg" {
+			fake.response = bytes.Replace(fake.response, []byte("#456789"), []byte("#895612"), 1)
+		}
 		if selector == "button" {
+			fake.response = bytes.Replace(fake.response, []byte("#234567"), []byte("#765432"), 1)
+			fake.response = bytes.Replace(fake.response, []byte("#235678"), []byte("#875632"), 1)
 			fake.response = bytes.Replace(fake.response, []byte("#1266ee"), []byte("#112233"), 1)
 		}
 		take := func() json.RawMessage {

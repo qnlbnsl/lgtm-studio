@@ -5,14 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"errors"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -227,5 +230,26 @@ func TestUIPlacementPages(t *testing.T) {
 	}
 	if int(offset) != len(all) {
 		t.Fatal(offset)
+	}
+}
+
+func TestPlanListWaitsForLeadRestart(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := setupUIImport(ctx, tx, strings.Repeat("a", 40)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE agents SET state='starting',start_id='restart',run_id=NULL,active_turn=NULL WHERE id='lead'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := New(Options{Store: db})
+	job := &uiJob{project: "import", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
+	for range 4 {
+		if _, err := service.planStates(ctx, job, &pb.ImportInventory{Chunk: true}); !errors.Is(err, errUIOffline) {
+			t.Fatalf("restart consumed a retry: %v", err)
+		}
 	}
 }

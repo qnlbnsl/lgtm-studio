@@ -163,3 +163,13 @@ test('a full check request over the record limit reads every screen in bounded g
   });
   assert.deepEqual(seen,jobs);
 });
+
+test('an instance on a canvas participates in bounded selection and master updates',()=>{
+  const d = directory([...rows,['loose','INSTANCE','page','x','buttonDef']]);
+  assert.deepEqual(new Set(d.dependents(['iconDef']).screens),new Set(['screen','loose']));
+  const layout = d.select([],{layout:true,links:false});
+  assert(layout.includes('loose'));
+  assert(!layout.includes('vector'));
+  assert(d.select(['loose'],{branches:true}).includes('vector'));
+  assert(!layout.includes('otherChild'));
+});

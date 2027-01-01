@@ -151,6 +151,10 @@ test('planned placement follows the observed path and refuses stale or incomplet
   const apply=(dom,instances=[item])=>capture(dom,{observe:false,instances});
   const {spec}=await apply(html);
   assert.equal(layers(spec).find(n=>n.t==='instance')?.of,'save');
+  const mapping = { ...item, selector:'button', anchor:'mapping' };
+  const mapped = await apply(html,[mapping]);
+  assert.equal(layers(mapped.spec).find(n=>n.t==='instance')?.of,'save');
+  await assert.rejects(apply(html.replace('Button','Other'),[mapping]));
   await assert.rejects(apply('<b>moved</b>'+html));
   await assert.rejects(apply(html+html));
   await assert.rejects(apply(html.replace('Button','Other')));

@@ -66,6 +66,12 @@ func importRevision(fields ...any) string {
 // Lock the owner first, including when its first grant has not yet been
 // inserted. Every guard rereads the assignment, permission and scope.
 func importOwner(ctx context.Context, tx *store.Tx, project, runner, path string) (importAuthority, error) {
+	return readImportAuthority(ctx, tx, project, runner, path, false)
+}
+
+// A saved verdict still binds the checkout and permissions after the lead
+// exits. Every new grant and receipt must have a live writer.
+func readImportAuthority(ctx context.Context, tx *store.Tx, project, runner, path string, readingVerdict bool) (importAuthority, error) {
 	var a importAuthority
 	if project == "" || runner == "" || path == "" {
 		return a, ErrImportAuthority
@@ -79,10 +85,10 @@ func importOwner(ctx context.Context, tx *store.Tx, project, runner, path string
  WHERE p.id=$1 AND p.kind='import' AND p.import_status=1 AND p.import_request_id<>'' AND p.import_start_commit<>''
  AND NOT p.archived AND NOT p.deleted AND NOT p.import_end_requested
  AND p.import_epoch=(SELECT epoch FROM import_admission WHERE id=1)
- AND a.machine_id=$2 AND a.worktree_path=$3 AND a.start_id<>'' AND a.state IN ('idle','working')
- AND a.permission_level>1 AND NOT a.writer_closed
+ AND a.machine_id=$2 AND a.worktree_path=$3 AND a.start_id<>'' AND a.permission_level>1
+ AND ($4 OR (a.state IN ('idle','working') AND NOT a.writer_closed))
  AND NOT EXISTS (SELECT 1 FROM project_pauses pause WHERE pause.project_id=p.id AND (pause.team_id='' OR pause.team_id=a.id))
- FOR UPDATE OF p,a`, project, runner, path).Scan(&repo, &lead, &request, &a.source, &selection, &extras, &epoch, &session, &branch, &start, &fence, &level)
+ FOR UPDATE OF p,a`, project, runner, path, readingVerdict).Scan(&repo, &lead, &request, &a.source, &selection, &extras, &epoch, &session, &branch, &start, &fence, &level)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrImportAuthority
 	}
@@ -165,7 +171,9 @@ func AuthorizeImport(ctx context.Context, tx *store.Tx, in ImportInput) (*link.I
 	if !importlimits.ValidOperation(op) {
 		return nil, ErrImportAuthority
 	}
-	prev, _, active, err := storedImport(ctx, tx, in.Project, in.Operation)
+	in.Operation = importRevision(in.Operation, a.scope)
+	op.OperationId = in.Operation
+	prev, receipt, active, err := storedImport(ctx, tx, in.Project, in.Operation)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +185,9 @@ func AuthorizeImport(ctx context.Context, tx *store.Tx, in ImportInput) (*link.I
 		if !proto.Equal(check, op) {
 			return nil, ErrImportAuthority
 		}
-		if active && prev.AssignmentId == op.AssignmentId {
+		// A completed proposal can be rendered again with fresh layer IDs.
+		// Issue a new attempt so a delayed receipt cannot replace this one.
+		if active && prev.AssignmentId == op.AssignmentId && !(in.Drawing && !in.Apply && receipt != nil) {
 			return prev, nil
 		}
 	}
@@ -314,7 +324,7 @@ func CandidateReviewWork(project, lead, key, assignment string, pending []byte) 
 // ReviewScope binds a saved verdict and its pending work to today's owner
 // selection, including the source and permission used to launch the review.
 func ReviewScope(ctx context.Context, tx *store.Tx, project, runner, path string) (string, error) {
-	a, err := importOwner(ctx, tx, project, runner, path)
+	a, err := readImportAuthority(ctx, tx, project, runner, path, true)
 	return a.scope, err
 }
 

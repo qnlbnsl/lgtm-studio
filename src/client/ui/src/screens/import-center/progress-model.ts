@@ -249,7 +249,7 @@ function summary(all: Counted[], input: ProgressInput,
     if (minutes > 0) share = counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0) / minutes;
   }
   if (total) result.workPct = percent(share, 1);
-  const complete = !input.paused && !input.reuse?.unresolvedFamilies.length && !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
+  const complete = !input.paused && !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
     drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
     input.sprints.every(s => s.phaseId === 'done') && (!input.sprints.length || reviews.length > 0) &&
     input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;

@@ -361,10 +361,10 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	// Only an exhausted malformed response keeps both a pending assignment
-	// record and a problem. Substantive findings require a changed candidate.
+	// Only a deliberate delivery request can challenge a finding without
+	// editing the candidate. Idle turns must never start another paid review.
 	explicitRetry := false
-	if oldKey != key {
+	if oldKey != key || problem != "" && len(review) > 0 && board.ExplicitImportDelivery(ctx) {
 		if len(review) > 0 {
 			previous = review
 		}
@@ -415,6 +415,32 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		}
 		if err := rows.Err(); err != nil {
 			return "", err
+		}
+		if len(inv.Screens) > 0 {
+			byWorker := map[string]*link.ImportReviewAnswer{}
+			for _, answer := range req.Answers {
+				byWorker[answer.Reviewer] = answer
+			}
+			observed, err := tx.Query(ctx, `SELECT r.worker_id,r.entry FROM import_review_previews r
+ JOIN import_review_workers w ON w.worker_id=r.worker_id
+ WHERE w.project_id=$1 AND w.manifest=$2 AND r.revision=(SELECT max(revision) FROM mockup_revisions WHERE scope=$3)
+ ORDER BY r.worker_id,r.entry`, project, manifest, "project:"+project)
+			if err != nil {
+				return "", err
+			}
+			defer observed.Close()
+			for observed.Next() {
+				var worker, entry string
+				if err := observed.Scan(&worker, &entry); err != nil {
+					return "", err
+				}
+				if answer := byWorker[worker]; answer != nil {
+					answer.ObservedPreviews = append(answer.ObservedPreviews, entry)
+				}
+			}
+			if err := observed.Err(); err != nil {
+				return "", err
+			}
 		}
 		if len(req.Answers) != len(assignments.Assignments) {
 			return "", projects.ErrImportReviewPending

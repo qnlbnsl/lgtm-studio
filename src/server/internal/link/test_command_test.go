@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // The server rebuilds a test command before it saves it. A field that the copy forgets never
@@ -16,14 +17,15 @@ func TestTestCommandsKeepEveryField(t *testing.T) {
 	t.Parallel()
 	const id = "01890abc-0000-7000-8000-000000000001"
 	tree, digest := strings.Repeat("a", 40), []byte(strings.Repeat("d", 32))
+	selection := &web.ImportExtras{Suites: []string{"unit"}, TestDefinitionSha256: strings.Repeat("a", 64)}
 	for _, command := range []*linkv1.Command{
 		{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
 			RunId: id, JobId: id, SuiteKey: "unit", Os: "linux", TreeId: tree, SourceBytes: 1, SourceSha256: digest,
-			Definition: "{}", Scope: linkv1.TestScope_TEST_SCOPE_CHANGED, ChangedPathsKnown: true, ChangedPaths: []string{"a"}, MaxParallel: 19,
+			Definition: "{}", ImportSelection: selection, Scope: linkv1.TestScope_TEST_SCOPE_CHANGED, ChangedPathsKnown: true, ChangedPaths: []string{"a"}, MaxParallel: 19,
 		}}},
 		{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
 			RunId: id, JobId: id, ListJobId: proto.String(id), SuiteKey: "unit", Os: "linux", TreeId: tree, SourceBytes: 1,
-			SourceSha256: digest, Definition: "{}", Page: 1, Pages: 2, Items: []string{"a"}, TestBudgetMilliseconds: 5,
+			SourceSha256: digest, Definition: "{}", ImportSelection: selection, Page: 1, Pages: 2, Items: []string{"a"}, TestBudgetMilliseconds: 5,
 			Exceptions: []*linkv1.TestBudgetException{{Item: "a", BudgetMilliseconds: 6}}, SoloRerun: true, MaxParallel: 19,
 		}}},
 		{Action: &linkv1.Command_StopTestJob{StopTestJob: &linkv1.StopTestJob{JobId: id}}},

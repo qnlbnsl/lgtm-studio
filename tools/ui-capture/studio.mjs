@@ -366,10 +366,11 @@ async function capture(script, linkClick, resolve) {
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
       const known = new Map(rows.filter(r => r.path !== '0').map(r => [r.path,r]));
       const placements = [];
-      for (const item of script.instances) {
+      for (const item of script.instances || []) {
         const row = known.get(item.path);
-        const matches = row && (row.source ? item.source === row.source && !item.anchor :
-          item.anchor === 'mapping' ? item.selector && row.hints?.includes(item.key) :
+        const matches = row && (item.anchor === 'mapping' ?
+          item.selector && row.hints?.includes(item.key) && (!row.source || item.source === row.source) :
+          row.source ? item.source === row.source && !item.anchor :
           item.anchor && row.anchors?.includes(item.anchor));
         if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
         known.delete(item.path);
@@ -377,7 +378,7 @@ async function capture(script, linkClick, resolve) {
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
-      const selected = new Set(script.instances.map(i => i.anchor).filter(Boolean));
+      const selected = new Set((script.instances || []).map(i => i.anchor).filter(Boolean));
       if ([...known.values()].some(r => r.source || r.hints?.length || r.anchors?.some(a => selected.has(a))))
         throw Error('The plan missed a component.');
       for (const [el,item] of placements) {
@@ -540,7 +541,7 @@ async function capture(script, linkClick, resolve) {
       const observations = script.observe === true ? await lib.observe(el, !script.selector) : undefined;
       if (observations === null) return { tooLarge: true };
       if (script.root_anchor || script.root_shape) {
-        const rows = observations ?? await lib.observe(el, false, false);
+        const rows = observations ?? await lib.observe(el, false);
         const root = rows?.find(o => o.path === '0');
         const same = script.root_anchor === 'source' ? !!root?.source : root?.anchors?.includes(script.root_anchor);
         if (!same || root.shape !== script.root_shape || root.clipped) throw Error('The planned component root changed.');
@@ -590,7 +591,9 @@ async function capture(script, linkClick, resolve) {
       if (!decision.blocked) {
         script = decision.script;
         await page.evaluate(before => window.uiCapture.resetMeasurements(before), untouched);
-        if (script.instances?.length) await applyPlan();
+        // Keep the same occurrence boundaries on a leaf component as on
+        // its instances. Resetting measurements also cleared those boundaries.
+        await applyPlan();
         untouched = await page.evaluate(() => window.uiCapture.changes());
         drawn = await draw();
       }

@@ -140,3 +140,43 @@ func TestCandidateRejectsDirectories(t *testing.T) {
 		t.Fatal("directory accepted as a file")
 	}
 }
+
+func TestReviewRechecksSourceAndRepairedGuide(t *testing.T) {
+	repo, setup, spec := candidateRepo(t)
+	ctx := t.Context()
+	first, err := CommitCandidate(ctx, repo, setup, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(file, body string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo.Path, file), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		git := func(args ...string) string {
+			cmd := exec.CommandContext(ctx, "git", args...)
+			cmd.Dir, cmd.Env = repo.Path, testgit.Env()
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatal(err, string(out))
+			}
+			return strings.TrimSpace(string(out))
+		}
+		git("add", file)
+		git("commit", "-qm", "Repair import")
+		return git("rev-parse", "HEAD")
+	}
+	next, err := FreezeCandidate(ctx, repo, write("app.go", "package sample"), spec)
+	if err != nil || len(Affected(first, next)) != len(spec.Outputs) {
+		t.Fatal("source change reused previous approvals", err)
+	}
+	guide := write(guideFile, "Repaired guide")
+	if _, err := FreezeCandidate(ctx, repo, guide, spec); err == nil {
+		t.Fatal("accepted outdated setup")
+	}
+	setup.Head, setup.PreviousSetupSource = guide, setup.Head
+	repaired, err := CommitCandidate(ctx, repo, setup, spec)
+	if err != nil || repaired.Commit == guide || repaired.Files[guideFile] == first.Files[guideFile] {
+		t.Fatal("guide was not rebound", err)
+	}
+}

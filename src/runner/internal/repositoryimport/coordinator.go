@@ -149,7 +149,9 @@ func (r Coordinator) Run(ctx context.Context, op *link.ImportOperation, path str
 		return nil, nil, invalid
 	}
 	sum := sha256.Sum256(result)
-	if item.Size > 0 {
+	// A proposal has not touched the destination. A fresh render can
+	// allocate different layer IDs. Bind its receipt to the new bytes.
+	if item.Size > 0 && !(op.Drawing && !op.Apply) {
 		if item.Size != len(result) || item.Output != sum {
 			return nil, nil, invalid
 		}

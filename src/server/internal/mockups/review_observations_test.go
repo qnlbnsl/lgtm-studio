@@ -92,7 +92,7 @@ func TestReviewObservations(t *testing.T) {
 			report := []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)
 			check := func(key previewAttempt, image bool, want string) {
 				t.Helper()
-				got, err := s.candidateObservation(ctx, key, target{projectID: "p"}, req, report, image)
+				got, err := s.candidateObservation(ctx, key, target{projectID: "p"}, req, "home.html", report, image)
 				if err != nil || got != want {
 					t.Fatalf("observation for %v was %q, want %q, error %v", key, got, want, err)
 				}
@@ -106,6 +106,18 @@ func TestReviewObservations(t *testing.T) {
 			report = []byte(`{"before":{"elements":1,"text":"Ready"},"picture":{"height":950,"viewport":950,"scale":1},"audit":{"total":0,"checked":0,"changed":false}}`)
 			check(current, false, "failed")
 			check(current, true, "viewed")
+			if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				var count int
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_review_previews WHERE worker_id='review' AND revision=2 AND entry='home.html'").Scan(&count); err != nil {
+					return err
+				}
+				if count != 1 {
+					t.Fatalf("got %d preview observations", count)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
 			write("UPDATE import_review_workers SET area='guide'")
 			check(current, true, "")
 			write("UPDATE import_review_workers SET area='integration'")

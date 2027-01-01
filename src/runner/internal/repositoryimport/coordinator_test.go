@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,5 +77,19 @@ func TestResumedImport(t *testing.T) {
 	}
 	if writes != 1 {
 		t.Fatal("repeated an edit")
+	}
+}
+
+func TestRegeneratedDrawingUsesNewReceipt(t *testing.T) {
+	input := []byte("render")
+	sum := sha256.Sum256(input)
+	op := &link.ImportOperation{Version: 1, Drawing: true, ProjectId: "p", RunnerId: "runner", OperationId: "draw", CheckoutGeneration: 1, LeaseGeneration: 1, AttemptId: "a", AssignmentId: "grant", ScopeRevision: "s", SourceCommit: "tip", InventorySize: uint64(len(input)), InventorySha256: sum[:], ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli()}
+	c := Coordinator{Dir: t.TempDir(), Runner: op.RunnerId}
+	for i := range 3 {
+		op.LeaseGeneration++
+		receipt, data, err := c.Run(t.Context(), op, "checkout", input, func(context.Context, bool, bool) ([]byte, error) { return []byte{byte(i)}, nil })
+		if err != nil || !importlimits.MatchesPlan(op, receipt, data) || data[0] != byte(i) {
+			t.Fatal("stale render receipt", i, err)
+		}
 	}
 }

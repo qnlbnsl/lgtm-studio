@@ -33,9 +33,9 @@ CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text,
 			return "replacement", err
 		}, func(context.Context, *store.Tx, string, *string, []string, []string, string) error { return nil })
 		msg := &web.RepositorySetupRequest{Checkout: folderRef("f1"), Head: head, ExpectedBranch: proto.String("main"), Action: "start_import"}
-		var state, source string
+		var state, source, delivered string
 		start := func() (*connect.Response[web.RepositorySetupResponse], error) {
-			return f.files.directSetup(t.Context(), "r1", source, "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv, State: state}, nil)
+			return f.files.directSetup(t.Context(), "r1", source, "request", msg, &web.RepositorySetupResponse{DirectImport: true, MainCheckout: true, Inventory: inv, State: state, Commit: delivered}, nil)
 		}
 		if _, err := start(); connect.CodeOf(err) != connect.CodeAlreadyExists {
 			t.Fatalf("Unexpected result for an unrelated branch: %v", err)
@@ -45,7 +45,13 @@ CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text,
 			status = web.ImportStatus_IMPORT_STATUS_IN_PROGRESS
 		} else {
 			source, state = "f1", "ready"
-			f.exec("INSERT INTO repository_imports(repository_id,folder_id,state) VALUES('r1','f1','ready')")
+			delivered = tip
+			f.exec("INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES('r1','f1','ready',$1)", tip)
+			inv.Changed = true
+			if _, err := start(); err == nil {
+				t.Fatal("dirty checkout allowed a reset")
+			}
+			inv.Changed = false
 		}
 		f.exec("INSERT INTO projects(repository_id,kind,archived,branch,import_status) VALUES('r1','import',$1,'lgtm-studio-import',$2)", tip == head, int32(status))
 		result, err := start()

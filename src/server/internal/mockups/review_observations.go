@@ -137,9 +137,9 @@ func previewOutcome(report []byte, clicks int, screenshot bool) string {
 
 // The browser runs outside the original transaction. Recheck the assignment,
 // turn and revision before returning a result to a candidate reviewer.
-func (s *Service) candidateObservation(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, report []byte, imagePresent bool) (string, error) {
+func (s *Service) candidateObservation(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, entry string, report []byte, imagePresent bool) (string, error) {
 	var outcome string
-	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+	err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		// A candidate review returns the observation to the assigned agent.
 		// The runner records its checked response against the frozen manifest.
 		// Never promote a browser request to a pass on a team's submission.
@@ -156,6 +156,12 @@ func (s *Service) candidateObservation(ctx context.Context, key previewAttempt, 
 			outcome = previewOutcome(report, len(req.Clicks), imagePresent)
 			if req.GetKind() == "preview_review" {
 				outcome = sweepOutcome(report, imagePresent, outcome, req.GetCursor())
+			}
+			// Tie the browser observation to the authenticated worker and
+			// saved revision. The runner checks coverage at verdict time.
+			if imagePresent && (outcome == "viewed" || outcome == "interactive" || outcome == "changed" || outcome == "navigated") {
+				_, err := tx.Exec(ctx, "INSERT INTO import_review_previews(worker_id,revision,entry) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", key.agent, key.revision, entry)
+				return err
 			}
 		}
 		return nil

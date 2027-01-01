@@ -157,7 +157,7 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	if shapeOf(root) != shapeOf(o) {
 		return "", "", "incompatible-structure"
 	}
-	if anchor == "" {
+	if anchor == "" || ambiguous && len(hints) == 1 {
 		anchor = "mapping"
 	}
 	return a.sources[key], anchor, ""

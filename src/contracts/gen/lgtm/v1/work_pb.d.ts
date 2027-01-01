@@ -2606,6 +2606,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportUnresolvedFamily unresolved_families = 16;
    */
   unresolvedFamilies: ImportUnresolvedFamily[];
+
+  /**
+   * The latest delivery hold or independent review finding for this project.
+   *
+   * @generated from field: string review_problem = 17;
+   */
+  reviewProblem: string;
 };
 
 /**

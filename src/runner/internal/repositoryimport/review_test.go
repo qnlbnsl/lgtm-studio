@@ -6,7 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
+
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -171,7 +171,7 @@ func TestReviewRepairsAndConflicts(t *testing.T) {
 			if a.Flow {
 				letter = "b"
 			}
-			r.Fixes = []ReviewFix{{Output: "icon", Target: "icon/width", Digest: strings.Repeat(letter, 64)}, {Output: "icon", Target: "icon/fill", Digest: strings.Repeat("c", 64)}}
+			r.Fixes = []ReviewFix{{Output: "icon", Target: "icon/width", Proposal: letter, Digest: proposalDigest(letter)}, {Output: "icon", Target: "icon/fill", Proposal: "c", Digest: proposalDigest("c")}}
 		}
 		return r, nil
 	})
@@ -260,5 +260,52 @@ func TestReviewUsesAuthenticatedWorkersRatherThanSlotNames(t *testing.T) {
 				t.Fatal("assignment labels substituted for independent authenticated workers")
 			}
 		})
+	}
+}
+
+func TestFindingRequiresNewAnswerEvenAfterAnUnrelatedEdit(t *testing.T) {
+	c := reviewFixture(t)
+	people := []string{"one", "two", "three"}
+	first, err := RunReview(t.Context(), c, Review{}, people, 2, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+		r, _ := reviewApproval(ctx, a)
+		if a.Area == "guide" {
+			r.Approved = false
+			r.Findings = []ReviewFinding{{"guide", "example", "Wrong command"}}
+		}
+		return r, nil
+	})
+	if err != nil || len(first.Findings) != 1 {
+		t.Fatal(err)
+	}
+	for _, edit := range []string{"source", "author", "commit", "unchanged"} {
+		next := reviewFixture(t)
+		switch edit {
+		case "unchanged":
+		case "author":
+			next.Authors = append(next.Authors, "new-agent")
+		case "source":
+			next.SourceDelta = "changed"
+		default:
+			next.Commit = "new"
+		}
+		next.Digest = next.digest()
+		var reviewed bool
+		review, err := RunReview(t.Context(), next, first, people, 1, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+			if a.Area == "guide" {
+				reviewed = true
+				for _, old := range first.Assignments {
+					if old.ID == a.ID {
+						t.Error("reused a previous request")
+					}
+				}
+				if !slices.Equal(a.Recheck, first.Findings) {
+					t.Error("lost finding")
+				}
+			}
+			return reviewApproval(ctx, a)
+		})
+		if err != nil || !reviewed || !review.Approved(next) {
+			t.Fatal(edit, err)
+		}
 	}
 }

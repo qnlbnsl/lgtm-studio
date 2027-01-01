@@ -10616,12 +10616,14 @@ func (x *ImportReviewOutput) GetAuthors() []string {
 
 // The answer comes only from the worker holding this assignment.
 type ImportReviewAnswer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Assignment    string                 `protobuf:"bytes,1,opt,name=assignment,proto3" json:"assignment,omitempty"`
-	Reviewer      string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Assignment string                 `protobuf:"bytes,1,opt,name=assignment,proto3" json:"assignment,omitempty"`
+	Reviewer   string                 `protobuf:"bytes,2,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
+	Text       string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// Saved preview paths observed by the assigned worker at the current revision.
+	ObservedPreviews []string `protobuf:"bytes,4,rep,name=observed_previews,json=observedPreviews,proto3" json:"observed_previews,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportReviewAnswer) Reset() {
@@ -10673,6 +10675,13 @@ func (x *ImportReviewAnswer) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *ImportReviewAnswer) GetObservedPreviews() []string {
+	if x != nil {
+		return x.ObservedPreviews
+	}
+	return nil
 }
 
 type ImportReviewAssignment struct {
@@ -11595,13 +11604,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\aauthors\x18\b \x03(\tR\aauthors\x1a;\n" +
 	"\rEvidenceEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"d\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\x01\n" +
 	"\x12ImportReviewAnswer\x12\x1e\n" +
 	"\n" +
 	"assignment\x18\x01 \x01(\tR\n" +
 	"assignment\x12\x1a\n" +
 	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"\x8a\x01\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12+\n" +
+	"\x11observed_previews\x18\x04 \x03(\tR\x10observedPreviews\"\x8a\x01\n" +
 	"\x16ImportReviewAssignment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +

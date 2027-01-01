@@ -357,6 +357,7 @@ message lgtm.v1.GetImportProgressResponse
   14 linked_occurrences uint32
   15 local_overrides uint32
   16 unresolved_families lgtm.v1.ImportUnresolvedFamily repeated
+  17 review_problem string
 message lgtm.v1.ImportUnresolvedFamily
   1 id string
   2 reason string

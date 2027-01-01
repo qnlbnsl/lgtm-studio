@@ -155,7 +155,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	s.previewLoads.record(key, false)
 	var observation string
 	if saved.reviewing {
-		observation, err = s.candidateObservation(ctx, key, t, req, report, len(image) > 0)
+		observation, err = s.candidateObservation(ctx, key, t, req, entry, report, len(image) > 0)
 		if err != nil {
 			return nil, err
 		}

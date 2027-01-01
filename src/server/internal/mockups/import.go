@@ -71,6 +71,11 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
+	// A reviewer may have repaired the guide or an indexed asset after
+	// the first setup commit. Replace only the committed setup we scanned.
+	if direct && inv.Summary != "" && (inv.StaleAssets != "" || slices.Contains(inv.OutstandingParts, "guide")) {
+		previous = inv.Source
+	}
 	needsSetup := inv.Summary == "" || previous != "" && inv.Source == previous
 	// A cancelled write can leave exactly the generated document pending.
 	// Never deliver a dirty tree. CommitSetup rechecks the branch, index
@@ -203,7 +208,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 				setup.DeferredParts = append(setup.DeferredParts, "dependencies")
 			}
 			for _, part := range inv.OutstandingParts {
-				if !slices.Contains(strings.Split(parts, ","), part) && !slices.Contains(setup.DeferredParts, part) {
+				if part != "guide" && !slices.Contains(strings.Split(parts, ","), part) && !slices.Contains(setup.DeferredParts, part) {
 					setup.DeferredParts = append(setup.DeferredParts, part)
 				}
 			}

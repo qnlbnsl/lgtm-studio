@@ -189,8 +189,8 @@ func TestRevisionFourUnaryCalls(t *testing.T) {
 		challenge := requireChallenge(t, peer, f.serverKey, hello.GetHello())
 		sendHandshake(t, peer, proofFrame(key, hello.GetHello(), challenge))
 		welcome := requireWelcome(t, peer)
-		if welcome.GetLinkRevision() != 10 {
-			t.Errorf("Welcome announced revision %d. Want 10.", welcome.GetLinkRevision())
+		if welcome.GetLinkRevision() != 11 {
+			t.Errorf("Welcome announced revision %d. Want 11.", welcome.GetLinkRevision())
 		}
 		if !validConnectionToken(welcome.GetConnectionToken()) {
 			t.Fatal("The approved machine received no valid connection token.")

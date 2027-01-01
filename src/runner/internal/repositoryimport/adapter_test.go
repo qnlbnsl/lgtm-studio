@@ -55,6 +55,15 @@ func TestAdapterGroundsStylesInCheckedDefinitions(t *testing.T) {
 		}
 	}
 	other := master("other", "src/Other.ts#Button", anchored("0", "a"))
+	// A shared definition still needs the explicit selector when the same
+	// element also has an unambiguous style. Preserve it for every replay.
+	unique := anchored("0", "b").Anchors[0]
+	root.Observations[0].Anchors = append(root.Observations[0].Anchors, unique)
+	both := anchored("0/2", "a", "save")
+	both.Anchors = append(both.Anchors, unique)
+	if p := task(run(both, other)); p.Blocked || len(p.Bindings) != 1 || p.Bindings[0].Anchor != "mapping" {
+		t.Fatal(p)
+	}
 	if p := task(run(page, other)); !p.Blocked || len(p.Bindings) != 0 {
 		t.Fatal(p)
 	}

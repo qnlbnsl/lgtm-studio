@@ -1649,6 +1649,8 @@ message ImportReviewAnswer {
   string assignment = 1;
   string reviewer = 2;
   string text = 3;
+  // Saved preview paths observed by the assigned worker at the current revision.
+  repeated string observed_previews = 4;
 }
 
 message ImportReviewAssignment {

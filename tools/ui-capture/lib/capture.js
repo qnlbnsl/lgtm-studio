@@ -1032,7 +1032,19 @@
       const t = getComputedStyle(e).transform;
       if (t && t !== 'none') { const m = new DOMMatrixReadOnly(t); rot += Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI); }
     }
-    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
+    // Record solid vector paints in document order, after resolving CSS.
+    // A gradient number in the markup is a reference, never a colour.
+    const iconPaint = gradients.length ? [] : [...clone.querySelectorAll('path,rect,circle,ellipse,line,polygon,polyline')]
+      .filter(e => !e.closest('defs,clipPath,mask,marker'))
+      .map(e => {
+        const colours = {};
+        for (const [field,attr] of [['fills','fill'],['strokes','stroke']]) {
+          const c = e.getAttribute(attr);
+          if (/^#[0-9a-f]{6}$/i.test(c) && +(e.getAttribute(attr+'-opacity') ?? 1) === 1) colours[field] = c;
+        }
+        return colours;
+      });
+    return { ...(iconPaint.length && {iconPaint}), t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
   }
 
   // ---- layout fitting ------------------------------------------------------------------
@@ -1337,8 +1349,10 @@
     // Missing paint data means a picture or vector owns this background.
     // A measured transparent fill is an explicit request to clear the paint.
     function background(n) {
+      if (n.t === 'text' && n.color && !n.raster) return { solid:n.color };
+      if (n.t === 'svg' && n.iconPaint) return { iconPaint:n.iconPaint };
       if (n.t !== 'frame' || n.raster || n.native || n.unseen || n.letters) return {};
-      return n.gradients ? { gradients: n.gradients, bg: n.bg } : { solid: n.bg ?? null };
+      return { ...(n.border?.color && { edge:n.border.color }), ...(n.gradients ? { gradients: n.gradients, bg: n.bg } : { solid: n.bg ?? null }) };
     }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
@@ -1378,7 +1392,7 @@
       const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
       const measured = boxes(children, root.ax, root.ay);
       if (root.raster && root.t === 'frame') measured[0].picturedRoot = true;
-      return { boxes: measured, ...background(root) };
+      return { boxes: measured, ...(root.t==='frame' && background(root)) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);
