@@ -94,6 +94,10 @@ func TestAskOwnerRequest(t *testing.T) {
 					{Label: "Files"}},
 				Recommendation: optional("PostgreSQL"), Rationale: optional("It is already running."),
 				References: []string{"docs/specs/store.md", "a1b2c3d"}, TaskId: optional("task-1"), Statement: &statement}},
+		// A lead offers to stop an agent.
+		{`{"question":"Who finishes task 1.2?","options":[{"label":"Stop it","stop_agent_id":"agent-3"},{"label":"Keep it"}]}`,
+			&linkv1.AskOwnerRequest{Question: "Who finishes task 1.2?",
+				Options: []*linkv1.QuestionOption{{Label: "Stop it", StopAgentId: "agent-3"}, {Label: "Keep it"}}}},
 		// A lead asks for a grant of its project.
 		{`{"question":"May I start the workers of sprint 2?","grant":"start_work"}`,
 			&linkv1.AskOwnerRequest{Question: "May I start the workers of sprint 2?",

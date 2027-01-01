@@ -68,6 +68,19 @@ SELECT coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND $1 = ANY(tm
 	return team, err
 }
 
+// LeftBehind reports whether a team lead that has ended left the worker to this lead. The project's
+// lead takes over the workers of every such team lead, and a later team lead those of the earlier
+// leads of its sprints.
+func LeftBehind(ctx context.Context, q querier, leadID, workerID string) (bool, error) {
+	var left bool
+	err := q.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM agents w JOIN agents l ON l.id = w.started_by_agent_id JOIN projects p ON p.id = w.project_id
+WHERE w.id = $1 AND l.role = $3 AND l.project_id = p.id AND `+EndedForGood("l")+` AND (p.lead_agent_id = $2
+    OR EXISTS (SELECT 1 FROM teams tm WHERE tm.id = $2 AND tm.project_id = p.id AND NOT tm.deleted AND l.assignment_sprint_id = ANY(tm.sprint_ids))))`,
+		workerID, leadID, roleTeamLead).Scan(&left)
+	return left, err
+}
+
 // ActiveSprintLead returns the current lead or an empty identifier while the lead is down.
 func ActiveSprintLead(ctx context.Context, q querier, sprintID string) (string, error) {
 	id, err := sprintTeam(ctx, q, sprintID)

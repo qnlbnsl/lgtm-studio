@@ -52,6 +52,8 @@ type Service struct {
 	notifyExtras AgentMessageFunc
 	// reviews checks and allows the same-vendor reviews that leads ask for.
 	reviews ReviewPermissions
+	// stops checks and stops the agents that the options of leads name.
+	stops AgentStops
 }
 
 // NewService creates the Requests service for one server.

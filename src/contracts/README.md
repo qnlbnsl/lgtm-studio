@@ -686,3 +686,11 @@ The command identifier ties the pinned version, download percentage and end of t
 The end of the download carries the time when the newest part came to the machine, and an agent that started before it runs older parts.
 Field 201 of `StopAgent` lets the runner refuse an update during a tool call or an open request.
 These rules apply in every deployment mode.
+
+### An answer that stops an agent
+
+On 2027-01-01, an amendment to link revision 9 added field 4 of `QuestionOption`, `stop_agent_id`.
+A lead names the agent in an option of `ask_owner`, and the server writes the label of that option.
+The stored question keeps the field, so the owner's answer stops the agent that the question named.
+The public `QuestionOption` reserves the number, because the label tells the owner which agent stops.
+These rules apply in every deployment mode.

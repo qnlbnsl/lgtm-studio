@@ -122,7 +122,7 @@ func (s *Service) retireWorker(ctx context.Context, tx *store.Tx, machineID, lea
 // first and stops right after that turn. closing is then true, and a message tells the lead when the
 // worker has ended. A worker in another turn, or with open work, stops now.
 func (s *Service) CloseWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (closing bool, err error) {
-	worker, err := WorkerOf(ctx, tx, leadID, workerID)
+	worker, err := s.stoppableWorker(ctx, tx, leadID, workerID)
 	if err != nil {
 		return false, err
 	}

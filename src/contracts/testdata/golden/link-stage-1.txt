@@ -142,6 +142,7 @@ message lgtm.link.v1.QuestionOption
   1 label string
   2 description string
   3 component_paths string repeated
+  4 stop_agent_id string
 message lgtm.link.v1.RequestClosed
   1 agent_id string
   2 start_id string

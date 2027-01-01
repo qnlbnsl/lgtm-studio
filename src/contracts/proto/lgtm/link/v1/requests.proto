@@ -147,6 +147,10 @@ message QuestionOption {
   // The component names or nested folder names from the pinned inventory.
   // Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
   repeated string component_paths = 3;
+  // The agent of the same project that Studio stops when the owner chooses this option. Only a lead's
+  // ask_owner names one. The server then writes the label, which names the agent and its lead.
+  // Empty for an option that stops nothing.
+  string stop_agent_id = 4;
 }
 
 // RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew

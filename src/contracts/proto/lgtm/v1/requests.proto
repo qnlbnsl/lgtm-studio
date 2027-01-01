@@ -497,6 +497,8 @@ message QuestionOption {
   // The component names or nested folder names from the pinned inventory.
   // Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
   repeated string component_paths = 3;
+  // The link names the agent that an option stops in this field. The label tells the owner.
+  reserved 4;
 }
 
 // QuestionAnswers holds the answers of a form.
