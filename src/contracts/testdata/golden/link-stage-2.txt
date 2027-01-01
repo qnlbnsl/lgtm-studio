@@ -763,8 +763,10 @@ message lgtm.link.v1.ResolveObjects
   1 commit string
   2 paths string repeated
   3 preview_dependencies bool
+  4 declarations lgtm.link.v1.UiItem repeated
 message lgtm.link.v1.ResolvedObjects
   1 objects string repeated
+  2 matches bool repeated
 message lgtm.link.v1.StatFile
   1 path string
   2 commit string optional
@@ -1310,6 +1312,14 @@ message lgtm.link.v1.ImportReceipt
   1 operation lgtm.link.v1.ImportOperation
   2 plan_size uint64
   3 plan_sha256 bytes
+message lgtm.link.v1.ImportLabel
+  1 cell string
+  2 source_path string
+  3 symbol string
+  4 route string
+  5 state string
+  6 screen_id string
+  7 title string
 message lgtm.link.v1.ImportInventory
   1 items lgtm.link.v1.ImportItem repeated
   2 chunk bool

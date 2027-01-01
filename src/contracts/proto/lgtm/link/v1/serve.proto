@@ -1154,6 +1154,8 @@ message ResolveObjects {
   repeated string paths = 2;
   // For a preview page, return a digest of the page and its local dependencies.
   bool preview_dependencies = 3;
+  // Optional declarations to verify at this commit, one per path.
+  repeated UiItem declarations = 4;
 }
 
 // ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
@@ -1161,6 +1163,8 @@ message ResolveObjects {
 message ResolvedObjects {
   // The object names.
   repeated string objects = 1;
+  // Whether the respective component or route was present in its source.
+  repeated bool matches = 2;
 }
 
 // StatFile reads the facts of one file. Its reply is FileInfo. Sprint H.
@@ -1534,6 +1538,17 @@ message ImportReceipt {
   ImportOperation operation = 1;
   uint64 plan_size = 2;
   bytes plan_sha256 = 3;
+}
+
+// ImportLabel carries the authorized display facts to the drawing worker.
+message ImportLabel {
+  string cell = 1;
+  string source_path = 2;
+  string symbol = 3;
+  string route = 4;
+  string state = 5;
+  string screen_id = 6;
+  string title = 7;
 }
 
 // ImportInventory describes the checked components and the observed preview roots.

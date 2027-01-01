@@ -302,6 +302,7 @@ message lgtm.v1.ImportReviewProgress
   4 team_id string
   5 reviewer_id string
   6 state string
+  7 assignment_id string
 message lgtm.v1.ImportDrawingWork
   1 team_id string
   2 agent_id string

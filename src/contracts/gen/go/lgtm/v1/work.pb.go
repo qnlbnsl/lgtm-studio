@@ -5428,7 +5428,9 @@ type ImportReviewProgress struct {
 	// The latest independent reviewer, even after the review ended.
 	ReviewerId string `protobuf:"bytes,5,opt,name=reviewer_id,json=reviewerId,proto3" json:"reviewer_id,omitempty"`
 	// One of queued, running, blocked or done.
-	State         string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	State string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	// A stable assignment for the complete frozen candidate.
+	AssignmentId  string `protobuf:"bytes,7,opt,name=assignment_id,json=assignmentId,proto3" json:"assignment_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5501,6 +5503,13 @@ func (x *ImportReviewProgress) GetReviewerId() string {
 func (x *ImportReviewProgress) GetState() string {
 	if x != nil {
 		return x.State
+	}
+	return ""
+}
+
+func (x *ImportReviewProgress) GetAssignmentId() string {
+	if x != nil {
+		return x.AssignmentId
 	}
 	return ""
 }
@@ -10206,7 +10215,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0fImportBuildWork\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12,\n" +
-	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xb1\x01\n" +
+	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xd6\x01\n" +
 	"\x14ImportReviewProgress\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\rR\x06number\x12\x14\n" +
@@ -10214,7 +10223,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\ateam_id\x18\x04 \x01(\tR\x06teamId\x12\x1f\n" +
 	"\vreviewer_id\x18\x05 \x01(\tR\n" +
 	"reviewerId\x12\x14\n" +
-	"\x05state\x18\x06 \x01(\tR\x05state\"\xad\x01\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12#\n" +
+	"\rassignment_id\x18\a \x01(\tR\fassignmentId\"\xad\x01\n" +
 	"\x11ImportDrawingWork\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +

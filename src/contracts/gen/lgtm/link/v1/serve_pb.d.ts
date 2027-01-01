@@ -3463,6 +3463,13 @@ export declare type ResolveObjects = Message<"lgtm.link.v1.ResolveObjects"> & {
    * @generated from field: bool preview_dependencies = 3;
    */
   previewDependencies: boolean;
+
+  /**
+   * Optional declarations to verify at this commit, one per path.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiItem declarations = 4;
+   */
+  declarations: UiItem[];
 };
 
 /**
@@ -3484,6 +3491,13 @@ export declare type ResolvedObjects = Message<"lgtm.link.v1.ResolvedObjects"> & 
    * @generated from field: repeated string objects = 1;
    */
   objects: string[];
+
+  /**
+   * Whether the respective component or route was present in its source.
+   *
+   * @generated from field: repeated bool matches = 2;
+   */
+  matches: boolean[];
 };
 
 /**
@@ -4696,6 +4710,54 @@ export declare type ImportReceipt = Message<"lgtm.link.v1.ImportReceipt"> & {
  * Use `create(ImportReceiptSchema)` to create a new message.
  */
 export declare const ImportReceiptSchema: GenMessage<ImportReceipt>;
+
+/**
+ * ImportLabel carries the authorized display facts to the drawing worker.
+ *
+ * @generated from message lgtm.link.v1.ImportLabel
+ */
+export declare type ImportLabel = Message<"lgtm.link.v1.ImportLabel"> & {
+  /**
+   * @generated from field: string cell = 1;
+   */
+  cell: string;
+
+  /**
+   * @generated from field: string source_path = 2;
+   */
+  sourcePath: string;
+
+  /**
+   * @generated from field: string symbol = 3;
+   */
+  symbol: string;
+
+  /**
+   * @generated from field: string route = 4;
+   */
+  route: string;
+
+  /**
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string screen_id = 6;
+   */
+  screenId: string;
+
+  /**
+   * @generated from field: string title = 7;
+   */
+  title: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportLabel.
+ * Use `create(ImportLabelSchema)` to create a new message.
+ */
+export declare const ImportLabelSchema: GenMessage<ImportLabel>;
 
 /**
  * ImportInventory describes the checked components and the observed preview roots.

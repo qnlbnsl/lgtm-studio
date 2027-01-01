@@ -2425,6 +2425,13 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
    * @generated from field: string state = 6;
    */
   state: string;
+
+  /**
+   * A stable assignment for the complete frozen candidate.
+   *
+   * @generated from field: string assignment_id = 7;
+   */
+  assignmentId: string;
 };
 
 /**

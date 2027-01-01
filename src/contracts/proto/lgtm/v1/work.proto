@@ -878,6 +878,8 @@ message ImportReviewProgress {
   string reviewer_id = 5;
   // One of queued, running, blocked or done.
   string state = 6;
+  // A stable assignment for the complete frozen candidate.
+  string assignment_id = 7;
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
