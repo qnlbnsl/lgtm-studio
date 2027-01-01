@@ -75,8 +75,8 @@ export async function verifyOpenDrawing(request, close) {
   parts['images/'+'0'.repeat(40)] = parts[image];
   file = new Blob([zipSync(parts,{ level:0 })]);
   const malformed = file;
-  const rejected = await run('flow',[{...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links}]);
-  assert.match(rejected.error,/image.*name/);
+  await assert.rejects(run('flow',[{...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links}]),
+    /A drawing image has an invalid name\./);
   assert.equal(file,malformed);
   file = original;
 
