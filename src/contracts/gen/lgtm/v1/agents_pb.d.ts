@@ -23,7 +23,9 @@ export declare const file_lgtm_v1_agents: GenFile;
  */
 export declare type WatchAgentsRequest = Message<"lgtm.v1.WatchAgentsRequest"> & {
   /**
-   * Accept partial saved records after a complete snapshot.
+   * Accept partial saved records after a complete snapshot. Every record then leaves out what no
+   * list shows: the task, and everything of the model selection except the identifiers of its
+   * task and its reviewed subject and the continuation binding.
    *
    * @generated from field: bool changes_only = 1;
    */

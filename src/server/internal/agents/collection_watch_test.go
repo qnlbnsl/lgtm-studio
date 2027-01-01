@@ -389,3 +389,61 @@ func (w *blockedCollectionWriter) Write(data []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(data)
 }
+
+func TestAgentListLeavesOutWhatNoListShows(t *testing.T) {
+	t.Parallel()
+	f := newLeadRecordsFixture(t)
+	machine := f.machine(t)
+	f.saveChoice(t, machine)
+	lead := recordsLead(t, machine)
+	requireRecordsWrite(t, f.create(t, lead, initialRecordsGoal, recordsID(t)), "The fixture could not save a lead.")
+	selection := &webv1.AgentModelSelection{
+		Requested:      &webv1.ModelResolution{Id: "resolution", TaskId: "task", ReviewedSubjectId: "subject", RungId: "rung"},
+		BlockingReason: "A reason.",
+	}
+	data, err := proto.Marshal(selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(column string, value any) {
+		t.Helper()
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET "+column+" = $2 WHERE id = $1", lead.GetId(), value); err != nil {
+				return err
+			}
+			return tx.RecordOnce(store.ChangeRef{Topic: leadsCollectionTopic, Key: lead.GetId(), Change: store.Saved})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only a worker has a task.
+	change("role = 'builder', started_by_agent_id = id, task", "The whole text of the assignment.")
+	change("model_selection", data)
+	client, token, _ := serveCollections(t, f, nil)
+	open := func(changesOnly bool) *connect.ServerStreamForClient[webv1.WatchAgentsResponse] {
+		t.Helper()
+		request := connect.NewRequest(&webv1.WatchAgentsRequest{ChangesOnly: changesOnly})
+		request.Header().Set("Cookie", (&http.Cookie{Name: auth.CookieName, Value: token}).String())
+		stream, err := client.WatchAgents(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = stream.Close() })
+		return stream
+	}
+	whole := nextCollectionFrame(t, open(false), "the whole records").GetAll().GetAgents()
+	if len(whole) != 1 || whole[0].GetTask() == "" || whole[0].GetModelSelection().GetBlockingReason() == "" {
+		t.Fatalf("A watch of whole records has %v.", whole)
+	}
+	stream := open(true)
+	listed := nextCollectionFrame(t, stream, "the listed records").GetAll().GetAgents()
+	want := &webv1.AgentModelSelection{Requested: &webv1.ModelResolution{TaskId: "task", ReviewedSubjectId: "subject"}}
+	if len(listed) != 1 || listed[0].Task != nil || !proto.Equal(listed[0].GetModelSelection(), want) || listed[0].GetName() != whole[0].GetName() {
+		t.Fatalf("The list has %v.", listed)
+	}
+	change("name", "Another name")
+	saved := nextCollectionFrame(t, stream, "the change")
+	if saved.GetSaved().GetName() != "Another name" || saved.GetSaved().Task != nil || !slices.Equal(saved.GetChangedFields(), []string{"name"}) {
+		t.Fatalf("The change is %v.", saved)
+	}
+}

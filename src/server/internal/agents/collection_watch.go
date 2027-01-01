@@ -123,15 +123,16 @@ func (s *Service) WatchAgents(ctx context.Context, req *connect.Request[webv1.Wa
 		case message.Snapshot != nil:
 			if req.Msg.ChangesOnly {
 				known = make(map[string]*webv1.Agent, len(message.Snapshot.Records))
-				for _, agent := range message.Snapshot.Records {
-					known[agent.Id] = agent
+				for i, agent := range message.Snapshot.Records {
+					agent = listedAgent(agent)
+					message.Snapshot.Records[i], known[agent.Id] = agent, agent
 				}
 			}
 			response.Change = &webv1.WatchAgentsResponse_All{All: &webv1.AgentList{Agents: message.Snapshot.Records}}
 		case message.Saved != nil:
 			saved := *message.Saved
 			if known != nil {
-				full := saved
+				full := listedAgent(saved)
 				saved, response.ChangedFields = agentDelta(known[full.Id], full)
 				known[full.Id] = full
 			}
@@ -142,6 +143,19 @@ func (s *Service) WatchAgents(ctx context.Context, req *connect.Request[webv1.Wa
 		}
 		return stream.Send(response)
 	})
+}
+
+// listedAgent leaves out what no list of agents shows. The task of an agent and the record of how its
+// model was chosen take about twenty kilobytes, and the website receives every agent at once.
+func listedAgent(agent *webv1.Agent) *webv1.Agent {
+	agent.Task = nil
+	if selection := agent.ModelSelection; selection != nil {
+		agent.ModelSelection = &webv1.AgentModelSelection{ContinuationBinding: selection.ContinuationBinding}
+		if requested := selection.Requested; requested != nil {
+			agent.ModelSelection.Requested = &webv1.ModelResolution{TaskId: requested.TaskId, ReviewedSubjectId: requested.ReviewedSubjectId}
+		}
+	}
+	return agent
 }
 
 // agentDelta replaces top-level fields as units. Presence matters even for

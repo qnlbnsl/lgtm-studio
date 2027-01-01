@@ -33204,6 +33204,17 @@ Every piece of a streamed reply now counts, so only a connection that is really 
 These rules apply in all four deployment modes, and the desktop app needs a new build because it carries its own copy of the website.
 See `reportBytes` in `src/client/ui/src/server/api.ts`.
 
+## 2945. The first load of the website is large
+
+Priority: P1. Area: server.
+Found on 2026-12-31 on a running installation. State: closed on 2026-12-31.
+Every connection of the website received about 9.5 megabytes before the first screen appeared.
+Almost all of it was the record of every agent that ever worked, and most of a record was its task and the history of how its model was chosen.
+No list of the website shows either of them.
+The server now leaves both out when the website watches the agents, so a record takes less than one kilobyte instead of about twenty.
+These rules apply in all four deployment modes, and a desktop app that is already installed profits without a new build.
+See `listedAgent` in `src/server/internal/agents/collection_watch.go`.
+
 ## 2946. A preview of an app with a native module inside is refused
 
 Priority: P1. Area: runner.
