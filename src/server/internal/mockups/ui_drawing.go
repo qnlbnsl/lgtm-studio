@@ -328,8 +328,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	if extras == nil || c.kind != "import" {
 		return nil, errUIScope
 	}
+	// A list goes on after its idle lead gave the process back, and then the lead has no run.
 	var current bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND start_id=$2 AND role=$3 AND run_id=$4)", c.agent, req.StartId, role, req.RunId).Scan(&current); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND start_id=$2 AND role=$3 AND (run_id=$4 OR idle_release='released'))", c.agent, req.StartId, role, req.RunId).Scan(&current); err != nil {
 		return nil, err
 	}
 	if !current {
@@ -438,6 +439,11 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		job.launch, err = previews.DrawingLaunch(ctx, tx, job.Capture.Preview, c.agent)
 		if errors.Is(err, pgx.ErrNoRows) {
+			if failure, err := previews.StoppedDrawingLaunch(ctx, tx, job.Capture.Preview, c.agent); err != nil {
+				return nil, err
+			} else if failure != nil {
+				return nil, &uiPreviewFailure{failure}
+			}
 			return nil, errUIScope
 		}
 		if err != nil {

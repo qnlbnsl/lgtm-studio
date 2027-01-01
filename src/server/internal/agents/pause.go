@@ -39,6 +39,13 @@ func ContinuesAfterPause(agent string) string {
 	return "(" + agent + ".state = 'starting' OR " + pausePending(agent) + ")"
 }
 
+// ContinuesByItself is the SQL condition that Studio starts the agent with this alias again in its conversation:
+// after a pause, a restart of its machine, a new runner program or a new secret of its sign-in.
+func ContinuesByItself(agent string) string {
+	return "(" + ContinuesAfterPause(agent) + " OR " + agent + ".state = 'failed' AND " + agent + ".resume_mark IS NOT NULL" +
+		" OR coalesce(" + agent + ".sign_in_renewal = 'stopping',false))"
+}
+
 // pausePending covers the pause itself, its outstanding stop and a resume waiting for a place.
 func pausePending(agent string) string {
 	return "(" + projects.PausedAgent(agent) + " OR " + pauseContinuation(agent) + ")"

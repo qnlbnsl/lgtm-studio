@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,7 @@ type uiProgress struct {
 	Limit          int                 `json:"limit,omitempty"`
 	Calls          []string            `json:"calls"`
 	Retries        int                 `json:"retries,omitempty"`
+	PreviewWaits   int                 `json:"preview_waits,omitempty"`
 	AddressOnly    map[string][]string `json:"address_only,omitempty"`
 	Passed         []string            `json:"passed"`
 	Failed         []uiFailure         `json:"failed"`
@@ -230,18 +232,38 @@ func uiDetails(ctx context.Context, tx *store.Tx, c caller, role, team, tool str
 	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}}}, nil
 }
 
-// uiListHeld is the SQL condition that a pause holds the list l of an agent. The list stays in the queue.
-var uiListHeld = "EXISTS (SELECT 1 FROM agents a WHERE a.id=l.agent_id AND a.start_id=l.start_id AND " + agents.ContinuesAfterPause("a") + ")"
+// uiListHeld is the SQL condition that the list l stays in the queue without a turn, because its agent has no
+// process and Studio starts it again. A lead that gave its process back while idle holds no list: its lists
+// go on, and the notice of a finished one wakes it.
+var uiListHeld = "EXISTS (SELECT 1 FROM agents a WHERE a.id=l.agent_id AND a.start_id=l.start_id AND " + agents.ContinuesByItself("a") + ")"
 
-// ContinueUILists hands the queued lists of an agent that a pause stopped to the start that continues it.
+// ContinueUILists hands the queued lists of an agent to the start that continues it. Each turn still checks the
+// agent's team, role and task, so an agent that lost its task ends its lists.
 func ContinueUILists(ctx context.Context, tx *store.Tx, agent, from, to string) error {
 	_, err := tx.Exec(ctx, "UPDATE ui_lists SET start_id=$3 WHERE agent_id=$1 AND start_id=$2 AND status='queued'", agent, from, to)
 	return err
 }
 
-// RunUILists has one consumer, like the test-run sweep. Never hold a
-// transaction or an agent's call open between states.
+// uiListTurns is how many imports take a turn together. The drawing engine accepts two jobs, and one job can
+// use more than ten gigabytes of memory for a large drawing.
+const uiListTurns = 2
+
+// uiTurn is the place of one import in the queue.
+type uiTurn struct {
+	running bool
+	taken   int64
+}
+
+// RunUILists gives the imports their turns. Never hold a transaction or an agent's call open between states.
 func (s *Service) RunUILists(ctx context.Context) {
+	var turns sync.WaitGroup
+	for range uiListTurns {
+		turns.Go(func() { s.runUILists(ctx) })
+	}
+	turns.Wait()
+}
+
+func (s *Service) runUILists(ctx context.Context) {
 	for ctx.Err() == nil {
 		busy, err := s.StepUILists(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -258,19 +280,19 @@ func (s *Service) RunUILists(ctx context.Context) {
 	}
 }
 
-// StepUILists runs a ready group and advances the team's turn even on
-// failure. Staged saves always recover before fresh work.
-func (s *Service) StepUILists(ctx context.Context) (bool, error) {
-	if !s.uiStep.TryLock() {
-		return false, nil
-	}
+// takeUIList chooses the next list and keeps its import to itself until the turn ends. The lists of one import
+// share a drawing and depend on each other, so they never run together. Both the choice and the end of a turn
+// hold uiStep, so that a choice never reads a list from before a turn that ended meanwhile.
+func (s *Service) takeUIList(ctx context.Context) (*uiList, func(), error) {
+	s.uiStep.Lock()
 	defer s.uiStep.Unlock()
 	var l uiList
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		l = uiList{}
 		if err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+" FROM ui_lists WHERE status='cancel_notice' AND ready_at<=clock_timestamp() ORDER BY ready_at,id LIMIT 1")); !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		chosen, err := nextUIList(ctx, tx)
+		chosen, err := nextUIList(ctx, tx, s.uiTurns)
 		if err != nil || chosen == nil {
 			return err
 		}
@@ -296,12 +318,37 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		return rows.Err()
 	})
 	if err != nil || l.id == "" {
-		return false, err
+		return nil, nil, err
 	}
 	if l.status == "cancel_notice" {
-		return true, s.sendCancellation(ctx, &l)
+		return &l, func() {}, nil
 	}
-	if claimed, err := s.claimUIList(ctx, &l); err != nil || !claimed {
+	turn := s.uiTurns[l.project]
+	if turn == nil {
+		turn = new(uiTurn)
+		s.uiTurns[l.project] = turn
+	}
+	turn.running = true
+	turn.taken++
+	return &l, func() {
+		s.uiStep.Lock()
+		defer s.uiStep.Unlock()
+		turn.running = false
+	}, nil
+}
+
+// StepUILists runs a ready group and advances the team's turn even on
+// failure. Staged saves always recover before fresh work.
+func (s *Service) StepUILists(ctx context.Context) (bool, error) {
+	l, end, err := s.takeUIList(ctx)
+	if err != nil || l == nil {
+		return false, err
+	}
+	defer end()
+	if l.status == "cancel_notice" {
+		return true, s.sendCancellation(ctx, l)
+	}
+	if claimed, err := s.claimUIList(ctx, l); err != nil || !claimed {
 		return false, err
 	}
 	// Persist a recovered cursor before staging another group. Its first
@@ -312,7 +359,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
 		call := &drawingCall{project: l.project, list: l.id, running: true}
 		s.beginDrawing(call)
-		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), &l)
+		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
 		s.endDrawing(call, false)
 		cancel()
 		if errors.Is(context.Cause(work), errUIStopping) {
@@ -324,13 +371,23 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		return false, ctx.Err()
 	}
 	delay := time.Duration(0)
+	var down *uiPreviewDown
 	switch {
 	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
-		// advanceList tells the end of the agent from a pause, which only holds the list.
+		// advanceList tells the end of the agent from a pause or a restart, which only holds the list.
 	case errors.Is(err, errUIRecheck):
 		// Leave the first unfinished state at the cursor. Yield this turn
 		// without spending a retry or delaying the next one.
 		l.progress.DrawingChanges++
+	case errors.As(err, &down):
+		delay = previewWait
+		if l.progress.PreviewWaits >= maxPreviewWaits {
+			// One answer covers the rest of the list. The lead submits it again when it has a preview.
+			delay = 0
+			for l.done() < len(l.input.States) {
+				l.record(l.input.States[l.done()].Key, down.reply)
+			}
+		}
 	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed), errors.Is(err, errEditorWait):
 		delay = 3 * time.Second
 	case err != nil:
@@ -345,7 +402,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	if l.done() == len(l.input.States) && l.status == "queued" {
 		l.status = "finished"
 	}
-	if err = s.advanceList(ctx, &l, delay); err != nil && ctx.Err() == nil {
+	if err = s.advanceList(ctx, l, delay, down); err != nil && ctx.Err() == nil {
 		// Even a failed notification or authorization query must give up
 		// the turn. The committed answers remain available on the retry.
 		pause := time.Now().Add(5 * time.Second)
@@ -360,12 +417,16 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	return true, err
 }
 
-func (s *Service) advanceList(ctx context.Context, l *uiList, delay time.Duration) error {
+func (s *Service) advanceList(ctx context.Context, l *uiList, delay time.Duration, down *uiPreviewDown) error {
 	next := l.call
 	if l.done() < len(l.input.States) {
 		next = l.progress.Calls[l.done()]
 	}
 	ready := time.Now().Add(delay)
+	waits := l.progress.PreviewWaits
+	if down != nil && l.status == "queued" {
+		l.progress.PreviewWaits++
+	}
 	progress, _ := json.Marshal(l.progress)
 	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, owner, e := l.current(ctx, tx); e != nil {
@@ -383,6 +444,9 @@ func (s *Service) advanceList(ctx context.Context, l *uiList, delay time.Duratio
  WHERE id=$1 AND status='queued' AND call_id=$6 AND start_id=$7`, l.id, progress, l.status, next, ready, l.call, l.start)
 		if e != nil || tag.RowsAffected() != 1 {
 			return e
+		}
+		if down != nil && l.status == "queued" {
+			return s.askForPreview(ctx, tx, l, down, waits)
 		}
 		if l.status == "finished" && s.options.UINotice != nil {
 			return s.options.UINotice(ctx, tx, l.machine, l.agent, l.account(0))
@@ -435,6 +499,7 @@ func uiResult(key string, reply *pb.CallToolResponse) uiFailure {
 func (l *uiList) addResult(f uiFailure) {
 	l.progress.Limit = 0
 	l.progress.Retries = 0
+	l.progress.PreviewWaits = 0
 	if len(f.AddressOnly) > 0 {
 		if l.progress.AddressOnly == nil {
 			l.progress.AddressOnly = make(map[string][]string)
@@ -467,12 +532,13 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check
 	var work uiWork
 	var reply *pb.CallToolResponse
 	var owner string
+	var starting bool
 	online := func() bool {
 		hub, ok := s.options.Machines.(interface{ Online(string) bool })
 		return !ok || hub.Online(l.machine) && hub.Online(owner)
 	}
 	err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		work = nil
+		work, starting = nil, false
 		var err error
 		req.RunId, owner, err = l.current(ctx, tx)
 		if err != nil {
@@ -528,6 +594,7 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check
 			plan, e := uiPlan(ctx, tx, c, l.role, req)
 			if e != nil {
 				reply, err = uiRefusal(e)
+				starting = e == previews.ErrImportStarting
 				return err
 			}
 			var pending bool
@@ -547,6 +614,9 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check
 	}
 	if owner == "" {
 		return nil, errListStopped
+	}
+	if down := waitsForPreview(reply, starting); down != nil {
+		return nil, down
 	}
 	if work != nil {
 		reply, err = work(ctx)

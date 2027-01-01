@@ -230,7 +230,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var savedMode webv1.RunMode
 	var writerRevision int64
 	var savedSignIn, savedStart, restoredStart, role, chatID, chatOpening, name string
-	var retired, importWorker bool
+	var retired, importWorker, continues bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
 	var ownerPick string
@@ -242,12 +242,13 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
-       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, ''), coalesce(idle_previous_start, '')
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, ''), coalesce(idle_previous_start, ''),
+       `+ContinuesByItself("agents")+`
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
 		&lead.archived, &importWorker, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
-		&chatID, &chatOpening, &retired, &name, &savedStart, &restoredStart); err != nil {
+		&chatID, &chatOpening, &retired, &name, &savedStart, &restoredStart, &continues); err != nil {
 		return 0, err
 	}
 	hadSession := lead.sessionID != nil
@@ -982,8 +983,8 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err := s.noteAtStep(ctx, tx, agentID, ""); err != nil {
 		return 0, err
 	}
-	if lead.failureReason == pausedReason && s.AfterPause != nil {
-		if err := s.AfterPause(ctx, tx, agentID, savedStart, startID); err != nil {
+	if (continues || req.idle) && s.Continued != nil {
+		if err := s.Continued(ctx, tx, agentID, savedStart, startID); err != nil {
 			return 0, err
 		}
 	}
