@@ -1144,7 +1144,9 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 // WatchAgentsRequest asks for the whole collection of agents.
 type WatchAgentsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Accept partial saved records after a complete snapshot.
+	// Accept partial saved records after a complete snapshot. Every record then leaves out what no
+	// list shows: the task, and everything of the model selection except the identifiers of its
+	// task and its reviewed subject and the continuation binding.
 	ChangesOnly   bool `protobuf:"varint,1,opt,name=changes_only,json=changesOnly,proto3" json:"changes_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
