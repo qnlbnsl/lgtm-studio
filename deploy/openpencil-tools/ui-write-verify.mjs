@@ -55,6 +55,7 @@ export async function verifyDrawingWriter() {
   assert.deepEqual(order(saved,other),['F']);
   assert.deepEqual([...changedRecords(after,await records(removed.data))],[job.Node]);
   await nested();
+  await resizedStack();
 }
 
 async function nested() {
@@ -96,4 +97,31 @@ async function nested() {
   // Even a candidate identified by its own digest is incomplete when it
   // still carries the previous effective geometry.
   await assert.rejects(verifyEdits(reader,{...result.proof,digest:reader.digest},jobs),/geometry/);
+}
+
+async function resizedStack() {
+  const source = new SceneGraph(), page = source.getPages()[0];
+  const button = source.createNode('COMPONENT',page.id,{name:'Button',width:110,height:40});
+  const screen = source.createNode('FRAME',page.id,{name:'Screen',width:540,height:700});
+  const stack = source.createNode('FRAME',screen.id,{layoutMode:'VERTICAL',
+    primaryAxisSizing:'HUG',counterAxisSizing:'FIXED',width:110,height:60});
+  const user = source.createInstance(button.id,stack.id);
+  const sibling = source.createNode('RECTANGLE',stack.id,{y:40,width:110,height:20});
+  const unrelated = source.createNode('RECTANGLE',screen.id,{x:400,y:200});
+  const input = await encode(source);
+  const jobs = [{Action:'capture',Kind:'component',Node:button.id,Masters:{},Key:'button'}];
+  const result = await editDrawing(openDrawingReader(input),jobs,graph=>{
+    graph.updateNode(button.id,{height:60});
+    return {changed:true,edits:[{id:button.id}]};
+  });
+  const next = await decode(result.data);
+  assert.equal(next.getNode(user.id).height,60);
+  assert.equal(next.getNode(sibling.id).y,60);
+  assert.equal(next.getNode(stack.id).height,80);
+  assert(!changedRecords(await records(input),await records(result.data)).has(unrelated.id));
+  const checked = await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
+  assert(checked.moved[screen.id]);
+  next.updateNode(sibling.id,{y:40});
+  const wrong = openDrawingReader(await encode(next));
+  await assert.rejects(verifyEdits(wrong,{...result.proof,digest:wrong.digest},jobs),/geometry/);
 }

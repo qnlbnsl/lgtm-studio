@@ -86,6 +86,13 @@ export async function verifyOpenDrawing(request, close) {
   assert.ok(fresh.every(({ checks }) => checks.every(c => c.placement && c.interaction && c.proof)),JSON.stringify(fresh.map(f => f.checks.map(({ renders,...c }) => c))));
   close();
   for (const i of [3,0,2,1,0,3]) assert.deepEqual(await checks[i](),fresh[i]);
+  // An instance is not a board. Preserve both healthy results around it,
+  // including their original order and saved proofs.
+  const invalid = {...screens[0],Node:(await read()).getChildren(screens[0].Node)[0].id};
+  const separate = await run('check',[screens[0],invalid,screens[1]]);
+  assert.deepEqual(separate.checks[0],fresh[0].checks[0]);
+  assert.match(separate.checks[1].error,/Expected a screen or a component/);
+  assert.deepEqual(separate.checks[2],fresh[1].checks[0]);
   const Proofs = Object.fromEntries(fresh.flatMap(({ checks },i) => checks.map((c,j) => [screens[[[0],[1],[0,2],[2,1]][i][j]].Node,c.proof])));
   assert.deepEqual((await run('prove',undefined,{ Proofs })).unchanged.toSorted(),[...Object.values(masters),...screens.map(s => s.Node)].sort());
   await verifyNestedProofs(request,close);

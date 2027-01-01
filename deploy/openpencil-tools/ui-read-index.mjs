@@ -156,6 +156,10 @@ export function recordDirectory(count, limits = {}) {
       if (roots.length) bound(roots.length,maxSelected,'Too many requested roots.');
       const wanted = new Set(base), pending = new Set(), expanded = new Map();
       let total = 0;
+      // A check hashes direct destinations and their masters. Further links
+      // need their destination headers only to preserve the interaction.
+      const requested = new Set(roots.map(id=>numbers.get(id))), destinations = new Set();
+      let headersOnly = follow==='headers';
       const include = i => {
         wanted.add(i);
         bound(wanted.size,maxSelected,'Too many selected records.');
@@ -189,17 +193,18 @@ export function recordDirectory(count, limits = {}) {
           charge(size);
         }
         if (follow) for (const target of links.get(i) ?? []) {
-          if (follow==='headers') {
+          if (headersOnly) {
             requireRead(types[target]==='FRAME' && boards.has(target),'unsupported','Unsupported navigation destination.');
-            for (let p=target;p;p=parent[p]) include(p);
+            destinations.add(target);
           } else pending.add(target);
         }
         node.size = size;
         return node;
       }
 
-      for (const id of roots) pending.add(numbers.get(id));
+      for (const id of requested) pending.add(id);
       for (const i of pending) {
+        if (follow==='direct' && !requested.has(i)) headersOnly = true;
         requireRead(i,'invalid','Unknown drawing root.');
         requireRead(types[i] === 'FRAME' || types[i] === 'SYMBOL' || branches && types[i]==='INSTANCE',
           'unsupported','Expected a screen or a component.');
@@ -211,10 +216,11 @@ export function recordDirectory(count, limits = {}) {
       // Do not cut a partial subtree out of such a container.
       for (const i of wanted) {
         if (!expanded.has(i) && !baseTypes.has(types[i]) && types[i] !== 'SECTION' &&
-            !(types[i]==='FRAME' && (branches || follow==='headers' && boards.has(i)))) {
+            !(branches && types[i]==='FRAME')) {
           throw new DrawingReadError('unsupported','Incomplete layout or component context.');
         }
       }
+      for (const target of destinations) for (let p=target;p;p=parent[p]) include(p);
       if (layout) for (const i of headers) {
         requireRead(types[i]!=='INSTANCE','unsupported','Unsupported top-level instance.');
         include(i);
@@ -238,7 +244,7 @@ export async function proveSelections(reader, roots, proofsFor) {
   async function batch(ids) {
     let projection;
     try {
-      projection = await reader.read(ids);
+      projection = await reader.read(ids,{links:'direct'});
     } catch (error) {
       if (!(error instanceof DrawingReadError) || error.code !== 'limit') throw error;
       if (ids.length === 1) return;
@@ -253,4 +259,26 @@ export async function proveSelections(reader, roots, proofsFor) {
   }
   if (roots.length) await batch(roots);
   return [...same];
+}
+
+// Each check requires its own complete dependency set. A board moved into a
+// non-selected frame or an oversized component should affect only its own job.
+// Consume projections serially, in request order, without retaining the batch.
+export async function checkSelections(reader,jobs,consume) {
+  async function batch(group) {
+    const ids = group.flatMap(j=>[j.Node,...Object.values(j.Masters)]).filter(reader.has);
+    let part;
+    try {
+      if (ids.length) part = await reader.read(ids,{links:'direct'});
+    } catch (error) {
+      if (!(error instanceof DrawingReadError)) throw error;
+      if (group.length===1) return consume(group,undefined,error);
+      const mid = Math.floor(group.length/2);
+      if (await batch(group.slice(0,mid))===false) return false;
+      releaseProjection();
+      return batch(group.slice(mid));
+    }
+    return consume(group,part);
+  }
+  if (jobs.length) await batch(jobs);
 }

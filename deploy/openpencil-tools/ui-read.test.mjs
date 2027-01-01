@@ -118,3 +118,48 @@ test('a write reserves sibling positions without visiting their children or foll
   assert.throws(()=>directory([...rows,['loop','INSTANCE','iconDef','a','buttonDef']]).dependents(['iconDef']),
     { code:'invalid' });
 });
+
+test('a bad or oversized check does not discard valid siblings or change result order',async()=>{
+  const { checkSelections, DrawingReadError } = await import('./ui-read-index.mjs');
+  const jobs = ['other','screen','moved','iconDef','detail'].map(Node=>({Node,Masters:{}}));
+  const index = directory(rows,{maxSelected:7});
+  const reader = {has:id=>id==='moved' || index.has(id),async read(ids) {
+    if (ids.includes('moved')) throw new DrawingReadError('unsupported','Moved board.');
+    return {graph:new Set(index.select(ids))};
+  }};
+  const seen = [];
+  await checkSelections(reader,jobs,(group,projection,error)=>{
+    for (const job of group) seen.push([job.Node,error?.code ?? projection.graph.has(job.Node)]);
+  });
+  assert.deepEqual(seen,[['other',true],['screen','limit'],['moved','unsupported'],['iconDef',true],['detail','limit']]);
+  await assert.rejects(checkSelections({...reader,read:async()=>{throw Error('unexpected');}},jobs,()=>{}),/unexpected/);
+});
+
+test('checks follow only direct links while keeping the next navigation header',()=>{
+  const d = directory([...rows.filter(r=>r[0]!=='detail'),['detail','FRAME','page','z',null,['other']]]);
+  const selected = d.select(['screen'],{links:'direct'});
+  assert(selected.includes('detail') && selected.includes('other'));
+  assert(!selected.includes('otherChild'));
+  assert(d.select(['screen','detail'],{links:'direct'}).includes('otherChild'));
+  const moved = directory([...rows,['inner','FRAME','other','a']]);
+  assert.throws(()=>moved.select(['inner','screen'],{links:'direct'}),{code:'unsupported'});
+});
+
+test('a full check request over the record limit reads every screen in bounded groups',async()=>{
+  const {checkSelections} = await import('./ui-read-index.mjs');
+  const jobs = Array.from({length:64},(_,i)=>({Node:'screen'+i,Masters:{}}));
+  const records = [['doc','DOCUMENT'],['page','CANVAS','doc']];
+  for (const {Node} of jobs) {
+    records.push([Node,'FRAME','page']);
+    for (let i=0;i<199;i++) records.push([Node+'-'+i,'RECTANGLE',Node]);
+  }
+  const index = directory(records);
+  const reader = {has:index.has, read:(ids,options)=>index.select(ids,options)};
+  const seen = [];
+  await checkSelections(reader,jobs,(group,projection)=>{
+    assert.equal(projection.length,2+200*group.length);
+    assert(projection.length<=12000);
+    seen.push(...group);
+  });
+  assert.deepEqual(seen,jobs);
+});

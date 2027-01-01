@@ -4,11 +4,11 @@
 // was saved opens in a new process, which answers from what it reads there.
 import { serialize } from 'node:v8';
 import { join } from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, readFile, writeFile } from 'node:fs/promises';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
 import { serializeSceneGraph } from '../core/dist/kiwi/fig/parse/transfer.js';
 import { openDrawingReader } from './ui-read.mjs';
-import { DrawingReadError, proveSelections } from './ui-read-index.mjs';
+import { DrawingReadError, checkSelections, proveSelections } from './ui-read-index.mjs';
 import { editDrawing, verifyEdits } from './ui-write.mjs';
 import { checkProofs, importedRoot, placementCounts } from './ui-spec.mjs';
 import { describeAll, draw } from './ui-import.mjs';
@@ -34,15 +34,46 @@ function batch(input) {
 }
 
 // Hands the layers of the jobs to ui-check.mjs, with the proof of what they are now.
-async function prepareChecks(dir,input,jobs,result,start,projection) {
+function checkPart(jobs,projection) {
   const { graph } = projection;
   const roots = jobs.map(job => { try { return importedRoot(graph,{...job,Action:'check'}); } catch { /* The check says so. */ } });
   const prove = provePages(graph), proofs = roots.map(root => { try { return prove(root).proof; } catch { return ''; } });
   // Read the same saved layers that produced the proof before the
   // disposable renderer can measure or adjust a text layer.
   const compositions = roots.map(root => root && placementCounts(graph,root));
-  const part = serializeSceneGraph(graph);
-  await writeFile(join(dir,'check.bin'),serialize({ part,jobs,proofs,compositions,result,start,action:input.Action,list:!!input.Jobs }));
+  return {part:serializeSceneGraph(graph),proofs,compositions};
+}
+
+// Keep the worker handoff in one file. Read and release one projection at a
+// time on either side, even if the whole list exceeds the selection budget.
+async function prepareChecks(dir,input,jobs,result,start) {
+  const file = await open(join(dir,'check.bin'),'w',0o600);
+  let total = 0;
+  const write = async data => {
+    const prefix = Buffer.alloc(4);
+    prefix.writeUInt32LE(data.length);
+    await file.writeFile(prefix);
+    await file.writeFile(data);
+    total += prefix.length+data.length;
+  };
+  try {
+    await write(serialize({jobs,result,start,action:input.Action,list:!!input.Jobs}));
+    await checkSelections(directory(),jobs,async (group,projection,error)=>{
+      const count = group.length;
+      const data = serialize({count,...(projection ? checkPart(group,projection) : {
+        answer:error ? {error:error.message} : {missing:true,placement:false,interaction:false,renders:[],proof:''},
+      })});
+      // As with the response budget, leave the remaining checks for another
+      // turn. A single oversized projection cannot discard a verified save.
+      if (total+data.length>256*1024*1024) {
+        if (group[0]===jobs[0]) await write(serialize({count:1,answer:{error:'Check exceeds the transfer limit.'}}));
+        return false;
+      }
+      await write(data);
+    });
+  } finally {
+    await file.close();
+  }
   return { check:true };
 }
 
@@ -56,8 +87,7 @@ async function finish(dir,input,jobs,result,start) {
     }
     if (!input.Jobs) return answer(dir,{...result.drawings[0],unchanged:result.unchanged,moved:result.moved});
     if (input.Check && jobs.length) {
-      const ids = jobs.flatMap(job => [job.Node,...Object.values(job.Masters)]);
-      return prepareChecks(dir,input,jobs,result,start,await directory().read(ids));
+      return prepareChecks(dir,input,jobs,result,start);
     }
   }
   return answer(dir,result);
@@ -73,7 +103,7 @@ async function inspect(dir,input,start) {
       const missing = jobs.map(()=>({ missing:true, placement:false, interaction:false, renders:[], proof:'' }));
       return answer(dir,prove ? { unchanged:[] } : input.Jobs ? {checks:missing} : missing[0]);
     }
-    if (!prove) return prepareChecks(dir,input,jobs,{},start,await index.read(present));
+    if (!prove) return prepareChecks(dir,input,jobs,{},start);
     const unchanged = await proveSelections(index,present,graph => {
       const proof = provePages(graph);
       return id => {

@@ -6,6 +6,7 @@ import { createZstdCompress } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { SceneGraph, generateId, setIdSession } from '@open-pencil/scene-graph';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
+import { computeAllLayouts } from '@open-pencil/core/layout';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { ByteBuffer } from '../kiwi/src/schema-runtime/index.ts';
 import { writeFigArchive } from '../fig/src/archive/index.ts';
@@ -182,14 +183,11 @@ async function assemble(reader,stage) {
 // override can otherwise hide old derived dimensions behind a current master.
 function geometry(graph,ids) {
   const hash = createHash('sha256');
-  function visit(n,inherited) {
-    if (inherited || n.type==='INSTANCE') {
-      hash.update(JSON.stringify([n.id,n.type,n.componentId,...[n.x,n.y,n.width,n.height,n.opacity].map(Math.fround)]));
-      inherited = true;
-    }
-    for (const child of graph.getChildren(n.id)) visit(child,inherited);
+  function visit(n) {
+    hash.update(JSON.stringify([n.id,n.type,n.componentId,...[n.x,n.y,n.width,n.height,n.opacity].map(Math.fround)]));
+    for (const child of graph.getChildren(n.id)) visit(child);
   }
-  for (const id of ids) visit(graph.getNode(id),false);
+  for (const id of ids) visit(graph.getNode(id));
   return hash.digest('hex');
 }
 
@@ -249,10 +247,10 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
   const library = new Set([...work.masters,...jobs.flatMap(j=>Object.values(j.Masters))]);
   const extra = [...stage.changes.keys()].filter(id=>!reader.has(id) && library.has(stage.owners.get(id)));
   const users = placements(reader,work.masters,work.groups);
-  const expected = new Map(), moved = [];
+  const moved = [];
   proof.branches = [];
   await groups(work.groups,groupSize,async ids=>{
-    const branches = ids.flatMap(id=>users.get(id).map(user=>user.branch));
+    const branches = [...new Set(ids.flatMap(id=>users.get(id).map(user=>user.branch)))];
     const selected = reader.select([...branches,...library],branchRead);
     const data = workingArchive(reader,[...selected,...extra],stage);
     const before = openDrawingReader(data);
@@ -260,17 +258,29 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
     return {before,branches,graph:await decode(data)};
   },async ({before,branches,graph},ids)=>{
     for (const id of work.masters) graph.syncInstances(id);
-    for (const id of ids) {
-      const uses = users.get(id).map(user=>user.id);
-      expected.set(id,{uses,geometry:geometry(graph,uses)});
+    // Instance synchronization does not run auto-layout. A size change can
+    // move siblings and resize a hugging ancestor. Only recompute complete
+    // layout branches, and leave stored geometry alone for a style-only edit.
+    const owners = new Map(branches.map(branch=>[branch,reader.owner(branch)]));
+    const reflow = new Set();
+    for (const screen of ids) for (const {id,branch} of users.get(screen)) {
+      if (id===branch) continue;
+      const old = decodeRecord(reader,id).size, node = graph.getNode(id);
+      if (old?.x!==node.width || old?.y!==node.height) reflow.add(branch);
     }
+    for (const branch of reflow) computeAllLayouts(graph,branch);
+    const shape = geometry(graph,branches);
     const after = openDrawingReader(await encode(graph));
-    const owners = new Map(ids.flatMap(id=>expected.get(id).uses.map(user=>[user,id])));
-    stageRecords(reader,stage,before,after,id=>owners.has(id));
+    const allowed = new Set(reflow);
+    for (const id of allowed) for (const child of before.children(id)) allowed.add(child);
+    for (const screen of ids) for (const user of users.get(screen)) allowed.add(user.id);
+    // Layout can move a sibling but cannot delete, reorder or reparent it.
+    stageRecords(reader,stage,before,after,(id,old,saved)=>allowed.has(id) && saved &&
+      old.parent===saved.parent && old.position===saved.position && old.type===saved.type);
 
     // A nested edit often leaves every placement's own values intact. The
     // persistent guard hashes an instance once and deliberately stops there.
-    // Compare all guard encodings on the actual saved instance. A different
+    // Compare all guard encodings on the complete branch. A different
     // encoding requires the full screen guard on both sides of the save.
     async function stamps(index) {
       const {graph} = await index.read(branches,branchRead);
@@ -279,7 +289,7 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
     const prior = await stamps(reader), current = await stamps(after);
     const changes = new Set([...owners.values()].filter((_,i)=>prior[i]!==current[i]));
     for (const id of changes) moved.push(id);
-    proof.branches.push({branches,users:ids.map(id=>expected.get(id))});
+    proof.branches.push({branches,geometry:shape});
     progress?.();
   });
 
@@ -349,7 +359,7 @@ export async function verifyEdits(reader,proof,jobs) {
   const unchanged = [...proof.still], moved = {};
   async function branch(part) {
     const {graph} = await reader.read(part.branches,branchRead);
-    for (const user of part.users) check(user.geometry===geometry(graph,user.uses),
+    check(part.geometry===geometry(graph,part.branches),
       'A component user did not retain its updated geometry.');
   }
   async function compare(part) {
