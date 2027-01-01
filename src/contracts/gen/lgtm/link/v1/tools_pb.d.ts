@@ -7515,6 +7515,13 @@ export declare type CaptureUiPageResult = Message<"lgtm.link.v1.CaptureUiPageRes
    * @generated from field: bool used_fallback = 6;
    */
   usedFallback: boolean;
+
+  /**
+   * Pass this offset with detail_key for the remaining placements.
+   *
+   * @generated from field: optional uint32 next_offset = 7;
+   */
+  nextOffset?: number | undefined;
 };
 
 /**

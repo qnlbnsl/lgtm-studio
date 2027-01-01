@@ -15391,7 +15391,9 @@ type CaptureUiPageResult struct {
 	// A missing previously imported drawing or layer was recreated.
 	Recreated bool `protobuf:"varint,5,opt,name=recreated,proto3" json:"recreated,omitempty"`
 	// Studio kept an unsupported registered drawing and used design.fig.
-	UsedFallback  bool `protobuf:"varint,6,opt,name=used_fallback,json=usedFallback,proto3" json:"used_fallback,omitempty"`
+	UsedFallback bool `protobuf:"varint,6,opt,name=used_fallback,json=usedFallback,proto3" json:"used_fallback,omitempty"`
+	// Pass this offset with detail_key for the remaining placements.
+	NextOffset    *uint32 `protobuf:"varint,7,opt,name=next_offset,json=nextOffset,proto3,oneof" json:"next_offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15466,6 +15468,13 @@ func (x *CaptureUiPageResult) GetUsedFallback() bool {
 		return x.UsedFallback
 	}
 	return false
+}
+
+func (x *CaptureUiPageResult) GetNextOffset() uint32 {
+	if x != nil && x.NextOffset != nil {
+		return *x.NextOffset
+	}
+	return 0
 }
 
 // One placement of a previously captured component.
@@ -18972,7 +18981,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x122\n" +
-	"\x06script\x18\x03 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"\xf5\x01\n" +
+	"\x06script\x18\x03 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"\xab\x02\n" +
 	"\x13CaptureUiPageResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12:\n" +
 	"\tinstances\x18\x02 \x03(\v2\x1c.lgtm.link.v1.UiInstanceNodeR\tinstances\x12%\n" +
@@ -18980,7 +18989,10 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\vdesign_path\x18\x04 \x01(\tR\n" +
 	"designPath\x12\x1c\n" +
 	"\trecreated\x18\x05 \x01(\bR\trecreated\x12#\n" +
-	"\rused_fallback\x18\x06 \x01(\bR\fusedFallback\";\n" +
+	"\rused_fallback\x18\x06 \x01(\bR\fusedFallback\x12$\n" +
+	"\vnext_offset\x18\a \x01(\rH\x00R\n" +
+	"nextOffset\x88\x01\x01B\x0e\n" +
+	"\f_next_offset\";\n" +
 	"\x0eUiInstanceNode\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"]\n" +
@@ -20141,6 +20153,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 	file_lgtm_link_v1_tools_proto_msgTypes[127].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[133].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[134].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[149].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[152].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[163].OneofWrappers = []any{
 		(*FinishImportRequest_Retrospective)(nil),

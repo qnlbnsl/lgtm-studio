@@ -2723,6 +2723,8 @@ message CaptureUiPageResult {
   bool recreated = 5;
   // Studio kept an unsupported registered drawing and used design.fig.
   bool used_fallback = 6;
+  // Pass this offset with detail_key for the remaining placements.
+  optional uint32 next_offset = 7;
 }
 // One placement of a previously captured component.
 message UiInstanceNode {

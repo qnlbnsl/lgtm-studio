@@ -510,6 +510,7 @@ message lgtm.link.v1.CaptureUiPageResult
   4 design_path string
   5 recreated bool
   6 used_fallback bool
+  7 next_offset uint32 optional
 message lgtm.link.v1.UiInstanceNode
   1 key string
   2 node_id string
