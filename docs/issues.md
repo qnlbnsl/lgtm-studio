@@ -5226,3 +5226,22 @@ A turn costs less since the drawing stays open, so this matters less than before
 A turn that saves still opens the saved file again, and lists that share a turn would share that cost.
 The behaviour is the same in all four deployment modes.
 See `planGroup` in `src/server/internal/mockups/ui_group.go`.
+
+## 2963. An imported screen can redraw a known component and still pass its placement check
+
+Priority: P2. Area: repository imports.
+Found on 2027-01-01 while checking copies of two drawings. State: open.
+The Studio drawing contained 42 definitions named “Btn” and 32 named “Icon btn”.
+Neither family had any linked instances.
+Neither drawing had an instance inside a component definition.
+The server rejects a component capture that declares child instances.
+In a controlled browser capture, marking both a sidebar and its button produced only a sidebar instance.
+An inline vector icon can also be drawn before the capture checks whether it belongs to a component.
+The placement check expects an instance only where the capture supplied one.
+
+The runner should identify known components independently of the agent's placement list.
+It should verify their links in the saved file, including nested instances and local style changes.
+A visually identical detached copy must fail that check.
+Similar appearance alone cannot establish that two controls share a definition.
+The requirement applies in all four deployment modes.
+See `validUIScript` in `src/server/internal/mockups/ui_drawing.go`, `walkOne` and `apart` in `tools/ui-capture/lib/capture.js`, and `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
