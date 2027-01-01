@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -243,9 +244,26 @@ func ContinueUILists(ctx context.Context, tx *store.Tx, agent, from, to string) 
 	return err
 }
 
-// RunUILists has one consumer, like the test-run sweep. Never hold a
-// transaction or an agent's call open between states.
+// uiListTurns is how many imports take a turn together. The drawing engine accepts two jobs, and one job can
+// use more than ten gigabytes of memory for a large drawing.
+const uiListTurns = 2
+
+// uiTurn is the place of one import in the queue.
+type uiTurn struct {
+	running bool
+	taken   int64
+}
+
+// RunUILists gives the imports their turns. Never hold a transaction or an agent's call open between states.
 func (s *Service) RunUILists(ctx context.Context) {
+	var turns sync.WaitGroup
+	for range uiListTurns {
+		turns.Go(func() { s.runUILists(ctx) })
+	}
+	turns.Wait()
+}
+
+func (s *Service) runUILists(ctx context.Context) {
 	for ctx.Err() == nil {
 		busy, err := s.StepUILists(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -262,19 +280,19 @@ func (s *Service) RunUILists(ctx context.Context) {
 	}
 }
 
-// StepUILists runs a ready group and advances the team's turn even on
-// failure. Staged saves always recover before fresh work.
-func (s *Service) StepUILists(ctx context.Context) (bool, error) {
-	if !s.uiStep.TryLock() {
-		return false, nil
-	}
+// takeUIList chooses the next list and keeps its import to itself until the turn ends. The lists of one import
+// share a drawing and depend on each other, so they never run together. Both the choice and the end of a turn
+// hold uiStep, so that a choice never reads a list from before a turn that ended meanwhile.
+func (s *Service) takeUIList(ctx context.Context) (*uiList, func(), error) {
+	s.uiStep.Lock()
 	defer s.uiStep.Unlock()
 	var l uiList
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		l = uiList{}
 		if err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+" FROM ui_lists WHERE status='cancel_notice' AND ready_at<=clock_timestamp() ORDER BY ready_at,id LIMIT 1")); !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		chosen, err := nextUIList(ctx, tx)
+		chosen, err := nextUIList(ctx, tx, s.uiTurns)
 		if err != nil || chosen == nil {
 			return err
 		}
@@ -300,12 +318,37 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		return rows.Err()
 	})
 	if err != nil || l.id == "" {
-		return false, err
+		return nil, nil, err
 	}
 	if l.status == "cancel_notice" {
-		return true, s.sendCancellation(ctx, &l)
+		return &l, func() {}, nil
 	}
-	if claimed, err := s.claimUIList(ctx, &l); err != nil || !claimed {
+	turn := s.uiTurns[l.project]
+	if turn == nil {
+		turn = new(uiTurn)
+		s.uiTurns[l.project] = turn
+	}
+	turn.running = true
+	turn.taken++
+	return &l, func() {
+		s.uiStep.Lock()
+		defer s.uiStep.Unlock()
+		turn.running = false
+	}, nil
+}
+
+// StepUILists runs a ready group and advances the team's turn even on
+// failure. Staged saves always recover before fresh work.
+func (s *Service) StepUILists(ctx context.Context) (bool, error) {
+	l, end, err := s.takeUIList(ctx)
+	if err != nil || l == nil {
+		return false, err
+	}
+	defer end()
+	if l.status == "cancel_notice" {
+		return true, s.sendCancellation(ctx, l)
+	}
+	if claimed, err := s.claimUIList(ctx, l); err != nil || !claimed {
 		return false, err
 	}
 	// Persist a recovered cursor before staging another group. Its first
@@ -316,7 +359,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
 		call := &drawingCall{project: l.project, list: l.id, running: true}
 		s.beginDrawing(call)
-		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), &l)
+		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), l)
 		s.endDrawing(call, false)
 		cancel()
 		if errors.Is(context.Cause(work), errUIStopping) {
@@ -359,7 +402,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	if l.done() == len(l.input.States) && l.status == "queued" {
 		l.status = "finished"
 	}
-	if err = s.advanceList(ctx, &l, delay, down); err != nil && ctx.Err() == nil {
+	if err = s.advanceList(ctx, l, delay, down); err != nil && ctx.Err() == nil {
 		// Even a failed notification or authorization query must give up
 		// the turn. The committed answers remain available on the retry.
 		pause := time.Now().Add(5 * time.Second)

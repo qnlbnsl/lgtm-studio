@@ -80,7 +80,8 @@ type Service struct {
 	sweepKey     string
 	options      Options
 	importGit    settings.GitReader
-	uiStep       sync.Mutex
+	uiStep       sync.Mutex // Guards uiTurns.
+	uiTurns      map[string]*uiTurn
 	uiMu         sync.Mutex
 	drawing      []*drawingCall
 	lastDrawing  []drawingCall
@@ -97,7 +98,7 @@ func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service {
 	return &Service{
-		sweepKey: rand.Text(), options: options, browserSlots: make(chan struct{}, 12),
+		sweepKey: rand.Text(), options: options, uiTurns: make(map[string]*uiTurn), browserSlots: make(chan struct{}, 12),
 		// The pinned adapter accepts two requests. Only drawing jobs may
 		// use both, even when reads and font checks arrive together.
 		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),

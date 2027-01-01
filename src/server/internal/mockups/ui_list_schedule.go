@@ -38,7 +38,7 @@ func (l *uiList) applyOrder() {
 
 // Read all outstanding producers, including any backing off after a runner
 // disconnect. Otherwise a dependent screen would run and fail prematurely.
-func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
+func nextUIList(ctx context.Context, tx *store.ReadTx, turns map[string]*uiTurn) (*uiList, error) {
 	rows, err := tx.Query(ctx, "SELECT "+listColumns+","+uiListTouched+", ready_at<=clock_timestamp(), "+uiListHeld+`
  FROM ui_lists l WHERE status='queued'
  ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.project_id=l.project_id),
@@ -46,7 +46,7 @@ func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
 	if err != nil {
 		return nil, err
 	}
-	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*uiCandidate, error) {
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*uiCandidate, error) {
 		l := new(uiCandidate)
 		err := l.scan(row, &l.touched, &l.ready, &l.held)
 		l.ready = l.ready && !l.held
@@ -55,8 +55,12 @@ func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
 		}
 		return l, err
 	})
-	if err != nil || len(candidates) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	candidates := slices.DeleteFunc(all, func(l *uiCandidate) bool { turn := turns[l.project]; return turn != nil && turn.running })
+	if len(candidates) == 0 {
+		return nil, nil
 	}
 	var keys, projects, checks []string
 	for _, l := range candidates {
@@ -111,17 +115,18 @@ func nextUIList(ctx context.Context, tx *store.ReadTx) (*uiList, error) {
 			return nil, err
 		}
 	}
-	var turn int64
-	if err := tx.QueryRow(ctx, "SELECT max(last_turn) FROM ui_lists").Scan(&turn); err != nil {
-		return nil, err
-	}
-	return chooseUIList(candidates, masters, saved, turn), nil
+	return chooseUIList(candidates, masters, saved, func(project string) int64 {
+		if turn := turns[project]; turn != nil {
+			return turn.taken
+		}
+		return 0
+	}), nil
 }
 
 // chooseUIList gives the projects turns one after another, so that a large import never holds up a
 // small one. A project whose lists all wait gives its turn to the next. The queue names the project
-// with the oldest turn first.
-func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved map[uiDependency]*pb.UiPageScript, turn int64) *uiList {
+// with the oldest turn first. Taken counts the turns of a project.
+func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved map[uiDependency]*pb.UiPageScript, taken func(project string) int64) *uiList {
 	var order []string
 	projects := map[string][]*uiCandidate{}
 	for _, l := range queue {
@@ -134,8 +139,7 @@ func chooseUIList(queue []*uiCandidate, masters map[uiDependency]uiMaster, saved
 		projects[l.project] = append(projects[l.project], l)
 	}
 	for _, project := range order {
-		// Each project takes one turn in every round, so the round counts as its turn.
-		if next := chooseProjectList(projects[project], masters, saved, turn/int64(len(order))); next != nil {
+		if next := chooseProjectList(projects[project], masters, saved, taken(project)); next != nil {
 			return next
 		}
 	}

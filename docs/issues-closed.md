@@ -33367,6 +33367,21 @@ A pause does not use up this time.
 The behaviour is the same in all four deployment modes.
 See `src/server/internal/mockups/ui_list_preview.go`.
 
+## 2960. One large import holds up the screen lists of every other import
+
+Priority: P2. Area: server.
+Found on 2027-01-01 during two imports. State: closed on 2027-01-01.
+The server worked on one list of captures or checks at a time, for all imports together.
+The imports took turns, but a turn on a large drawing takes one to three minutes.
+A small import therefore waited through each of these turns, although its own turns took seconds.
+Two imports now take a turn together, and one import still takes one turn at a time.
+The limit is two, because the drawing engine accepts two jobs and a job on a large drawing used up to 15 gigabytes of memory.
+While both jobs are lists, a single call of a lead or a font check waits until one of them ends.
+The choice that serves every fourth turn by age now counts the turns of each import by itself.
+The behaviour is the same in all four deployment modes, because the server and its drawing engine do this work.
+A server on a laptop needs the memory for two drawings when two imports run.
+See `takeUIList` in `src/server/internal/mockups/ui_list.go`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

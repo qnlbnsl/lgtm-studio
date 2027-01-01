@@ -24,55 +24,58 @@ func TestUIQueuePriority(t *testing.T) {
 	w1 := batch("one", page("A", "bar"), page("B", "bar"), page("C", "nav"))
 	w2 := batch("two", page("D", "nav"))
 	queue := []*uiCandidate{ordinary, w1, w2, producer, nav}
-	if got := chooseUIList(queue, masters, nil, 0); got != &nav.uiList {
+	if got := chooseUIList(queue, masters, nil, at(0)); got != &nav.uiList {
 		t.Fatal("two teams outrank repeated use by one team")
 	}
-	if got := chooseUIList(queue, masters, nil, 3); got != &ordinary.uiList {
+	if got := chooseUIList(queue, masters, nil, at(3)); got != &ordinary.uiList {
 		t.Fatal("unrelated team starved")
 	}
 	nav.ready = false
-	if got := chooseUIList(queue, masters, nil, 0); got != &producer.uiList {
+	if got := chooseUIList(queue, masters, nil, at(0)); got != &producer.uiList {
 		t.Fatal("delayed master blocked independent components")
 	}
 	nav.staged = 1
 	nav.ready = true
-	if got := chooseUIList(queue, masters, nil, 3); got != &nav.uiList {
+	if got := chooseUIList(queue, masters, nil, at(3)); got != &nav.uiList {
 		t.Fatal("staged recovery lost priority")
 	}
 	split := batch("one", page("A", "ready"), page("B", "bar"))
 	producer.ready = false
-	if got := chooseUIList([]*uiCandidate{split, producer}, masters, nil, 0); got != &split.uiList || got.boundary != 1 {
+	if got := chooseUIList([]*uiCandidate{split, producer}, masters, nil, at(0)); got != &split.uiList || got.boundary != 1 {
 		t.Fatal("wave crossed a dependency boundary")
 	}
 	other := batch("one", page("A", "bar"))
 	other.project = "other"
-	if got := chooseUIList([]*uiCandidate{other, producer}, masters, nil, 0); got != &other.uiList {
+	if got := chooseUIList([]*uiCandidate{other, producer}, masters, nil, at(0)); got != &other.uiList {
 		t.Fatal("another project blocked this one")
 	}
 	saved := map[uiDependency]*pb.UiPageScript{{"p", "A"}: w1.input.States[0].Script}
 	check := batch("one", agentactions.UIState{Key: "A"})
-	if got := chooseUIList([]*uiCandidate{check, producer}, masters, saved, 0); got != nil {
+	if got := chooseUIList([]*uiCandidate{check, producer}, masters, saved, at(0)); got != nil {
 		t.Fatal("stored script dependency ignored")
 	}
 
 	old := batch("components", page("P", "bar"), master("bar"))
 	old.progress.Started = true
-	if got := chooseUIList([]*uiCandidate{old}, masters, nil, 1); got != &old.uiList {
+	if got := chooseUIList([]*uiCandidate{old}, masters, nil, at(1)); got != &old.uiList {
 		t.Fatal("started batch blocked on its own later master")
 	}
 	old.input.States[0] = page("P", "nav")
 	otherOld := batch("nav-team", page("S", "bar"), master("nav"))
 	otherOld.touched = true
-	if got := chooseUIList([]*uiCandidate{old, otherOld}, masters, nil, 1); got == nil {
+	if got := chooseUIList([]*uiCandidate{old, otherOld}, masters, nil, at(1)); got == nil {
 		t.Fatal("started batches deadlocked on each other's later masters")
 	}
 
 	producer.held = true
 	masters[uiDependency{"p", "bar"}] = uiMaster{team: "components", passed: true}
-	if got := chooseUIList([]*uiCandidate{check, producer}, masters, saved, 0); got != &check.uiList {
+	if got := chooseUIList([]*uiCandidate{check, producer}, masters, saved, at(0)); got != &check.uiList {
 		t.Fatal("paused recheck blocked an already valid master")
 	}
 }
+
+// at answers that every project took this many turns.
+func at(turns int64) func(string) int64 { return func(string) int64 { return turns } }
 
 // A large import whose components many teams wait for never holds up a small import.
 func TestUIQueueProjectsTakeTurns(t *testing.T) {
@@ -88,14 +91,16 @@ func TestUIQueueProjectsTakeTurns(t *testing.T) {
 	small := list("small", "own", master("pill"))
 
 	var turns int
+	taken := map[string]int64{}
 	fair := map[string]bool{}
 	largeLast := false
-	for turn := range int64(16) {
+	for range 16 {
 		queue := append([]*uiCandidate{small}, large...)
 		if !largeLast {
 			queue = append(append([]*uiCandidate{}, large...), small)
 		}
-		got := chooseUIList(queue, masters, nil, turn)
+		got := chooseUIList(queue, masters, nil, func(project string) int64 { return taken[project] })
+		taken[got.project]++
 		if got == &small.uiList {
 			turns++
 		} else if got == &large[0].uiList {
@@ -110,7 +115,7 @@ func TestUIQueueProjectsTakeTurns(t *testing.T) {
 		t.Fatal("The large project's ordinary team never took a turn.")
 	}
 	small.ready = false
-	if got := chooseUIList(append([]*uiCandidate{small}, large...), masters, nil, 0); got != &large[2].uiList {
+	if got := chooseUIList(append([]*uiCandidate{small}, large...), masters, nil, at(0)); got != &large[2].uiList {
 		t.Fatal("A project that waits did not give its turn away.")
 	}
 }

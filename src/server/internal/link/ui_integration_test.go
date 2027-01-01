@@ -75,6 +75,8 @@ type uiPeer struct {
 	proves                                                 int
 	edited                                                 map[string]int
 	refuseProof                                            bool
+	// twin holds the files of a second import. Its checkouts and its preview carry the names of the first one and a 2.
+	twin *uiPeer
 }
 
 // The state of a page in the sample drawing. A test counts up the pages that a design edit changed.
@@ -84,7 +86,15 @@ func (m *uiPeer) proof(node string) string {
 
 func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.offline }
 
-func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+func (m *uiPeer) Call(ctx context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+	if m.twin != nil && (strings.HasSuffix(r.Call.GetCheckoutPath(), "2") || strings.HasSuffix(r.Call.GetHttpExchange().GetPreviewId(), "2")) {
+		r.Call = proto.CloneOf(r.Call)
+		r.Call.CheckoutPath = strings.TrimSuffix(r.Call.CheckoutPath, "2")
+		if ex := r.Call.GetHttpExchange(); ex != nil {
+			ex.PreviewId = strings.TrimSuffix(ex.PreviewId, "2")
+		}
+		return m.twin.Call(ctx, machine, r)
+	}
 	if r.Call.GetHttpExchange().GetCompareUi() && m.onCompare != nil {
 		m.onCompare()
 	}
