@@ -17,6 +17,8 @@ function pages(graph,records) {
     if (!records.all.has(id) || loaded.has(id)) return;
     populateFigPage(graph,id);
     loaded.add(id);
+    // A large page leaves as much garbage as data, and the next one would add to it.
+    if (process.memoryUsage.rss()>2e9) Bun.gc(true);
   };
   const layers = ids => { for (const id of ids) page(records.pageOf(id)); };
   const components = ids => {

@@ -57,7 +57,7 @@ async function finish(dir,input,jobs,result,start) {
 const steps = {
   async open(file) { drawing = await openPages(file && await buffer(file)); },
 
-  async run(dir) {
+  async run(dir,whole = false) {
     const start = Date.now(), input = JSON.parse(await readFile(join(dir,'arguments.json'))), { graph } = drawing;
     if (input.Action==='prove') {
       drawing.loadRoots(Object.keys(input.Proofs));
@@ -77,10 +77,11 @@ const steps = {
     if (early) await answer(dir,early);
     else if (data) {
       await writeFile(join(dir,'edited.fig'),data);
-      // Every page with another record, or with a copy of a changed component, was loaded before the change.
+      // Every page with another record, or with a copy of a changed component, was loaded before the change. The
+      // library writes some drawings whole, such as one with animations. The job then starts again with every page.
       const saved = drawing.records && readRecords(await buffer(join(dir,'edited.fig')));
-      const pages = saved ? changedPages(drawing.records,saved) : [];
-      if (pages.some(page => drawing.records.all.has(page) && !drawing.loaded.has(page))) throw Error('The save changed a page that was not loaded.');
+      const pages = !saved ? [] : whole ? saved.pages.map(p => p.id) : changedPages(drawing.records,saved);
+      if (!pages || !whole && pages.some(page => drawing.records.all.has(page) && !drawing.loaded.has(page))) return { whole:true };
       const still = saved ? knownRoots(drawing.records,new Set(pages)) : [];
       await writeFile(join(dir,'drawn.json'),JSON.stringify({ input:{Action:input.Action,Jobs:!!input.Jobs,Check:input.Check},
         jobs:jobs.slice(0,edits.length),planned,result,edits,start,pages,still,prior:[...prior],guards:[...guards] }));
@@ -91,6 +92,11 @@ const steps = {
       return { ...reply,spent:fontsUsed };
     }
     return { spent:fontsUsed };
+  },
+
+  async whole(dir) {
+    drawing.records.pages.forEach(p => drawing.page(p.id));
+    return steps.run(dir,true);
   },
 
   // The saved file is open now. Everything that the answer says is read from it.
@@ -111,9 +117,11 @@ const steps = {
   },
 };
 
-// The pages whose layers can differ in the saved file, by its own records and by the components that changed.
+// The pages whose layers can differ in the saved file, if it was not written whole, by its own records and by the components that changed.
 function changedPages(before,after) {
-  const changed = changedRecords(before,after), pages = new Set(), components = new Set();
+  const changed = changedRecords(before,after);
+  if (!changed) return;
+  const pages = new Set(), components = new Set();
   for (const id of changed) for (const records of [before,after]) {
     const r = records.all.get(id);
     if (!r || r.type==='CANVAS' && before.all.has(id) && after.all.has(id)) continue;

@@ -45,10 +45,10 @@ export function readRecords(bytes) {
     images:new Map([...parts.images,...parts.videos]) };
 }
 
-/** The records that differ between two files. Throws if the second one lost a picture or an outline of the first. */
+/** The records that differ between two files. Nothing if the second one did not keep each picture and outline of the first. */
 export function changedRecords(before,after) {
-  if (after.blobs.length<before.blobs.length || before.blobs.some((b,i) => !same(b,after.blobs[i]))) throw Error('The saved file lost an outline.');
-  for (const [name,data] of before.images) if (!after.images.has(name) || !same(data,after.images.get(name))) throw Error('The saved file lost a picture.');
+  if (after.blobs.length<before.blobs.length || before.blobs.some((b,i) => !same(b,after.blobs[i]))) return;
+  for (const [name,data] of before.images) if (!after.images.has(name) || !same(data,after.images.get(name))) return;
   const changed = new Set();
   for (const [id,r] of before.all) if (!after.all.has(id) || !same(r.value,after.all.get(id).value)) changed.add(id);
   for (const id of after.all.keys()) if (!before.all.has(id)) changed.add(id);

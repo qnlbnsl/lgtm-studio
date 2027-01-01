@@ -41,6 +41,11 @@ function startTool(script,dir) {
   } };
 }
 
+async function discard(process) {
+  process.kill();
+  await process.exited;
+}
+
 export function keepDrawings({ start = startTool, limit = limits, free = available } = {}) {
   const idle = []; // The one that was used last is at the end.
   let busy = 0;
@@ -84,16 +89,21 @@ export function keepDrawings({ start = startTool, limit = limits, free = availab
       drawing = idle.findLast(d => d.key===key);
       if (drawing) remove(drawing);
       makeRoom();
-      if (!drawing) {
+      const openInput = async () => {
         if (bytes) await writeFile(path('document.fig'),bytes,{ mode:0o600 });
         await open(bytes && 'document.fig',key);
-      }
+      };
+      if (!drawing) await openInput();
       reply = await use(drawing.process).ask('run',dir);
+      if (reply.whole) {
+        await discard(drawing.process);
+        await openInput();
+        reply = await use(drawing.process).ask('whole',dir);
+      }
       let document;
       if (reply.saved) {
         // The process that drew has its own state of the layers. What Studio records is read from the file.
-        drawing.process.kill();
-        await drawing.process.exited;
+        await discard(drawing.process);
         const { size } = await stat(path('edited.fig'));
         if (!save || !size || size>maxDocument) throw Error('OpenPencil could not save the edited design.');
         document = await readFile(path('edited.fig'));
@@ -110,9 +120,9 @@ export function keepDrawings({ start = startTool, limit = limits, free = availab
       busy--;
       clearTimeout(timer);
       signal.removeEventListener('abort',stop);
-      if (current && current!==drawing?.process) { current.kill(); await current.exited; }
+      if (current && current!==drawing?.process) await discard(current);
       if (done && !reply.spent) keep(drawing,reply.memory);
-      else if (drawing) { drawing.process.kill(); await drawing.process.exited; }
+      else if (drawing) await discard(drawing.process);
       await rm(dir,{ recursive:true,force:true });
     }
   }

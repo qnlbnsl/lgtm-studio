@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
-import { knownRoots, readRecords } from './ui-records.mjs';
+import { changedRecords, knownRoots, readRecords } from './ui-records.mjs';
 import { checkedRoots, snapshot } from './ui-spec.mjs';
 
 // A drawing that stays open answers as a new process does, and a save keeps the pages that it never loaded.
@@ -34,11 +35,11 @@ export async function verifyOpenDrawing(request, close) {
 
   const flow = { ...screens[0],LayerCounts:{ Picture:1 },Targets:{ there:screens[2].Node },Flow:{ links:[{ layer_name:'Picture',destination_key:'there' }] } };
   const kept = async (action,jobs,changed) => {
-    const before = await read(), was = readRecords(await file.arrayBuffer());
+    const before = await read(), was = readRecords(await file.arrayBuffer()), planned = structuredClone(jobs);
     const result = await save(action,jobs);
     const after = await read(), is = readRecords(await file.arrayBuffer());
     // What the answer says about the pages that were not loaded is what a whole drawing says.
-    const now = checkedRoots(after), then = checkedRoots(before);
+    const now = checkedRoots(after,planned), then = checkedRoots(before,planned);
     assert.deepEqual(result.unchanged.toSorted(),[...then.keys()].filter(id => then.get(id)===now.get(id)).sort());
     assert.deepEqual(knownRoots(is,new Set()).sort(),[...now.keys()].sort());
     const pages = graph => graph.getPages().filter(p => !changed.includes(p.name)).map(p => [p.name,...p.childIds.flatMap(id => [id,snapshot(graph,graph.getNode(id))])]);
@@ -54,6 +55,17 @@ export async function verifyOpenDrawing(request, close) {
   await kept('capture',[screens[0]],['Orders']);
   const { moved } = await kept('capture',[Object.assign(buttons[1],{ Capture:button('two','#0000ff').Capture })],['Components','Receipts','Billing']);
   assert.ok(!moved?.[screens[0].Node]);
+
+  // The library always writes a file whole when a picture in it has another name than its content gives.
+  const { unzipSync,zipSync } = createRequire(new URL('../fig/src/archive/index.ts',import.meta.url))('fflate');
+  const parts = unzipSync(new Uint8Array(await file.arrayBuffer())), image = Object.keys(parts).find(name => name.startsWith('images/'));
+  parts['images/'+'0'.repeat(40)] = parts[image];
+  file = new Blob([zipSync(parts,{ level:0 })]);
+  const was = readRecords(await file.arrayBuffer()), all = await read();
+  await save('flow',[{ ...flow,Snapshot:screens[0].Snapshot,Links:screens[0].Links }]);
+  const is = readRecords(await file.arrayBuffer()), whole = await read();
+  assert.ok(!changedRecords(was,is),'The library kept the file.');
+  assert.deepEqual(screens.map(s => snapshot(whole,whole.getNode(s.Node))),screens.map(s => snapshot(all,all.getNode(s.Node))));
 
   const checks = [[0],[1],[0,2],[2,1]].map(list => () => run('check',list.map(i => screens[i])));
   const fresh = [];
