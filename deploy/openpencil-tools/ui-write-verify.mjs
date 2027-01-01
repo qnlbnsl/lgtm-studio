@@ -124,6 +124,10 @@ async function resizedStack() {
   assert(!changedRecords(await records(input),await records(result.data)).has(unrelated.id));
   const checked = await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
   assert(checked.moved[screen.id]);
+  // The expanded stack was verified independently. The complete screen
+  // was only opened to compare its guard, never to resync unrelated users.
+  assert(result.proof.branches.some(p=>p.branches.includes(stack.id)));
+  assert(result.proof.groups.some(p=>p.guardOnly && p.ids.includes(screen.id)));
   next.updateNode(sibling.id,{y:40});
   const wrong = openDrawingReader(await encode(next));
   await assert.rejects(verifyEdits(wrong,{...result.proof,digest:wrong.digest},jobs),/geometry/);

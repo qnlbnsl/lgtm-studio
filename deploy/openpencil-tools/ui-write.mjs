@@ -301,7 +301,7 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
   // A changed dependency already invalidates a previous proof for its
   // screens. The much smaller persistent edit guard ignores inherited children.
   await groups(moved,Math.min(groupSize,6),ids=>reader.read(ids,{links:'headers'}),({graph},ids)=>{
-    proof.groups.push({ids,guards:ids.map(id=>snapshots(graph,graph.getNode(id)))});
+    proof.groups.push({ids,guardOnly:true,guards:ids.map(id=>snapshots(graph,graph.getNode(id)))});
   });
 }
 
@@ -414,7 +414,10 @@ export async function verifyEdits(reader,proof,jobs) {
       const after = snapshot(graph,graph.getNode(id));
       if (before.some(hash=>hash!==after)) moved[id]=[...before,after];
     }
-    verifyUsers(graph,ids);
+    // A guard covers the entire containing screen, including unrelated
+    // instances that the edit did not touch. All dependent branches were
+    // already checked against their definitions above.
+    if (!part.guardOnly) verifyUsers(graph,ids);
   }
   for (const part of proof.branches ?? []) {
     await branch(part);

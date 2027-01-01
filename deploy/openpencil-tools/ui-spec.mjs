@@ -573,8 +573,14 @@ export function paintMatches(node,field,colour) {
     rgb(colour).every((c,i)=>Math.abs(c-255*[p.color.r,p.color.g,p.color.b][i])<=0.5);
 }
 
-function differentFill(graph,node,box) {
-  if (!measuredPaints(graph,node,box)?.every(args=>paintMatches(...args))) return true;
+function paintProblem(graph,node,box) {
+  if (!measuredPaints(graph,node,box)?.every(args=>paintMatches(...args))) {
+    return box.iconPaint ? ' has different icon colours from the browser.' : ' has a different border colour from the browser.';
+  }
+  if (differentFill(node,box)) return node.type==='TEXT' ? ' has a different text colour from the browser.' : ' has a different background from the browser.';
+}
+
+function differentFill(node,box) {
   if (box.own || box.solid===undefined && !box.gradients) return false;
   const paints = node.fills.filter(f=>f.visible);
   if (paints.some(p=>p.type==='IMAGE')) return false;
@@ -894,14 +900,16 @@ export function placementProblem(graph,root,job,measure) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
-      if (differentFill(graph,n,s)) return name + ' has different paint from the browser.';
+      const paint = paintProblem(graph,n,s);
+      if (paint) return name + paint;
       if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
       const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure,false,job.Masters);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
       for (const [layer,bounds] of matched) {
-        if (differentFill(graph,layer,bounds)) return 'The layer "'+layer.name+'" in "'+n.name+'" has different paint from the browser.';
+        const mismatch = paintProblem(graph,layer,bounds);
+        if (mismatch) return 'The layer "'+layer.name+'" in "'+n.name+'"'+mismatch;
         // A bound layer may use its default without any entry in the list of overrides.
         if (bounds.text!=null && layer.text!==bounds.text) {
           return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;
