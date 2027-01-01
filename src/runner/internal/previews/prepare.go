@@ -2,6 +2,7 @@ package previews
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -241,6 +242,9 @@ func packageSteps(dir string, manifests, approved []string, whole bool) ([]strin
 		if (kind == "pyproject.toml" || kind == "requirements.txt") && files.Has(path.Join(app, ".venv")) {
 			kind, folder = ".venv", app
 		}
+		if kind == "package.json" && folder == app && insideAnother(app, manifests) && nothingToInstall(files, app) {
+			continue
+		}
 		key := path.Join(folder, kind)
 		step := groups[key]
 		if step == nil {
@@ -323,6 +327,30 @@ func packageSteps(dir string, manifests, approved []string, whole bool) ([]strin
 		}
 	}
 	return append(steps, `cd -P "$checkout"`), nil
+}
+
+// insideAnother reports whether a folder lies inside the folder of another named JavaScript package.
+func insideAnother(app string, manifests []string) bool {
+	return slices.ContainsFunc(manifests, func(file string) bool {
+		folder := path.Dir(file)
+		return path.Base(file) == "package.json" && folder != app && (folder == "." || strings.HasPrefix(app, folder+"/"))
+	})
+}
+
+// nothingToInstall reports whether the package of a folder names no other package and has no lockfile.
+// A native module inside an app is such a package, and its app needs no second installation for it.
+func nothingToInstall(files previewpackages.Files, dir string) bool {
+	for _, lock := range previewpackages.NodeLocks {
+		if files.Has(path.Join(dir, lock)) {
+			return false
+		}
+	}
+	var manifest struct {
+		Dependencies, DevDependencies, OptionalDependencies, PeerDependencies map[string]any
+		Workspaces                                                            any
+	}
+	return json.Unmarshal(files[path.Join(dir, "package.json")], &manifest) == nil && manifest.Workspaces == nil &&
+		len(manifest.Dependencies)+len(manifest.DevDependencies)+len(manifest.OptionalDependencies)+len(manifest.PeerDependencies) == 0
 }
 
 func nodeInstall(files previewpackages.Files, dir string, apps []string, whole bool) (string, error) {
