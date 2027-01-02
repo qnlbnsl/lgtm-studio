@@ -500,3 +500,19 @@ test('provider names yield to source evidence across a large page', async () => 
   for (const row of observations) assert.deepEqual(row.anchors, observations[0].anchors);
   assert.ok(Buffer.byteLength(JSON.stringify(observations)) <= 1024 * 1024);
 });
+
+test('replay refuses a mapped wrapper when the selected definition disappears', async () => {
+  const html = `<button style="appearance:none">Open</button><script>
+    const button = {type:{name:'Button'}}, trigger = {type:{name:'DialogTrigger'}};
+    document.querySelector('button').__reactFiber$test = {
+      return: button, _debugOwner: button, _debugSource: {fileName:'ui/button.jsx'}
+    };
+    Object.assign(button, {return:trigger, _debugOwner:trigger, _debugSource:{fileName:'ui/dialog.jsx'}});
+  </script>`;
+  const {observations:[{path,shape}]} = await capture(html);
+  const replay = dom => capture(dom, {observe:false, instances:[{
+    path, shape, key:'open', source:'ui/dialog.jsx#DialogTrigger@default', anchor:'mapping', selector:'button'
+  }]});
+  await replay(html);
+  await assert.rejects(replay(html.replace('ui/dialog.jsx','ui/other.jsx')));
+});

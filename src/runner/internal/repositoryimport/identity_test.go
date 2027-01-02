@@ -134,3 +134,110 @@ func TestGroupedRouteIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclaredSourceOwnsItsRootAcrossWrappers(t *testing.T) {
+	const plain, save, other = "ui.ts#Button", "ui.ts#SaveButton", "ui.ts#DeleteButton"
+	b, s, d := definitionAnchor(plain), definitionAnchor(save), definitionAnchor(other)
+	css := evidenceToken("css", "b")
+	for _, tt := range []struct {
+		name                   string
+		buttonRoot, occurrence []string
+		hint, want             string
+	}{
+		{"unrelated wrapper", []string{b, css}, []string{d, b, css}, "", "button"},
+		{"captured through other wrapper", []string{d, b, css}, []string{b}, "", "button"},
+		{"exact wrapper", []string{b, css}, []string{s, b, css}, "", "save"},
+		{"two possible sources", []string{b, css}, []string{s, b, d, css}, "", ""},
+		{"explicit outer", []string{b, css}, []string{s, b, d, css}, "save", "save"},
+		{"explicit inner", []string{b, css}, []string{s, b, css}, "button", "button"},
+		{"shared style without declared source", []string{b, css}, []string{d, css}, "button", ""},
+		{"inner does not prove outer", []string{b, css}, []string{b, d, css}, "save", ""},
+		{"indistinguishable roots", []string{s, b, css}, []string{b, s, css}, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			use := observedElement("0/1", "button", tt.occurrence...)
+			if tt.hint != "" {
+				use.Hints = []string{tt.hint}
+			}
+			p, task := planPage(t, master("button", plain, observedElement("0", "button", tt.buttonRoot...)), master("save", save, observedElement("0", "button", s, b, css)), screen("page", use))
+			if tt.want == "" {
+				if !task.Blocked || len(task.Bindings) != 0 {
+					t.Fatal("unsafe placement", task)
+				}
+			} else if task.Blocked || len(task.Bindings) != 1 || task.Bindings[0].Key != tt.want || tt.hint != "" && task.Bindings[0].Anchor != "mapping" {
+				t.Fatal(task, p.Questions)
+			}
+		})
+	}
+}
+
+func TestWrapperDoesNotDecideBetweenButtonVariants(t *testing.T) {
+	const family = "ui.ts#Button"
+	b, s, d := definitionAnchor(family), definitionAnchor("ui.ts#SaveButton"), definitionAnchor("ui.ts#DeleteButton")
+	blue, red := evidenceToken("css", "a"), evidenceToken("css", "b")
+	index := newAnchorIndex()
+	index.add(master("blue", family+"@blue", observedElement("0", "button", s, b, blue)))
+	index.add(master("red", family+"@red", observedElement("0", "button", b, red)))
+	if source, _, problem := index.match(observedElement("0/1", "button", b, d, blue), nil); problem != "" || source != family+"@blue" {
+		t.Fatal(source, problem)
+	}
+	if source, _, problem := index.match(observedElement("0/1", "button", b, s), nil); problem == "" || source != "" {
+		t.Fatal("wrapper chose a state", source)
+	}
+	if source, _, problem := index.match(observedElement("0/1", "button", b, s, red), []string{"blue"}); problem == "" || source != "" {
+		t.Fatal("selector contradicted the checked state", source)
+	}
+}
+
+func TestExactCompositionCannotChooseBetweenIdenticalVariants(t *testing.T) {
+	const family = "ui.ts#Button"
+	const wrapper = "ui.ts#Wrapper"
+	b, w := definitionAnchor(family), definitionAnchor(wrapper)
+	index := newAnchorIndex()
+	index.add(master("plain", family, observedElement("0", "button", b)))
+	index.add(master("active", family+"@active", observedElement("0", "button", b, w)))
+	index.add(master("wrapper", wrapper, observedElement("0", "button", w)))
+	if source, _, problem := index.match(observedElement("0/1", "button", b, w), nil); source != "" || problem != "ambiguous-anchor" {
+		t.Fatal("the wrapper alone chose a button state", source, problem)
+	}
+}
+
+func TestExactShellCarriesOnlyItsOwnPlainControls(t *testing.T) {
+	const family = "ui.ts#Header"
+	h, n := definitionAnchor(family), definitionAnchor("ui.ts#NavLink")
+	owner := observedElement("0", "header", h)
+	owner.Source = family
+	catalog := CapturePlan{Observations: []*link.ImportObservation{owner, observedElement("0/0", "a")}, Script: &link.UiPageScript{Route: "/", Selector: "header"}}
+	catalog.indexOccurrences(true)
+	if len(catalog.Catalog) != 2 {
+		t.Fatal("lost the reviewed link", catalog.Catalog)
+	}
+	for _, tt := range []struct {
+		name string
+		edit func(parent, child *link.ImportObservation)
+	}{
+		{"unchanged", nil},
+		{"moved", func(_, child *link.ImportObservation) { child.Path = "0/1/2" }},
+		{"new shape", func(_, child *link.ImportObservation) { child.Shape = "icon" }},
+		{"changed evidence", func(_, child *link.ImportObservation) { child.Anchors = []string{evidenceToken("owner", "a")} }},
+		{"mapped", func(parent, _ *link.ImportObservation) { parent.Shape = "changed"; parent.Hints = []string{"header"} }},
+		{"new source", func(_, child *link.ImportObservation) { child.Anchors = []string{n} }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parent, child := observedElement("0/1", "header", h), observedElement("0/1/0", "a")
+			if tt.edit != nil {
+				tt.edit(parent, child)
+			}
+			got, err := plan(&link.ImportInventory{Items: []*link.ImportItem{
+				master("header", family, catalog.Catalog...), master("nav", "ui.ts#NavLink", observedElement("0", "a", n)),
+				{Key: "page", Script: &link.UiPageScript{Route: "/"}, Observations: []*link.ImportObservation{parent, child}},
+			}}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(got.Questions) > 0) != (tt.edit != nil) {
+				t.Fatal(got)
+			}
+		})
+	}
+}

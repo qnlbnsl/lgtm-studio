@@ -258,6 +258,12 @@ func RestoreOverrides(saved, current *link.UiPageScript) {
 	}
 }
 
+// Keep the signature of plain controls in a checked component. A later
+// screen can reuse that review at the same path inside an exact instance.
+func plainControl(o *link.ImportObservation) bool {
+	return o.Path != "0" && !o.Atomic && o.Source == "" && len(o.Hints) == 0 && variableControl(o.Tag)
+}
+
 // A team may define a component after another team has already captured a
 // plain layer. Only the runner interprets these keys. A hit asks for a fresh
 // placement check and never authorizes an instance by structural similarity.
@@ -270,7 +276,7 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 	for _, o := range r.Observations {
 		// The editor can swap checked nested icons. Inline vector paths
 		// must match exactly because a paint override cannot change them.
-		if component && (o.Path == "0" || linked[o.Path] || o.Tag == "svg" && (!o.Atomic || o.Clipped)) {
+		if component && (o.Path == "0" || linked[o.Path] || plainControl(o) || o.Tag == "svg" && (!o.Atomic || o.Clipped)) {
 			r.Catalog = append(r.Catalog, o)
 		}
 		if o.Atomic {

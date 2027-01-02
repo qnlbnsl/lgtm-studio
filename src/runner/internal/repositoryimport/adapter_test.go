@@ -197,15 +197,19 @@ func TestCaptureNonComponentRequiresCurrentEvidence(t *testing.T) {
 	}
 	req.Capture.Clicks = nil
 	req.Inventory = append(req.Inventory, master("second", "src/Other.ts#Button", occurrence("0", "")))
-	if plan, err = ResolveCapture(req, raw); err != nil || !plan.Blocked {
-		t.Fatal("a different inventory reused a stale answer", plan, err)
+	if plan, err = ResolveCapture(req, raw); err != nil || plan.Blocked {
+		t.Fatal("unrelated button invalidated a plain answer", plan, err)
+	}
+	changed := []byte(strings.Replace(string(raw), `"shape":"same"`, `"shape":"changed"`, 1))
+	if plan, err = ResolveCapture(req, changed); err != nil || !plan.Blocked {
+		t.Fatal("a changed shape reused the old answer", plan, err)
 	}
 	for _, q := range plan.Questions {
 		if q.Reason == "unanchored" {
 			req.Capture.NonComponents = append(req.Capture.NonComponents, &link.UiNonComponent{Path: "0/0", Question: q.Id, Reason: "Still native."})
 		}
 	}
-	if plan, err = ResolveCapture(req, raw); err != nil || !plan.Blocked || len(plan.Questions) != 1 || plan.Questions[0].Reason != "stale-answer" {
+	if plan, err = ResolveCapture(req, changed); err != nil || !plan.Blocked || len(plan.Questions) != 1 || plan.Questions[0].Reason != "stale-answer" {
 		t.Fatal("the current answer hid guidance about a stale answer", plan, err)
 	}
 	req.Capture.NonComponents = req.Capture.NonComponents[:1]

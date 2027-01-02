@@ -448,15 +448,18 @@ async function capture(script, linkClick, resolve, checkout) {
       const placements = [], selected = new Set(), bound = new Set();
       // Match the exact set used by the runner, even for a single class.
       // Repeating that class on another variant must not count as a match.
-      const sets = new Map(), evidence = new Map();
+      const hashes = new Map(), evidence = new Map();
+      function digest(kind, key) {
+        if (!hashes.has(key)) hashes.set(key,
+          crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)).then(bytes =>
+            Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')));
+        return hashes.get(key).then(value => kind + ':' + value);
+      }
       await Promise.all([...known.values()].map(async row => {
         if (!row.anchors?.length) return;
         const tokens = [...new Set(row.anchors)].sort();
         const key = tokens.join('\0');
-        if (!sets.has(key)) sets.set(key, tokens.length === 1 ? key :
-          crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)).then(bytes =>
-            'set:' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')));
-        evidence.set(row, await sets.get(key));
+        evidence.set(row, tokens.length === 1 ? key : await digest('set', key));
       }));
       for (const item of script.instances || []) {
         const row = known.get(item.path);
@@ -465,6 +468,15 @@ async function capture(script, linkClick, resolve, checkout) {
           row.source ? item.source === row.source && !item.anchor :
           item.anchor && evidence.get(row) === item.anchor);
         if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
+        // A saved selector can still match after the selected wrapper was
+        // replaced. Check the observed definition on replay, including clicks.
+        if (item.anchor === 'mapping' && !row.source && row.anchors?.some(t => t.startsWith('component:'))) {
+          const family = item.source.replace(/@[^#@]+$/, '');
+          const declared = await digest('component', 'component:source:' + family);
+          if (!row.anchors.includes(declared) && !(row.tag.includes('-') &&
+              row.anchors.includes(await digest('component', 'component:custom:' + row.tag))))
+            throw Error('The mapped component source changed.');
+        }
         if (item.anchor) selected.add([row.tag, row.shape, item.anchor].join(':'));
         known.delete(item.path);
         bound.add(item.path);

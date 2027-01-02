@@ -5508,3 +5508,48 @@ In every deployment mode, the runner now gives checked source definitions priori
 When owner names would exceed the inventory byte limit, the runner drops distant names across the page first.
 A test with nine hundred buttons checks that each one keeps the evidence for its source.
 A name alone can still raise a question, but it cannot authorize a link.
+
+## 2993. A checked wrapper could claim its child’s source
+
+On 2027-01-01, capturing SaveButton could prevent an import from mapping DeleteButton to the Button it used.
+A Button captured inside SaveButton could also require that wrapper on every screen.
+In every deployment mode, the runner now uses the component’s own declared definition to identify it.
+Several checked definitions can share one element.
+An exact composition can resolve the choice when the state is also clear.
+Otherwise a selector can choose between the observed definitions.
+Replay refuses a selector when the source now contradicts it.
+
+## 2994. The same header could require fresh answers on every screen
+
+On 2027-01-01, a checked header and footer raised five questions on each of three screens.
+The catalog now retains the plain controls in a checked component.
+An exact instance reuses the prior decision for a control at the same relative path with the same evidence.
+Changed controls and new source matches still go through the planner.
+
+## 2995. Checking another button could invalidate an answer about a plain button
+
+On 2027-01-01, a new button definition changed an answer about a native control with no source evidence.
+The runner now scopes that answer to the observed control, the set of paths and the capture state.
+A new source on the control still invalidates the answer.
+
+## 2996. A server component can expose only its child’s definition
+
+On 2027-01-01, the review of a server-rendered card and button found links to their inner components.
+The runner refused a mapping to the outer wrapper.
+Investigate how to recover the wrapper’s definition when only the child has a verified source.
+
+## 2997. A card can lose its source after state updates
+
+On 2027-01-01, a reviewer reported that a card needed a new answer after several state updates.
+Check whether React’s alternate fiber still points to the same owner after the update.
+
+## 2998. A composed navigation link can lose the button that styles it
+
+On 2027-01-01, a button using the asChild property to render a navigation link was linked only to the navigation component.
+Check how to preserve both roles when the button’s checked root has a different element type.
+
+## 2999. A preview started through a symbolic link can lose source evidence
+
+On 2027-01-01, the runner linked both buttons when the preview used the real checkout path.
+Starting the same preview through a symbolic link produced a question about both buttons at every tested depth.
+Check how to resolve both paths while verifying that each source belongs to the authorized checkout.

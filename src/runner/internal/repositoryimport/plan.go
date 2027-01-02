@@ -196,7 +196,11 @@ func (p *planner) decision(o *link.ImportObservation, source, problem string) (s
 			if definitions == "" && !control && !(known && componentEvidence(o)) {
 				return "", ""
 			}
-			evidence = definitions
+			// A plain control's shape can prompt a question. Another
+			// master with the same shape says nothing about the answer.
+			if !control {
+				evidence = definitions
+			}
 		}
 		problem = "unanchored"
 	}
@@ -205,7 +209,8 @@ func (p *planner) decision(o *link.ImportObservation, source, problem string) (s
 
 // A structure can nominate an investigation. Only a unique, exact source
 // binding in the inventory can authorize a placement. A selector is a hint.
-func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool, groups answerGroups) {
+func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region bool, parent *instanceScope, groups answerGroups) {
+	inInstance := parent != nil
 	if item.Component && o.Path == "0" {
 		if o.Source != "" && sourceKey(item.Source) != sourceKey(o.Source) {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
@@ -228,6 +233,11 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 		source, anchor, problem = p.anchors.match(o, hints)
 		if len(hints) == 0 {
 			if reason, group := p.decision(o, source, problem); reason != "" {
+				// Only an unchanged raw control inherits the prior decision.
+				// New matches and conflicting evidence still need resolution.
+				if reason == "unanchored" && parent.reviewed(o) {
+					return
+				}
 				groups.record(reason, group, o.Path, false)
 				return
 			}
@@ -285,6 +295,21 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	}
 }
 
+// Only the nearest placed ancestor can vouch for an unlinked control.
+// A changed or explicitly mapped container has no inherited decisions.
+type instanceScope struct {
+	path     string
+	controls map[string]string
+}
+
+func (s *instanceScope) reviewed(o *link.ImportObservation) bool {
+	if s == nil || s.controls == nil || !plainControl(o) {
+		return false
+	}
+	relative := "0" + strings.TrimPrefix(o.Path, s.path)
+	return s.controls[relative] == signature(o, sortedTokens(o))
+}
+
 // Plan has no drawing, file system or agent side effects. Sorting roots,
 // occurrences and edges makes equivalent discoveries produce identical plans.
 func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
@@ -339,10 +364,19 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		}
 	}
 	keys := slices.Sorted(maps.Keys(items))
+	controls := map[string]map[string]string{}
 	// Hash each group once, in key order. The screen can have thousands
 	// of controls with the same shape.
 	for _, key := range keys {
 		if root := rootOf(items[key]); items[key].Component && root != nil && !root.Atomic {
+			for _, child := range items[key].Observations {
+				if plainControl(child) {
+					if controls[key] == nil {
+						controls[key] = map[string]string{}
+					}
+					controls[key][child.Path] = signature(child, sortedTokens(child))
+				}
+			}
 			tokens := sortedTokens(root)
 			descriptor := key + "\x00" + items[key].Source + "\x00" + signature(root, tokens)
 			tokens = append(tokens, declaredTokens(items[key].Source)...)
@@ -353,8 +387,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 			}
 			if variableControl(root.Tag) {
 				p.shapes[root.Tag] = ""
-			}
-			if variableControl(root.Tag) || len(root.Anchors) == 0 || componentEvidence(root) {
+			} else if len(root.Anchors) == 0 || componentEvidence(root) {
 				group := shapeOf(root)
 				p.shapes[group] = questionID(p.shapes[group], descriptor)
 			}
@@ -367,7 +400,11 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		slices.SortFunc(obs, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
 		// Suppress advisory repeats inside instances. An unverified control
 		// still needs an answer when its enclosing container is mapped.
-		outer := ""
+		var parents []instanceScope
+		separate := map[string]bool{}
+		for _, answer := range item.Script.GetNonComponents() {
+			separate[answer.Path] = true
+		}
 		var groups answerGroups
 		// A checked catalog has already answered for its own raw controls.
 		if !incremental || item.Script != nil {
@@ -382,13 +419,27 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 				first, _ := slices.BinarySearchFunc(obs, prefix, func(a *link.ImportObservation, b string) int { return strings.Compare(a.Path, b) })
 				region = first+1 < len(obs) && strings.HasPrefix(obs[first+1].Path, prefix)
 			}
-			if outer != "" && !strings.HasPrefix(o.Path, outer) {
-				outer = ""
+			var parent *instanceScope
+			for len(parents) > 0 {
+				last := &parents[len(parents)-1]
+				if strings.HasPrefix(o.Path, last.path+"/") {
+					parent = last
+					break
+				}
+				parents = parents[:len(parents)-1]
 			}
-			before := len(p.tasks[key].Bindings)
-			p.observe(item, o, region, outer != "", groups)
-			if outer == "" && len(p.tasks[key].Bindings) > before {
-				outer = o.Path + "/"
+			task := p.tasks[key]
+			before := len(task.Bindings)
+			p.observe(item, o, region, parent, groups)
+			if len(task.Bindings) > before {
+				b := task.Bindings[before]
+				scope := instanceScope{path: o.Path}
+				root := p.anchors.roots[b.Key]
+				if root != nil && controls[b.Key] != nil && b.Anchor != "mapping" && !separate[o.Path] &&
+					shapeOf(root) == shapeOf(o) && slices.Equal(sortedTokens(root), sortedTokens(o)) {
+					scope.controls = controls[b.Key]
+				}
+				parents = append(parents, scope)
 			}
 		}
 		answers[key] = p.resolveAnswers(item, groups)

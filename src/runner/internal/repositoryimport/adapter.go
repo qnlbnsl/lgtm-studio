@@ -63,6 +63,8 @@ type anchorIndex struct {
 	sources     map[string]string
 	owners      map[string]string
 	exact       map[string]string
+	identity    map[string]string
+	variants    map[string]string
 	glyphs      map[string]bool
 	definitions map[string]string
 }
@@ -71,6 +73,7 @@ func newAnchorIndex() anchorIndex {
 	return anchorIndex{
 		roots: map[string]*link.ImportObservation{}, sources: map[string]string{},
 		owners: map[string]string{}, definitions: map[string]string{},
+		identity: map[string]string{}, variants: map[string]string{},
 		exact: map[string]string{}, glyphs: map[string]bool{},
 	}
 }
@@ -175,6 +178,7 @@ func (a anchorIndex) add(item *link.ImportItem) {
 		if !strings.Contains(root.Tag, "-") || !slices.Contains(root.Anchors, custom) {
 			return
 		}
+		declared = custom
 	}
 	if root.Tag == "svg" {
 		a.glyphs[root.Shape] = true
@@ -183,13 +187,92 @@ func (a anchorIndex) add(item *link.ImportItem) {
 	if len(tokens) > 0 {
 		registerOwner(a.exact, signature(root, tokens), item.Key)
 	}
+	if componentEvidence(root) {
+		// Only the declared definition belongs to this component. Other
+		// components on the same host can distinguish an exact composition,
+		// but cannot nominate this component or become a required wrapper.
+		a.identity[item.Key] = declared
+		registerOwner(a.owners, root.Tag+"\x00"+declared, item.Key)
+		registerOwner(a.variants, variantSignature(root, declared), item.Key)
+		return
+	}
 	for _, token := range tokens {
 		registerOwner(a.owners, root.Tag+"\x00"+token, item.Key)
 	}
 }
 
-// A DOM shape alone never selects a source. A selector can resolve a tie only
-// if its exact checked root agrees with all the available evidence.
+func variantSignature(o *link.ImportObservation, definition string) string {
+	tokens := slices.DeleteFunc(sortedTokens(o), func(t string) bool { return !strings.HasPrefix(t, "css:") })
+	return signature(o, append(tokens, definition))
+}
+
+// A single checked definition survives a restyle or an unchecked wrapper.
+// For shared hosts, require an exact composition or an explicit selector.
+// A selector can choose between present definitions, never invent one.
+func (a anchorIndex) matchComponent(o *link.ImportObservation, hint string) (source, anchor, problem string) {
+	tokens := placementTokens(o)
+	var matches []string
+	for _, token := range tokens {
+		if !strings.HasPrefix(token, "component:") {
+			continue
+		}
+		if _, ok := a.owners[o.Tag+"\x00"+token]; ok {
+			matches = append(matches, token)
+		}
+	}
+	if hint != "" {
+		if a.roots[hint] == nil {
+			return "", "", "unchecked-hint"
+		}
+		token := a.identity[hint]
+		if !slices.Contains(matches, token) {
+			return "", "", "conflicting-hint"
+		}
+		if variant := a.variants[variantSignature(o, token)]; variant != "" && variant != hint {
+			return "", "", "conflicting-hint"
+		}
+		return a.sources[hint], "mapping", ""
+	}
+	switch len(matches) {
+	case 0:
+		// A declaration without a capture can nominate the initial master.
+		for _, token := range tokens {
+			if family, known := a.definitions[token]; known {
+				if family == "" || source != "" && family != source {
+					return "", "", "ambiguous-anchor"
+				}
+				source, anchor = family, token
+			}
+		}
+		return source, anchor, ""
+	case 1:
+		token := matches[0]
+		key := a.owners[o.Tag+"\x00"+token]
+		if key == "" {
+			key = a.variants[variantSignature(o, token)]
+			if key == "" {
+				return "", "", "ambiguous-anchor"
+			}
+		}
+		if shapeOf(a.roots[key]) != shapeOf(o) {
+			return "", "", "incompatible-structure"
+		}
+		return a.sources[key], token, ""
+	default:
+		if exact := a.exact[signature(o, tokens)]; exact != "" {
+			// The composition can distinguish a wrapper from its child,
+			// but cannot be the only difference between two states.
+			token := a.identity[exact]
+			if a.variants[variantSignature(o, token)] == exact {
+				return a.sources[exact], token, ""
+			}
+		}
+		return "", "", "ambiguous-anchor"
+	}
+}
+
+// A DOM shape alone never selects a source. Resolve component definitions
+// before considering the weaker stylesheet evidence.
 func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, anchor, problem string) {
 	if len(hints) > 1 {
 		return "", "", "conflicting-hint"
@@ -198,8 +281,11 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	if len(hints) == 1 {
 		key = hints[0]
 	}
+	if componentEvidence(o) {
+		return a.matchComponent(o, key)
+	}
 	// A shared icon class is not evidence for a different glyph.
-	if o.Tag == "svg" && key == "" && !a.glyphs[o.Shape] && !componentEvidence(o) {
+	if o.Tag == "svg" && key == "" && !a.glyphs[o.Shape] {
 		return "", "", ""
 	}
 	if len(o.Anchors) != 0 {
@@ -238,14 +324,6 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		if ambiguous {
 			return "", "", "ambiguous-anchor"
 		}
-		for _, token := range o.Anchors {
-			if family, found := a.definitions[token]; found {
-				if family == "" || source != "" && family != source {
-					return "", "", "ambiguous-anchor"
-				}
-				source, anchor = family, token
-			}
-		}
 		return source, anchor, ""
 	}
 	root := a.roots[key]
@@ -262,12 +340,6 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 			return "", "", "incompatible-structure"
 		}
 		anchor = "mapping"
-	}
-	// Styles cannot overrule a different component identity.
-	if len(hints) == 0 && componentEvidence(o) && !slices.ContainsFunc(o.Anchors, func(token string) bool {
-		return strings.HasPrefix(token, "component:") && slices.Contains(root.Anchors, token)
-	}) {
-		return "", "", "ambiguous-anchor"
 	}
 	// A base class alone cannot identify even the only variant checked so
 	// far. A supplied selector can explain the missing token on replay.
