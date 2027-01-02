@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -325,11 +326,18 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 
 // A reviewer belongs to a candidate assignment, independent of the team's sprint.
 func importReviewProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	var phase, problem string
+	var phase, deliveryProblem, reviewProblem, lastWait, manifest string
+	var completed []byte
 	var status int32
 	var ending bool
-	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,''),coalesce(ps.delivery_problem,'')
- FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase, &problem)
+	// A candidate can be held before a verdict, even when every worker
+	// answered. A wait for capacity alone does not block delivery.
+	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,''),
+ coalesce(ps.delivery_problem,''),CASE WHEN c.verdict='' THEN c.problem ELSE '' END,
+ coalesce(c.manifest,''),CASE WHEN c.verdict='' THEN c.last_wait ELSE '' END,
+ CASE WHEN c.problem<>'' OR c.verdict<>'' THEN c.pending END
+ FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id
+ LEFT JOIN import_candidate_reviews c ON c.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase, &deliveryProblem, &reviewProblem, &manifest, &lastWait, &completed)
 	if err != nil {
 		return err
 	}
@@ -338,7 +346,7 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		out.Delivery = "done"
 	case ending || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_PARTIAL || webv1.ImportStatus(status) == webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH:
 		out.Delivery = "blocked"
-	case problem != "":
+	case deliveryProblem != "" || reviewProblem != "":
 		out.Delivery = "blocked"
 	case phase == "publishing" || phase == "handover":
 		out.Delivery = "running"
@@ -346,25 +354,35 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		out.Delivery = "queued"
 	}
 	if out.Delivery != "done" {
-		out.ReviewProblem = problem
-		if out.ReviewProblem == "" {
-			if err := q.QueryRow(ctx, `SELECT coalesce((SELECT coalesce(nullif(problem,''),last_wait) FROM import_candidate_reviews WHERE project_id=$1 AND verdict=''),'')`, project).Scan(&out.ReviewProblem); err != nil {
-				return err
+		out.ReviewBlocked = reviewProblem != ""
+		out.ReviewProblem = cmp.Or(reviewProblem, deliveryProblem, lastWait)
+	}
+	// Only the runner interprets reviewer answers. A hold on the candidate
+	// does not tell us which assignment reported a finding.
+	summaries := make(map[string]*linkv1.ImportReviewSummary)
+	if len(completed) > 0 {
+		progress := new(linkv1.ImportReviewProgress)
+		if err := proto.Unmarshal(completed, progress); err != nil {
+			return err
+		}
+		if progress.Manifest == manifest {
+			for _, summary := range progress.Summaries {
+				summaries[summary.AssignmentId] = summary
 			}
 		}
 	}
 	// The runner's assignments describe the complete candidate. A team
 	// submission is never enough to show a positive verdict.
 	candidate, err := q.Query(ctx, `SELECT w.assignment_id,w.area,w.worker_id,
- CASE WHEN c.problem<>'' OR w.answer='' THEN 'blocked'
+ CASE WHEN w.answer='' THEN 'blocked'
       WHEN c.verdict<>'' THEN 'done'
       WHEN w.answer IS NOT NULL THEN 'answered'
       ELSE 'running' END
  FROM import_review_workers w JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
- WHERE w.project_id=$1
+ WHERE w.project_id=$1 AND w.manifest=$2
  UNION ALL SELECT blocked_assignment,'Reviewer permission','','blocked' FROM import_candidate_reviews
- WHERE project_id=$1 AND blocked_assignment<>'' AND verdict=''
- ORDER BY 2,1`, project)
+ WHERE project_id=$1 AND manifest=$2 AND blocked_assignment<>'' AND verdict=''
+ ORDER BY 2,1`, project, manifest)
 	if err != nil {
 		return err
 	}
@@ -373,6 +391,14 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		a := &webv1.ImportReviewProgress{Number: uint32(len(out.Reviews) + 1)}
 		if err := candidate.Scan(&a.AssignmentId, &a.Title, &a.ReviewerId, &a.State); err != nil {
 			return err
+		}
+		if summary := summaries[a.AssignmentId]; summary != nil && a.ReviewerId != "" {
+			a.Findings, a.Fixes = summary.Findings, summary.Fixes
+			if summary.Approved {
+				a.State = "done"
+			} else {
+				a.State = "blocked"
+			}
 		}
 		out.Reviews = append(out.Reviews, a)
 	}

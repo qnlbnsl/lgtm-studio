@@ -733,7 +733,7 @@ func TestImportReviewProgress(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			read := func(state, delivery, reviewer string) {
+			read := func(state, delivery, reviewer string) *webv1.GetImportProgressResponse {
 				t.Helper()
 				out := new(webv1.GetImportProgressResponse)
 				if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
@@ -742,15 +742,45 @@ func TestImportReviewProgress(t *testing.T) {
 				if len(out.Reviews) != 1 || out.Reviews[0].AssignmentId != "a" || out.Reviews[0].Number != 1 || out.Reviews[0].Title != "Guide" || out.Reviews[0].State != state || out.Reviews[0].ReviewerId != reviewer || out.Delivery != delivery {
 					t.Fatal(out)
 				}
+				return out
 			}
+			exec("UPDATE project_stages SET delivery_problem='Retry delivery.'")
+			before := new(webv1.GetImportProgressResponse)
+			if err := importReviewProgress(ctx, tx, "p1", before); err != nil {
+				return err
+			}
+			if before.ReviewBlocked || before.Delivery != "blocked" || before.ReviewProblem != "Retry delivery." || len(before.Reviews) != 0 {
+				t.Fatal("a delivery failure before any assignment must not be attributed to review", before)
+			}
+			exec("UPDATE project_stages SET delivery_problem=''")
 			exec(`INSERT INTO import_candidate_reviews(project_id,manifest) VALUES('p1','current');
 			INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('p1','old','expired','Wrong','builder-1'),('p1','current','a','Guide','builder-2')`)
 			read("running", "queued", builder2)
 			exec("UPDATE import_review_workers SET answer='Observed'")
 			read("answered", "queued", builder2)
-			exec("UPDATE import_candidate_reviews SET problem='A gap.'")
-			read("blocked", "queued", builder2)
-			exec("UPDATE import_candidate_reviews SET problem='',verdict='approved'")
+			exec("UPDATE import_candidate_reviews SET last_wait='No reviewer slot.'")
+			if got := read("answered", "queued", builder2); got.ReviewBlocked || got.ReviewProblem != "No reviewer slot." {
+				t.Fatal("lost the scheduling wait", got)
+			}
+			// An exhausted retry leaves the original assignments and the malformed
+			// answer in place. There are no completed summaries yet.
+			pending, err := proto.Marshal(&linkv1.ImportReviewProgress{Manifest: "current", Assignments: []*linkv1.ImportReviewAssignment{{Id: "a"}}})
+			if err != nil {
+				return err
+			}
+			exec("UPDATE import_candidate_reviews SET problem='Automatic retry exhausted.',pending=$1", pending)
+			if got := read("answered", "blocked", builder2); !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
+				t.Fatal("candidate hold did not replace the scheduling wait", got)
+			}
+			exec("UPDATE project_stages SET delivery_problem='Retry delivery.'")
+			if got := read("answered", "blocked", builder2); !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
+				t.Fatal("a concurrent delivery failure hid the review hold", got)
+			}
+			exec("UPDATE import_candidate_reviews SET verdict='approved'")
+			if got := read("done", "blocked", builder2); got.ReviewBlocked || got.ReviewProblem != "Retry delivery." {
+				t.Fatal("a verdict clears only the review hold", got)
+			}
+			exec("UPDATE project_stages SET delivery_problem=''")
 			exec("UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32))
 			exec("UPDATE project_stages SET phase_id='delivery'")
 			read("done", "queued", builder2)
@@ -764,6 +794,57 @@ func TestImportReviewProgress(t *testing.T) {
 			read("done", "blocked", builder2)
 			exec("UPDATE projects SET import_status=$1", int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE))
 			read("done", "done", builder2)
+			return nil
+		})
+	})
+}
+
+func TestReviewProblemBelongsToItsAssignment(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		f.plan(lead, "Guide")
+		f.write("show each assignment's outcome", func(ctx context.Context, tx *store.Tx) error {
+			finding := "The back button is hidden."
+			fix := "Show the back button."
+			progress := &linkv1.ImportReviewProgress{Manifest: "current", Summaries: []*linkv1.ImportReviewSummary{
+				{AssignmentId: "guide", Approved: true},
+				{AssignmentId: "ui", Findings: []string{finding}, Fixes: []string{fix}},
+				{AssignmentId: "another", Findings: []string{"Different assignment."}},
+			}}
+			data, err := proto.Marshal(progress)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO import_candidate_reviews(project_id,manifest,problem,pending) VALUES('p1','current','A gap.',$1)", data); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id,answer)
+ VALUES('p1','current','guide','Guide','builder-1','obs'),('p1','current','ui','Interface','builder-2','obs')`); err != nil {
+				return err
+			}
+			out := new(webv1.GetImportProgressResponse)
+			if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
+				return err
+			}
+			if len(out.Reviews) != 2 || out.ReviewProblem != "A gap." || !out.ReviewBlocked || out.Delivery != "blocked" {
+				t.Fatal(out)
+			}
+			guide, ui := out.Reviews[0], out.Reviews[1]
+			if guide.State != "done" || len(guide.Findings)+len(guide.Fixes) != 0 || ui.State != "blocked" || !slices.Equal(ui.Findings, []string{finding}) || !slices.Equal(ui.Fixes, []string{fix}) {
+				t.Fatal(out)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET manifest='next'; UPDATE import_review_workers SET manifest='next'"); err != nil {
+				return err
+			}
+			out = new(webv1.GetImportProgressResponse)
+			if err := importReviewProgress(ctx, tx, "p1", out); err != nil {
+				return err
+			}
+			for _, row := range out.Reviews {
+				if row.State != "answered" || len(row.Findings)+len(row.Fixes) != 0 {
+					t.Fatal("stale assignment outcome", row)
+				}
+			}
 			return nil
 		})
 	})

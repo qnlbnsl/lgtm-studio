@@ -28,7 +28,7 @@ export function teamHold(s: State, project: Project, team: Team): Hold | undefin
 /** Every agent that the pause of the project covers has stopped. */
 export const fullyPaused = ({ pause }: Project): boolean => !!pause && pause.stopped >= pause.agents;
 
-export type ReviewState = 'queued' | 'running' | 'blocked' | 'done';
+export type ReviewState = 'queued' | 'running' | 'answered' | 'blocked' | 'done';
 export interface ReviewRow { assignmentId: Id; number: number; label: string; agent?: Agent; state: ReviewState }
 
 /** The current candidate decides which reviewers appear, including replacement workers. */

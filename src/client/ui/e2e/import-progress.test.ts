@@ -827,3 +827,29 @@ test('a running shared suite without counts withholds the whole percentage', () 
   expect(counted.overall).toMatchObject({ total: 20, done: 20, workPct: 100 });
   expect(counted.overall?.pct).toBeDefined();
 });
+
+test('parallel replies wait for the verdict without reverting the deliverable to queued', () => {
+  const guide = { id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 1, total: 1 } };
+  const answered = { assignmentId: 'sources', title: 'Sources', number: 1, reviewerId: 'r', state: 'answered' };
+  const running = { assignmentId: 'flow', title: 'Integration', number: 2, reviewerId: 'q', state: 'running' };
+  const input = { ...empty, sprints: [guide], reviews: [answered] };
+  expect(planRows([guide], input)[0]?.review).toBe('answered');
+  expect(planRows([guide], { ...input, reviews: [answered, running] })[0]?.review).toBe('running');
+  expect(buildProgress({ ...input, delivery: 'done' }).overall!.pct).toBeLessThan(100);
+});
+
+test('completed delivery with no recorded assignments shows completion without inventing an approval', () => {
+  const guide = { id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 3, total: 3 } };
+  const input = { ...empty, delivery: 'done', sprints: [guide], reviews: [] };
+  expect(buildProgress(input).overall).toMatchObject({ pct: 100, reviewsTotal: 0, reviewsDone: 0 });
+  expect(planRows([guide], input)[0]?.review).toBeUndefined();
+  expect(buildProgress({ ...input, delivery: 'queued' }).overall!.pct).toBeLessThan(100);
+});
+
+test('the candidate hold is independent of assignment states and the delivery message', () => {
+  const guide = { id: 'g', name: 'Guide', phaseId: 'done', stage: '', counts: { done: 1, total: 1 } };
+  const review = { assignmentId: 'sources', title: 'Sources', number: 1, reviewerId: 'r', state: 'done' };
+  const input = { ...empty, sprints: [guide], delivery: 'blocked', reviewProblem: 'A problem.' };
+  expect(planRows([guide], { ...input, reviewBlocked: true, reviews: [review] })[0]?.review).toBe('blocked');
+  expect(planRows([guide], { ...input, reviewBlocked: false, reviews: [{ ...review, state: 'running' }] })[0]?.review).toBe('running');
+});

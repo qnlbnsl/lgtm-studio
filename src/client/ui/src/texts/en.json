@@ -58,6 +58,7 @@
   "reviews.team": "Reviews",
   "reviews.state.queued": "Queued",
   "reviews.state.running": "Reviewing",
+  "reviews.state.answered": "Answered",
   "reviews.state.blocked": "Blocked",
   "reviews.state.done": "Accepted",
   "kept.title": "Failed before this change",
@@ -122,7 +123,8 @@
   "import_plan.source": "Source",
   "import_plan.affected": "Affected screens",
   "import_plan.independent": "Independent review",
-  "import_plan.answered": "Answered",
+  "import_plan.finding": "Finding",
+  "import_plan.proposed_fix": "Proposed fix",
   "import_plan.review_flow": "Complete import",
   "import_plan.review_interface": "Screens and components",
   "import_plan.review_scope": "Agreed scope",
@@ -134,6 +136,7 @@
   "import_plan.disconnected": "{machine} is disconnected.",
   "import_plan.discover": "Discover {part}",
   "import_plan.run_tests": "Run the tests of {name}",
+  "import_plan.retry_delivery": "Retry delivery",
   "import_plan.deliver": {
     "one": "Deliver {count} deliverable",
     "other": "Deliver {count} deliverables"

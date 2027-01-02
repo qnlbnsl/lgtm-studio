@@ -1,5 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import { AgentService } from '@lgtm/api/agents';
 import { ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing, ProjectService, type ImportExtrasSchema } from '@lgtm/api/projects';
 import { RequestOutcome, RequestService, RequestState } from '@lgtm/api/requests';
@@ -12,7 +13,7 @@ import { importWorkspace } from './support/studio/import-projects';
 
 // The Import step of the Import center, on the import project of this repository after its lead has left Define.
 const PROJECT = 'importlgtm';
-const test = studioTest(importWorkspace);
+const test = studioTest(() => importWorkspace().answer(WorkService.method.moveProject, () => ({})));
 test.use({ ignoreHTTPSErrors: true });
 
 test.beforeEach(({}, info) => {
@@ -24,8 +25,8 @@ const question = (id: string, text: string, options: string[]) => ({
   body: { case: 'question' as const, value: { message: text, questions: [{ header: 'Choice', text, ownText: true, options: options.map((label) => ({ label })) }] } },
 });
 
-async function openDiscovery(page: Page, studio: StudioSite, asked = true) {
-  studio.server.save(WorkService.method.watchProjectStages, { id: PROJECT, phaseId: 'import' } as { id: string });
+async function openDiscovery(page: Page, studio: StudioSite, asked = true, agreed = false) {
+  studio.server.save(WorkService.method.watchProjectStages, { id: PROJECT, phaseId: 'import', ...(agreed && { endResult: { revision: 1, agreed: true } }) } as { id: string });
   for (const request of !asked ? [] : [
     question('q-import-database', 'The server tests need a database.', ['A disposable database', 'The tests can wait']),
     question('q-import-font', 'The preview needs a font licence.', ['A substitute font', 'The preview can wait']),
@@ -271,9 +272,10 @@ test('one parallel review and the drawing evidence stay usable in a narrow colum
   let repaired = false;
   studio.server.answer(WorkService.method.getImportProgress, () => ({
     linkedOccurrences: repaired ? 38 : 35, localOverrides: 3,
+    reviewBlocked: repaired, reviewProblem: repaired ? 'Resolve the findings.\n\nThe back button is hidden.\n\nShow the back button.' : '',
     unresolvedFamilies: [{ id: 'button', reason: 'Two definitions share this source.', source: 'controls/Button.tsx', screens: ['Orders', 'Invoices'] }],
     parts: repaired ? [{ sprintId: 'site', acceptanceStale: true, capability: ImportPart.INTERFACE }] : [],
-    reviews: repaired ? [{ ...reviewers[0]!, state: 'done' }, { ...reviewers[1]!, state: 'blocked' }] : reviewers,
+    reviews: repaired ? [{ ...reviewers[0]!, state: 'done' }, { ...reviewers[1]!, state: 'blocked', findings: ['The back button is hidden.'], fixes: ['Show the back button.'] }] : reviewers,
   }));
   const open = await openDiscovery(page, studio, false);
   await open.click();
@@ -299,6 +301,11 @@ test('one parallel review and the drawing evidence stay usable in a narrow colum
   await expect(family).toBeFocused();
   await expect(review).toContainText('Accepted');
   await expect(review).toContainText('Blocked');
+  await expect(review.getByText('Resolve the findings.', { exact: true })).toBeVisible();
+  await expect(review.getByText('Show the back button.').filter({ visible: true })).toHaveCount(0);
+  const navigation = review.getByRole('listitem').last();
+  await expect(navigation).toContainText('The back button is hidden.');
+  await expect(review.getByRole('listitem').first()).not.toContainText('The back button is hidden.');
   await expect(review).toContainText('The drawing changed and needs a fresh check.');
   await expect(reuse.getByText('controls/Button.tsx')).toBeVisible();
   await expect.poll(() => page.locator('.ic-progress').evaluate(el =>
@@ -306,6 +313,8 @@ test('one parallel review and the drawing evidence stay usable in a narrow colum
   await page.screenshot({ path: info.outputPath('component-review.png') });
   await page.keyboard.press('Space');
   await expect(reuse.getByText('controls/Button.tsx')).toBeHidden();
+  await navigation.getByText('Proposed fix').click();
+  await expect(navigation.getByText('Show the back button.')).toBeVisible();
 });
 
 test('an answered reviewer waits for the verdict and the owner can read the findings', async ({ page, studio }) => {
@@ -321,4 +330,80 @@ test('an answered reviewer waits for the verdict and the owner can read the find
   await expect(card.getByText('Guide and sources')).toBeVisible();
   await expect(card.getByText('Answered')).toBeVisible();
   await expect(card.getByText('0 of 1 accepted')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+});
+
+test('expanding the review team shows replies while another assignment is running', async ({ page, studio }) => {
+  studio.server.change(AgentService.method.watchAgents, PROJECT + '-s1', { reviewTeamId: 'guide' });
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    reviews: [
+      { assignmentId: 'guide', title: 'sources', reviewerId: PROJECT + '-s1', number: 1, state: 'answered' },
+      { assignmentId: 'flow', title: 'integration', reviewerId: PROJECT + '-s2', number: 2, state: 'running' },
+    ],
+  }));
+  await (await openDiscovery(page, studio, false)).click();
+  const expand = page.getByRole('button', { name: 'Expand Import lgtm-studio' });
+  if (await expand.isVisible()) await expand.click();
+  await page.getByRole('button', { name: 'Expand Reviews' }).click();
+  const team = page.locator('.tree-row.review');
+  await expect(team.getByRole('img', { name: 'Answered' })).toBeVisible();
+  await expect(team.getByRole('img', { name: 'Reviewing' })).toBeVisible();
+});
+
+test('a held review blocks delivery and keeps the individual reply visible', async ({ page, studio }) => {
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'blocked', reviewBlocked: true, reviewProblem: 'Automatic retry exhausted.',
+    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'answered' }],
+  }));
+  await (await openDiscovery(page, studio, false, true)).click();
+  const review = page.getByRole('region', { name: 'Independent review' });
+  await expect(review.getByText('Answered')).toBeVisible();
+  await expect(review.getByText('Automatic retry exhausted.')).toBeVisible();
+  await expect(cells(page, 'Guide').nth(2)).toHaveText('Blocked');
+  await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
+  await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+});
+
+test('a delivery failure after approval preserves the accepted review and the delivery action', async ({ page, studio }) => {
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'blocked', reviewProblem: 'The delivery base changed.',
+    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'done' }],
+  }));
+  await (await openDiscovery(page, studio, false)).click();
+  await expect(cells(page, 'Guide').nth(2)).toHaveText('Accepted');
+  await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
+  await expect(page.getByRole('list', { name: 'Needs you' })).toContainText('Deliver 1 deliverable');
+  await expect(page.getByRole('region', { name: 'Next' }).getByText('Deliver 1 deliverable')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+});
+
+test('a failed delivery before review keeps the retry action and identifies the delivery failure', async ({ page, studio }) => {
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
+  const problem = 'Automatic delivery stopped. Retry delivery.';
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'blocked', reviewBlocked: false, reviewProblem: problem, reviews: [],
+  }));
+  await (await openDiscovery(page, studio, false, true)).click();
+  await expect(cells(page, 'Guide').nth(2)).toHaveText('Queued');
+  await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
+  const needs = page.getByRole('list', { name: 'Needs you' });
+  await expect(needs).toContainText(problem);
+  await expect(needs.getByRole('link', { name: 'Deliverables' })).toHaveAttribute('href', '#/p/' + PROJECT + '/deliverables');
+  await expect(page.getByRole('region', { name: 'Independent review' })).toHaveCount(0);
+  await needs.getByRole('button', { name: 'Retry delivery' }).click();
+  await expect.poll(() => studio.server.callsOf(WorkService.method.moveProject).map(c => c.request)).toMatchObject([{ projectId: PROJECT, toPhaseId: 'delivery' }]);
+});
+
+test('a capacity wait on an agreed import does not expose a delivery retry', async ({ page, studio }) => {
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'queued', reviewProblem: 'Waiting for a reviewer slot.', reviews: [],
+  }));
+  await (await openDiscovery(page, studio, false, true)).click();
+  await expect(page.getByText('Waiting for a reviewer slot.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+  await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
 });

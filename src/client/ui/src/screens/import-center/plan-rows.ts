@@ -9,7 +9,7 @@ import type { MeasureId, MeasureInput, SprintInput } from './progress-model';
 export type Unit = 'screens' | 'components' | 'tests' | 'tasks';
 /** A count without a total is one whose total is not known yet. */
 export interface Count { done: number; total?: number; unit: Unit; shared?: true }
-export interface PlanRow { sprintId: string; number: number; title: string; built: Count[]; checked: Count[]; review: string; submitted: boolean }
+export interface PlanRow { sprintId: string; number: number; title: string; built: Count[]; checked: Count[]; review: string | undefined; submitted: boolean }
 
 const count = (unit: Unit, m: MeasureInput | undefined, shared = false): Count[] =>
   !m || m.totalKnown && !m.total ? [] : [{ unit, done: m.count, ...(m.totalKnown && { total: m.total }), ...(shared && { shared: true as const }) }];
@@ -70,9 +70,11 @@ export function planRows(sprints: SprintInput[], scope: Scope): PlanRow[] {
   // Review assignments cover the complete candidate. They have their own
   // numbers and may span more than one deliverable.
   const reviews = scope.reviews ?? [];
-  const review = reviews.some(r => r.state === 'blocked') ? 'blocked'
+  const review = scope.reviewBlocked || reviews.some(r => r.state === 'blocked') ? 'blocked'
     : reviews.length && reviews.every(r => r.state === 'done') ? 'done'
-    : reviews.some(r => r.state === 'running') ? 'running' : 'queued';
+    : reviews.some(r => r.state === 'running') ? 'running'
+    : reviews.some(r => r.state === 'answered') ? 'answered'
+    : !reviews.length && scope.delivery === 'done' ? undefined : 'queued';
   return [...sprints].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)).map((sprint, i) => {
     const { id: sprintId, number = i + 1, name: title } = sprint;
     const own = direct(scope.parts.filter(p => p.sprintId === sprintId)) ?? {};

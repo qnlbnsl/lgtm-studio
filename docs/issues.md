@@ -5324,3 +5324,38 @@ On 2027-01-01, the command round trip test exposed two missing fields.
 The server rebuilt the listing and execution commands without the chosen test suites and the approved definition digest.
 Both commands now carry the original selection to the runner.
 The command contract is the same in all deployment modes.
+
+## 2972. An unchanged submission can lose a review finding
+
+On 2027-01-01, the owner decided that a finding stays open when the lead submits the same work again.
+The runner retains the finding even when another reviewer sends an incomplete answer.
+A repair requires independent inspection of the affected areas and the combined result.
+The runner binds file evidence to the saved Git objects.
+A change to a shared asset can reopen several areas at once.
+The reviewer must check the affected outputs against the saved files.
+The runner accepts a final structured answer after narration.
+A finding takes precedence over an approval in that answer.
+
+The desktop shows the answers, findings and proposed changes for each assignment.
+An interrupted delivery keeps the answers and notifies the lead.
+The server and runner use link revision 12 together in every deployment mode.
+
+## 2973. Component matching can miss a source or force an unrelated button into a component
+
+On 2027-01-01, the second import review reproduced a false match between two buttons that shared only their shape.
+The runner now flags that similarity for review and lets the capture continue.
+A proven component still requires an instance.
+A distinct variant can share its base style with other variants.
+The browser records source evidence on elements such as list items and headings.
+The runner identifies the checkout boundary so different worktrees can agree on a source.
+These rules apply in every deployment mode.
+
+## 2974. A missing link or an interrupted editor can invalidate unrelated drawing work
+
+On 2027-01-01, an unset destination prevented the editor from indexing an entire drawing.
+The reader now isolates missing references and checks the dependencies of the requested operation.
+The writer preserves unrelated records and checks enclosing layouts when a nested component changes.
+A concurrent save or a lost editor process supplies no evidence that a checked screen changed.
+A lead restart can delay a render.
+The server accepts a new result only under a current grant.
+These rules apply in every deployment mode.
