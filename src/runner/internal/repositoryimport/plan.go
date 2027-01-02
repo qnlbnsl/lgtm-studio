@@ -35,7 +35,7 @@ func validate(item *link.ImportItem) error {
 		}
 		paths[o.Path] = true
 		for _, token := range o.Anchors {
-			if !anchorPattern.MatchString(token) {
+			if !anchorPattern.MatchString(token) && !ownerPattern.MatchString(token) {
 				return invalid
 			}
 		}
@@ -77,7 +77,7 @@ func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape
 // A tag can prompt a question, but cannot authorize a placement.
 func variableControl(tag string) bool {
 	switch tag {
-	case "button", "a", "select", "textarea":
+	case "button", "a", "select", "textarea", "input", "label":
 		return true
 	}
 	return false
@@ -92,6 +92,12 @@ type answerPaths struct {
 }
 
 type answerGroups map[answerGroup]*answerPaths
+
+type scopedAnswers struct {
+	scope     string
+	remaining map[[2]string]bool
+	original  map[string]string
+}
 
 func (groups answerGroups) record(reason, evidence, path string, mapped bool) {
 	if groups == nil {
@@ -111,22 +117,27 @@ func (groups answerGroups) record(reason, evidence, path string, mapped bool) {
 
 // Scope decisions to one state, its exact navigation and the observed set
 // of paths. A group answer cannot silently exempt a new control on replay.
-func (p *planner) resolveAnswers(item *link.ImportItem, groups answerGroups) {
+func (p *planner) resolveAnswers(item *link.ImportItem, groups answerGroups) scopedAnswers {
 	s, d := item.Script, item.Declaration
-	if len(groups) == 0 && len(s.GetNonComponents()) == 0 {
-		return
-	}
 	state := fmt.Sprintf("%q", []string{item.Key, d.GetSourcePath(), d.GetState(), s.GetRoute(), s.GetSelector(), s.GetFocus(), s.GetHover()})
 	scope := questionID(state, fmt.Sprintf("%q", s.GetClicks()))
 	remaining := map[[2]string]bool{}
+	answers := scopedAnswers{scope: scope, remaining: remaining, original: map[string]string{}}
 	for _, a := range s.GetNonComponents() {
 		remaining[[2]string{a.Question, a.Path}] = true
 	}
 	for group, paths := range groups {
+		id := questionID(group.reason, scope+"\x00"+group.evidence+"\x00"+strings.Join(paths.all, "\x00"))
+		// If a proposed placement cannot contain its children, a reply
+		// must also work when the rejected selector is gone on replay.
+		if len(paths.unresolved) < len(paths.all) {
+			for _, path := range paths.all {
+				answers.original[path] = id
+			}
+		}
 		if len(paths.unresolved) == 0 {
 			continue
 		}
-		id := questionID(group.reason, scope+"\x00"+group.evidence+"\x00"+strings.Join(paths.all, "\x00"))
 		all := [2]string{id, "*"}
 		if remaining[all] {
 			delete(remaining, all)
@@ -145,31 +156,51 @@ func (p *planner) resolveAnswers(item *link.ImportItem, groups answerGroups) {
 			p.questions[id] = q
 		}
 	}
-	for _, a := range s.GetNonComponents() {
-		if remaining[[2]string{a.Question, a.Path}] {
-			p.question("stale-answer", a.Question, item.Key, a.Path)
-		}
-	}
+	return answers
 }
 
-// Compute membership before applying a selector. A single reply can map
-// one occurrence and explain its sibling without invalidating the group.
-func (p *planner) decision(o *link.ImportObservation, source, problem string, inInstance bool) (string, string) {
-	switch problem {
-	case "ambiguous-anchor", "incompatible-structure":
-		return problem, signature(o, sortedTokens(o)) + "\x00" + p.catalog[o.Tag]
-	case "":
-		if source == "" && !inInstance && !o.Atomic {
-			definitions, known := p.shapes[shapeOf(o)]
-			if variableControl(o.Tag) {
-				definitions += p.shapes[o.Tag]
-			}
-			if definitions != "" || known && componentEvidence(o) {
-				return "unanchored", signature(o, sortedTokens(o)) + "\x00" + definitions
-			}
+// A source can render different tags, while styles are local to a tag.
+func evidenceKey(tag, token string) string {
+	if strings.HasPrefix(token, "css:") {
+		return tag + "\x00" + token
+	}
+	return token
+}
+
+// Compute membership before applying a selector so a reply can map one
+// occurrence and explain its sibling without invalidating the group.
+func (p *planner) decision(o *link.ImportObservation, source, problem string) (string, string) {
+	if source != "" || problem != "" && problem != "ambiguous-anchor" && problem != "incompatible-structure" {
+		return "", ""
+	}
+	tokens := sortedTokens(o)
+	var evidence string
+	for _, token := range tokens {
+		if d := p.catalog[evidenceKey(o.Tag, token)]; d != "" {
+			evidence += d
 		}
 	}
-	return "", ""
+	if problem == "" {
+		if o.Atomic {
+			return "", ""
+		}
+		// A shared icon class does not nominate a different glyph.
+		if o.Tag == "svg" && !componentEvidence(o) && !slices.ContainsFunc(tokens, ownerToken) {
+			evidence = ""
+		}
+		if evidence == "" {
+			definitions, known := p.shapes[shapeOf(o)]
+			// A tag alone is enough to ask, but adding another master
+			// of that tag with unrelated evidence cannot change the answer.
+			_, control := p.shapes[o.Tag]
+			if definitions == "" && !control && !(known && componentEvidence(o)) {
+				return "", ""
+			}
+			evidence = definitions
+		}
+		problem = "unanchored"
+	}
+	return problem, signature(o, tokens) + "\x00" + evidence
 }
 
 // A structure can nominate an investigation. Only a unique, exact source
@@ -196,13 +227,13 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	if source == "" {
 		source, anchor, problem = p.anchors.match(o, hints)
 		if len(hints) == 0 {
-			if reason, group := p.decision(o, source, problem, inInstance); reason != "" {
+			if reason, group := p.decision(o, source, problem); reason != "" {
 				groups.record(reason, group, o.Path, false)
 				return
 			}
 		} else if problem == "" && groups != nil {
 			unmapped, _, issue := p.anchors.match(o, nil)
-			if reason, group := p.decision(o, unmapped, issue, inInstance); reason != "" {
+			if reason, group := p.decision(o, unmapped, issue); reason != "" {
 				groups.record(reason, group, o.Path, true)
 			}
 		}
@@ -312,23 +343,30 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	// of controls with the same shape.
 	for _, key := range keys {
 		if root := rootOf(items[key]); items[key].Component && root != nil && !root.Atomic {
-			descriptor := key + "\x00" + items[key].Source + "\x00" + signature(root, sortedTokens(root))
-			p.catalog[root.Tag] = questionID(p.catalog[root.Tag], descriptor)
-			if len(root.Anchors) == 0 || componentEvidence(root) {
+			tokens := sortedTokens(root)
+			descriptor := key + "\x00" + items[key].Source + "\x00" + signature(root, tokens)
+			tokens = append(tokens, declaredTokens(items[key].Source)...)
+			slices.Sort(tokens)
+			for _, token := range slices.Compact(tokens) {
+				index := evidenceKey(root.Tag, token)
+				p.catalog[index] = questionID(p.catalog[index], descriptor)
+			}
+			if variableControl(root.Tag) {
+				p.shapes[root.Tag] = ""
+			}
+			if variableControl(root.Tag) || len(root.Anchors) == 0 || componentEvidence(root) {
 				group := shapeOf(root)
-				if variableControl(root.Tag) && componentEvidence(root) {
-					group = root.Tag
-				}
 				p.shapes[group] = questionID(p.shapes[group], descriptor)
 			}
 		}
 	}
+	answers := map[string]scopedAnswers{}
 	for _, key := range keys {
 		item := items[key]
 		obs := slices.Clone(item.Observations)
 		slices.SortFunc(obs, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
-		// An instance already accounts for its anonymous descendants. Ask
-		// about these at their defining master, never again at every use.
+		// Suppress advisory repeats inside instances. An unverified control
+		// still needs an answer when its enclosing container is mapped.
 		outer := ""
 		var groups answerGroups
 		// A checked catalog has already answered for its own raw controls.
@@ -353,7 +391,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 				outer = o.Path + "/"
 			}
 		}
-		p.resolveAnswers(item, groups)
+		answers[key] = p.resolveAnswers(item, groups)
 		task := p.tasks[key]
 		slices.Sort(task.Requires)
 		task.Requires = slices.Compact(task.Requires)
@@ -362,7 +400,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		p.captureScripts(keys, items)
 	}
 	ordered := p.order(keys)
-	p.checkNested(keys, items)
+	p.checkNested(ordered, items, answers)
 	plan := &link.ImportPlan{Tasks: ordered}
 	for _, id := range slices.Sorted(maps.Keys(p.questions)) {
 		q := p.questions[id]
@@ -387,24 +425,60 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	return plan, nil
 }
 
+// A container with its own content can be kept separate by an explicit
+// decision at this path. A source annotation or vector cannot be waived.
+func (p *planner) separateContainer(a scopedAnswers, key string, b *link.UiInstance, o *link.ImportObservation, want, actual [sha256.Size]byte) bool {
+	id := a.original[o.Path]
+	if id == "" {
+		id = questionID("nested-source", fmt.Sprintf("%s:%s:%q:%q:%x:%x", a.scope, o.Path, b.Key, signature(o, sortedTokens(o)), want, actual))
+	}
+	answer := [2]string{id, o.Path}
+	if o.Source == "" && o.Tag != "svg" && a.remaining[answer] {
+		delete(a.remaining, answer)
+		return true
+	}
+	q := p.questions[id]
+	if q == nil {
+		q = &link.ImportQuestion{Id: id}
+		p.questions[id] = q
+	}
+	q.Reason = "nested-source"
+	q.Occurrences = append(q.Occurrences, &link.ImportOccurrence{Item: key, Path: o.Path})
+	return false
+}
+
 // Compare immediate child bindings at relative paths. A nested state
 // change needs a decision before a parent placement can hide it. A digest
 // keeps comparison linear even for a widely reused, complex component.
-func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) {
-	signatures := map[string]map[string][sha256.Size]byte{}
-	for _, key := range keys {
+func (p *planner) checkNested(ordered []*link.ImportTask, items map[string]*link.ImportItem, answers map[string]scopedAnswers) {
+	signatures := map[string][sha256.Size]byte{}
+	digest := func(parts []string) [sha256.Size]byte {
+		return sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	}
+	for _, task := range ordered {
+		key := task.Key
+		a := answers[key]
 		groups := map[string][]string{}
 		links := map[string]*link.UiInstance{}
-		for _, binding := range p.tasks[key].Bindings {
+		for _, binding := range task.Bindings {
 			links[binding.Path] = binding
 		}
 		// A raw vector has no component to swap. Require the same
 		// observed geometry on both sides of its enclosing instance.
 		rows := slices.Clone(items[key].Observations)
 		slices.SortFunc(rows, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
-		for _, o := range rows {
+		// Children precede parents. An accepted exception removes only
+		// the container, never the checked placements inside it.
+		for _, o := range slices.Backward(rows) {
 			b := links[o.Path]
-			if b == nil && (o.Path == "0" || o.Tag != "svg" || o.Atomic && !o.Clipped) {
+			if b != nil && !p.tasks[b.Key].Blocked && len(items[b.Key].Observations) > 0 {
+				actual, want := digest(groups[o.Path]), signatures[b.Key]
+				if actual != want && p.separateContainer(a, key, b, o, want, actual) {
+					delete(links, o.Path)
+					b = nil
+				}
+			}
+			if b == nil && len(groups[o.Path]) == 0 && (o.Path == "0" || o.Tag != "svg" || o.Atomic && !o.Clipped) {
 				continue
 			}
 			parent := o.Path
@@ -423,6 +497,13 @@ func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) 
 			if parent == "" {
 				relative = strings.TrimPrefix(relative, "0")
 			}
+			if b == nil && len(groups[o.Path]) > 0 {
+				parts := groups[o.Path]
+				for i := 0; i < len(parts); i += 2 {
+					groups[parent] = append(groups[parent], relative+parts[i], parts[i+1])
+				}
+				continue
+			}
 			nested := "\x01raw:" + o.Shape
 			if b != nil {
 				nested = b.Key
@@ -434,19 +515,19 @@ func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) 
 			}
 			groups[parent] = append(groups[parent], relative, nested)
 		}
-		signatures[key] = map[string][sha256.Size]byte{}
-		for path, parts := range groups {
-			signatures[key][path] = sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-		}
-	}
-	for _, key := range keys {
-		for _, b := range p.tasks[key].Bindings {
-			if p.tasks[b.Key].Blocked || len(items[b.Key].Observations) == 0 {
-				continue
+		signatures[key] = digest(groups[""])
+		if len(links) != len(task.Bindings) {
+			task.Bindings = slices.DeleteFunc(task.Bindings, func(b *link.UiInstance) bool { return links[b.Path] == nil })
+			task.Requires = task.Requires[:0]
+			for _, b := range task.Bindings {
+				task.Requires = append(task.Requires, b.Key)
 			}
-			actual, want := signatures[key][b.Path], signatures[b.Key][""]
-			if actual != want {
-				p.question("nested-source", fmt.Sprintf("%s:%x:%x", b.Key, want, actual), key, b.Path)
+			slices.Sort(task.Requires)
+			task.Requires = slices.Compact(task.Requires)
+		}
+		for _, answer := range items[key].Script.GetNonComponents() {
+			if a.remaining[[2]string{answer.Question, answer.Path}] {
+				p.question("stale-answer", answer.Question, key, answer.Path)
 			}
 		}
 	}

@@ -440,7 +440,7 @@ async function capture(script, linkClick, resolve, checkout) {
     const planned = script.instances?.some(item => item.path);
     // Verify the whole occurrence set before collapsing a parent. The same
     // path may now contain a different control or another component state.
-    const applyPlan = () => root.evaluate(async (root, {script, checkout}) => {
+    const applyPlan = (resolved = false) => root.evaluate(async (root, {script, checkout, resolved}) => {
       const lib = window.uiCapture;
       const rows = await lib.observe(root, !script.selector, checkout);
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
@@ -472,7 +472,11 @@ async function capture(script, linkClick, resolve, checkout) {
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
+      // Only a resolved plan can exempt an exact, unannotated path.
+      // A container can have its own content beside a linked sibling.
+      const separate = new Set((script.non_components || []).map(answer => answer.path));
       for (const row of known.values()) {
+        if (resolved && !row.source && separate.has(row.path)) continue;
         if (!row.source && !row.hints?.length && !selected.has([row.tag, row.shape, evidence.get(row)].join(':'))) continue;
         // A fully clipped vector is measured only within a placed
         // ancestor. In that case its own binding must survive replay.
@@ -487,7 +491,7 @@ async function capture(script, linkClick, resolve, checkout) {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));
         lib.markInstance(el,item.key,{},text,item.path+' >> nth=0');
       }
-    }, {script, checkout});
+    }, {script, checkout, resolved});
     if (planned) {
       const mappings = new Map();
       for (const item of script.instances) if (item.anchor === 'mapping') {
@@ -504,7 +508,8 @@ async function capture(script, linkClick, resolve, checkout) {
     if (linkClick) {
       // The locator can be positional. Wait for the source page's placements
       // before using it, even when the destination has no such placements.
-      if (planned) await applyPlan();
+      // A link check replays the saved, resolved script before the click.
+      if (planned) await applyPlan(true);
       else for (const item of script.instances || []) await page.locator(item.selector).first().waitFor({ state: observe ? 'attached' : 'visible' });
       const placement = planned && script.instances.find(i => i.path + ' >> nth=0' === linkClick);
       if (placement) {
@@ -697,7 +702,7 @@ async function capture(script, linkClick, resolve, checkout) {
         await page.evaluate(before => window.uiCapture.resetMeasurements(before), untouched);
         // Keep the same occurrence boundaries on a leaf component as on
         // its instances. Resetting measurements also cleared those boundaries.
-        await applyPlan();
+        await applyPlan(true);
         untouched = await page.evaluate(() => window.uiCapture.changes());
         drawn = await draw();
       }

@@ -5430,3 +5430,49 @@ After two retries by the lead, only the owner can retry that candidate.
 The owner can accept a finding during a pause.
 Studio tells the lead which finding the owner accepted and omits it from later repair reminders.
 These rules apply in every deployment mode.
+
+## 2982. An import could miss a control behind a wrapper
+
+On 2027-01-01, the runner could overlook a checked component behind a provider, a slot or a forwarded reference.
+The browser now follows the chain of components that share one root element.
+It stops at the next host element or a branch with several children.
+A name alone can prompt a question.
+The runner requires an answer when a control lacks evidence and a checked component uses its tag.
+These rules apply in every deployment mode.
+
+## 2983. A container mapping could invalidate an answer about its children
+
+On 2027-01-01, an unrelated component could reopen an answered question about a card.
+A mapping could also hide a question about a button inside the card.
+The runner now scopes the question to the relevant evidence before applying selectors.
+An agent can explain why a container needs its own content while keeping its children linked.
+These rules apply in every deployment mode.
+
+## 2984. Button variants can require repeated decisions on every screen
+
+On 2027-01-01, a reviewer reported four to seven manual decisions per screen for buttons styled with Tailwind.
+Several variants shared the same source evidence.
+Check whether a digest of the class set or a variant attribute can distinguish the checked states without authorizing a placement by style alone.
+
+## 2985. Editing a server component can hide its identity during a preview
+
+On 2027-01-01, a reviewer reported that Turbopack lost the identity of a server component after an edit.
+Restarting the preview restored the identity.
+Check how the capture refreshes the debug information after an edit.
+
+## 2986. A missing source map can look like a change to the files
+
+On 2027-01-01, a reviewer delayed or withheld the debug channel and source maps.
+The import could tell an agent to remove a valid answer.
+The runner should distinguish a temporary loss of evidence from a confirmed change and offer a retry.
+
+## 2987. A page can need more source maps than the capture reads
+
+On 2027-01-01, a review found that the browser capture reads maps for at most twelve chunk files per page.
+Later chunks can contain the definitions of checked components.
+Check how to resolve the remaining definitions within the time and memory limits.
+
+## 2988. A password field and an empty state can lose their component links
+
+On 2027-01-01, a reviewer reported loose layers for a password field and an empty state without an icon on a page styled like Studio.
+Check whether the runner can recover each variant from its source evidence and preserve the links through replay.

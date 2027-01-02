@@ -113,26 +113,50 @@
     return byClass;
   }
 
-  // React Server Components put the owner in the root's debug info, not
-  // its parent fiber. A nested host with the same JSX owner is not a root.
-  function reactRoot(el) {
+  // A component can return a provider or another component instead of
+  // creating the host itself. Stop at a host parent or a multi-root render.
+  // Only the edge created by an owner carries that owner's source location.
+  function reactRoots(el) {
     const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
-    const child = key && el[key], owner = child?._debugOwner;
-    if (!owner) return child && {child};
-    const server = !owner.type && !!owner.name && Array.isArray(child._debugInfo) && child._debugInfo.includes(owner);
-    const direct = owner === child.return;
-    const fragment = direct && (child.sibling || owner.child && owner.child !== child);
-    const name = server ? owner.name : owner.type?.displayName || owner.type?.name;
-    return { child, name, direct: direct || server, fragment };
+    const roots = new Map(), chain = [];
+    let child = key && el[key];
+    if (!child) return [];
+    const host = child;
+    for (let depth = 0; child && depth < 64; depth++) {
+      chain.push(child);
+      if (Array.isArray(child._debugInfo)) {
+        for (const info of child._debugInfo.slice(0, 64)) {
+          if (info?.name && (info.env !== undefined || info.owner !== undefined || info === child._debugOwner))
+            roots.set(info, {name:info.name});
+        }
+      }
+      const parent = child.return;
+      if (!parent || parent === el.parentElement?.[key] || typeof parent.type === 'string' || parent.tag === 3 ||
+          child.sibling || parent.child && parent.child !== child) break;
+      const type = parent.type;
+      const name = type?.displayName || type?.name || type?.render?.displayName || type?.render?.name;
+      if (name) roots.set(parent, {name, renderName:type.render?.name});
+      child = parent;
+    }
+    for (const edge of chain) {
+      const owner = roots.get(edge._debugOwner);
+      if (owner && !owner.child) owner.child = edge;
+    }
+    // Older JSX runtimes may give only the creation location.
+    if (!roots.size && host._debugSource && !host.sibling && (!host._debugOwner || host.return !== host._debugOwner))
+      return [{child:host}];
+    return [...roots.values()];
   }
 
-  function reactLocation(child, name, checkout) {
+  function reactLocation({child, name, renderName}, checkout) {
+    if (!child) return;
+    if (child._debugSource) return child._debugSource;
     if (!name || !/^[a-zA-Z_$][\w$]{0,255}$/.test(name)) return;
     const stack = child._debugStack?.stack;
     if (typeof stack !== 'string') return;
     for (const line of stack.slice(0, 8192).split('\n', 16)) {
       const parts = /^\s*at ([\w$.]+) \((.{1,1024}):(\d{1,8}):(\d{1,8})\)$/.exec(line);
-      if (!parts || parts[1] !== name && parts[1] !== name + '.render') continue;
+      if (!parts || parts[1] !== name && parts[1] !== name + '.render' && parts[1] !== renderName) continue;
       const app = checkout?.component && checkout.component !== '.' ? checkout.component + '/' : '';
       const server = parts[2].startsWith('about://React/Server/');
       let file = parts[2].replace(/^about:\/\/React\/Server\//, '').split(/[?#]/, 1)[0];
@@ -175,16 +199,17 @@
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let el = root;
     for (let i = 0; el && i < maxElements && frames.size < 512; i++, el = walker.nextNode()) {
-      const info = reactRoot(el);
-      if (!info?.direct || info.fragment || info.child._debugSource) continue;
-      const frame = reactLocation(info.child, info.name, checkout);
-      if (!frame?.chunk) continue;
-      if (frame.prefix) {
-        if (!prefixes.has(frame.prefix)) prefixes.set(frame.prefix, hash(frame.prefix));
-        if (await prefixes.get(frame.prefix) !== checkout.digest) continue;
+      for (const owner of reactRoots(el)) {
+        const frame = reactLocation(owner, checkout);
+        if (!frame?.chunk) continue;
+        if (frame.prefix) {
+          if (!prefixes.has(frame.prefix)) prefixes.set(frame.prefix, hash(frame.prefix));
+          if (await prefixes.get(frame.prefix) !== checkout.digest) continue;
+        }
+        const point = [frame.chunk, frame.lineNumber, frame.columnNumber, frame.name];
+        frames.set(JSON.stringify(point), point);
+        if (frames.size >= 512) break;
       }
-      const point = [frame.chunk, frame.lineNumber, frame.columnNumber, frame.name];
-      frames.set(JSON.stringify(point), point);
     }
     return [...frames.values()];
   }
@@ -226,15 +251,23 @@
       if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
       if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
         found.add(digest('component', 'vue:', vue.type.__file));
-      const { child, name, direct, fragment } = reactRoot(el) ?? {};
-      const location = child?._debugSource || (direct && !fragment && reactLocation(child, name, checkout));
-      if (location?.chunk) {
-        const point = [location.chunk, location.lineNumber, location.columnNumber, name];
-        const token = checkout?.mapped?.[JSON.stringify(point)];
-        if (token) found.add(token);
-      } else if (direct && !fragment) definition(location?.fileName, name);
-      else if (!fragment && candidate && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
-        found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+      for (const owner of reactRoots(el)) {
+        const {name} = owner;
+        const location = reactLocation(owner, checkout);
+        let mapped;
+        if (location?.chunk) {
+          const point = [location.chunk, location.lineNumber, location.columnNumber, name];
+          mapped = checkout?.mapped?.[JSON.stringify(point)];
+        }
+        if (mapped) found.add(mapped);
+        else if (location?.fileName && name) definition(location.fileName, name);
+        else if (!name && candidate && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+          found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+        // A name without a definition can only raise a question.
+        else if (typeof name === 'string' && /^[a-zA-Z_$][\w$]{0,255}$/.test(name))
+          found.add(digest('owner', 'name:', name));
+        if (found.size > 16) return null;
+      }
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
           if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) found.add(digest('css', (checkout?.component || '.') + ':', rule.definition));

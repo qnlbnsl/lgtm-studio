@@ -1,6 +1,7 @@
 package repositoryimport
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,5 +59,77 @@ func TestExplainAndAnswerUncertainMatches(t *testing.T) {
 				t.Fatal("new evidence reused the prior answer", plan, err)
 			}
 		})
+	}
+}
+
+func TestContainerMappingKeepsChildDecisionAcrossCatalogChanges(t *testing.T) {
+	card := master("card", "src/card.ts#Card", observedElement("0", "div", definitionAnchor("src/card.ts#Card")))
+	action := master("action", button, occurrence("0", button))
+	outer := observedElement("0/1", "div", card.Observations[0].Anchors...)
+	outer.Shape = "custom"
+	inner := observedElement("0/1/0", "button")
+	inner.Shape = "with-icon"
+	page := screen("page", outer, inner)
+	page.Script = &link.UiPageScript{Route: "/"}
+	p, task := planPage(t, card, action, page)
+	if !task.Blocked || len(p.Questions) != 2 {
+		t.Fatal(p)
+	}
+	for _, q := range p.Questions {
+		page.Script.NonComponents = append(page.Script.NonComponents, &link.UiNonComponent{Question: q.Id, Path: q.Occurrences[0].Path, Reason: "Declared here"})
+	}
+	toolbar := master("toolbar", "src/tools.ts#Toolbar", observedElement("0", "div", definitionAnchor("src/tools.ts#Toolbar")))
+	if p, task = planPage(t, page, toolbar, card, action); task.Blocked {
+		t.Fatal("unrelated div invalidated answers", p)
+	}
+	page.Script.NonComponents = slices.DeleteFunc(page.Script.NonComponents, func(a *link.UiNonComponent) bool { return a.Path == outer.Path })
+	outer.Hints = []string{"card"}
+	if p, task = planPage(t, action, card, page); task.Blocked || len(task.Bindings) != 1 || task.Bindings[0].Key != "card" {
+		t.Fatal("mapping lost the inner answer", p)
+	}
+}
+
+func TestNestedSourceAnswerPreservesIndependentChildren(t *testing.T) {
+	const family = "src/card.ts#Card"
+	for _, mapped := range []bool{true, false} {
+		root := observedElement("0", "div", definitionAnchor(family))
+		outer := observedElement("0/1", "div", definitionAnchor(family))
+		if mapped {
+			outer.Hints = []string{"card"}
+			outer.Shape = "custom"
+		}
+		card := master("card", family, root)
+		action := master("action", button, occurrence("0", button))
+		page := screen("page", outer, occurrence("0/1/0", button))
+		page.Script = &link.UiPageScript{Route: "/"}
+		p, task := planPage(t, card, action, page)
+		if !task.Blocked || len(p.Questions) != 1 || p.Questions[0].Reason != "nested-source" {
+			t.Fatal(p)
+		}
+		page.Script.NonComponents = []*link.UiNonComponent{{Question: p.Questions[0].Id, Path: outer.Path, Reason: "Custom body"}}
+		for range 2 {
+			p, task = planPage(t, card, action, page)
+			if task.Blocked || len(task.Bindings) != 1 || task.Bindings[0].Key != "action" || len(task.Requires) != 1 || task.Requires[0] != "action" {
+				t.Fatal("lost independent child", mapped, p)
+			}
+			outer.Hints = nil
+		}
+		outer.Source = family
+		if p, task = planPage(t, card, action, page); !task.Blocked {
+			t.Fatal("explicit source silently suppressed", p)
+		}
+	}
+}
+
+func TestNamedWrapperCanOnlyAskAcrossTags(t *testing.T) {
+	const family = "src/Button.tsx#Button"
+	weak := declaredTokens(family)[1]
+	owner := master("button", family, observedElement("0", "button", weak))
+	for _, tag := range []string{"a", "button", "span"} {
+		use := observedElement("0/1", tag, weak)
+		p, task := planPage(t, owner, screen("page", use))
+		if !task.Blocked || len(task.Bindings) != 0 || len(p.Questions) != 1 || p.Questions[0].Reason != "unanchored" {
+			t.Fatal(tag, p)
+		}
 	}
 }

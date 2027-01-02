@@ -11,6 +11,7 @@ import (
 )
 
 var anchorPattern = regexp.MustCompile("^(css|component):[a-f0-9]{64}$")
+var ownerPattern = regexp.MustCompile("^owner:[a-f0-9]{64}$")
 var statePattern = regexp.MustCompile("^[a-z0-9_-][a-z0-9_.-]{0,63}$")
 
 // Only a checked declaration can name an unannotated root. Preserve an exact
@@ -78,6 +79,19 @@ func definitionAnchor(family string) string {
 	return fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:"+family)))
 }
 
+// React can name a wrapper without exposing its source. Such a name is
+// evidence for a question only, even when just one master has that name.
+func ownerToken(token string) bool { return strings.HasPrefix(token, "owner:") }
+
+func declaredTokens(source string) []string {
+	file, symbol, ok := strings.Cut(source, "#")
+	if !ok {
+		return nil
+	}
+	name, _, _ := strings.Cut(symbol, "@")
+	return []string{definitionAnchor(file + "#" + name), fmt.Sprintf("owner:%x", sha256.Sum256([]byte("owner:name:"+name)))}
+}
+
 func componentEvidence(o *link.ImportObservation) bool {
 	return slices.ContainsFunc(o.Anchors, func(token string) bool { return strings.HasPrefix(token, "component:") })
 }
@@ -86,6 +100,11 @@ func sortedTokens(o *link.ImportObservation) []string {
 	tokens := slices.Clone(o.Anchors)
 	slices.Sort(tokens)
 	return slices.Compact(tokens)
+}
+
+// Names may raise questions, but cannot break a tie between sources.
+func placementTokens(o *link.ImportObservation) []string {
+	return slices.DeleteFunc(sortedTokens(o), ownerToken)
 }
 
 func signature(o *link.ImportObservation, tokens []string) string {
@@ -134,10 +153,11 @@ func (a anchorIndex) add(item *link.ImportItem) {
 	if root.Tag == "svg" {
 		a.glyphs[root.Shape] = true
 	}
-	if len(root.Anchors) > 0 {
-		registerOwner(a.exact, signature(root, sortedTokens(root)), item.Key)
+	tokens := placementTokens(root)
+	if len(tokens) > 0 {
+		registerOwner(a.exact, signature(root, tokens), item.Key)
 	}
-	for _, token := range root.Anchors {
+	for _, token := range tokens {
 		registerOwner(a.owners, root.Tag+"\x00"+token, item.Key)
 	}
 }
@@ -157,7 +177,7 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		return "", "", ""
 	}
 	if len(o.Anchors) != 0 {
-		tokens := sortedTokens(o)
+		tokens := placementTokens(o)
 		if exact := a.exact[signature(o, tokens)]; exact != "" {
 			if key != "" && key != exact {
 				return "", "", "conflicting-hint"
@@ -211,7 +231,7 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		// independent matching source evidence. The editor verifies the
 		// actual child layers and paints before accepting the placement.
 		if root.Tag != o.Tag || len(hints) == 0 || !slices.ContainsFunc(root.Anchors, func(token string) bool {
-			return slices.Contains(o.Anchors, token)
+			return !ownerToken(token) && slices.Contains(o.Anchors, token)
 		}) {
 			return "", "", "incompatible-structure"
 		}
@@ -226,7 +246,7 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	// A base class alone cannot identify even the only variant checked so
 	// far. A supplied selector can explain the missing token on replay.
 	for _, token := range root.Anchors {
-		if !slices.Contains(o.Anchors, token) {
+		if !ownerToken(token) && !slices.Contains(o.Anchors, token) {
 			if len(hints) == 0 {
 				return "", "", "ambiguous-anchor"
 			}
@@ -238,7 +258,7 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	// source evidence must still agree with the selected variant.
 	if ambiguous {
 		for _, token := range o.Anchors {
-			if _, known := a.owners[o.Tag+"\x00"+token]; !known && strings.HasPrefix(token, "css:") {
+			if _, known := a.owners[o.Tag+"\x00"+token]; !known && (ownerToken(token) || strings.HasPrefix(token, "css:")) {
 				continue
 			}
 			if !slices.Contains(root.Anchors, token) {

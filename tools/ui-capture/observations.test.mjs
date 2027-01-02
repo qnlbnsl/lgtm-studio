@@ -406,7 +406,7 @@ test('unloaded, external and unverified React chunk locations never cause source
   const {observations} = await studio({capture:{route:'/',observe:true},checkout:{component:'.',length:9,digest:sha('/managed/')}},
     ({target}) => {requests.push(target); return resource(html);});
   assert.deepEqual(requests, ['/']);
-  assert.ok(observations.every(row => !row.anchors?.length));
+  assert.ok(observations.every(row => row.anchors?.length === 1 && row.anchors[0] === 'owner:' + sha('owner:name:Button')));
 });
 
 test('only the document’s Next request can receive an initial debug stream', async () => {
@@ -427,4 +427,30 @@ test('only the document’s Next request can receive an initial debug stream', a
     return {debugChunks:[Buffer.from([0,id.length,...Buffer.from(id)]).toString('base64')]};
   });
   assert.deepEqual(packets, [{nextDebug:id}]);
+});
+
+test('only-child React wrappers keep each creation site, including a provider and a forwarded ref', async () => {
+  const { observations: [button, label, slot, inner] } = await capture(`
+    <button>Save</button><label>Label</label><a href="/">Go</a><span class="x">Inner</span>
+    <script>
+      function edge(child, parent, owner, name) {
+        parent.child = child;
+        Object.assign(child, {return:parent, _debugOwner:owner, _debugStack:{stack:
+          '    at exports.jsxDEV (https://studio.invalid/runtime.js:1:2)\\n    at ' + name + ' (https://studio.invalid/app/ui.jsx:4:8)'}});
+      }
+      const fiber = selector => document.querySelector(selector).__reactFiber$test = {};
+      const ref = {type:{displayName:'RefButton',render:{name:'_c6'}}};
+      edge(fiber('button'),ref,ref,'_c6');
+      const wrapper = {type:{name:'Field'}}, primitive = {type:{name:'Label'}}, provider = {type:{}};
+      edge(fiber('label'),primitive,primitive,'Label');
+      edge(primitive,provider,wrapper,'Field');
+      edge(provider,wrapper,wrapper,'Field');
+      const link = fiber('a');
+      link._debugInfo = [{name:'Button',env:'Server'},{name:'Slot',env:'Server'}];
+      edge(fiber('span'),{type:'div'},wrapper,'Field');
+    </script>`);
+  assert.deepEqual(button.anchors, [component('app/ui.jsx#RefButton')]);
+  assert.deepEqual(label.anchors, ['Field', 'Label'].map(n => component('app/ui.jsx#' + n)).sort());
+  assert.deepEqual(slot.anchors, ['Button', 'Slot'].map(n => 'owner:' + sha('owner:name:' + n)).sort());
+  assert.equal(inner.anchors, undefined);
 });

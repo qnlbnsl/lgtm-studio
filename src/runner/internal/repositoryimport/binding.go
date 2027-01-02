@@ -41,7 +41,7 @@ var guidance = map[string]string{
 	"repeated":               "A repeated structure has no checked master. Review it for a reusable component.",
 	"atomic":                 "The component has no individual editable layer. Capture its enclosing component.",
 	"unresolved-source":      "Check the declared source and capture the matching component state.",
-	"nested-source":          "Nested components differ from the checked parent. Capture both icons as components before swapping them, or capture the corresponding variant.",
+	"nested-source":          "Nested components differ. Capture a matching variant or both icons for a swap. For a container with its own content and no explicit source, remove its selector and use non_components with this path, question and reason. Its children stay linked.",
 	"cycle":                  "Resolve the circular component references before drawing.",
 	"missing-root":           "The selected component has no editable root. Check the capture selector.",
 	"missing-hint":           "A declared selector has no visible placement inside the capture. Check the selector.",
@@ -285,7 +285,7 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 				watches[token] = true
 			}
 		}
-		if definition && (len(o.Anchors) == 0 || componentEvidence(o)) || !definition && o.Source == "" {
+		if definition && (variableControl(o.Tag) || len(o.Anchors) == 0 || componentEvidence(o)) || !definition && o.Source == "" {
 			if variableControl(o.Tag) {
 				add("control:" + o.Tag)
 			} else {
@@ -295,8 +295,13 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 		if o.Source != "" {
 			add("source:" + sourceKey(o.Source))
 		}
+		if definition {
+			for _, a := range declaredTokens(o.Source) {
+				add("anchor:" + a)
+			}
+		}
 		for _, a := range o.Anchors {
-			add("anchor:" + o.Tag + "\x00" + a)
+			add("anchor:" + evidenceKey(o.Tag, a))
 		}
 	}
 	slices.Sort(r.Defines)

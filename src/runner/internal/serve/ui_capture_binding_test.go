@@ -126,6 +126,41 @@ func TestUICaptureComponentBinding(t *testing.T) {
 	if replay := run(plain, req); replay.Blocked || !proto.Equal(replay.Script, answered.Script) {
 		t.Fatalf("the decision was lost on replay: %+v", replay)
 	}
+	// The two containers share shape and style. Only the first has
+	// the master's children. The second keeps a separate linked child.
+	const cards = `<style>.card{display:block}</style><div class="card" onclick="location.hash='first'"><span>A</span></div><div class="card"><span data-lgtm-source="ui/Item.ts#Item">B</span></div>`
+	card := &link.ImportItem{Key: "card", Component: true, Source: "ui/Card.ts#Card"}
+	child := &link.ImportItem{Key: "item", Component: true, Source: "ui/Item.ts#Item"}
+	for _, part := range []*link.ImportItem{card, child} {
+		selector := ".card >> nth=0"
+		if part == child {
+			selector = "[data-lgtm-source]"
+		}
+		got := run(cards, &link.HttpExchange{ComponentCapture: true, ItemKey: part.Key, Inventory: []*link.ImportItem{part}, Capture: &link.UiPageScript{Route: "/demo", Selector: selector}})
+		if got.Blocked || len(got.Catalog) == 0 {
+			t.Fatal(part.Key, got.Explanation)
+		}
+		part.Observations = got.Catalog
+	}
+	req.Inventory = []*link.ImportItem{card, child, {Key: "screen"}}
+	req.Capture = &link.UiPageScript{Route: "/demo"}
+	mismatch := run(cards, req)
+	if !mismatch.Blocked || len(mismatch.Questions) != 1 || mismatch.Questions[0].Reason != "nested-source" {
+		t.Fatal(mismatch.Questions, mismatch.Explanation)
+	}
+	q := mismatch.Questions[0]
+	req.Capture.NonComponents = []*link.UiNonComponent{{Question: q.Id, Path: q.Occurrences[0].Path, Reason: "Separate container with its own link."}}
+	for range 2 {
+		resolved := run(cards, req)
+		links := resolved.Script.GetInstances()
+		if resolved.Blocked || len(links) != 2 || links[0].Key != "card" || links[1].Key != "item" {
+			t.Fatal(links, resolved.Explanation)
+		}
+		req.Capture = resolved.Script
+	}
+	if linkCheck := run(cards, &link.HttpExchange{Capture: req.Capture, LinkClick: "0/0 >> nth=0"}); linkCheck.Landed != "/demo#first" {
+		t.Fatal("the separate container blocked the linked sibling's interaction", linkCheck.Landed)
+	}
 }
 
 // Send the same observations a future call receives through the checked inventory.

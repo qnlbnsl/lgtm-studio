@@ -53,7 +53,7 @@ func TestAdapterGroundsStylesInCheckedDefinitions(t *testing.T) {
 	}
 	for _, o := range []*link.ImportObservation{anchored("0/2", "b"), anchored("0/2", "")} {
 		plan := run(o)
-		if p := task(plan); p.Blocked || len(p.Bindings) != 0 || len(plan.Questions) != 1 || plan.Questions[0].Reason != "unidentified" {
+		if p := task(plan); !p.Blocked || len(p.Bindings) != 0 || len(plan.Questions) != 1 || plan.Questions[0].Reason != "unanchored" {
 			t.Fatal(plan)
 		}
 	}
@@ -93,7 +93,7 @@ func TestAdapterExactMappingNeedsCheckedShapeAndSource(t *testing.T) {
 	}
 }
 
-func TestCaptureShapeIsAdvisoryWithDistinctAnchors(t *testing.T) {
+func TestCaptureRequiresAnAnswerForTheButtonWithoutEvidence(t *testing.T) {
 	req := &link.HttpExchange{ItemKey: "page", Capture: &link.UiPageScript{Route: "/"}, Inventory: []*link.ImportItem{
 		master("save", button, anchored("0", "a")), screen("page"),
 	}}
@@ -104,7 +104,7 @@ func TestCaptureShapeIsAdvisoryWithDistinctAnchors(t *testing.T) {
 			{"path":"0/1","tag":"button","shape":"same","source":"web/app.ts#Button@primary"}
 		]
 	}`))
-	if err != nil || plan.Blocked || len(plan.Questions) != 1 || plan.Questions[0].Reason != "unidentified" ||
+	if err != nil || !plan.Blocked || len(plan.Questions) != 1 || plan.Questions[0].Reason != "unanchored" ||
 		len(plan.Script.Instances) != 1 || plan.Script.Instances[0].Path != "0/1" || plan.Script.Instances[0].Key != "save" {
 		t.Fatal(plan, err)
 	}
@@ -297,8 +297,8 @@ func TestPlainControlInsideCheckedCard(t *testing.T) {
 		master("card", card, &link.ImportObservation{Tag: "section", Path: "0", Shape: "card", Source: card}),
 		screen("page", &link.ImportObservation{Tag: "section", Path: "0/1", Shape: "card", Source: card}, occurrence("0/1/0", "")),
 	}})
-	if err != nil || len(p.GetQuestions()) != 0 || p.Tasks[1].Blocked {
-		t.Fatal("asked again about a checked component's descendant", p, err)
+	if err != nil || len(p.GetQuestions()) != 1 || !p.Tasks[1].Blocked || p.Questions[0].Reason != "unanchored" || p.Questions[0].Occurrences[0].Path != "0/1/0" {
+		t.Fatal("the card hid a button without evidence", p, err)
 	}
 }
 
