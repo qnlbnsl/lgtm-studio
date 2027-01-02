@@ -189,7 +189,7 @@ func TestLateMasterLookup(t *testing.T) {
 	copy.Source = ""
 	page := CapturePlan{Observations: []*link.ImportObservation{copy}}
 	page.indexOccurrences(false)
-	if len(page.Watches) != 1 || !slices.Contains(master.Defines, page.Watches[0]) {
+	if len(page.Watches) != 2 || !slices.ContainsFunc(page.Watches, func(w string) bool { return slices.Contains(master.Defines, w) }) {
 		t.Fatal(master.Defines, page.Watches)
 	}
 	linked := CapturePlan{Script: &link.UiPageScript{Instances: []*link.UiInstance{{Path: copy.Path}}}, Observations: page.Observations}

@@ -86,15 +86,17 @@
           continue;
         }
         if (!(rule instanceof CSSStyleRule) || !rule.style.length || rule.selectorText.length > 256) continue;
-        const match = /^([a-z][\w-]*)?\.([a-zA-Z_][\w-]*)$/.exec(rule.selectorText);
+        const match = /^([a-z][\w-]*)?((?:\.[a-zA-Z_][\w-]*){1,8})$/.exec(rule.selectorText);
         if (!match) continue;
-        const [, tag, name] = match;
+        const [, tag, selector] = match;
+        const classes = selector.slice(1).split('.');
         // Require a component convention, e.g. .order-button, .sidebar or
         // a generated module scope. Do not promote utility rules like .flex.
-        if (!/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(name) &&
-            !/^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(name)) continue;
+        const name = classes.find(c => /(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(c) ||
+            /^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(c));
+        if (!name) continue;
         if (!byClass.has(name)) byClass.set(name, []);
-        byClass.get(name).push({ tag, definition: sheet + '#' + rule.selectorText });
+        byClass.get(name).push({ tag, classes, definition: sheet + '#' + rule.selectorText });
       }
     }
     let i = 0;
@@ -108,6 +110,35 @@
       if (origin.length <= 1024) index(rules, origin, 0);
     }
     return byClass;
+  }
+
+  // React 19 records the JSX call in a stack. Read only the direct
+  // owner's own frame. A caller, runtime helper or fragment is not a root.
+  function reactLocation(child, name, checkout) {
+    if (!name || !/^[a-zA-Z_$][\w$]*$/.test(name)) return;
+    const stack = child._debugStack?.stack;
+    if (typeof stack !== 'string') return;
+    for (const line of stack.slice(0, 8192).split('\n', 16)) {
+      const parts = /^\s*at ([\w$.]+) \(([^()]{1,1024}):(\d+):(\d+)\)$/.exec(line);
+      if (!parts || parts[1] !== name && parts[1] !== name + '.render') continue;
+      let file = parts[2];
+      const app = checkout?.component && checkout.component !== '.' ? checkout.component + '/' : '';
+      if (/^(https?|file):/.test(file)) {
+        let url;
+        try { url = new URL(file); } catch { return; }
+        if (url.origin !== location.origin) return;
+        file = url.pathname;
+        if (url.protocol !== 'file:' && !file.startsWith('/@fs/')) {
+          // Two managed apps can both serve /src/Button.tsx. Their
+          // relative folders survive a checkout change.
+          file = app + file.slice(1);
+        }
+      } else if (!/^(?:\/|[a-z]:[\\/])/i.test(file)) {
+        // A bundler's virtual URL is local to the served application too.
+        file = app + file.replace(/^webpack(?:-internal)?:\/\/\//, '').replace(/^\.\//, '');
+      }
+      return {fileName:file, lineNumber:Number(parts[3]), columnNumber:Number(parts[4])};
+    }
   }
 
   // Source information never leaves the browser in clear text. In particular
@@ -153,7 +184,7 @@
       if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
         found.add(digest('component', 'vue:', vue.type.__file));
       const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
-      const child = fiber && el[fiber], location = child?._debugSource;
+      const child = fiber && el[fiber];
       const owner = child?._debugOwner;
       // Keep source locations for controls already in the inventory. React
       // also labels every host descendant, but only a component root can
@@ -162,12 +193,14 @@
       // A top-level fragment can attach several hosts directly to the
       // same owner. No sibling represents the complete component.
       const fragment = direct && (child.sibling || owner.child && owner.child !== child);
-      if (direct && !fragment) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
+      const name = owner?.type?.displayName || owner?.type?.name;
+      const location = child?._debugSource || (direct && !fragment && reactLocation(child, name, checkout));
+      if (direct && !fragment) definition(location?.fileName, name);
       if (!fragment && (direct || candidate) && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
         found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
-          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', '', rule.definition));
+          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) found.add(digest('css', '', rule.definition));
           if (found.size > 16) return null;
         }
       }
@@ -194,7 +227,7 @@
     };
     let size = 2, count = 0, full = false;
     const encoder = new TextEncoder();
-    function visit(el, path, depth, clip) {
+    function visit(el, path, depth, clip, clippedParent = false) {
       if (++count > maxElements || depth > maxDepth) { full = true; return; }
       const cs = getComputedStyle(el);
       if (hidden(cs)) return;
@@ -209,11 +242,17 @@
       const visible = left < right && top < bottom && cs.visibility === 'visible';
       const candidate = visible && (Element.prototype.matches.call(el, potential) ||
         tag === 'div' && el.childElementCount > 1 || tag.includes('-'));
-      const tokens = visible && anchors(el, candidate);
+      // The outer capture clips a card to the visible scroll region.
+      // Measuring its instance visits the entire card, including vector
+      // slots past that edge. Keep their evidence without creating layers.
+      const vectorSlot = clippedParent && !visible && tag === 'svg' && !el.ownerSVGElement &&
+        r.width > 0 && r.height > 0 && cs.visibility === 'visible';
+      const tokens = (visible || vectorSlot) && anchors(el, candidate || vectorSlot);
       if (tokens === null) { full = true; return; }
-      if (visible && (candidate || tokens.length || keys || source || !viewport && el === root)) {
+      if (vectorSlot || visible && (candidate || tokens.length || keys || source || !viewport && el === root)) {
         if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
         row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
+        if (vectorSlot) row.atomic = true;
         if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
         if (tokens.length) {
           size += 13 + tokens.length * 77;
@@ -226,9 +265,11 @@
       let index = 0;
       const children = [];
       for (const child of el.children) {
-        const shape = visit(child, path + '/' + index++, depth + 1, clip);
+        const shape = visit(child, path + '/' + index++, depth + 1, clip, clippedParent || row?.clipped);
         if (full) return;
-        if (shape) children.push(shape);
+        // Vector geometry distinguishes individual icons. In an enclosing
+        // control, the icon occupies a slot whose shape stays the same.
+        if (shape) children.push(child.localName === 'svg' && !child.ownerSVGElement ? 'svg' : shape);
       }
       const shape = shapeOf(el, children);
       if (row) {

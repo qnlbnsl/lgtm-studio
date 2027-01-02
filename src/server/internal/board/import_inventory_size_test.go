@@ -300,6 +300,18 @@ func testReviewedResults(t *testing.T, ctx context.Context, tx *store.Tx, invent
 			t.Error("an address-only link looks like a pass", line)
 		}
 	}
+	before, err := CandidateInterfaceDigest(ctx, tx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE ui_items SET capture_script=$1 WHERE item_key='part-6'", []byte(`{"route":"/settings","non_components":[{"path":"0/1","question":"review-question","reason":"Declared as a native control in Settings.tsx"}]}`))
+	_, results, err = ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
+	if err != nil || !strings.Contains(strings.Join(results, ""), `Unlinked control at "0/1" (question "review-question"). Reason given by the author was "Declared as a native control in Settings.tsx".`) {
+		t.Fatal("the reviewer cannot inspect the reason for declining a component", err)
+	}
+	if after, err := CandidateInterfaceDigest(ctx, tx, "p1"); err != nil || after == before {
+		t.Fatal("the interface review omitted the component decision", err)
+	}
 	exec("DELETE FROM ui_items WHERE component_name<>''")
 }
 

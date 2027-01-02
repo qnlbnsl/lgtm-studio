@@ -379,7 +379,8 @@ async function capture(script, linkClick, resolve, checkout) {
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
-      if ([...known.values()].some(r => r.source || r.hints?.length || r.anchors?.some(a => selected.has(r.tag + ':' + a))))
+      if ([...known.values()].some(r => !(r.atomic && r.clipped && r.tag === 'svg') &&
+          (r.source || r.hints?.length || r.anchors?.some(a => selected.has(r.tag + ':' + a)))))
         throw Error('The plan missed a component.');
       for (const [el,item] of placements) {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));

@@ -53,11 +53,15 @@ type planner struct {
 	tasks     map[string]*link.ImportTask
 	questions map[string]*link.ImportQuestion
 	masters   map[string][]string
-	shapes    map[string]bool
+	shapes    map[string]string
+}
+
+func questionID(reason, evidence string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(reason+"\x00"+evidence)))
 }
 
 func (p *planner) question(reason, evidence, key, path string) {
-	id := fmt.Sprintf("%x", sha256.Sum256([]byte(reason+"\x00"+evidence)))
+	id := questionID(reason, evidence)
 	q := p.questions[id]
 	if q == nil {
 		q = &link.ImportQuestion{Id: id, Reason: reason}
@@ -68,13 +72,60 @@ func (p *planner) question(reason, evidence, key, path string) {
 
 func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape }
 
+// Scope decisions to one state, its exact navigation and the observed set
+// of paths. A group answer cannot silently exempt a new control on replay.
+func (p *planner) resolveAnswers(item *link.ImportItem, groups map[string][]string) {
+	s, d := item.Script, item.Declaration
+	if len(groups) == 0 && len(s.GetNonComponents()) == 0 {
+		return
+	}
+	state := fmt.Sprintf("%q", []string{item.Key, d.GetSourcePath(), d.GetState(), s.GetRoute(), s.GetSelector(), s.GetFocus(), s.GetHover()})
+	scope := questionID(state, fmt.Sprintf("%q", s.GetClicks()))
+	remaining := map[[2]string]bool{}
+	for _, a := range s.GetNonComponents() {
+		remaining[[2]string{a.Question, a.Path}] = true
+	}
+	for group, paths := range groups {
+		id := questionID("unanchored", scope+"\x00"+group+"\x00"+strings.Join(paths, "\x00"))
+		all := [2]string{id, "*"}
+		if remaining[all] {
+			delete(remaining, all)
+			continue
+		}
+		q := &link.ImportQuestion{Id: id, Reason: "unanchored"}
+		for _, path := range paths {
+			key := [2]string{id, path}
+			if remaining[key] {
+				delete(remaining, key)
+			} else {
+				q.Occurrences = append(q.Occurrences, &link.ImportOccurrence{Item: item.Key, Path: path})
+			}
+		}
+		if len(q.Occurrences) > 0 {
+			p.questions[id] = q
+		}
+	}
+	for _, a := range s.GetNonComponents() {
+		if remaining[[2]string{a.Question, a.Path}] {
+			p.question("stale-answer", a.Question, item.Key, a.Path)
+		}
+	}
+}
+
 // A structure can nominate an investigation. Only a unique, exact source
 // binding in the inventory can authorize a placement. A selector is a hint.
-func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool) {
+func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool, groups map[string][]string) {
 	if item.Component && o.Path == "0" {
 		if o.Source != "" && sourceKey(item.Source) != sourceKey(o.Source) {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
 		}
+		return
+	}
+	// A vector beyond the visible edge of a partially clipped component
+	// still has a measured slot inside that instance. It has no separate
+	// placement on the screen when the enclosing item is a loose layer.
+	vectorSlot := o.Atomic && o.Clipped && o.Tag == "svg"
+	if vectorSlot && !inInstance && len(o.Hints) == 0 {
 		return
 	}
 	hints := slices.Clone(o.Hints)
@@ -101,13 +152,18 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 		}
 	}
 	switch {
-	case o.Atomic && (source != "" || len(hints) > 0):
+	case o.Atomic && !(vectorSlot && inInstance) && (source != "" || len(hints) > 0):
 		p.question("atomic", evidence, item.Key, o.Path)
 	case source == "" && len(hints) == 0:
 		tokens := slices.Clone(o.Anchors)
 		slices.Sort(tokens)
 		group := shapeOf(o) + "\x00" + strings.Join(tokens, "\x00")
-		if p.shapes[shapeOf(o)] {
+		if definitions, known := p.shapes[shapeOf(o)]; definitions != "" && !o.Atomic && !inInstance {
+			if groups != nil {
+				key := group + "\x00" + definitions
+				groups[key] = append(groups[key], o.Path)
+			}
+		} else if known && !inInstance {
 			p.question("unidentified", group, item.Key, o.Path)
 		} else if !o.Atomic && !inInstance {
 			switch o.Tag {
@@ -159,7 +215,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	if len(inventory.GetItems()) == 0 || len(inventory.Items) > maxItems {
 		return nil, invalid
 	}
-	p := planner{newAnchorIndex(), map[string]*link.ImportTask{}, map[string]*link.ImportQuestion{}, map[string][]string{}, map[string]bool{}}
+	p := planner{newAnchorIndex(), map[string]*link.ImportTask{}, map[string]*link.ImportQuestion{}, map[string][]string{}, map[string]string{}}
 	items := map[string]*link.ImportItem{}
 	count := 0
 	for _, item := range inventory.Items {
@@ -174,14 +230,20 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 			if item.Source != "" {
 				p.masters[sourceKey(item.Source)] = append(p.masters[sourceKey(item.Source)], item.Key)
 			}
-			for _, o := range item.Observations {
-				if o.Path == "0" {
-					p.shapes[shapeOf(o)] = true
-				}
+			if root := rootOf(item); root != nil {
+				p.shapes[shapeOf(root)] = ""
 			}
 		}
 	}
 	keys := slices.Sorted(maps.Keys(items))
+	// Hash each group once, in key order. The screen can have thousands
+	// of controls with the same shape.
+	for _, key := range keys {
+		if root := rootOf(items[key]); items[key].Component && root != nil && !root.Atomic && len(root.Anchors) == 0 {
+			group := shapeOf(root)
+			p.shapes[group] = questionID(p.shapes[group], key+"\x00"+items[key].Source)
+		}
+	}
 	for _, key := range keys {
 		item := items[key]
 		obs := slices.Clone(item.Observations)
@@ -189,6 +251,11 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		// An instance already accounts for its anonymous descendants. Ask
 		// about these at their defining master, never again at every use.
 		outer := ""
+		var groups map[string][]string
+		// A checked catalog has already answered for its own raw controls.
+		if !incremental || item.Script != nil {
+			groups = map[string][]string{}
+		}
 		for _, o := range obs {
 			// Paths sort descendants together. Skip similarly prefixed siblings
 			// such as 0/10 when looking for children of 0/1.
@@ -202,11 +269,12 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 				outer = ""
 			}
 			before := len(p.tasks[key].Bindings)
-			p.observe(item, o, region, outer != "")
+			p.observe(item, o, region, outer != "", groups)
 			if outer == "" && len(p.tasks[key].Bindings) > before {
 				outer = o.Path + "/"
 			}
 		}
+		p.resolveAnswers(item, groups)
 		task := p.tasks[key]
 		slices.Sort(task.Requires)
 		task.Requires = slices.Compact(task.Requires)
@@ -247,9 +315,20 @@ func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) 
 	signatures := map[string]map[string][sha256.Size]byte{}
 	for _, key := range keys {
 		groups := map[string][]string{}
-		bound := map[string]bool{}
-		for _, b := range p.tasks[key].Bindings {
-			parent := b.Path
+		links := map[string]*link.UiInstance{}
+		for _, binding := range p.tasks[key].Bindings {
+			links[binding.Path] = binding
+		}
+		// A raw vector has no component to swap. Require the same
+		// observed geometry on both sides of its enclosing instance.
+		rows := slices.Clone(items[key].Observations)
+		slices.SortFunc(rows, func(a, b *link.ImportObservation) int { return strings.Compare(a.Path, b.Path) })
+		for _, o := range rows {
+			b := links[o.Path]
+			if b == nil && (o.Path == "0" || o.Tag != "svg" || o.Atomic && !o.Clipped) {
+				continue
+			}
+			parent := o.Path
 			for {
 				cut := strings.LastIndexByte(parent, '/')
 				if cut < 0 {
@@ -257,16 +336,24 @@ func (p *planner) checkNested(keys []string, items map[string]*link.ImportItem) 
 					break
 				}
 				parent = parent[:cut]
-				if bound[parent] {
+				if links[parent] != nil {
 					break
 				}
 			}
-			relative := strings.TrimPrefix(b.Path, parent)
+			relative := strings.TrimPrefix(o.Path, parent)
 			if parent == "" {
 				relative = strings.TrimPrefix(relative, "0")
 			}
-			groups[parent] = append(groups[parent], relative, b.Key)
-			bound[b.Path] = true
+			nested := "\x01raw:" + o.Shape
+			if b != nil {
+				nested = b.Key
+				// The binding keeps the exact icon key for drawing and
+				// verification. Only its slot is common to checked icons.
+				if root := p.anchors.roots[b.Key]; o.Tag == "svg" && root != nil && root.Tag == "svg" && root.Shape == b.Shape {
+					nested = "\x01svg"
+				}
+			}
+			groups[parent] = append(groups[parent], relative, nested)
 		}
 		signatures[key] = map[string][sha256.Size]byte{}
 		for path, parts := range groups {

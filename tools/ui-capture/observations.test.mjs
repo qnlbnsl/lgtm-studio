@@ -234,3 +234,93 @@ test('A saved card keeps the button shadow and only the three changed background
   assert.deepEqual(result.composition,result.savedCounts);
   assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
 });
+
+test('compound rules distinguish button variants and do not nominate utility selectors', async () => {
+  const { observations: [a, b, c, d, e] } = await capture(`
+    <style>.btn{display:block}.btn.primary{color:red}button.ghost.btn{color:blue}.px-4.rounded{color:green}</style>
+    <button class="btn primary">A</button><button class="btn ghost">B</button><button class="btn">C</button>
+    <button class="rounded px-4">D</button><button class="primary btn px-4">E</button>`);
+  assert.equal(a.anchors.length, 2);
+  assert.equal(b.anchors.length, 2);
+  assert.deepEqual(a.anchors.filter(t => b.anchors.includes(t)), c.anchors);
+  assert.equal(d.anchors, undefined);
+  assert.deepEqual(a.anchors, e.anchors);
+});
+
+test('only the owner location identifies a React 19 component root', async () => {
+  const { observations } = await capture(`
+    <button>A</button><button>B</button><button>C</button><button>D</button><button>E</button>
+    <script>
+      for (const [i, el] of document.querySelectorAll('button').entries()) {
+        const owner = {type:{name:'Button'}};
+        const fiber = el.__reactFiber$test = owner.child = {
+          return:owner, _debugOwner:owner, _debugStack:{stack:
+            'Error: react-stack-top-frame\\n    at jsxDEV (https://studio.invalid/runtime.js:9:4)\\n    at Button (https://studio.invalid/src/' +
+            (i===2 ? 'Two' : 'One') + '.tsx?t=' + i + ':3:10)\\n    at renderWithHooks (https://studio.invalid/runtime.js:1:2)'}
+        };
+        if (i === 3) fiber.sibling = {};
+        if (i === 4) fiber.return = {};
+      }
+    </script>`);
+  const [a,b,c,d,e] = observations;
+  assert.match(a.anchors[0], /^component:[a-f0-9]{64}$/);
+  assert.deepEqual(a.anchors, b.anchors);
+  assert.ok(c.anchors.every(t => !a.anchors.includes(t)));
+  assert.equal(d.anchors, undefined);
+  assert.equal(e.anchors, undefined);
+  assert.ok(!JSON.stringify(observations).includes('One'));
+});
+
+test('icon paths identify icons without forcing another button variant', async () => {
+  const { observations: [a, first, b, second] } = await capture(`
+    <button><svg width="16" height="16"><path d="M1 1H9V9Z"/></svg></button>
+    <button><svg width="16" height="16"><path d="M3 1L4 3H0Z"/></svg></button>`);
+  assert.equal(a.shape, b.shape);
+  assert.notEqual(first.shape, second.shape);
+});
+
+test('a saved button can swap its nested icon without losing either component link', async () => {
+  const { replay } = await import('./replay.mjs');
+  const icon = (key, path) => `<svg width="24" height="24" data-lgtm-source="src/icons.ts#${key}"><path d="${path}"/></svg>`;
+  const square = icon('Square', 'M1 1H23V23H1Z'), triangle = icon('Triangle', 'M12 1L23 23H1Z');
+  const state = async (glyph, selector = '') => {
+    const html = `<style>body{margin:0}button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}svg{display:block}</style>
+      <button data-lgtm-source="src/Button.ts#Button">${glyph}</button>`;
+    const { observations } = await capture(html, {selector});
+    const instances = observations.filter(o => o.path !== '0').map(({path,shape,source}) => ({path,shape,source,key:source.split('#')[1]}));
+    return capture(html, {selector,instances,observe:false});
+  };
+  const masters = { Square: await state(square, 'svg'), Triangle: await state(triangle, 'svg'), Button: await state(square, 'button') };
+  const [result] = await replay([{component:'page',state:'changed',capture:await state(triangle),masters}], {jobs:1});
+  assert.equal(result.error, undefined);
+  assert.equal(result.placement, true, result.problem);
+  assert.equal(result.savedCounts.linked, 2);
+  assert.equal(result.pass, true, JSON.stringify(result.regions).slice(0, 400));
+});
+
+test('React 19 server-relative URLs are scoped to the approved application', async () => {
+  const markup = '<!doctype html><button>Buy</button><script>const owner={type:{name:"Button"}};document.querySelector("button").__reactFiber$={_debugOwner:owner,return:owner,_debugStack:{stack:"Error\\n    at Button (https://studio.invalid/src/Button.tsx:5:9)"}}</script>';
+  const anchors = async (component, scheme) => (await studio({capture:{route:'/',observe:true},checkout:{component}}, () => ({
+    status:200, headers:{'content-type':'text/html'}, body:Buffer.from(markup.replace('https://studio.invalid/', scheme)).toString('base64'),
+  }))).observations[0].anchors;
+  for (const scheme of ['https://studio.invalid/','webpack-internal:///./']) {
+    const web = await anchors('apps/web',scheme), admin = await anchors('apps/admin',scheme);
+    assert.ok(web.length > 0 && admin.length > 0 && web.every(token => !admin.includes(token)), scheme);
+  }
+});
+
+test('a clipped card retains its footer vector when the scroll region hides the whole icon', async () => {
+  const markup = '<style>body{margin:0}div{height:20px;overflow:hidden}section{height:60px;padding-top:32px;box-sizing:border-box}</style>' +
+    '<div><section data-lgtm-source="src/Card.tsx#Card"><svg width="16" height="16"><path d="M1 1H9V9Z"/></svg></section></div>';
+  const master = await capture(markup.replace('20px','60px'), {selector:'section'});
+  const {observations:[card,icon],spec} = await capture(markup);
+  assert.equal(card.clipped,true);
+  assert.equal(icon?.shape,master.observations[1].shape);
+  assert.ok(icon.atomic && icon.clipped);
+  assert.ok(layers(spec).every(n => n.occurrence !== icon.path));
+  const linked = markup.replace('<svg ', '<svg data-lgtm-source="src/Icon.tsx#Icon" ');
+  const { observations } = await capture(linked);
+  const instances = observations.map(({source,path,shape}) => ({key:source.split('#')[1],source,path,shape}));
+  const placed = await capture(linked, {observe:false,instances});
+  assert.equal(layers(placed.spec).find(n => n.t==='instance').boxes[0].of,'Icon');
+});

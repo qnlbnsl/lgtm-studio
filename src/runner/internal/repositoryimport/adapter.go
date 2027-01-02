@@ -152,7 +152,13 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		return "", "", "unchecked-hint"
 	}
 	if shapeOf(root) != shapeOf(o) {
-		return "", "", "incompatible-structure"
+		// A changed button still needs both an explicit mapping and
+		// independent matching source evidence. The editor verifies the
+		// actual child layers and paints before accepting the placement.
+		if root.Tag != "button" || o.Tag != "button" || len(hints) == 0 || anchor == "" {
+			return "", "", "incompatible-structure"
+		}
+		anchor = "mapping"
 	}
 	// A base class alone cannot identify even the only variant checked so
 	// far. A supplied selector can explain the missing token on replay.

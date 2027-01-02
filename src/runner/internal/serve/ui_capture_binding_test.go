@@ -106,6 +106,26 @@ func TestUICaptureComponentBinding(t *testing.T) {
 	if got := run(dom, &link.HttpExchange{Capture: resolved.Script}); got.Spec.Children[0].Children[0].Of != "save" {
 		t.Fatalf("replay: %+v", got)
 	}
+
+	// With no stylesheet or framework identity, the same screen can
+	// contain a real placement and an unrelated native button.
+	const plain = `<button id="submit">Save</button><button>Plain</button>`
+	master.Observations = run(plain, &link.HttpExchange{ComponentCapture: true, ItemKey: "save", Inventory: []*link.ImportItem{master}, Capture: &link.UiPageScript{Route: "/demo", Selector: "#submit"}}).Catalog
+	req.Inventory = req.Inventory[:2]
+	req.Capture.Instances = []*link.UiInstance{{Selector: "#submit", Key: "save"}}
+	unresolved := run(plain, req)
+	if !unresolved.Blocked || len(unresolved.Questions) != 1 || unresolved.Questions[0].Reason != "unanchored" {
+		t.Fatalf("no question for plain control: %+v", unresolved)
+	}
+	req.Capture.NonComponents = []*link.UiNonComponent{{Path: "0/1", Question: unresolved.Questions[0].Id, Reason: "A native button in this form."}}
+	answered := run(plain, req)
+	if answered.Blocked || len(answered.Script.GetInstances()) != 1 || len(answered.Script.GetNonComponents()) != 1 {
+		t.Fatalf("the answer changed the placement: %+v", answered)
+	}
+	req.Capture = answered.Script
+	if replay := run(plain, req); replay.Blocked || !proto.Equal(replay.Script, answered.Script) {
+		t.Fatalf("the decision was lost on replay: %+v", replay)
+	}
 }
 
 // Send the same observations a future call receives through the checked inventory.
@@ -284,7 +304,7 @@ type captureCheckout struct {
 	dir string
 }
 
-func (f captureCheckout) ManagedCheckout(id string) string { return f.dir }
+func (f captureCheckout) ManagedCheckout(id string) (string, string) { return f.dir, "apps/web" }
 
 func TestUICaptureAcrossCheckouts(t *testing.T) {
 	type observedCapture struct {
@@ -307,9 +327,11 @@ func TestUICaptureAcrossCheckouts(t *testing.T) {
         <style data-vite-dev-id="/@fsROOT/src/Card.css">.card{color:purple}</style><section class="card">Card</section>
         <main class="chip"><ul class="chip"><li class="chip">First</li></ul><h2 class="chip">Title</h2><p class="chip">Text</p>
         <table><tr class="chip"><td class="chip">Cell</td></tr></table></main>
-        <button>Save</button><button>Cancel</button>
+        <button>Save</button><button>Cancel</button><button>Modern</button>
         <script>
-        const [save,cancel] = document.querySelectorAll('button');
+        const [save,cancel,modern] = document.querySelectorAll('button');
+        const component = {type:{name:'Modern'}};
+        modern.__reactFiber$ = {_debugOwner:component,return:component,_debugStack:{stack:"Error\n    at Modern (https://studio.invalid/src/Modern.tsx:8:5)"}};
         save.__vueParentComponent = {subTree:{el:save}, type:{__file:'ROOT/src/Save.vue', __name:'Save'}};
         const owner = {type:{name:'Cancel'}};
         cancel.__reactFiber$ = {_debugOwner:owner, return:owner, _debugSource:{fileName:'ROOT/src/Cancel.tsx',lineNumber:1,columnNumber:5}};
@@ -357,7 +379,7 @@ func TestUICaptureAcrossCheckouts(t *testing.T) {
 	if !slices.ContainsFunc(next.Observations, func(o *link.ImportObservation) bool { return slices.Contains(o.Anchors, vite) }) {
 		t.Errorf("Vite's file URL did not match the repository stylesheet")
 	}
-	for _, family := range []string{"src/Save.vue#Save", "src/Cancel.tsx#Cancel"} {
+	for _, family := range []string{"src/Save.vue#Save", "src/Cancel.tsx#Cancel", "apps/web/src/Modern.tsx#Modern"} {
 		token := fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:"+family)))
 		if !slices.ContainsFunc(next.Observations, func(o *link.ImportObservation) bool { return slices.Contains(o.Anchors, token) }) {
 			t.Errorf("no declaration for %s", family)

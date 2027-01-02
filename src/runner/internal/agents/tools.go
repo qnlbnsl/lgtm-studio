@@ -1281,6 +1281,11 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"hover":    str("An optional hover selector."), "focus": str("An optional focus selector."),
 		"defaults":  list(64, uiText, "Component defaults in text layer order."),
 		"instances": list(128, record(map[string]any{"selector": str("A selector for matching placements."), "key": uiKey, "overrides": list(64, uiText, "Only explicitly overridden properties.")}, "selector", "key"), "Optional mappings for unresolved occurrences and explicit text changes. The runner places known components automatically."),
+		"non_components": list(4096, record(map[string]any{
+			"path":     str("The observed path, or * only when the same reason applies to the entire observed group."),
+			"question": str("The question identifier returned with that path."),
+			"reason":   str("Explain from source why this element is unrelated to the checked components, up to 256 bytes."),
+		}, "path", "question", "reason"), "Only for unanchored matches. Use instances when the source confirms a component. Existing data-lgtm-source annotations identify a file, symbol and optional state, such as src/Button.tsx#Button@primary."),
 	}, "route")
 	uiList := func(capture bool) map[string]any {
 		state := record(map[string]any{"key": uiKey}, "key")

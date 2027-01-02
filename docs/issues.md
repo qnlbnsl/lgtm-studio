@@ -5359,3 +5359,32 @@ A concurrent save or a lost editor process supplies no evidence that a checked s
 A lead restart can delay a render.
 The server accepts a new result only under a current grant.
 These rules apply in every deployment mode.
+
+## 2975. A lost reviewer reply can reopen rejected work
+
+On 2027-01-01, a filename in a finding or a closing sentence could erase a rejection.
+A replacement reviewer could then approve the same files.
+An outage could also block a sound submission indefinitely.
+The runner keeps the findings from authenticated replies, including interrupted rounds.
+An inaccessible input requires an explicit retry.
+A note about a known baseline failure remains visible without blocking the import.
+Only the owner can replace a reviewer the owner stopped.
+These rules apply in every deployment mode.
+
+## 2976. A checked component can disappear from an imported screen
+
+On 2027-01-01, a React 19 preview yielded no component identifiers for two buttons and a card.
+A checked definition without an identifier could leave an identical button unlinked.
+The runner now uses source evidence and compound selectors when available.
+An unresolved match for a definition without an identifier requires a mapping or a recorded explanation.
+The independent reviewer can inspect those explanations.
+A nested icon can change while its button remains linked.
+These rules apply in every deployment mode.
+
+## 2977. A failed drawing job can repeat the same oversized group
+
+On 2027-01-01, Studio treated the loss of an editor process as a wait for capacity.
+The runner now distinguishes a busy drawing from a lost worker.
+Studio can split a failed group and discard a proof that still fails after a retry.
+The selective reader follows manual component swaps and checks the neighbours of a resized frame.
+These rules apply in every deployment mode.

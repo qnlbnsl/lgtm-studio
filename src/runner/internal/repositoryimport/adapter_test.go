@@ -1,6 +1,8 @@
 package repositoryimport
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,9 +93,9 @@ func TestAdapterExactMappingNeedsCheckedShapeAndSource(t *testing.T) {
 	}
 }
 
-func TestCaptureShapeIsAdvisory(t *testing.T) {
+func TestCaptureShapeIsAdvisoryWithDistinctAnchors(t *testing.T) {
 	req := &link.HttpExchange{ItemKey: "page", Capture: &link.UiPageScript{Route: "/"}, Inventory: []*link.ImportItem{
-		master("save", button, occurrence("0", button)), screen("page"),
+		master("save", button, anchored("0", "a")), screen("page"),
 	}}
 	plan, err := ResolveCapture(req, []byte(`{
 		"spec":{"children":[{"occurrence":"0/0"},{"occurrence":"0/1"}]},
@@ -160,5 +162,167 @@ func TestOnlyCheckedVariantNeedsDistinguishingClass(t *testing.T) {
 	plan, err := Plan(&link.ImportInventory{Items: []*link.ImportItem{checked, screen("page", plain)}})
 	if err != nil || len(plan.Questions) > 0 || len(plan.Tasks[1].Bindings) != 1 || plan.Tasks[1].Bindings[0].Key != "save" {
 		t.Fatal("an exact source still binds after a style change", plan, err)
+	}
+}
+
+func TestCaptureNonComponentRequiresCurrentEvidence(t *testing.T) {
+	root := master("save", button, occurrence("0", button))
+	req := &link.HttpExchange{ItemKey: "page", Capture: &link.UiPageScript{Route: "/"}, Inventory: []*link.ImportItem{root, screen("page")}}
+	req.Inventory[1].Declaration = &link.UiItem{SourcePath: "src/Form.tsx", Route: "/", State: "input"}
+	raw := []byte(`{"spec":{"children":[{"occurrence":"0/0"}]},"observations":[{"path":"0/0","tag":"button","shape":"same"}]}`)
+	plan, err := ResolveCapture(req, raw)
+	if err != nil || !plan.Blocked || len(plan.Questions) != 1 || !strings.Contains(plan.Explanation, plan.Questions[0].Id) || !strings.Contains(plan.Explanation, "0/0") {
+		t.Fatal("unresolved match was hidden", plan, err)
+	}
+	decline := &link.UiNonComponent{Path: "0/0", Question: plan.Questions[0].Id, Reason: "This native button is declared directly in the form."}
+	req.Capture.NonComponents = []*link.UiNonComponent{decline}
+	plan, err = ResolveCapture(req, raw)
+	if err != nil || plan.Blocked || len(plan.Questions) != 0 || len(plan.Script.Instances) != 0 || !proto.Equal(ReplayHints(plan.Script), req.Capture) {
+		t.Fatal("the explicit answer was lost", plan, err)
+	}
+	page := screen("page", plan.Observations...)
+	page.Script = plan.Script
+	page.Declaration = req.Inventory[1].Declaration
+	inv := &link.ImportInventory{Items: []*link.ImportItem{root, page}}
+	data, err := proto.Marshal(inv)
+	if err != nil || !bounded(data) {
+		t.Fatal("planning rejected a saved answer", err)
+	}
+	if p, err := Plan(inv); err != nil || len(p.GetQuestions()) != 0 {
+		t.Fatal("planning lost a saved answer", p, err)
+	}
+	req.Capture.Clicks = []string{"#another-state"}
+	if plan, err = ResolveCapture(req, raw); err != nil || !plan.Blocked {
+		t.Fatal("a different capture reused an answer", plan, err)
+	}
+	req.Capture.Clicks = nil
+	req.Inventory = append(req.Inventory, master("second", "src/Other.ts#Button", occurrence("0", "")))
+	if plan, err = ResolveCapture(req, raw); err != nil || !plan.Blocked {
+		t.Fatal("a different inventory reused a stale answer", plan, err)
+	}
+	for _, q := range plan.Questions {
+		if q.Reason == "unanchored" {
+			req.Capture.NonComponents = append(req.Capture.NonComponents, &link.UiNonComponent{Path: "0/0", Question: q.Id, Reason: "Still native."})
+		}
+	}
+	if plan, err = ResolveCapture(req, raw); err != nil || !plan.Blocked || len(plan.Questions) != 1 || plan.Questions[0].Reason != "stale-answer" {
+		t.Fatal("the current answer hid guidance about a stale answer", plan, err)
+	}
+	req.Capture.NonComponents = req.Capture.NonComponents[:1]
+	req.Inventory = req.Inventory[:2]
+	if plan, err = ResolveCapture(req, []byte(strings.Replace(string(raw), `"shape":"same"`, `"shape":"same","source":"web/app.ts#Button@primary"`, 1))); err != nil || len(plan.Script.Instances) != 1 || !plan.Blocked || plan.Questions[0].Reason != "stale-answer" {
+		t.Fatal("an answer hid positive evidence", plan, err)
+	}
+	decline.Reason = "  "
+	if ValidScript(false, req.Capture) {
+		t.Fatal("accepted a blank answer")
+	}
+}
+
+func TestLateUnanchoredDefinitionRechecksLooseControls(t *testing.T) {
+	definition := CapturePlan{Observations: []*link.ImportObservation{occurrence("0", button)}}
+	page := CapturePlan{Observations: []*link.ImportObservation{occurrence("0/1", "")}}
+	definition.indexOccurrences(true)
+	page.indexOccurrences(false)
+	if len(page.Watches) != 1 || !slices.Contains(definition.Defines, page.Watches[0]) {
+		t.Fatal(definition.Defines, page.Watches)
+	}
+}
+
+func TestMappedButtonCanChangeShapeWithSharedSource(t *testing.T) {
+	index := newAnchorIndex()
+	index.add(master("save", button, anchored("0", "a")))
+	obs := anchored("0/1", "a")
+	obs.Shape = "another icon"
+	if src, anchor, problem := index.match(obs, []string{"save"}); src != button || anchor != "mapping" || problem != "" {
+		t.Fatal(src, anchor, problem)
+	}
+	obs.Anchors = nil
+	if _, _, problem := index.match(obs, []string{"save"}); problem != "incompatible-structure" {
+		t.Fatal("unverified shape mismatch", problem)
+	}
+}
+
+func TestNestedCheckedIconSwapKeepsButton(t *testing.T) {
+	icon := func(path, source string) *link.ImportObservation {
+		return &link.ImportObservation{Path: path, Tag: "svg", Shape: source, Source: source}
+	}
+	const a, b = "icons.ts#Square", "icons.ts#Triangle"
+	page := screen("page", occurrence("0/0", button), icon("0/0/0", b))
+	inv := &link.ImportInventory{Items: []*link.ImportItem{
+		master("square", a, icon("0", a)), master("triangle", b, icon("0", b)),
+		master("button", button, occurrence("0", button), icon("0/0", a)), page,
+	}}
+	if p, err := Plan(inv); err != nil || len(p.Questions) != 0 || len(p.Tasks[3].Bindings) != 2 || p.Tasks[3].Bindings[1].Key != "triangle" {
+		t.Fatal(p, err)
+	}
+	page.Observations[1].Atomic, page.Observations[1].Clipped = true, true
+	if p, err := Plan(inv); err != nil || len(p.Questions) != 0 || len(p.Tasks[3].Bindings) != 2 {
+		t.Fatal("clipped icon must remain nested", p, err)
+	}
+	page.Observations[1].Path = "0/0/1"
+	if p, err := Plan(inv); err != nil || len(p.Questions) == 0 || p.Questions[0].Reason != "nested-source" {
+		t.Fatal("an icon moved to an unknown slot", p, err)
+	}
+}
+
+func TestGroupedPlainControls(t *testing.T) {
+	root := master("save", button, occurrence("0", button))
+	page := screen("form")
+	page.Script = &link.UiPageScript{Route: "/"}
+	for i := range 4096 {
+		page.Observations = append(page.Observations, occurrence(fmt.Sprintf("0/%d", i), ""))
+	}
+	inv := &link.ImportInventory{Items: []*link.ImportItem{root, page}}
+	p, err := Plan(inv)
+	if err != nil || len(p.GetQuestions()) != 1 || len(p.Questions[0].Occurrences) != 4096 {
+		t.Fatal("missing grouped decision", len(p.GetQuestions()), err)
+	}
+	page.Script.NonComponents = []*link.UiNonComponent{{Path: "*", Question: p.Questions[0].Id, Reason: "The table emits native controls for all rows."}}
+	p, err = Plan(inv)
+	if err != nil || len(p.GetQuestions()) != 0 {
+		t.Fatal("group answer lost", len(p.GetQuestions()), err)
+	}
+	page.Observations = page.Observations[1:]
+	p, err = Plan(inv)
+	if err != nil || len(p.GetQuestions()) == 0 {
+		t.Fatal("a different set of controls accepted the old answer", err)
+	}
+}
+
+func TestPlainControlInsideCheckedCard(t *testing.T) {
+	const card = "src/Card.ts#Card"
+	p, err := Plan(&link.ImportInventory{Items: []*link.ImportItem{
+		master("save", button, occurrence("0", button)),
+		master("card", card, &link.ImportObservation{Tag: "section", Path: "0", Shape: "card", Source: card}),
+		screen("page", &link.ImportObservation{Tag: "section", Path: "0/1", Shape: "card", Source: card}, occurrence("0/1/0", "")),
+	}})
+	if err != nil || len(p.GetQuestions()) != 0 || p.Tasks[1].Blocked {
+		t.Fatal("asked again about a checked component's descendant", p, err)
+	}
+}
+
+func TestUnlinkedIconCannotChangeInsideButton(t *testing.T) {
+	catalog := CapturePlan{Observations: []*link.ImportObservation{
+		occurrence("0", button), {Tag: "svg", Path: "0/0", Shape: "delete"},
+	}}
+	catalog.indexOccurrences(true)
+	icon := &link.ImportObservation{Tag: "svg", Path: "0/0/0", Shape: "delete"}
+	inv := &link.ImportInventory{Items: []*link.ImportItem{
+		master("save", button, catalog.Catalog...), screen("page", occurrence("0/0", button), icon),
+	}}
+	p, err := Plan(inv)
+	if err != nil || p.Tasks[1].Blocked {
+		t.Fatal("unchanged icon failed", p, err)
+	}
+	icon.Atomic, icon.Clipped = true, true
+	p, err = Plan(inv)
+	if err != nil || p.Tasks[1].Blocked {
+		t.Fatal("the enclosing control still measures the clipped icon", p, err)
+	}
+	icon.Shape = "edit"
+	p, err = Plan(inv)
+	if err != nil || !p.Tasks[1].Blocked {
+		t.Fatal("a changed inline icon reused the wrong geometry", p, err)
 	}
 }

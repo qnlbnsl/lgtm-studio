@@ -62,11 +62,11 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	if req.CompareUi {
 		packet, err = comparePicture(ctx, job)
 	} else {
-		if provider, ok := p.Previews.(interface{ ManagedCheckout(string) string }); ok {
-			if dir := provider.ManagedCheckout(req.PreviewId); filepath.IsAbs(dir) {
+		if provider, ok := p.Previews.(interface{ ManagedCheckout(string) (string, string) }); ok {
+			if dir, component := provider.ManagedCheckout(req.PreviewId); filepath.IsAbs(dir) {
 				prefix := strings.TrimSuffix(filepath.ToSlash(dir), "/") + "/"
 				sum := sha256.Sum256([]byte(prefix))
-				job.Checkout = &checkoutPrefix{Length: len(utf16.Encode([]rune(prefix))), Digest: hex.EncodeToString(sum[:])}
+				job.Checkout = &checkoutPrefix{Length: len(utf16.Encode([]rune(prefix))), Digest: hex.EncodeToString(sum[:]), Component: component}
 			}
 		}
 		packet, err = p.execute(ctx, req.PreviewId, job)
@@ -92,8 +92,9 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 // A preview may expose absolute debug paths. Identify only its own checkout
 // prefix, in JavaScript string units, without sending local paths to the page.
 type checkoutPrefix struct {
-	Length int    `json:"length"`
-	Digest string `json:"digest"`
+	Component string `json:"component,omitempty"`
+	Length    int    `json:"length"`
+	Digest    string `json:"digest"`
 }
 
 // Only the fixed capture program and selectors leave the runner. The checked

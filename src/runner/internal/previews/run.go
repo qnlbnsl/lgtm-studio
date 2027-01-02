@@ -153,6 +153,7 @@ type preview struct {
 	id            string
 	port          uint32
 	dir           string
+	component     string
 	group         int
 	processRecord record
 	stopTree      func(time.Duration)
@@ -289,7 +290,7 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 		}
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	p := &preview{external: request.GetUseRunningSite(), importPort: importPort, id: id, port: port, dir: request.GetCheckoutPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{external: request.GetUseRunningSite(), importPort: importPort, id: id, port: port, dir: request.GetCheckoutPath(), component: request.GetComponentPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
 	r.previews[id] = p
 	r.wait.Add(1)
 	return func(link context.Context) (linkv1.CommandOutcome, error) {
@@ -849,21 +850,24 @@ func (r *Runner) Shutdown() {
 
 // Managed reports whether the runner owns the launch. Sharing an external
 // website does not authorize the browser capture helper.
-func (r *Runner) Managed(id string) bool { return r.ManagedCheckout(id) != "" }
+func (r *Runner) Managed(id string) bool {
+	root, _ := r.ManagedCheckout(id)
+	return root != ""
+}
 
-// ManagedCheckout returns the resolved repository root only for a running
-// preview launched by this runner. The capture helper uses its digest.
-func (r *Runner) ManagedCheckout(id string) string {
+// ManagedCheckout identifies a running preview by its resolved repository
+// root and the approved app folder that serves its root-relative URLs.
+func (r *Runner) ManagedCheckout(id string) (root, component string) {
 	if r == nil {
-		return ""
+		return "", ""
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.previews[id]
 	if p == nil || p.external || p.endpoint == nil {
-		return ""
+		return "", ""
 	}
-	return p.dir
+	return p.dir, p.component
 }
 
 // endpoint returns the protocol and transport bound to a running preview.
