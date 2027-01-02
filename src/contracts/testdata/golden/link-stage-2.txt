@@ -1371,6 +1371,11 @@ message lgtm.link.v1.ImportReviewRequest
   6 previous_review bytes
   7 interrupted_review bytes
   8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
+  9 overrides lgtm.link.v1.ImportReviewOverride repeated
+message lgtm.link.v1.ImportReviewOverride
+  1 manifest string
+  2 assignment_id string
+  3 finding_id string
 message lgtm.link.v1.ImportReviewOutput
   1 id string
   2 area string
@@ -1407,3 +1412,7 @@ message lgtm.link.v1.ImportReviewSummary
   3 fixes string repeated
   4 approved bool
   5 notes string repeated
+  6 finding_ids string repeated
+  7 overridden bool
+  8 area string
+  9 worker_id string

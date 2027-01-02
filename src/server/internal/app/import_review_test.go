@@ -42,7 +42,9 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	}
 	status := &link.ImportReviewProgress{Commit: tip, Manifest: strings.Repeat("a", 64)}
-	if len(request.InterruptedAnswers) > 0 {
+	if r.overrideReply(&request, status) {
+		// The receipt below is shared with ordinary reviews.
+	} else if len(request.InterruptedAnswers) > 0 {
 		if string(request.InterruptedReview) != "pending" || len(request.InterruptedAnswers) != 1 || request.InterruptedAnswers[0].Text != "first finding" || request.InterruptedAnswers[0].Assignment != "sources" {
 			r.t.Error("wrong interrupted review")
 		}

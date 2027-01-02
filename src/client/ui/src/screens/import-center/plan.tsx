@@ -13,13 +13,14 @@ import { t } from '../../texts';
 import type { Agent, Deliverable, Id, Ms, Project, State } from '../../types';
 import { scopeWork, type ComponentReuse } from './progress-scope';
 import type { DrawingWork, Overall, ProgressInput } from './progress-model';
+import { Finding, OverrideHistory } from './finding-override';
 import { planRows, type Count, type PlanRow } from './plan-rows';
 import '../../css/import-plan.css';
 import '../../css/project-notices.css';
 
 const b = (c: unknown) => <b>{c as string}</b>;
 const STEPS = ['built', 'checked', 'reviewed', 'delivered'] as const;
-const REVIEW_ICON: Record<ReviewState, string> = { queued: 'circle-dot', running: 'loader-circle', answered: 'message-square', blocked: 'triangle-alert', done: 'check' };
+const REVIEW_ICON: Record<ReviewState, string> = { queued: 'circle-dot', running: 'loader-circle', answered: 'message-square', blocked: 'triangle-alert', done: 'check', overridden: 'user' };
 const SHOWN = 3;
 
 /** One piece of work. `deliverable` is a number, because the row of its deliverable names it. */
@@ -60,7 +61,7 @@ function drawingRow(s: State, x: DrawingWork, i: number): WorkRow {
 }
 
 /** The delivery is next when every review is accepted. Until then the reviews name what comes. */
-const deliveryDue = (rows: PlanRow[], delivery: string | undefined) => delivery === 'queued' && rows.length > 0 && rows.every(r => r.submitted && r.review === 'done');
+const deliveryDue = (rows: PlanRow[], delivery: string | undefined) => delivery === 'queued' && rows.length > 0 && rows.every(r => r.submitted && (r.review === 'done' || r.review === 'overridden'));
 
 /** The work of the import now, from its board, its reviews, its scouts and the queue of the drawing. */
 function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[]): Work {
@@ -176,17 +177,19 @@ function reviewArea(area: string) {
 
 /** The review is of the entire candidate. The rows name the parallel
  * assignments and the evidence that has to be checked again after a repair. */
-function IndependentReview({ s, input, halted, retry }: { retry: ComponentChildren; s: State; input: ProgressInput; halted: Set<Id> }) {
+function IndependentReview({ s, project, input, halted, retry }: { project: Project; retry: ComponentChildren; s: State; input: ProgressInput; halted: Set<Id> }) {
   const rows = [...input.reviews ?? []].sort((a, b) => a.number - b.number);
   const problem = input.delivery === 'blocked' && !input.reviewBlocked ? '' : input.reviewProblem ?? '';
-  if (!rows.length && !problem) return null;
+  if (!rows.length && !problem && !input.findingOverrides?.length) return null;
   const title = t('import_plan.independent');
-  const accepted = rows.filter(r => r.state === 'done').length;
+  const accepted = rows.filter(r => r.state === 'done' && !r.overridden).length;
+  const overridden = rows.filter(r => r.overridden).length;
   // Keep the full report available without repeating each proposal above its assignment.
   const split = rows.some(r => r.findings?.length || r.fixes?.length) ? problem.indexOf('\n\n') : -1;
   return <section class="ip-card pl-review" aria-label={title}>
     <header><h3 class="ip-head"><Icon name="users" size={14} />{title}</h3>
-      <span>{t('import_plan.accepted', { accepted, total: rows.length })}</span>
+      {rows.length > 0 && <span>{t('import_plan.accepted', { accepted, total: rows.length })}
+        {overridden > 0 && <> · {t('import_plan.overridden_count', { count: overridden })}</>}</span>}
     </header>
     {problem && (split > 0 ? <details class="pl-report pl-attention">
       <summary>{problem.slice(0, split)}</summary>
@@ -199,15 +202,16 @@ function IndependentReview({ s, input, halted, retry }: { retry: ComponentChildr
       return <li key={row.assignmentId}>
         <span>{reviewArea(row.title)}</span>
         <span class="pl-reviewer">{reviewer ? agentLabel(s, reviewer) : t('import_plan.unassigned')}</span>
-        <Review value={row.state} paused={halted.has(row.assignmentId)} />
+        <Review value={row.overridden ? 'overridden' : row.state} paused={halted.has(row.assignmentId)} />
         {row.notes?.map((note, i) => <p class="pl-report" key={'note-' + i}><strong>{t('import_plan.note')}</strong> {note}</p>)}
-        {row.findings?.map((finding, i) => <p class="pl-report" key={'finding-' + i}><strong>{t('import_plan.finding')}</strong> {finding}</p>)}
+        {row.findings?.map((finding, i) => <Finding key={'finding-' + i} project={project} input={input} row={row} index={i} finding={finding} />)}
         {row.fixes?.map((fix, i) => <details class="pl-report" key={'fix-' + i}>
           <summary>{t('import_plan.proposed_fix')}</summary>
           <code>{fix}</code>
         </details>)}
       </li>;
     })}</ul>
+    <OverrideHistory input={input} />
   </section>;
 }
 
@@ -236,7 +240,7 @@ export function Plan({ s, project, input, overall, before, button, retryReview }
       </table></div>}
     </div>}
     {input.reuse && <DrawingEvidence reuse={input.reuse} />}
-    <IndependentReview retry={retryReview} s={s} input={input} halted={halted} />
+    <IndependentReview project={project} retry={retryReview} s={s} input={input} halted={halted} />
     {!!(left || right) && <div class="ip-card pl-blocks">
       {!!left && <div>
         <Block title={t('import_plan.running')} list={running} icon="loader-circle" numbered />

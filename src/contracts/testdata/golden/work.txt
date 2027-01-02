@@ -11,6 +11,7 @@ rpc lgtm.v1.WorkService.MoveSprint lgtm.v1.MoveSprintRequest lgtm.v1.MoveSprintR
 rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintResponse
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
+rpc lgtm.v1.WorkService.OverrideImportFinding lgtm.v1.OverrideImportFindingRequest lgtm.v1.OverrideImportFindingResponse
 rpc lgtm.v1.WorkService.GetImportProgress lgtm.v1.GetImportProgressRequest lgtm.v1.GetImportProgressResponse
 rpc lgtm.v1.WorkService.EndImport lgtm.v1.EndImportRequest lgtm.v1.EndImportResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
@@ -271,6 +272,20 @@ message lgtm.v1.TaskSpec
   16 reviewed_subject_id string
   reserved 7-7
   reserved points
+message lgtm.v1.OverrideImportFindingRequest
+  1 project_id string
+  2 manifest string
+  3 assignment_id string
+  4 finding_id string
+  5 reason string
+message lgtm.v1.OverrideImportFindingResponse
+message lgtm.v1.ImportFindingOverride
+  1 manifest string
+  2 assignment_id string
+  3 finding_id string
+  4 finding string
+  5 reason string
+  6 recorded_at google.protobuf.Timestamp
 message lgtm.v1.GetImportProgressRequest
   1 project_id string
 message lgtm.v1.ImportMeasure
@@ -304,6 +319,8 @@ message lgtm.v1.ImportReviewProgress
   8 findings string repeated
   9 fixes string repeated
   10 notes string repeated
+  11 finding_ids string repeated
+  12 overridden bool
   reserved 1-1
   reserved 4-4
   reserved sprint_id
@@ -363,6 +380,8 @@ message lgtm.v1.GetImportProgressResponse
   17 review_problem string
   18 review_blocked bool
   19 review_retryable bool
+  21 review_manifest string
+  22 finding_overrides lgtm.v1.ImportFindingOverride repeated
 message lgtm.v1.ImportUnresolvedFamily
   1 id string
   2 reason string

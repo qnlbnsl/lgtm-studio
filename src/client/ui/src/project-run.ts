@@ -28,14 +28,14 @@ export function teamHold(s: State, project: Project, team: Team): Hold | undefin
 /** Every agent that the pause of the project covers has stopped. */
 export const fullyPaused = ({ pause }: Project): boolean => !!pause && pause.stopped >= pause.agents;
 
-export type ReviewState = 'queued' | 'running' | 'answered' | 'blocked' | 'done';
+export type ReviewState = 'queued' | 'running' | 'answered' | 'blocked' | 'done' | 'overridden';
 export interface ReviewRow { assignmentId: Id; number: number; label: string; agent?: Agent; state: ReviewState }
 
 /** The current candidate decides which reviewers appear, including replacement workers. */
-export function reviewRows(s: State, project: Id, reviews: readonly { assignmentId: string; number: number; title: string; reviewerId: string; state: string }[] = []): ReviewRow[] {
+export function reviewRows(s: State, project: Id, reviews: readonly { assignmentId: string; number: number; title: string; reviewerId: string; state: string; overridden?: boolean }[] = []): ReviewRow[] {
   return reviews.map((r) => {
     const agent = s.agents.find((a) => a.project === project && a.id === r.reviewerId);
-    return { assignmentId: r.assignmentId, number: r.number, label: r.title, ...(agent && { agent }), state: r.state as ReviewState };
+    return { assignmentId: r.assignmentId, number: r.number, label: r.title, ...(agent && { agent }), state: r.overridden ? 'overridden' : r.state as ReviewState };
   });
 }
 

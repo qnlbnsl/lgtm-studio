@@ -403,6 +403,36 @@ func reviewStopPending(ctx context.Context, tx *store.Tx, project, manifest stri
 	return hold, err
 }
 
+// Decisions accompany the saved receipt. They do not change the candidate
+// input key and the owner's reason never enters a reviewer prompt.
+func reviewOverrides(ctx context.Context, tx *store.Tx, project, manifest string) ([]*link.ImportReviewOverride, bool, error) {
+	rows, err := tx.Query(ctx, `SELECT manifest,assignment_id,finding_id,applied FROM import_finding_overrides
+ WHERE project_id=$1 ORDER BY manifest,assignment_id,finding_id`, project)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var decisions []*link.ImportReviewOverride
+	pending := false
+	for rows.Next() {
+		var applied bool
+		decision := new(link.ImportReviewOverride)
+		if err := rows.Scan(&decision.Manifest, &decision.AssignmentId, &decision.FindingId, &applied); err != nil {
+			return nil, false, err
+		}
+		if !applied {
+			if decision.Manifest == manifest {
+				pending = true
+			}
+			if !board.ExplicitImportDelivery(ctx) {
+				continue
+			}
+		}
+		decisions = append(decisions, decision)
+	}
+	return decisions, pending, rows.Err()
+}
+
 func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, project string, inv *web.RepositoryInventory, assets []string) (string, error) {
 	req, lead, err := reviewInputs(ctx, tx, project, inv, assets)
 	if err != nil {
@@ -424,8 +454,20 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	// Completed findings belong to these inputs. Only an unanswered
-	// assignment can be retried without a change to the candidate.
+	// An override re-evaluates the stored rejection without replaying
+	// answered assignments or treating it as a retry of a failed worker.
+	reconsider := false
+	rejected := len(review) > 0 && verdict == "" && problem != ""
+	if rejected || oldKey != key && (len(review) > 0 || len(previous) > 0) {
+		req.Overrides, reconsider, err = reviewOverrides(ctx, tx, project, manifest)
+		if err != nil {
+			return "", err
+		}
+		// An automatic continuation after a turn cannot spend a new decision.
+		if reconsider && oldKey == key && !board.ExplicitImportDelivery(ctx) {
+			return "", projects.ErrImportReviewPending
+		}
+	}
 	explicitRetry := false
 	assignments := new(link.ImportReviewProgress)
 	if len(pending) > 0 && (proto.Unmarshal(pending, assignments) != nil || assignments.Manifest != manifest) {
@@ -437,11 +479,11 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		if err != nil {
 			return "", err
 		}
-		if hold && oldKey != key {
+		if hold && (oldKey != key || reconsider) {
 			return "", &projects.ReviewWait{Message: board.ImportReviewStoppedWait}
 		}
 	}
-	if oldKey != key {
+	if oldKey != key || reconsider {
 		if len(review) > 0 {
 			previous = review
 		} else if len(assignments.Assignments) > 0 {
@@ -523,7 +565,7 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if scope != currentScope || oldKey == key && progress.Manifest != manifest {
 		return "", projects.ErrImportAuthority
 	}
-	if oldKey == key && len(progress.Assignments) > 0 && progress.Problem != "" {
+	if oldKey == key && !reconsider && len(progress.Assignments) > 0 && progress.Problem != "" {
 		if slices.ContainsFunc(req.Answers, func(a *link.ImportReviewAnswer) bool { return a.Stopped }) {
 			explicitRetry = !hold
 		}
@@ -541,7 +583,15 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 			return progress.Problem, nil
 		}
 	}
-	if oldKey != key {
+	if len(req.Overrides) > 0 && board.ExplicitImportDelivery(ctx) {
+		if _, err := tx.Exec(ctx, `UPDATE import_finding_overrides SET applied=true
+ WHERE project_id=$1 AND manifest=$2 AND NOT applied`, project, progress.Manifest); err != nil {
+			return "", err
+		}
+	}
+	// Completed assignments keep their attribution in the runner's summaries.
+	// A new batch must receive only its own authenticated answers.
+	if oldKey != key || reconsider && len(progress.Assignments) > 0 {
 		if _, err := tx.Exec(ctx, "DELETE FROM import_review_workers WHERE project_id=$1", project); err != nil {
 			return "", err
 		}
@@ -602,7 +652,9 @@ func (s *Service) retryReviewers(ctx context.Context, tx *store.Tx, project, lea
 			}
 			progress.Problem += " Retry delivery explicitly to replace only the unanswered reviewers."
 		}
-		assignments.Summaries = nil
+		assignments.Summaries = slices.DeleteFunc(assignments.Summaries, func(a *link.ImportReviewSummary) bool {
+			return !a.Approved && !a.Overridden && len(a.Findings) == 0
+		})
 		for _, a := range progress.Assignments {
 			assignments.Summaries = append(assignments.Summaries, &link.ImportReviewSummary{AssignmentId: a.Id})
 		}

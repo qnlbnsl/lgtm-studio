@@ -404,6 +404,37 @@ func interruptedReview(req *link.ImportReviewRequest, project string) (Review, e
 	return r, nil
 }
 
+func (r Review) summaries() []*link.ImportReviewSummary {
+	var summaries []*link.ImportReviewSummary
+	appendSummary := func(area string, original ReviewResult) {
+		result := r.remaining(original)
+		summary := &link.ImportReviewSummary{AssignmentId: result.Assignment, Approved: result.Approved, Overridden: r.overridden(original), Notes: result.Notes, Area: area, WorkerId: result.Worker}
+		seen := map[string]bool{}
+		for _, f := range result.Findings {
+			id := findingID(result.Assignment, f)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			summary.FindingIds = append(summary.FindingIds, id)
+			summary.Findings = append(summary.Findings, fmt.Sprintf("%s (%s)\n%s", f.Output, f.Key, f.Detail))
+		}
+		for _, f := range result.Fixes {
+			summary.Fixes = append(summary.Fixes, f.Target+"\n"+f.Proposal)
+		}
+		summaries = append(summaries, summary)
+	}
+	for _, record := range r.Assignments {
+		if record.Result != nil {
+			appendSummary(record.Area, *record.Result)
+		}
+	}
+	for _, old := range r.Restored {
+		appendSummary(old.Area, old.result())
+	}
+	return summaries
+}
+
 // ReviewExchange runs in two passes. The server stores and dispatches the
 // assignments while no runner call or checkout lock is held. On the second
 // pass the runner reconstructs the same assignments from the original
@@ -445,7 +476,9 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 			excluded[author] = true
 		}
 		for _, a := range prior.Assignments {
-			if a.Result != nil && len(a.Result.Fixes) > 0 {
+			// Completing a missing check after an override still needs
+			// a separate worker from every result on this candidate.
+			if a.Result != nil && (len(a.Result.Fixes) > 0 || a.Result.Candidate == c.Digest) {
 				excluded[a.Result.Worker] = true
 			}
 		}
@@ -475,7 +508,13 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 	reasons := map[string]string{}
 	var assignments []*link.ImportReviewAssignment
 	waiting := errors.New("waiting for independent reviewers")
-	review, err := runReview(ctx, c, prior, req.Reviewers, min(16, len(req.Reviewers)), len(answers) > 0, func(_ context.Context, a ReviewAssignment) (ReviewResult, error) {
+	overrides := map[string]string{}
+	for _, decision := range req.Overrides {
+		if decision.GetManifest() == c.Digest && decision.AssignmentId != "" && decision.FindingId != "" {
+			overrides[decision.FindingId] = decision.AssignmentId
+		}
+	}
+	review, err := runReview(ctx, c, prior, req.Reviewers, min(16, len(req.Reviewers)), len(answers) > 0, overrides, func(_ context.Context, a ReviewAssignment) (ReviewResult, error) {
 		if len(answers) > 0 {
 			result, err := evaluateAnswer(a, answers[a.ID])
 			if err != nil {
@@ -528,6 +567,7 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 	if err != nil && (!errors.Is(err, waiting) || errors.Is(err, ErrCandidate)) {
 		return nil, err
 	}
+	out.Summaries = review.summaries()
 	if len(assignments) > 0 {
 		slices.SortFunc(assignments, func(a, b *link.ImportReviewAssignment) int { return strings.Compare(a.Area, b.Area) })
 		out.Review, err = json.Marshal(review)
@@ -549,20 +589,6 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 	out.Review, err = json.Marshal(review)
 	if err != nil {
 		return nil, err
-	}
-	for _, record := range review.Assignments {
-		result := record.Result
-		if result == nil || result.Candidate != review.Candidate.Digest {
-			continue
-		}
-		summary := &link.ImportReviewSummary{AssignmentId: record.ID, Approved: result.Approved, Notes: result.Notes}
-		for _, f := range result.Findings {
-			summary.Findings = append(summary.Findings, fmt.Sprintf("%s (%s)\n%s", f.Output, f.Key, f.Detail))
-		}
-		for _, f := range result.Fixes {
-			summary.Fixes = append(summary.Fixes, f.Target+"\n"+f.Proposal)
-		}
-		out.Summaries = append(out.Summaries, summary)
 	}
 	if review.Approved(c) {
 		out.Verdict = review.Verdict

@@ -85,3 +85,13 @@
   .ic-progress .ip-item { grid-template-columns: 20px minmax(0, 1fr); }
   .ic-progress .ip-item .right { grid-row: auto; grid-column: 2; justify-items: start; }
 }
+
+.pl-finding, .pl-overrides article { display: grid; gap: 10px; min-width: 0; }
+.pl-finding > button { justify-self: start; }
+.pl-finding:is([data-step="edit"], [data-step="confirm"]) {
+  padding: 12px; border-inline-start: 3px solid var(--color-warn); background: var(--color-warn-soft);
+}
+.pl-finding .textarea { display: block; margin-top: 5px; width: 100%; }
+.pl-finding .pl-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-overrides h4 { margin: 18px 0 0; }
+.pl-overrides article { padding-top: 10px; border-top: 1px solid var(--color-line); }

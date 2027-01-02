@@ -130,17 +130,96 @@ func TestCandidateReviewExchange(t *testing.T) {
 			break
 		}
 	}
+	t.Run("owner decisions", func(t *testing.T) {
+		initial := req
+		req = proto.Clone(initial).(*link.ImportReviewRequest)
+		defer func() { req = initial }()
+		msg := rejection
+		f := rejection.Findings[0]
+		msg.Findings = []ReviewFinding{f, {f.Output, f.Key, "Wrong file"}, f}
+		msg.Fixes = []ReviewFix{{Output: f.Output, Target: "example", Proposal: "Replace the example."}}
+		body, _ := json.Marshal(msg)
+		req.Answers[0].Text = string(body)
+		blocked := run()
+		summary := blocked.Summaries[0]
+		if len(summary.Findings) != 2 || len(summary.FindingIds) != 2 || summary.FindingIds[0] == summary.FindingIds[1] || summary.Area != first.Assignments[0].Area || summary.WorkerId != req.Answers[0].Reviewer {
+			t.Fatal("missing distinct, identified findings", summary)
+		}
+		decision := func(i int) *link.ImportReviewOverride {
+			return &link.ImportReviewOverride{Manifest: blocked.Manifest, AssignmentId: summary.AssignmentId, FindingId: summary.FindingIds[i]}
+		}
+		req.PreviousReview = blocked.Review
+		req.Answers = nil
+		wrongManifest, wrongAssignment, wrongFinding := decision(0), decision(0), decision(0)
+		wrongManifest.Manifest = "another"
+		wrongAssignment.AssignmentId = first.Assignments[1].Id
+		wrongFinding.FindingId = "not a finding"
+		req.Overrides = []*link.ImportReviewOverride{wrongManifest, wrongAssignment, wrongFinding}
+		if got := run(); !proto.Equal(got, blocked) {
+			t.Fatal("a stale decision changed the review", got.Problem)
+		}
+		req.Overrides = []*link.ImportReviewOverride{decision(0), decision(0)}
+		partial := run()
+		summary2 := partial.Summaries[0]
+		if partial.Verdict != "" || len(partial.Assignments) > 0 || summary2.Approved || summary2.Overridden || len(summary2.FindingIds) != 1 || summary2.FindingIds[0] != summary.FindingIds[1] || strings.Contains(partial.Problem, "Wrong command") || !strings.Contains(partial.Problem, "Wrong file") {
+			t.Fatal("a partial decision lost the remaining objection", partial.Problem)
+		}
+		req.PreviousReview = partial.Review
+		req.Overrides = []*link.ImportReviewOverride{decision(1)}
+		waived := run()
+		var journal Review
+		if waived.Verdict == "" || waived.Problem != "" || len(waived.Assignments) > 0 || waived.Summaries[0].Approved || !waived.Summaries[0].Overridden || len(waived.Summaries[0].Fixes) != 0 || json.Unmarshal(waived.Review, &journal) != nil || !journal.Approved(journal.Candidate) || len(journal.Assignments[0].Result.Findings) != 3 {
+			t.Fatal("lost the owner verdict or original rejection", waived.Problem)
+		}
+		req.PreviousReview = waived.Review
+		req.Authors = append(req.Authors, "another")
+		req.Overrides = []*link.ImportReviewOverride{decision(0), decision(1)}
+		reappeared := run()
+		if reappeared.Manifest == waived.Manifest || reappeared.Verdict != "" || len(reappeared.Assignments) != 0 ||
+			!proto.Equal(reappeared.Summaries[len(reappeared.Summaries)-1], summary) {
+			t.Fatal("the waiver followed an author change", reappeared.Problem)
+		}
+		req.PreviousReview = reappeared.Review
+		for _, override := range req.Overrides {
+			override.Manifest = reappeared.Manifest
+		}
+		if now := run(); now.Verdict != "" || len(now.Assignments) == 0 || !now.Summaries[len(now.Summaries)-1].Overridden {
+			t.Fatal("the new owner decision did not release the fresh checks", now.Problem)
+		}
+		req.Authors = req.Authors[:1]
+		req.PreviousReview = waived.Review
+		req.Outputs[1].Evidence["read"] = "different"
+		if next := run(); next.Verdict != "" || len(next.Assignments) == 0 {
+			t.Fatal("waiver escaped its manifest", next.Problem)
+		}
+	})
 	raw, _ = json.Marshal(rejection)
 	req.Answers[0].Text = string(raw)
+	originalSecond := req.Answers[1].Text
 	req.Answers[1].Text = "No verdict"
 	saved := req.Answers
 	req.InterruptedReview = first.Review
 	req.InterruptedAnswers = saved[:1]
 	req.Answers = nil
 	req.Authors = append(req.Authors, "additional")
-	if p := run(); p.Verdict != "" || len(p.Assignments) != 0 || !strings.Contains(p.Problem, "Wrong command") {
+	p := run()
+	if p.Verdict != "" || len(p.Assignments) != 0 || !strings.Contains(p.Problem, "Wrong command") || len(p.Summaries) != 1 || len(p.Summaries[0].FindingIds) != 1 || p.Manifest == first.Manifest {
 		t.Fatal("lost interrupted finding", p.Problem)
 	}
+	req.PreviousReview = p.Review
+	req.InterruptedReview = nil
+	req.InterruptedAnswers = nil
+	decision := &link.ImportReviewOverride{Manifest: first.Manifest, AssignmentId: p.Summaries[0].AssignmentId, FindingId: p.Summaries[0].FindingIds[0]}
+	req.Overrides = []*link.ImportReviewOverride{decision}
+	if stale := run(); !proto.Equal(stale, p) {
+		t.Fatal("used a waiver from another manifest", stale.Problem)
+	}
+	decision.Manifest = p.Manifest
+	if reopened := run(); reopened.Verdict != "" || len(reopened.Assignments) == 0 || !reopened.Summaries[0].Overridden {
+		t.Fatal("the interrupted review must still complete", reopened.Problem)
+	}
+	req.PreviousReview = nil
+	req.Overrides = nil
 	req.Authors = req.Authors[:1]
 	req.Answers = saved
 	req.InterruptedReview = nil
@@ -149,6 +228,29 @@ func TestCandidateReviewExchange(t *testing.T) {
 	blocked := run()
 	if len(blocked.Review) == 0 || !strings.Contains(blocked.Problem, "Wrong command") || len(blocked.Assignments) > 0 {
 		t.Fatal("partial review lost findings", blocked.Problem)
+	}
+	req.Answers = nil
+	req.PreviousReview = blocked.Review
+	req.Overrides = []*link.ImportReviewOverride{{Manifest: blocked.Manifest, AssignmentId: blocked.Summaries[0].AssignmentId, FindingId: blocked.Summaries[0].FindingIds[0]}}
+	missing := run()
+	if missing.Verdict != "" || len(missing.Assignments) != 1 || missing.Assignments[0].Area != first.Assignments[1].Area || missing.Assignments[0].Id == first.Assignments[1].Id || !missing.Summaries[0].Overridden {
+		t.Fatal("waiving a finding bypassed the missing independent answer", missing.Problem)
+	}
+	req.Overrides = nil
+	var completion reviewAnswer
+	if err := json.Unmarshal([]byte(originalSecond), &completion); err != nil {
+		t.Fatal(err)
+	}
+	completion.Assignment = missing.Assignments[0].Id
+	body, _ := json.Marshal(completion)
+	req.PreviousReview = missing.Review
+	req.Answers = []*link.ImportReviewAnswer{{Reviewer: blocked.Summaries[0].WorkerId, Assignment: completion.Assignment, Text: string(body)}}
+	if run().Verdict != "" {
+		t.Fatal("the waived reviewer also completed the missing check")
+	}
+	req.Answers[0].Reviewer = "new-reviewer"
+	if complete := run(); complete.Verdict == "" || !complete.Summaries[0].Overridden {
+		t.Fatal("the independent approval did not complete the review", complete.Problem)
 	}
 	req.Answers = nil
 	req.PreviousReview = blocked.Review

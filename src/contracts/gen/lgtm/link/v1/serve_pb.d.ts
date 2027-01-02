@@ -5124,6 +5124,11 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: repeated lgtm.link.v1.ImportReviewAnswer interrupted_answers = 8;
    */
   interruptedAnswers: ImportReviewAnswer[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewOverride overrides = 9;
+   */
+  overrides: ImportReviewOverride[];
 };
 
 /**
@@ -5131,6 +5136,34 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
  * Use `create(ImportReviewRequestSchema)` to create a new message.
  */
 export declare const ImportReviewRequestSchema: GenMessage<ImportReviewRequest>;
+
+/**
+ * Only the coordinator may supply recorded owner decisions.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewOverride
+ */
+export declare type ImportReviewOverride = Message<"lgtm.link.v1.ImportReviewOverride"> & {
+  /**
+   * @generated from field: string manifest = 1;
+   */
+  manifest: string;
+
+  /**
+   * @generated from field: string assignment_id = 2;
+   */
+  assignmentId: string;
+
+  /**
+   * @generated from field: string finding_id = 3;
+   */
+  findingId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewOverride.
+ * Use `create(ImportReviewOverrideSchema)` to create a new message.
+ */
+export declare const ImportReviewOverrideSchema: GenMessage<ImportReviewOverride>;
 
 /**
  * @generated from message lgtm.link.v1.ImportReviewOutput
@@ -5346,6 +5379,26 @@ export declare type ImportReviewSummary = Message<"lgtm.link.v1.ImportReviewSumm
    * @generated from field: repeated string notes = 5;
    */
   notes: string[];
+
+  /**
+   * @generated from field: repeated string finding_ids = 6;
+   */
+  findingIds: string[];
+
+  /**
+   * @generated from field: bool overridden = 7;
+   */
+  overridden: boolean;
+
+  /**
+   * @generated from field: string area = 8;
+   */
+  area: string;
+
+  /**
+   * @generated from field: string worker_id = 9;
+   */
+  workerId: string;
 };
 
 /**

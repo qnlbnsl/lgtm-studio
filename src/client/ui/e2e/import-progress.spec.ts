@@ -13,7 +13,7 @@ import { importWorkspace } from './support/studio/import-projects';
 
 // The Import step of the Import center, on the import project of this repository after its lead has left Define.
 const PROJECT = 'importlgtm';
-const test = studioTest(() => importWorkspace().answer(WorkService.method.moveProject, () => ({})));
+const test = studioTest(() => importWorkspace().answer(WorkService.method.moveProject, () => ({})).answer(WorkService.method.overrideImportFinding, () => ({})));
 test.use({ ignoreHTTPSErrors: true });
 
 test.beforeEach(({}, info) => {
@@ -350,7 +350,7 @@ test('expanding the review team shows replies while another assignment is runnin
   await expect(team.getByRole('img', { name: 'Reviewing' })).toBeVisible();
 });
 
-test('a held review blocks delivery and keeps the individual reply visible', async ({ page, studio }) => {
+test('a held review blocks delivery and keeps the individual reply visible', async ({ page, studio }, info) => {
   studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
   studio.server.answer(WorkService.method.getImportProgress, () => ({
     delivery: 'blocked', reviewBlocked: true, reviewRetryable: true, reviewProblem: 'Automatic retry exhausted.',
@@ -364,6 +364,8 @@ test('a held review blocks delivery and keeps the individual reply visible', asy
   await expect(cells(page, 'Guide').nth(2)).toHaveText('Blocked');
   await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
   await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
+  await review.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('retry-delivery.png') });
   await review.getByRole('button', { name: 'Retry delivery' }).click();
   await expect.poll(() => studio.server.callsOf(WorkService.method.moveProject).map(c => c.request)).toMatchObject([{ projectId: PROJECT, toPhaseId: 'delivery' }]);
 });
@@ -408,4 +410,88 @@ test('a capacity wait on an agreed import does not expose a delivery retry', asy
   await expect(page.getByText('Waiting for a reviewer slot.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
   await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
+});
+
+test('the owner confirms one finding and its reason stays visible across candidates', async ({ page, studio }, info) => {
+  const finding = 'The component guide omits the experimental color picker.';
+  const reason = 'The picker is behind a disabled feature flag. This import covers the released controls only.';
+  let recorded = false, changed = false;
+  studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Component guide', 'done', SprintLane.DONE));
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: recorded ? 'queued' : 'blocked', reviewBlocked: !recorded, reviewManifest: changed ? 'candidate-b' : 'candidate-a',
+    reviewProblem: recorded ? '' : 'One finding needs your attention.',
+    reviews: changed ? [] : [
+      { assignmentId: 'guide', title: 'sources', reviewerId: PROJECT + '-s1', number: 1, state: recorded ? 'done' : 'blocked',
+        findings: [finding], findingIds: ['picker'], overridden: recorded },
+      { assignmentId: 'flow', title: 'integration', reviewerId: PROJECT + '-s2', number: 2, state: 'done' },
+    ],
+    findingOverrides: recorded ? [{ manifest: 'candidate-a', assignmentId: 'guide', findingId: 'picker', finding, reason, recordedAt: timestampFromMs(Date.now()) }] : [],
+  }));
+  const method = WorkService.method.overrideImportFinding;
+  studio.server.answer(method, () => { recorded = true; return {}; });
+  await (await openDiscovery(page, studio, false, true)).click();
+  const card = page.getByRole('region', { name: 'Independent review' });
+  const start = card.getByRole('button', { name: 'Override finding' });
+  await expect(start).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('override-finding.png') });
+  await start.click();
+  const field = card.getByRole('textbox', { name: 'Reason for override' });
+  const next = card.getByRole('button', { name: 'Review override' });
+  await field.fill('   ');
+  await expect(next).toBeDisabled();
+  await field.fill('é'.repeat(501));
+  await expect(next).toBeDisabled();
+  await field.fill('é'.repeat(500));
+  await expect(next).toBeEnabled();
+  await field.fill(reason);
+  await next.click();
+  const confirm = card.getByRole('button', { name: 'Confirm override' });
+  await expect(confirm).toBeVisible();
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  expect(studio.server.callsOf(method)).toHaveLength(0);
+  await start.click();
+  await field.fill(reason);
+  await next.click();
+  await expect(card.getByText(reason)).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('confirm-override.png') });
+  expect(studio.server.callsOf(method)).toHaveLength(0);
+  await confirm.click();
+  await expect.poll(() => studio.server.callsOf(method).map(c => c.request)).toMatchObject([
+    { projectId: PROJECT, manifest: 'candidate-a', assignmentId: 'guide', findingId: 'picker', reason },
+  ]);
+  expect(studio.server.callsOf(method)[0]?.key).toBeTruthy();
+  await expect(card.getByText('Overridden', { exact: true })).toBeVisible({ timeout: 12000 });
+  await expect(card).toContainText('1 of 2 accepted');
+  await expect(start).toHaveCount(0);
+  await expect(cells(page, 'Component guide').nth(2)).toHaveText('Overridden');
+  changed = true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card.getByText('Earlier candidate')).toBeVisible({ timeout: 12000 });
+  await expect(card.getByText('Review assignment guide')).toBeVisible();
+  await expect(card.getByText(reason)).toBeVisible();
+  await expect(card.getByText(finding)).toBeVisible();
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('a changed candidate invalidates an open override, even for the same finding ID', async ({ page, studio }) => {
+  let manifest = 'first';
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'blocked', reviewBlocked: true, reviewManifest: manifest, reviewProblem: 'Findings remain.',
+    reviews: [{ assignmentId: 'ui', title: 'interface', number: 1, state: 'blocked', findings: ['Missing label.', 'No ID.', 'Already waived.'], findingIds: ['label', '', 'waived'] }],
+    findingOverrides: [{ manifest, assignmentId: 'ui', findingId: 'waived', finding: 'Already waived.', reason: 'This button is hidden.' }],
+  }));
+  await (await openDiscovery(page, studio, false, true)).click();
+  const card = page.getByRole('region', { name: 'Independent review' });
+  const action = card.getByRole('button', { name: 'Override finding' });
+  await action.click();
+  await card.getByRole('textbox').fill('A reason for this candidate.');
+  await card.getByRole('button', { name: 'Review override' }).click();
+  const confirm = card.getByRole('button', { name: 'Confirm override' });
+  await expect(confirm).toBeVisible();
+  manifest = 'second';
+  await expect(confirm).toHaveCount(0, { timeout: 12000 });
+  await expect(action).toHaveCount(1);
+  expect(studio.server.callsOf(WorkService.method.overrideImportFinding)).toHaveLength(0);
 });

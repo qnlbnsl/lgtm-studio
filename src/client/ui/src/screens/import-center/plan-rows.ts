@@ -71,7 +71,7 @@ export function planRows(sprints: SprintInput[], scope: Scope): PlanRow[] {
   // numbers and may span more than one deliverable.
   const reviews = scope.reviews ?? [];
   const review = scope.reviewBlocked || reviews.some(r => r.state === 'blocked') ? 'blocked'
-    : reviews.length && reviews.every(r => r.state === 'done') ? 'done'
+    : reviews.length && reviews.every(r => r.state === 'done') ? (reviews.some(r => r.overridden) ? 'overridden' : 'done')
     : reviews.some(r => r.state === 'running') ? 'running'
     : reviews.some(r => r.state === 'answered') ? 'answered'
     : !reviews.length && scope.delivery === 'done' ? undefined : 'queued';

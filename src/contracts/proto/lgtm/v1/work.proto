@@ -17,7 +17,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // WorkService follows the work of projects and lets the owner act on it. Every call requires a
 // website session under the rules of AgentService. Each call that changes something requires
 // Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
-// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
+// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport, OverrideImportFinding,
 // DecideStatement and ApproveReviewRound.
 //
 // The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -71,6 +71,9 @@ service WorkService {
   // GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
   // reason of each override that was not valid.
   rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse);
+
+  // OverrideImportFinding records the owner’s decision about a single named finding.
+  rpc OverrideImportFinding(OverrideImportFindingRequest) returns (OverrideImportFindingResponse);
 
   // GetImportProgress counts the screens and the tests of an import project from the records the
   // server already keeps, and lists what the owner's answers left out of the import.
@@ -757,6 +760,39 @@ message TaskSpec {
   string reviewed_subject_id = 16;
 }
 
+// Only the website owner may override a finding on the held candidate.
+message OverrideImportFindingRequest {
+  // The active import project.
+  string project_id = 1;
+  // The reviewed candidate digest.
+  string manifest = 2;
+  // The independent review assignment.
+  string assignment_id = 3;
+  // The runner identifier of one finding.
+  string finding_id = 4;
+  // The reason the owner gave.
+  string reason = 5;
+}
+
+// The decision has been recorded.
+message OverrideImportFindingResponse {}
+
+// A permanent record of the original finding and the owner’s decision.
+message ImportFindingOverride {
+  // The reviewed candidate digest.
+  string manifest = 1;
+  // The independent review assignment.
+  string assignment_id = 2;
+  // The runner identifier of one finding.
+  string finding_id = 3;
+  // The original reviewer finding.
+  string finding = 4;
+  // The reason the owner gave.
+  string reason = 5;
+  // The server time of the owner decision.
+  google.protobuf.Timestamp recorded_at = 6;
+}
+
 // GetImportProgressRequest names an import project.
 message GetImportProgressRequest {
   // The import project.
@@ -884,6 +920,10 @@ message ImportReviewProgress {
   repeated string fixes = 9;
   // Observations outside the scope of repairs.
   repeated string notes = 10;
+  // One runner identifier for each finding shown above.
+  repeated string finding_ids = 11;
+  // The owner waived the findings of this assignment.
+  bool overridden = 12;
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
@@ -945,6 +985,10 @@ message GetImportProgressResponse {
   bool review_blocked = 18;
   // Retry only unanswered assignments once the cause has been addressed.
   bool review_retryable = 19;
+  // The exact candidate to which current findings belong.
+  string review_manifest = 21;
+  // Decisions are retained across subsequent candidates.
+  repeated ImportFindingOverride finding_overrides = 22;
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.

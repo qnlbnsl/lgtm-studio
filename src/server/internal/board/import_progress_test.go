@@ -790,6 +790,13 @@ func TestImportReviewProgress(t *testing.T) {
 			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable || !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
 				t.Fatal("candidate hold did not replace the scheduling wait", got)
 			}
+			exec(`INSERT INTO import_finding_overrides(project_id,manifest,assignment_id,finding_id,finding,reason,recorded_at,applied)
+ VALUES('p1','current','earlier','finding','A gap.','Accepted.',now(),true)`)
+			exec("UPDATE import_candidate_reviews SET problem='',last_wait=''")
+			exec("UPDATE import_review_workers SET answer=NULL")
+			read("running", "queued", builder2)
+			exec("UPDATE import_candidate_reviews SET problem='Automatic retry exhausted.'")
+			exec("UPDATE import_review_workers SET answer='Observed'")
 			exec("UPDATE project_stages SET delivery_problem='Retry delivery.'")
 			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable || !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
 				t.Fatal("a concurrent delivery failure hid the review hold", got)

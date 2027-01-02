@@ -4220,3 +4220,12 @@ When that machine is not connected, the lead reads that the agent is not stopped
 The rules are otherwise the same in all four deployment modes.
 
 The stop is in `src/server/internal/agents/stop_choice.go`, and the option is in `src/server/internal/requests/stop_option.go`.
+
+## The owner can override a mistaken import finding
+
+The owner agreed to this feature on 2027-01-01.
+Only the owner can override a finding in the independent review of a saved import.
+The website asks for a reason and records the original finding and the time of the decision.
+Every other finding stays open.
+The decision does not publish the import or grant approval for changed work.
+The same rules apply in all four deployment modes.

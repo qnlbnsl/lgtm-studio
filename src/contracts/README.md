@@ -127,7 +127,10 @@ and the frame `EndNow` keep their numbers in every version.
 - The link `lgtm.link.v1` is frozen at revision 12. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
 - On 2027-01-01, revision 10 added a read-only import planning call in every mode. The runner resolves observed occurrences against component sources. The server can track the assignment and verify the returned bytes without interpreting placement decisions.
 - On 2027-01-01, revision 11 bound a reviewer’s saved preview observations to the candidate in every mode. The runner checks coverage before it accepts an approval.
-- On 2027-01-01, revision 12 added findings and proposed changes for each independent assignment in every mode. The runner keeps findings open on an unchanged submission.
+- On 2027-01-01, revision 12 added findings and proposed changes for each independent assignment in every mode. On unchanged work, the runner keeps every finding open unless the owner explicitly overrides that finding.
+  The website records the finding, the reason and the time.
+  The runner receives the decision for the named assignment and candidate.
+  Agents have no tool to override a finding.
 - The contract between the server and the runner defines link revision 12. Both peers require an exact match. The calls beside the stream, such as `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.

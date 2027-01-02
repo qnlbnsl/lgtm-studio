@@ -62,8 +62,12 @@ type ReviewRecord struct {
 // the assigned reviewer independently of the fields supplied in a reply.
 type Review struct {
 	Candidate     Candidate
+	Round         uint64
 	Assignments   []ReviewRecord
 	RepairAuthors []string
+	History       map[string][]pastRejection `json:",omitempty"`
+	Restored      []pastRejection            `json:",omitempty"`
+	Waived        map[string]bool            `json:",omitempty"`
 
 	Findings        []ReviewFinding
 	Fixes           []ReviewFix
@@ -94,7 +98,7 @@ func (r Review) verdict() string {
 	reviewers := map[string]bool{}
 	for _, record := range r.Assignments {
 		reply := record.Result
-		if !areas[record.Area] || reply == nil || !reply.Approved || reply.Assignment != record.ID || reply.Reviewer != record.Reviewer {
+		if !areas[record.Area] || reply == nil || (!reply.Approved && !r.overridden(*reply)) || reply.Assignment != record.ID || reply.Reviewer != record.Reviewer {
 			return ""
 		}
 		delete(areas, record.Area)
@@ -115,7 +119,8 @@ func (r Review) verdict() string {
 	return manifestDigest(struct {
 		Candidate string
 		Approvals []ReviewRecord
-	}{r.Candidate.Digest, r.Assignments})
+		Waived    map[string]bool `json:",omitempty"`
+	}{r.Candidate.Digest, r.Assignments, r.Waived})
 }
 
 // The progress callback, dispatch functions and coordinator must never
@@ -224,10 +229,13 @@ func (r *Review) summarize() {
 
 	for _, a := range r.Assignments {
 		if a.Result != nil {
-			collect(*a.Result)
+			collect(r.remaining(*a.Result))
 		} else {
 			collect(ReviewResult{Findings: a.Recheck})
 		}
+	}
+	for _, old := range r.Restored {
+		collect(r.remaining(old.result()))
 	}
 	for _, target := range slices.Sorted(maps.Keys(proposals)) {
 		variants := proposals[target]
@@ -248,19 +256,11 @@ func (r *Review) summarize() {
 // Findings can include an earlier concern waiting to be rechecked.
 // Only a completed assignment can reject the current candidate.
 func (r Review) rejected() bool {
-	return slices.ContainsFunc(r.Assignments, func(a ReviewRecord) bool {
-		return a.Result != nil && len(a.Result.Findings) > 0
+	return slices.ContainsFunc(r.Restored, func(old pastRejection) bool {
+		return len(r.remaining(old.result()).Findings) > 0
+	}) || slices.ContainsFunc(r.Assignments, func(a ReviewRecord) bool {
+		return a.Result != nil && len(r.remaining(*a.Result).Findings) > 0
 	})
-}
-
-// Changing the commit or the author list does not resolve a finding.
-func sameReviewedWork(before, after Candidate) bool {
-	return before.Source == after.Source && before.Scope == after.Scope && before.SourceDelta == after.SourceDelta &&
-		maps.Equal(before.Files, after.Files) && slices.Equal(before.Previews, after.Previews) &&
-		slices.EqualFunc(before.Outputs, after.Outputs, func(a, b ReviewOutput) bool {
-			a.Authors, b.Authors = nil, nil
-			return manifestDigest(a) == manifestDigest(b)
-		})
 }
 
 func resumeReview(c Candidate, prior Review) (Review, error) {
@@ -271,13 +271,14 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		if !prior.valid() || prior.Candidate.Project != c.Project {
 			return Review{}, ErrReviewResult
 		}
-		if prior.Candidate.Digest == c.Digest || prior.rejected() && sameReviewedWork(prior.Candidate, c) {
+		if prior.Candidate.Digest == c.Digest {
 			return prior.snapshot(), nil
 		}
 	} else if prior.Candidate.Digest != "" || len(prior.Assignments) > 0 {
 		return Review{}, ErrReviewResult
 	}
-	r := Review{Candidate: c, RepairAuthors: slices.Clone(prior.RepairAuthors)}
+	r := Review{Candidate: c, Round: prior.Round + 1, RepairAuthors: slices.Clone(prior.RepairAuthors)}
+	r.restoreRejections(prior)
 	recheck := map[string][]ReviewFinding{}
 	areas := map[string]bool{flowArea: true}
 	redo := map[string]bool{flowArea: true}
@@ -307,7 +308,17 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 	}
 	// An edit outside the named output can resolve a finding. Only a
 	// new independent answer can close it. Keep it visible until then.
-	for _, finding := range prior.Findings {
+	restored := map[ReviewFinding]bool{}
+	for _, old := range r.Restored {
+		for _, finding := range old.Findings {
+			restored[finding] = true
+		}
+	}
+	for _, finding := range prior.originalFindings() {
+		if restored[finding] {
+			// The original objection already blocks this exact work.
+			continue
+		}
 		area := flowArea
 		if o, ok := now[finding.Output]; ok {
 			area = o.Area
@@ -343,6 +354,9 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		}
 		r.Assignments = append(r.Assignments, record)
 	}
+	if len(r.Restored) > 0 {
+		r.summarize()
+	}
 	return r.snapshot(), nil
 }
 
@@ -376,12 +390,12 @@ func (r Review) participants(reviewers []string) ([]string, []int) {
 // Findings are a review outcome, not a dispatch error.
 func RunReview(ctx context.Context, c Candidate, prior Review, reviewers []string, capacity int,
 	dispatch func(context.Context, ReviewAssignment) (ReviewResult, error), progress ...func(context.Context, Review) error) (Review, error) {
-	return runReview(ctx, c, prior, reviewers, capacity, false, dispatch, progress...)
+	return runReview(ctx, c, prior, reviewers, capacity, false, nil, dispatch, progress...)
 }
 
 // An exchange completes already dispatched assignments. A direct retry
 // instead gets fresh identities so late replies cannot be replayed.
-func runReview(ctx context.Context, c Candidate, prior Review, reviewers []string, capacity int, dispatched bool,
+func runReview(ctx context.Context, c Candidate, prior Review, reviewers []string, capacity int, dispatched bool, overrides map[string]string,
 	dispatch func(context.Context, ReviewAssignment) (ReviewResult, error), progress ...func(context.Context, Review) error) (Review, error) {
 	if err := ctx.Err(); err != nil {
 		return prior, err
@@ -390,6 +404,7 @@ func runReview(ctx context.Context, c Candidate, prior Review, reviewers []strin
 	if err != nil {
 		return prior, err
 	}
+	r.applyOverrides(overrides)
 	available, pending := r.participants(reviewers)
 	// A valid rejection survives another reviewer's malformed or missing
 	// reply. Finish the missing checks when there is a repair to inspect.
@@ -436,10 +451,12 @@ func runReview(ctx context.Context, c Candidate, prior Review, reviewers []strin
 			if dispatched && a.ID != "" {
 				continue
 			}
-			a.Attempt++
 			a.Reviewer = available[next%len(available)]
 			next++
-			a.ID = manifestDigest([]any{c.Digest, a.Area, a.Reviewer, a.Attempt})
+			// Even an exact reversion gets a fresh round. No reply from
+			// an earlier visit can complete one of these checks.
+			a.Attempt++
+			a.ID = manifestDigest([]any{c.Digest, r.Round, a.Area, a.Reviewer, a.Attempt})
 		}
 		if err := checkpoint(); err != nil {
 			return last, err

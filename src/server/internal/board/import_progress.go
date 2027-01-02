@@ -335,7 +335,8 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 	err := q.QueryRow(ctx, `SELECT p.import_status,p.import_end_requested,coalesce(ps.phase_id,''),
  coalesce(ps.delivery_problem,''),CASE WHEN c.verdict='' THEN c.problem ELSE '' END,
  coalesce(c.manifest,''),CASE WHEN c.verdict='' THEN c.last_wait ELSE '' END,
- CASE WHEN c.problem<>'' OR c.verdict<>'' THEN c.pending END
+ CASE WHEN c.problem<>'' OR c.verdict<>'' OR EXISTS(SELECT 1 FROM import_finding_overrides o
+       WHERE o.project_id=c.project_id AND o.manifest=c.manifest) THEN c.pending END
  FROM projects p LEFT JOIN project_stages ps ON ps.project_id=p.id
  LEFT JOIN import_candidate_reviews c ON c.project_id=p.id WHERE p.id=$1`, project).Scan(&status, &ending, &phase, &deliveryProblem, &reviewProblem, &manifest, &lastWait, &completed)
 	if err != nil {
@@ -357,20 +358,29 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		out.ReviewBlocked = reviewProblem != ""
 		out.ReviewProblem = cmp.Or(reviewProblem, deliveryProblem, lastWait)
 	}
+	out.ReviewManifest = manifest
+	if err := findingOverrides(ctx, q, project, out); err != nil {
+		return err
+	}
 	// Only the runner interprets reviewer answers. A hold on the candidate
 	// does not tell us which assignment reported a finding.
 	summaries := make(map[string]*linkv1.ImportReviewSummary)
+	progress := new(linkv1.ImportReviewProgress)
 	if len(completed) > 0 {
-		progress := new(linkv1.ImportReviewProgress)
 		if err := proto.Unmarshal(completed, progress); err != nil {
 			return err
 		}
 		if progress.Manifest == manifest {
-			out.ReviewRetryable = out.ReviewBlocked && len(progress.Assignments) > 0
-			if out.ReviewBlocked && !out.ReviewRetryable && lastWait != "" && lastWait != reviewProblem {
+			out.ReviewRetryable = out.ReviewRetryable || out.ReviewBlocked && len(progress.Assignments) > 0
+			if out.ReviewBlocked && len(progress.Assignments) == 0 && lastWait != "" && lastWait != reviewProblem {
 				out.ReviewProblem = lastWait + "\n\n" + reviewProblem
 			}
 			for _, summary := range progress.Summaries {
+				// The server's unanswered placeholder expires as soon as
+				// the hold clears. The replacement has the same assignment.
+				if len(progress.Assignments) > 0 && reviewProblem == "" && summary.WorkerId == "" {
+					continue
+				}
 				summaries[summary.AssignmentId] = summary
 			}
 		}
@@ -411,14 +421,33 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 			}
 		}
 		if summary := summaries[a.AssignmentId]; summary != nil && a.ReviewerId != "" {
-			a.Findings, a.Fixes, a.Notes = summary.Findings, summary.Fixes, summary.Notes
-			if summary.Approved {
-				a.State = "done"
-			} else {
-				a.State = "blocked"
-			}
+			setReviewSummary(a, summary)
+			delete(summaries, a.AssignmentId)
 		}
 		out.Reviews = append(out.Reviews, a)
 	}
-	return candidate.Err()
+	if err := candidate.Err(); err != nil {
+		return err
+	}
+	// The worker rows are scoped to the active batch. A previous independent
+	// result can still belong to the candidate after a new batch starts.
+	for _, summary := range progress.Summaries {
+		if summaries[summary.AssignmentId] == nil || summary.WorkerId == "" {
+			continue
+		}
+		a := &webv1.ImportReviewProgress{Number: uint32(len(out.Reviews) + 1), AssignmentId: summary.AssignmentId, Title: summary.Area, ReviewerId: summary.WorkerId}
+		setReviewSummary(a, summary)
+		out.Reviews = append(out.Reviews, a)
+	}
+	return nil
+}
+
+func setReviewSummary(a *webv1.ImportReviewProgress, summary *linkv1.ImportReviewSummary) {
+	a.Findings, a.Fixes, a.Notes = summary.Findings, summary.Fixes, summary.Notes
+	a.FindingIds, a.Overridden = summary.FindingIds, summary.Overridden
+	if summary.Approved || summary.Overridden {
+		a.State = "done"
+	} else {
+		a.State = "blocked"
+	}
 }

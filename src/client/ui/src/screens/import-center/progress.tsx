@@ -52,7 +52,7 @@ export function ProgressStep({ s, project, settled, blockedSprints }: StepProps 
   const button = deliverablesReady(project) && <ReviewDeliverables project={project} />;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {loading ? <div class="ip-card"><header class="pl-head"><span class="muted">{t('import_center.progress.loading')}</span>{button}</header></div>
-      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !input.reuse && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
+      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !input.findingOverrides?.length && !input.reuse && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
     {!loading && <Plan s={s} project={project} input={input} overall={overall} before={before} button={button} retryReview={retry && input.reviewRetryable && <RetryDelivery project={project.id} />} />}
     {group('needs')}
     {group('unresolved')}

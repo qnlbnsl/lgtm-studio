@@ -933,6 +933,11 @@ export function endImport(projectId: Id, confirmation = '') {
     { procedure: 'EndImport', body: { projectId, confirmation } });
 }
 
+export function overrideImportFinding(request: { projectId: Id; manifest: string; assignmentId: string; findingId: string; reason: string }): Promise<boolean> {
+  return act('project:' + request.projectId, (client, _, options, body) => client.overrideImportFinding(body, options),
+    { procedure: WorkService.method.overrideImportFinding.name, body: request }).then(Boolean);
+}
+
 /** Moves a project into another of the project's phases, by a move of its workflow. */
 export function moveProject(projectId: Id, toPhaseId: string): Promise<boolean> {
   const mark = deliveryMark();

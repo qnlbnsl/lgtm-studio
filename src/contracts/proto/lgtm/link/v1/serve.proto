@@ -1644,6 +1644,14 @@ message ImportReviewRequest {
   // Preserve answers received before a change interrupted the round.
   bytes interrupted_review = 7;
   repeated ImportReviewAnswer interrupted_answers = 8;
+  repeated ImportReviewOverride overrides = 9;
+}
+
+// Only the coordinator may supply recorded owner decisions.
+message ImportReviewOverride {
+  string manifest = 1;
+  string assignment_id = 2;
+  string finding_id = 3;
 }
 
 message ImportReviewOutput {
@@ -1696,4 +1704,8 @@ message ImportReviewSummary {
   repeated string fixes = 3;
   bool approved = 4;
   repeated string notes = 5;
+  repeated string finding_ids = 6;
+  bool overridden = 7;
+  string area = 8;
+  string worker_id = 9;
 }
