@@ -1,6 +1,7 @@
 // Exercise the managed capture command through its local preview pipe. No application or editor is needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { studio } from './replay.mjs';
 
 const capture = (html, script = {}) => studio({ capture: { route: '/', observe: true, ...script } }, () => ({
@@ -324,4 +325,106 @@ test('a clipped card retains its footer vector when the scroll region hides the 
   const placed = await capture(linked, {observe:false,instances});
   assert.equal(layers(placed.spec).find(n => n.t==='instance').boxes[0].of,'Icon');
   await assert.rejects(capture(linked, {observe:false,instances:instances.slice(0,1)}));
+});
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+const component = family => 'component:' + sha('component:source:' + family);
+const resource = (value, type = 'text/html') => ({
+  status: 200, headers: {'content-type': type}, body: Buffer.from(value).toString('base64'),
+});
+
+test('Next webpack layers preserve route groups, server owners and separate application styles', async () => {
+  const page = `<link rel="stylesheet" href="/styles.css">
+    <button class="btn primary">Save</button><section>Card</section><button class="border-input bg-card bg-sidebar">Plain</button>
+    <script>
+      const owner = {type:{name:'Button'}}, server = {name:'Card'};
+      document.querySelector('button').__reactFiber$test = {
+        _debugOwner:owner, return:owner, _debugStack:{stack:
+          '    at Button (webpack-internal:///(app-pages-browser)/./app/(shop)/[id]/button.jsx:9:87)'}
+      };
+      document.querySelector('section').__reactFiber$test = {
+        _debugOwner:server, _debugInfo:[server], return:{type:'main'}, _debugStack:{stack:
+          '    at Card (about://React/Server/webpack-internal:///(rsc)/./components/card.jsx?6:9:87)'}
+      };
+    </script>`;
+  const css = '.btn{display:block}.btn.primary{color:red}.border-input{color:black}.bg-card{color:blue}.bg-sidebar{color:green}';
+  const rows = async app => (await studio({capture:{route:'/',observe:true}, checkout:{component:app}},
+    ({target}) => target === '/styles.css' ? resource(css, 'text/css') : resource(page))).observations;
+  const [button, card, plain] = await rows('apps/web');
+  const [admin] = await rows('apps/admin');
+  assert.ok(button.anchors.includes(component('apps/web/app/(shop)/[id]/button.jsx#Button')));
+  assert.deepEqual(card.anchors, [component('apps/web/components/card.jsx#Card')]);
+  assert.equal(button.anchors.filter(a => a.startsWith('css:')).length, 2);
+  assert.ok(admin.anchors.every(a => !button.anchors.includes(a)));
+  assert.equal(plain.anchors, undefined);
+});
+
+test('Next Turbopack chunks resolve to the same checked client and server sources across routes', async () => {
+  const prefix = '/checkout/';
+  const checkout = {component:'.',length:prefix.length,digest:sha(prefix)};
+  for (const route of ['first','second']) {
+    const chunk = '/_next/static/chunks/_' + route + '._.js';
+    const server = '.next/dev/server/chunks/ssr/[root]__' + route + '.js';
+    const requests = [];
+    const html = `<button>Save</button><section>Panel</section><script src="${chunk}"></script>`;
+    const code = `
+      const owner = {type:{name:'Button'}}, server = {name:'Card'};
+      document.querySelector('button').__reactFiber$test = {
+        _debugOwner:owner, return:owner, _debugStack:{stack:
+          '    at Button (https://studio.invalid${chunk}?secret:15:214)'}
+      };
+      document.querySelector('section').__reactFiber$test = {
+        _debugOwner:server, _debugInfo:[server], return:{type:'main'}, _debugStack:{stack:
+          '    at Card (about://React/Server/file://${prefix}${server}?secret:15:214)'}
+      };`;
+    const {observations} = await studio({capture:{route:'/' + route, observe:true},checkout}, ({target}) => {
+      if (target === '/' + route) return resource(html);
+      if (target === chunk) return resource(code, 'application/javascript');
+      requests.push(target);
+      const file = target === chunk + '.map' ? 'button' : 'card';
+      return resource(JSON.stringify({version:3, sources:[], sections:[{offset:{line:14,column:0},
+        map:{version:3,sources:['file://' + prefix + 'components/' + file + '.jsx'], names:[], mappings:'AAAA'}}]}), 'application/json');
+    });
+    assert.deepEqual(requests.sort(), [chunk + '.map', '/__nextjs_source-map?filename=' + encodeURIComponent(server)].sort());
+    assert.deepEqual(observations[0].anchors, [component('components/button.jsx#Button')]);
+    assert.deepEqual(observations[1].anchors, [component('components/card.jsx#Card')]);
+    assert.doesNotMatch(JSON.stringify(observations), /secret|checkout|\.next|\.jsx/);
+  }
+});
+
+test('unloaded, external and unverified React chunk locations never cause source map requests', async () => {
+  const requests = [];
+  const html = `<button>A</button><button>B</button><button>C</button>
+    <script>
+      const urls = ['https://other.invalid/_next/static/chunks/x.js','https://studio.invalid/_next/static/chunks/unloaded.js',
+        'about://React/Server/file:///outside/.next/dev/server/chunks/ssr/secret.js'];
+      document.querySelectorAll('button').forEach((el,i) => {
+        const owner = {type:{name:'Button'}};
+        el.__reactFiber$test = {return:owner,_debugOwner:owner,_debugStack:{stack:'    at Button (' + urls[i] + ':1:2)'}};
+      });
+    </script>`;
+  const {observations} = await studio({capture:{route:'/',observe:true},checkout:{component:'.',length:9,digest:sha('/managed/')}},
+    ({target}) => {requests.push(target); return resource(html);});
+  assert.deepEqual(requests, ['/']);
+  assert.ok(observations.every(row => !row.anchors?.length));
+});
+
+test('only the document’s Next request can receive an initial debug stream', async () => {
+  const id = 'A12345678901234567890', packets = [];
+  const html = `<button>Ready</button><script>
+    self.__next_r="${id}";
+    const other = new WebSocket('wss://studio.invalid/_next/webpack-hmr?id=B12345678901234567890');
+    const channel = new WebSocket('wss://studio.invalid/_next/webpack-hmr?id=' + self.__next_r);
+    channel.binaryType = 'arraybuffer';
+    channel.onopen = () => channel.send('must stay in the browser');
+    channel.onmessage = event => {
+      if (new Uint8Array(event.data)[0] === 0) document.querySelector('button').id = 'hydrated';
+    };
+  </script>`;
+  await studio({capture:{route:'/',observe:true,selector:'#hydrated'}}, message => {
+    if (message.target === '/') return resource(html);
+    packets.push(message);
+    return {debugChunks:[Buffer.from([0,id.length,...Buffer.from(id)]).toString('base64')]};
+  });
+  assert.deepEqual(packets, [{nextDebug:id}]);
 });

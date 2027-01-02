@@ -61,18 +61,18 @@ func TestAdapterGroundsStylesInCheckedDefinitions(t *testing.T) {
 		t.Fatal(p)
 	}
 	other := master("other", "src/Other.ts#Button", anchored("0", "a"))
-	// When a selector was given for a shared definition, preserve it on replay.
+	// An exact token set resolves shared styles without a selector.
 	unique := anchored("0", "b").Anchors[0]
 	root.Observations[0].Anchors = append(root.Observations[0].Anchors, unique)
 	both := anchored("0/2", "a", "save")
 	both.Anchors = append(both.Anchors, unique)
-	if p := task(run(both, other)); p.Blocked || len(p.Bindings) != 1 || p.Bindings[0].Anchor != "mapping" {
+	if p := task(run(both, other)); p.Blocked || len(p.Bindings) != 1 || !strings.HasPrefix(p.Bindings[0].Anchor, "set:") {
 		t.Fatal(p)
 	}
-	if p := task(run(page, other)); !p.Blocked || len(p.Bindings) != 0 {
+	if p := task(run(page, other)); p.Blocked || len(p.Bindings) != 1 || p.Bindings[0].Key != "other" {
 		t.Fatal(p)
 	}
-	if p := task(run(anchored("0/2", "a", "save"), other)); p.Blocked || len(p.Bindings) != 1 {
+	if p := task(run(anchored("0/2", "a", "save"), other)); !p.Blocked || len(p.Bindings) != 0 {
 		t.Fatal(p)
 	}
 }
@@ -123,7 +123,7 @@ func TestVariantMustOwnAllSharedAnchors(t *testing.T) {
 	a.add(master("cancel", "web/app.ts#Button@secondary", tokens("a", "c", "d")))
 	a.add(master("extra", "web/app.ts#Button@extra", tokens("d")))
 	for _, r := range []*link.ImportObservation{tokens("a", "b"), tokens("b", "a"), tokens("a", "b", "f")} {
-		if source, anchor, problem := a.match(r, nil); source != button || anchor != tokens("b").Anchors[0] || problem != "" {
+		if source, anchor, problem := a.match(r, nil); source != button || !slices.Contains(r.Anchors, anchor) || problem != "" {
 			t.Errorf("unique variant was lost: %q %q %q", source, anchor, problem)
 		}
 	}

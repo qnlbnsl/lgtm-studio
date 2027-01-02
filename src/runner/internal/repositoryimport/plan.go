@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	sourcePattern = regexp.MustCompile("^(?:[a-zA-Z0-9_$@-][a-zA-Z0-9_.$@-]*/)*[a-zA-Z0-9_$-][a-zA-Z0-9_.$-]*#[a-zA-Z_$][a-zA-Z0-9_$]*(?:@[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?$")
+	sourcePattern = regexp.MustCompile(`^(?:[a-zA-Z0-9_$@()\[\]-][a-zA-Z0-9_.$@()\[\]-]*/)*[a-zA-Z0-9_$-][a-zA-Z0-9_.$-]*#[a-zA-Z_$][a-zA-Z0-9_$]*(?:@[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?$`)
 	pathPattern   = regexp.MustCompile("^0(/(0|[1-9][0-9]*))*$")
 	invalid       = errors.New("invalid import inventory")
 )
@@ -54,6 +54,7 @@ type planner struct {
 	questions map[string]*link.ImportQuestion
 	masters   map[string][]string
 	shapes    map[string]string
+	catalog   map[string]string
 }
 
 func questionID(reason, evidence string) string {
@@ -72,9 +73,45 @@ func (p *planner) question(reason, evidence, key, path string) {
 
 func shapeOf(o *link.ImportObservation) string { return o.Tag + "\x00" + o.Shape }
 
+// A different label or icon can change the structure of a known control.
+// A tag can prompt a question, but cannot authorize a placement.
+func variableControl(tag string) bool {
+	switch tag {
+	case "button", "a", "select", "textarea":
+		return true
+	}
+	return false
+}
+
+type answerGroup struct {
+	reason, evidence string
+}
+
+type answerPaths struct {
+	all, unresolved []string
+}
+
+type answerGroups map[answerGroup]*answerPaths
+
+func (groups answerGroups) record(reason, evidence, path string, mapped bool) {
+	if groups == nil {
+		return
+	}
+	key := answerGroup{reason, evidence}
+	g := groups[key]
+	if g == nil {
+		g = &answerPaths{}
+		groups[key] = g
+	}
+	g.all = append(g.all, path)
+	if !mapped {
+		g.unresolved = append(g.unresolved, path)
+	}
+}
+
 // Scope decisions to one state, its exact navigation and the observed set
 // of paths. A group answer cannot silently exempt a new control on replay.
-func (p *planner) resolveAnswers(item *link.ImportItem, groups map[string][]string) {
+func (p *planner) resolveAnswers(item *link.ImportItem, groups answerGroups) {
 	s, d := item.Script, item.Declaration
 	if len(groups) == 0 && len(s.GetNonComponents()) == 0 {
 		return
@@ -86,14 +123,17 @@ func (p *planner) resolveAnswers(item *link.ImportItem, groups map[string][]stri
 		remaining[[2]string{a.Question, a.Path}] = true
 	}
 	for group, paths := range groups {
-		id := questionID("unanchored", scope+"\x00"+group+"\x00"+strings.Join(paths, "\x00"))
+		if len(paths.unresolved) == 0 {
+			continue
+		}
+		id := questionID(group.reason, scope+"\x00"+group.evidence+"\x00"+strings.Join(paths.all, "\x00"))
 		all := [2]string{id, "*"}
 		if remaining[all] {
 			delete(remaining, all)
 			continue
 		}
-		q := &link.ImportQuestion{Id: id, Reason: "unanchored"}
-		for _, path := range paths {
+		q := &link.ImportQuestion{Id: id, Reason: group.reason}
+		for _, path := range paths.unresolved {
 			key := [2]string{id, path}
 			if remaining[key] {
 				delete(remaining, key)
@@ -112,9 +152,29 @@ func (p *planner) resolveAnswers(item *link.ImportItem, groups map[string][]stri
 	}
 }
 
+// Compute membership before applying a selector. A single reply can map
+// one occurrence and explain its sibling without invalidating the group.
+func (p *planner) decision(o *link.ImportObservation, source, problem string, inInstance bool) (string, string) {
+	switch problem {
+	case "ambiguous-anchor", "incompatible-structure":
+		return problem, signature(o, sortedTokens(o)) + "\x00" + p.catalog[o.Tag]
+	case "":
+		if source == "" && !inInstance && !o.Atomic {
+			definitions, known := p.shapes[shapeOf(o)]
+			if variableControl(o.Tag) {
+				definitions += p.shapes[o.Tag]
+			}
+			if definitions != "" || known && componentEvidence(o) {
+				return "unanchored", signature(o, sortedTokens(o)) + "\x00" + definitions
+			}
+		}
+	}
+	return "", ""
+}
+
 // A structure can nominate an investigation. Only a unique, exact source
 // binding in the inventory can authorize a placement. A selector is a hint.
-func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool, groups map[string][]string) {
+func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, region, inInstance bool, groups answerGroups) {
 	if item.Component && o.Path == "0" {
 		if o.Source != "" && sourceKey(item.Source) != sourceKey(o.Source) {
 			p.question("conflicting-root", item.Source+"\x00"+o.Source, item.Key, o.Path)
@@ -135,10 +195,19 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	source, anchor, problem := o.Source, "", ""
 	if source == "" {
 		source, anchor, problem = p.anchors.match(o, hints)
+		if len(hints) == 0 {
+			if reason, group := p.decision(o, source, problem, inInstance); reason != "" {
+				groups.record(reason, group, o.Path, false)
+				return
+			}
+		} else if problem == "" && groups != nil {
+			unmapped, _, issue := p.anchors.match(o, nil)
+			if reason, group := p.decision(o, unmapped, issue, inInstance); reason != "" {
+				groups.record(reason, group, o.Path, true)
+			}
+		}
 		if problem != "" {
-			tokens := slices.Clone(o.Anchors)
-			slices.Sort(tokens)
-			p.question(problem, evidence+"\x00"+shapeOf(o)+"\x00"+strings.Join(tokens, "\x00"), item.Key, o.Path)
+			p.question(problem, evidence+"\x00"+signature(o, sortedTokens(o)), item.Key, o.Path)
 			return
 		}
 		evidence = source + "\x00" + strings.Join(hints, "\x00")
@@ -146,7 +215,7 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	candidates := p.masters[sourceKey(source)]
 	if len(candidates) > 1 && len(hints) == 1 {
 		key := hints[0]
-		if root := p.anchors.roots[key]; root != nil && sourceKey(p.anchors.sources[key]) == sourceKey(source) && shapeOf(root) == shapeOf(o) {
+		if root := p.anchors.roots[key]; root != nil && sourceKey(p.anchors.sources[key]) == sourceKey(source) && (shapeOf(root) == shapeOf(o) || anchor == "mapping") {
 			candidates = hints
 			anchor = "mapping"
 		}
@@ -155,15 +224,8 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	case o.Atomic && !(vectorSlot && inInstance) && (source != "" || len(hints) > 0):
 		p.question("atomic", evidence, item.Key, o.Path)
 	case source == "" && len(hints) == 0:
-		tokens := slices.Clone(o.Anchors)
-		slices.Sort(tokens)
-		group := shapeOf(o) + "\x00" + strings.Join(tokens, "\x00")
-		if definitions, known := p.shapes[shapeOf(o)]; definitions != "" && !o.Atomic && !inInstance {
-			if groups != nil {
-				key := group + "\x00" + definitions
-				groups[key] = append(groups[key], o.Path)
-			}
-		} else if known && !inInstance {
+		group := signature(o, sortedTokens(o))
+		if _, known := p.shapes[shapeOf(o)]; known && !inInstance {
 			p.question("unidentified", group, item.Key, o.Path)
 		} else if !o.Atomic && !inInstance {
 			switch o.Tag {
@@ -179,6 +241,13 @@ func (p *planner) observe(item *link.ImportItem, o *link.ImportObservation, regi
 	case len(hints) > 1 || len(hints) == 1 && hints[0] != candidates[0]:
 		p.question("conflicting-hint", evidence, item.Key, o.Path)
 	default:
+		// A shared stylesheet token alone cannot prove that a replay
+		// still has the same variant. Preserve the whole observed set.
+		if anchor != "" && anchor != "mapping" {
+			if tokens := sortedTokens(o); len(tokens) > 1 {
+				anchor = fmt.Sprintf("set:%x", sha256.Sum256([]byte(strings.Join(tokens, "\x00"))))
+			}
+		}
 		task := p.tasks[item.Key]
 		task.Bindings = append(task.Bindings, &link.UiInstance{Path: o.Path, Key: candidates[0], Source: source, Shape: o.Shape, Anchor: anchor})
 		task.Requires = append(task.Requires, candidates[0])
@@ -215,7 +284,10 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	if len(inventory.GetItems()) == 0 || len(inventory.Items) > maxItems {
 		return nil, invalid
 	}
-	p := planner{newAnchorIndex(), map[string]*link.ImportTask{}, map[string]*link.ImportQuestion{}, map[string][]string{}, map[string]string{}}
+	p := planner{
+		anchors: newAnchorIndex(), tasks: map[string]*link.ImportTask{}, questions: map[string]*link.ImportQuestion{},
+		masters: map[string][]string{}, shapes: map[string]string{}, catalog: map[string]string{},
+	}
 	items := map[string]*link.ImportItem{}
 	count := 0
 	for _, item := range inventory.Items {
@@ -239,9 +311,16 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	// Hash each group once, in key order. The screen can have thousands
 	// of controls with the same shape.
 	for _, key := range keys {
-		if root := rootOf(items[key]); items[key].Component && root != nil && !root.Atomic && len(root.Anchors) == 0 {
-			group := shapeOf(root)
-			p.shapes[group] = questionID(p.shapes[group], key+"\x00"+items[key].Source)
+		if root := rootOf(items[key]); items[key].Component && root != nil && !root.Atomic {
+			descriptor := key + "\x00" + items[key].Source + "\x00" + signature(root, sortedTokens(root))
+			p.catalog[root.Tag] = questionID(p.catalog[root.Tag], descriptor)
+			if len(root.Anchors) == 0 || componentEvidence(root) {
+				group := shapeOf(root)
+				if variableControl(root.Tag) && componentEvidence(root) {
+					group = root.Tag
+				}
+				p.shapes[group] = questionID(p.shapes[group], descriptor)
+			}
 		}
 	}
 	for _, key := range keys {
@@ -251,10 +330,10 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		// An instance already accounts for its anonymous descendants. Ask
 		// about these at their defining master, never again at every use.
 		outer := ""
-		var groups map[string][]string
+		var groups answerGroups
 		// A checked catalog has already answered for its own raw controls.
 		if !incremental || item.Script != nil {
-			groups = map[string][]string{}
+			groups = answerGroups{}
 		}
 		for _, o := range obs {
 			// Paths sort descendants together. Skip similarly prefixed siblings

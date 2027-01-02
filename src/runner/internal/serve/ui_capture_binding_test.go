@@ -375,7 +375,7 @@ func TestUICaptureAcrossCheckouts(t *testing.T) {
 	if !proto.Equal(&link.ImportItem{Observations: first.Observations}, &link.ImportItem{Observations: next.Observations}) {
 		t.Errorf("different checkout changed the observations: %v %v", first.Observations, next.Observations)
 	}
-	vite := fmt.Sprintf("css:%x", sha256.Sum256([]byte("css:src/Card.css#.card")))
+	vite := fmt.Sprintf("css:%x", sha256.Sum256([]byte("css:apps/web:src/Card.css#.card")))
 	if !slices.ContainsFunc(next.Observations, func(o *link.ImportObservation) bool { return slices.Contains(o.Anchors, vite) }) {
 		t.Errorf("Vite's file URL did not match the repository stylesheet")
 	}
@@ -439,4 +439,58 @@ func TestUICaptureReactHostElements(t *testing.T) {
 			t.Errorf("fragment child claimed an entire component: %v", o)
 		}
 	}
+}
+
+func TestUICaptureVariantReplay(t *testing.T) {
+	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
+		t.Skip("requires sandboxed Chromium")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	const style = "<!doctype html><style>.btn{padding:2px}.btn.primary{color:blue}.btn.sm{margin:1px}</style>"
+	fake := &fakePreviews{response: []byte(style + `<button class="btn">Save</button><button class="btn sm">Small</button><button class="btn primary">Go</button><button class="btn primary sm">Send</button>`)}
+	run := func(req *link.HttpExchange, wantFailure bool) captureResult {
+		t.Helper()
+		req.PreviewId = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
+		_, reader, err := (uiExchange{fake}).Exchange(t.Context(), req, nil)
+		if err != nil {
+			if wantFailure {
+				return captureResult{}
+			}
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		var result captureResult
+		if err := json.NewDecoder(reader).Decode(&result); err != nil || result.Blocked || wantFailure {
+			t.Fatal("unexpected replay", err, result.Explanation, result.Script)
+		}
+		return result
+	}
+	initial := run(&link.HttpExchange{Capture: &link.UiPageScript{Route: "/", Observe: true}}, false)
+	if len(initial.Observations) != 4 {
+		t.Fatal(initial.Observations)
+	}
+	var inventory []*link.ImportItem
+	for i, key := range []string{"base", "small", "primary", "primary-small"} {
+		root := proto.CloneOf(initial.Observations[i])
+		root.Path = "0"
+		inventory = append(inventory, &link.ImportItem{Key: key, Component: true, Source: "src/Controls.tsx#Button@" + key, Observations: []*link.ImportObservation{root}})
+	}
+	page := run(&link.HttpExchange{Capture: &link.UiPageScript{Route: "/"}, ItemKey: "page", Inventory: append(inventory, &link.ImportItem{Key: "page"})}, false)
+	if len(page.Script.Instances) != 4 {
+		t.Fatal(page.Script)
+	}
+	for i, binding := range page.Script.Instances {
+		if binding.Key != inventory[i].Key {
+			t.Fatal(binding)
+		}
+	}
+	run(&link.HttpExchange{Capture: page.Script}, false)
+	// Leave every original token on the base button, adding one class.
+	// An old plan must not draw that new variant as the base button.
+	fake.response = bytes.Replace(fake.response, []byte("btn\""), []byte("btn primary\""), 1)
+	run(&link.HttpExchange{Capture: page.Script}, true)
 }

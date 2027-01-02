@@ -1,8 +1,11 @@
 package repositoryimport
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
-// Keep only the rejected observations when moving away from a candidate.
+// Save rejected observations when moving away from a candidate.
 // A return to the same work restores them without copying old file lists,
 // approvals or waivers into the review of a different manifest.
 type pastRejection struct {
@@ -12,8 +15,19 @@ type pastRejection struct {
 	Notes                    []string
 }
 
+// An unanswered recheck still needs a reviewer. It is not a rejection
+// by a reviewer of the work at this key.
+type reviewHistory struct {
+	Rejected []pastRejection
+	Recheck  []ReviewFinding
+}
+
 func workKey(c Candidate) string {
 	c.Commit, c.Digest, c.Authors = "", "", nil
+	if c.SetupDigest != "" {
+		c.Files = maps.Clone(c.Files)
+		c.Files[setupFile] = c.SetupDigest
+	}
 	c.Outputs = slices.Clone(c.Outputs)
 	for i := range c.Outputs {
 		c.Outputs[i].Authors = nil
@@ -21,31 +35,36 @@ func workKey(c Candidate) string {
 	return manifestDigest(c)
 }
 
-func (r *Review) restoreRejections(prior Review) {
+func (r *Review) restoreHistory(prior Review) []ReviewFinding {
 	if prior.Digest == "" {
-		return
+		return nil
 	}
-	r.History = make(map[string][]pastRejection, len(prior.History))
+	r.History = make(map[string]reviewHistory, len(prior.History))
 	for key, old := range prior.History {
 		r.History[key] = old
 	}
-	previous := slices.Clone(prior.Restored)
+	previous := reviewHistory{Rejected: slices.Clone(prior.Restored)}
 	for _, record := range prior.Assignments {
-		if record.Result != nil && len(record.Result.Findings) > 0 {
-			previous = append(previous, pastRejection{
+		if record.Result == nil {
+			previous.Recheck = append(previous.Recheck, record.Recheck...)
+		} else if len(record.Result.Findings) > 0 {
+			previous.Rejected = append(previous.Rejected, pastRejection{
 				Assignment: record.ID, Area: record.Area, Worker: record.Result.Worker,
 				Findings: record.Result.Findings, Fixes: record.Result.Fixes, Notes: record.Result.Notes,
 			})
 		}
 	}
-	if len(previous) > 0 {
+	if len(previous.Rejected)+len(previous.Recheck) > 0 {
 		r.History[workKey(prior.Candidate)] = previous
 	}
-	if len(r.History) > 0 {
-		key := workKey(r.Candidate)
-		r.Restored = r.History[key]
-		delete(r.History, key)
+	if len(r.History) == 0 {
+		return nil
 	}
+	key := workKey(r.Candidate)
+	restored := r.History[key]
+	delete(r.History, key)
+	r.Restored = restored.Rejected
+	return restored.Recheck
 }
 
 func findingID(assignment string, f ReviewFinding) string {

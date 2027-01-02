@@ -31,13 +31,13 @@ func (r *CapturePlan) issue(reason, key, path string) {
 }
 
 var guidance = map[string]string{
-	"ambiguous-anchor":       "Multiple checked components share a definition. Map this selector to the intended component state.",
+	"ambiguous-anchor":       "Map the selector to the intended component state or use non_components for an unrelated control.",
 	"conflicting-hint":       "The selector conflicts with other component evidence. Check the selector and state.",
 	"unchecked-hint":         "Capture and check the selected component before placing it.",
 	"stale-answer":           "Remove outdated non_components entries. The current evidence has changed.",
 	"unanchored":             "Check the source. Use instances for a component or non_components with path, question and reason for an unrelated control.",
 	"unidentified":           "A known component has the same structure. Map it only if the source confirms the match.",
-	"incompatible-structure": "The component structure changed. Capture the correct variant.",
+	"incompatible-structure": "The structure changed. Map a verified component, capture its variant or use non_components for an unrelated control.",
 	"repeated":               "A repeated structure has no checked master. Review it for a reusable component.",
 	"atomic":                 "The component has no individual editable layer. Capture its enclosing component.",
 	"unresolved-source":      "Check the declared source and capture the matching component state.",
@@ -62,7 +62,7 @@ func (r *CapturePlan) explain() {
 		}
 	}
 	for _, q := range r.Questions {
-		if q.Reason != "unanchored" || len(q.Occurrences) == 0 {
+		if advisoryQuestion(q.Reason, true) || len(q.Occurrences) == 0 {
 			continue
 		}
 		if !seen[q.Reason] {
@@ -70,7 +70,7 @@ func (r *CapturePlan) explain() {
 			seen[q.Reason] = true
 		}
 		next := fmt.Sprintf("Path %s, question %s.", q.Occurrences[0].Path, q.Id)
-		if len(q.Occurrences) > 1 {
+		if len(q.Occurrences) > 1 && (q.Reason == "unanchored" || q.Reason == "ambiguous-anchor" || q.Reason == "incompatible-structure") {
 			next += fmt.Sprintf(" The group has %d unresolved controls. Use path * only if all are unrelated.", len(q.Occurrences))
 		}
 		add(next)
@@ -273,7 +273,7 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 		if component && (o.Path == "0" || linked[o.Path] || o.Tag == "svg" && (!o.Atomic || o.Clipped)) {
 			r.Catalog = append(r.Catalog, o)
 		}
-		if linked[o.Path] || o.Atomic {
+		if o.Atomic {
 			continue
 		}
 		definition := component && o.Path == "0"
@@ -285,8 +285,12 @@ func (r *CapturePlan) indexOccurrences(component bool) {
 				watches[token] = true
 			}
 		}
-		if len(o.Anchors) == 0 && definition || !definition && o.Source == "" {
-			add("shape:" + shapeOf(o))
+		if definition && (len(o.Anchors) == 0 || componentEvidence(o)) || !definition && o.Source == "" {
+			if variableControl(o.Tag) {
+				add("control:" + o.Tag)
+			} else {
+				add("shape:" + shapeOf(o))
+			}
 		}
 		if o.Source != "" {
 			add("source:" + sourceKey(o.Source))

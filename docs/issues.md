@@ -5388,3 +5388,24 @@ The runner now distinguishes a busy drawing from a lost worker.
 Studio can split a failed group and discard a proof that still fails after a retry.
 The selective reader follows manual component swaps and checks the neighbours of a resized frame.
 These rules apply in every deployment mode.
+
+## 2978. A component can lose its identity on another route
+
+On 2027-01-01, Next.js gave a shared button different script locations on two routes.
+The runner now resolves the file and the component name before it compares the captures.
+It checks the complete set of style and source evidence when it replays a placement.
+A wrapper cannot claim the component that rendered its button.
+The runner watches linked controls when another definition arrives.
+It asks about an uncertain match at the affected path.
+The answer can map a container with different content or explain why the control is unrelated.
+These rules apply in every deployment mode.
+
+## 2979. A review can lose an answer after an interruption or a repair
+
+On 2027-01-01, optional notes could invalidate a complete approval.
+A repair followed by a reversion could also hide the original finding.
+The runner reads the optional fields separately from the required checks.
+It keeps unanswered checks in the review history.
+It ignores the generated parent revision when it compares the work with earlier rejections.
+The delivery check still covers the exact saved files.
+These rules apply in every deployment mode.

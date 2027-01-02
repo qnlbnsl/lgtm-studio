@@ -24,7 +24,7 @@ export function studio(job, answer) {
     let result;
     createInterface({ input: child.stdout }).on('line', async line => {
       const message = JSON.parse(line);
-      if (message.target) child.stdin.write(JSON.stringify(await answer(message)) + '\n');
+      if (message.target || message.nextDebug) child.stdin.write(JSON.stringify(await answer(message)) + '\n');
       else result = message;
     });
     child.on('error', reject);

@@ -51,8 +51,11 @@ type CandidateSpec struct {
 type Candidate struct {
 	CandidateSpec
 	Commit, Digest, SourceDelta string
-	Previews                    []string
-	Files                       map[string]string
+	// The history key omits the generated parent commit. The manifest
+	// still includes the exact setup object in Files.
+	SetupDigest string
+	Previews    []string
+	Files       map[string]string
 }
 
 // All inputs to this function consist of JSON values with string keys.
@@ -202,7 +205,16 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 	// SetupAt has checked every recorded asset. Include even the transitive
 	// resources that the preview reader discovered while assembling setup.
 	var doc struct{ Objects map[string]string }
-	err = repo.ImportSources(ctx, commit, []string{setupFile}, func(_ string, data []byte) error { return json.Unmarshal(data, &doc) })
+	var setupDigest string
+	err = repo.ImportSources(ctx, commit, []string{setupFile}, func(_ string, data []byte) error {
+		var setup map[string]json.RawMessage
+		if err := json.Unmarshal(data, &setup); err != nil {
+			return err
+		}
+		delete(setup, "source")
+		setupDigest = manifestDigest(setup)
+		return json.Unmarshal(data, &doc)
+	})
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -224,7 +236,7 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 		}
 		out.Evidence["savedFiles"] = manifestDigest(objects)
 	}
-	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
+	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, SetupDigest: setupDigest, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
 	c.Digest = c.digest()
 	return c, nil
 }

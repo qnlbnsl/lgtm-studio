@@ -61,25 +61,55 @@ type anchorIndex struct {
 	roots       map[string]*link.ImportObservation
 	sources     map[string]string
 	owners      map[string]string
+	exact       map[string]string
+	glyphs      map[string]bool
 	definitions map[string]string
 }
 
 func newAnchorIndex() anchorIndex {
-	return anchorIndex{roots: map[string]*link.ImportObservation{}, sources: map[string]string{}, owners: map[string]string{}, definitions: map[string]string{}}
+	return anchorIndex{
+		roots: map[string]*link.ImportObservation{}, sources: map[string]string{},
+		owners: map[string]string{}, definitions: map[string]string{},
+		exact: map[string]string{}, glyphs: map[string]bool{},
+	}
 }
 
 func definitionAnchor(family string) string {
 	return fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:"+family)))
 }
 
+func componentEvidence(o *link.ImportObservation) bool {
+	return slices.ContainsFunc(o.Anchors, func(token string) bool { return strings.HasPrefix(token, "component:") })
+}
+
+func sortedTokens(o *link.ImportObservation) []string {
+	tokens := slices.Clone(o.Anchors)
+	slices.Sort(tokens)
+	return slices.Compact(tokens)
+}
+
+func signature(o *link.ImportObservation, tokens []string) string {
+	return shapeOf(o) + "\x00" + strings.Join(tokens, "\x00")
+}
+
+func registerOwner(index map[string]string, evidence, key string) {
+	if previous, ok := index[evidence]; ok && previous != key {
+		index[evidence] = ""
+	} else {
+		index[evidence] = key
+	}
+}
+
 func (a anchorIndex) add(item *link.ImportItem) {
 	// A symbol can nominate the initial capture of the default state only.
 	// Multiple states must be distinguished by a checked root or a mapping.
+	var declared string
 	if item.Source != "" {
 		file, sym, _ := strings.Cut(item.Source, "#")
 		symbol, state, _ := strings.Cut(sym, "@")
 		family := file + "#" + symbol
 		token := definitionAnchor(family)
+		declared = token
 		if _, dup := a.definitions[token]; dup || rootOf(item) != nil || state != "" && !strings.EqualFold(state, "default") {
 			a.definitions[token] = ""
 		} else {
@@ -92,13 +122,23 @@ func (a anchorIndex) add(item *link.ImportItem) {
 	}
 	a.roots[item.Key] = root
 	a.sources[item.Key] = item.Source
-	for _, token := range root.Anchors {
-		k := root.Tag + "\x00" + token
-		if prev, ok := a.owners[k]; ok && prev != item.Key {
-			a.owners[k] = ""
-		} else {
-			a.owners[k] = item.Key
+	// A wrapper can render a different component as its only child. Keep
+	// the wrapper available for deliberate mappings, but never let it claim
+	// the child's identity, even through a shared style or an exact match.
+	if componentEvidence(root) && !slices.Contains(root.Anchors, declared) {
+		custom := fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:custom:"+root.Tag)))
+		if !strings.Contains(root.Tag, "-") || !slices.Contains(root.Anchors, custom) {
+			return
 		}
+	}
+	if root.Tag == "svg" {
+		a.glyphs[root.Shape] = true
+	}
+	if len(root.Anchors) > 0 {
+		registerOwner(a.exact, signature(root, sortedTokens(root)), item.Key)
+	}
+	for _, token := range root.Anchors {
+		registerOwner(a.owners, root.Tag+"\x00"+token, item.Key)
 	}
 }
 
@@ -111,6 +151,21 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	key := ""
 	if len(hints) == 1 {
 		key = hints[0]
+	}
+	// A shared icon class is not evidence for a different glyph.
+	if o.Tag == "svg" && key == "" && !a.glyphs[o.Shape] && !componentEvidence(o) {
+		return "", "", ""
+	}
+	if len(o.Anchors) != 0 {
+		tokens := sortedTokens(o)
+		if exact := a.exact[signature(o, tokens)]; exact != "" {
+			if key != "" && key != exact {
+				return "", "", "conflicting-hint"
+			}
+			// The full set identified this variant. The first token is
+			// provenance for planning. Save the complete set for replay.
+			return a.sources[exact], tokens[0], ""
+		}
 	}
 	ambiguous := false
 	for _, token := range o.Anchors {
@@ -152,13 +207,21 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		return "", "", "unchecked-hint"
 	}
 	if shapeOf(root) != shapeOf(o) {
-		// A changed button still needs both an explicit mapping and
+		// A changed container needs both an explicit mapping and
 		// independent matching source evidence. The editor verifies the
 		// actual child layers and paints before accepting the placement.
-		if root.Tag != "button" || o.Tag != "button" || len(hints) == 0 || anchor == "" {
+		if root.Tag != o.Tag || len(hints) == 0 || !slices.ContainsFunc(root.Anchors, func(token string) bool {
+			return slices.Contains(o.Anchors, token)
+		}) {
 			return "", "", "incompatible-structure"
 		}
 		anchor = "mapping"
+	}
+	// Styles cannot overrule a different component identity.
+	if len(hints) == 0 && componentEvidence(o) && !slices.ContainsFunc(o.Anchors, func(token string) bool {
+		return strings.HasPrefix(token, "component:") && slices.Contains(root.Anchors, token)
+	}) {
+		return "", "", "ambiguous-anchor"
 	}
 	// A base class alone cannot identify even the only variant checked so
 	// far. A supplied selector can explain the missing token on replay.

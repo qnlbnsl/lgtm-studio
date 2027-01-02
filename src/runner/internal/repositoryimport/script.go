@@ -8,6 +8,7 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+var placementEvidence = regexp.MustCompile("^(css|component|set):[a-f0-9]{64}$")
 var questionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var uiProperty = regexp.MustCompile(`^[^\p{Cc}]{1,48}$`)
 
@@ -79,7 +80,7 @@ func ValidScript(component bool, script *pb.UiPageScript) bool {
 				if strings.TrimSpace(i.Selector) == "" {
 					return false
 				}
-			} else if i.Selector != "" || i.Anchor != "" && !anchorPattern.MatchString(i.Anchor) {
+			} else if i.Selector != "" || i.Anchor != "" && !placementEvidence.MatchString(i.Anchor) {
 				return false
 			}
 			if i.Path == "0" || len(i.Path) > 512 || !pathPattern.MatchString(i.Path) || paths[i.Path] || len(i.Source) > 256 || !sourcePattern.MatchString(i.Source) || !validKey(i.Shape) {

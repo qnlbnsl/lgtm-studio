@@ -47,7 +47,7 @@
   // gives the repository path, declaration and optional state.
   function sourceOf(el) {
     const value = el.getAttribute('data-lgtm-source');
-    if (value && value.length <= 256 && /^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
+    if (value && value.length <= 256 && /^(?:[\w$@()\[\]-][\w.$@()\[\]-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
   }
 
   // A structural grouping hint only. Never identify a component by this hash.
@@ -92,8 +92,9 @@
         const classes = selector.slice(1).split('.');
         // Require a component convention, e.g. .order-button, .sidebar or
         // a generated module scope. Do not promote utility rules like .flex.
-        const name = classes.find(c => /(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(c) ||
-            /^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(c));
+        const utility = /^(?:bg|border|ring|divide|outline|text|fill|stroke|shadow|from|via|to|accent|caret|placeholder|decoration|rounded|offset|size|h|w|min|max|p[trblxy]?|m[trblxy]?)-/i;
+        const name = classes.find(c => !utility.test(c) && (/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(c) ||
+            /^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(c)));
         if (!name) continue;
         if (!byClass.has(name)) byClass.set(name, []);
         byClass.get(name).push({ tag, classes, definition: sheet + '#' + rule.selectorText });
@@ -112,43 +113,85 @@
     return byClass;
   }
 
-  // React 19 records the JSX call in a stack. Read only the direct
-  // owner's own frame. A caller, runtime helper or fragment is not a root.
+  // React Server Components put the owner in the root's debug info, not
+  // its parent fiber. A nested host with the same JSX owner is not a root.
+  function reactRoot(el) {
+    const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+    const child = key && el[key], owner = child?._debugOwner;
+    if (!owner) return child && {child};
+    const server = !owner.type && !!owner.name && Array.isArray(child._debugInfo) && child._debugInfo.includes(owner);
+    const direct = owner === child.return;
+    const fragment = direct && (child.sibling || owner.child && owner.child !== child);
+    const name = server ? owner.name : owner.type?.displayName || owner.type?.name;
+    return { child, name, direct: direct || server, fragment };
+  }
+
   function reactLocation(child, name, checkout) {
-    if (!name || !/^[a-zA-Z_$][\w$]*$/.test(name)) return;
+    if (!name || !/^[a-zA-Z_$][\w$]{0,255}$/.test(name)) return;
     const stack = child._debugStack?.stack;
     if (typeof stack !== 'string') return;
     for (const line of stack.slice(0, 8192).split('\n', 16)) {
-      const parts = /^\s*at ([\w$.]+) \(([^()]{1,1024}):(\d+):(\d+)\)$/.exec(line);
+      const parts = /^\s*at ([\w$.]+) \((.{1,1024}):(\d{1,8}):(\d{1,8})\)$/.exec(line);
       if (!parts || parts[1] !== name && parts[1] !== name + '.render') continue;
-      let file = parts[2];
       const app = checkout?.component && checkout.component !== '.' ? checkout.component + '/' : '';
-      if (/^(https?|file):/.test(file)) {
-        let url;
-        try { url = new URL(file); } catch { return; }
-        if (url.origin !== location.origin) return;
-        file = url.pathname;
-        if (url.protocol !== 'file:' && !file.startsWith('/@fs/')) {
-          // Two managed apps can both serve /src/Button.tsx. Their
-          // relative folders survive a checkout change.
-          file = app + file.slice(1);
-        }
-      } else if (!/^(?:\/|[a-z]:[\\/])/i.test(file)) {
-        // A bundler's virtual URL is local to the served application too.
-        file = app + file.replace(/^webpack(?:-internal)?:\/\/\//, '').replace(/^\.\//, '');
-      }
-      return {fileName:file, lineNumber:Number(parts[3]), columnNumber:Number(parts[4])};
+      const server = parts[2].startsWith('about://React/Server/');
+      let file = parts[2].replace(/^about:\/\/React\/Server\//, '').split(/[?#]/, 1)[0];
+      const lineNumber = Number(parts[3]), columnNumber = Number(parts[4]);
+      try {
+        if (/^(?:https?|file):/.test(file)) {
+          const url = new URL(file);
+          if (url.protocol === 'file:') {
+            if (!server || url.host) return;
+            file = decodeURIComponent(url.pathname).replace(/^\/(?=[a-z]:\/)/i, '');
+            const prefix = file.slice(0, checkout?.length);
+            if (file.includes('/.next/')) {
+              if (!checkout?.length || !prefix.endsWith('/') || !file.slice(prefix.length).startsWith(app + '.next/')) return;
+              return {chunk:file.slice(prefix.length + app.length), prefix, lineNumber, columnNumber, name};
+            }
+          } else {
+            if (url.origin !== location.origin || url.username || url.password) return;
+            file = decodeURIComponent(url.pathname);
+            if (file.includes('/_next/')) return {chunk:file, lineNumber, columnNumber, name};
+            if (!file.startsWith('/@fs/')) file = app + file.slice(1);
+          }
+        } else if (/^webpack(?:-internal)?:\/\/\//.test(file)) {
+          file = app + decodeURIComponent(file.replace(/^webpack(?:-internal)?:\/\/\//, ''))
+            .replace(/^\([\w-]+\)\/(?=\.\/)/, '').replace(/^\.\//, '');
+        } else if (!/^(?:\/|[a-z]:[\\/])/i.test(file)) return;
+      } catch { return; }
+      return {fileName:file, lineNumber, columnNumber};
     }
   }
 
-  // Source information never leaves the browser in clear text. In particular
-  // framework debug paths and local stylesheet names can include home folders.
-  function anchorReader(checkout) {
-    const styles = styleSources(), cache = new Map(), prefixes = new Map(), encoder = new TextEncoder();
-    async function hash(key) {
-      const bytes = await crypto.subtle.digest('SHA-256', encoder.encode(key));
-      return Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+  async function hash(key) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Only coordinates within a chunk can leave this page. Never pass a
+  // debug stack, query, absolute checkout path or source text to the pipe.
+  async function reactChunks(root, checkout) {
+    const frames = new Map(), prefixes = new Map();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    let el = root;
+    for (let i = 0; el && i < maxElements && frames.size < 512; i++, el = walker.nextNode()) {
+      const info = reactRoot(el);
+      if (!info?.direct || info.fragment || info.child._debugSource) continue;
+      const frame = reactLocation(info.child, info.name, checkout);
+      if (!frame?.chunk) continue;
+      if (frame.prefix) {
+        if (!prefixes.has(frame.prefix)) prefixes.set(frame.prefix, hash(frame.prefix));
+        if (await prefixes.get(frame.prefix) !== checkout.digest) continue;
+      }
+      const point = [frame.chunk, frame.lineNumber, frame.columnNumber, frame.name];
+      frames.set(JSON.stringify(point), point);
     }
+    return [...frames.values()];
+  }
+
+  // Store only digests in the observed inventory.
+  function anchorReader(checkout) {
+    const styles = styleSources(), cache = new Map(), prefixes = new Map();
     // Strip only the exact directory of this managed preview. Guessing by
     // basename or a common suffix would merge different packages in a monorepo.
     async function relative(file) {
@@ -165,7 +208,7 @@
       if (!cache.has(key)) cache.set(key, (async () => {
         const path = await relative(file);
         if (prefix === 'source:' && (path.length + suffix.length > 256 ||
-            !/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(path))) return;
+            !/^(?:[\w$@()\[\]-][\w.$@()\[\]-]*\/)*[\w$-][\w.$-]*$/.test(path))) return;
         return kind + ':' + await hash(kind + ':' + prefix + path + suffix);
       })());
       return cache.get(key);
@@ -183,24 +226,18 @@
       if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
       if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
         found.add(digest('component', 'vue:', vue.type.__file));
-      const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
-      const child = fiber && el[fiber];
-      const owner = child?._debugOwner;
-      // Keep source locations for controls already in the inventory. React
-      // also labels every host descendant, but only a component root can
-      // nominate another element by its source position alone.
-      const direct = owner && owner === child.return;
-      // A top-level fragment can attach several hosts directly to the
-      // same owner. No sibling represents the complete component.
-      const fragment = direct && (child.sibling || owner.child && owner.child !== child);
-      const name = owner?.type?.displayName || owner?.type?.name;
+      const { child, name, direct, fragment } = reactRoot(el) ?? {};
       const location = child?._debugSource || (direct && !fragment && reactLocation(child, name, checkout));
-      if (direct && !fragment) definition(location?.fileName, name);
-      if (!fragment && (direct || candidate) && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+      if (location?.chunk) {
+        const point = [location.chunk, location.lineNumber, location.columnNumber, name];
+        const token = checkout?.mapped?.[JSON.stringify(point)];
+        if (token) found.add(token);
+      } else if (direct && !fragment) definition(location?.fileName, name);
+      else if (!fragment && candidate && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
         found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
-          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) found.add(digest('css', '', rule.definition));
+          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) found.add(digest('css', (checkout?.component || '.') + ':', rule.definition));
           if (found.size > 16) return null;
         }
       }
@@ -2353,7 +2390,7 @@
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
-    hint, withinLimits, observe,
+    hint, withinLimits, observe, reactChunks,
     selectorMatches(root) {
       const matches = {};
       for (const el of [root, ...root.querySelectorAll('*')]) {

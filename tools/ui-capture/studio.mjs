@@ -1,7 +1,7 @@
 // Runs outside the checkout. The only page requests go through the existing
 // managed preview exchange. Page scripts contain data, never executable code.
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { createRequire, SourceMap } from 'node:module';
 import { accessSync, constants, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { boxesOf } from './lib/regions.mjs';
@@ -295,6 +295,60 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
   return names.map((name, i) => ({ name: name.slice(0, 60), share: all ? Math.round(1000 * counts[i + 2] / all) / 1000 : 0 }));
 }
 
+// Only already loaded application scripts and Next's relative server chunk
+// namespace qualify. Never follow sourceMappingURL, source URLs or redirects.
+async function mapReactFrames(root, checkout, scriptsSeen, request) {
+  const frames = await root.evaluate((el, co) => window.uiCapture.reactChunks(el, co), checkout);
+  if (!Array.isArray(frames) || frames.length > 512) return;
+  const groups = new Map();
+  for (const point of frames) {
+    if (!Array.isArray(point) || point.length !== 4) continue;
+    const [file, line, column, name] = point;
+    if (typeof file !== 'string' || file.length > 400 || typeof name !== 'string' || !/^[a-zA-Z_$][\w$]{0,255}$/.test(name) ||
+        ![line,column].every(n => Number.isSafeInteger(n) && n > 0 && n <= 1e7)) continue;
+    let target;
+    if (/^\/_next\/static\/chunks\/(?:[\w@()[\]~-]+\/)*[\w@()[\]~-][\w.@()[\]~-]*\.js$/.test(file) && scriptsSeen.has(file)) {
+      target = file + '.map';
+    } else if (/^\.next\/(?:dev\/)?server\/chunks\/ssr\/[\w[\]~-][\w.[\]~-]*\.js$/.test(file)) {
+      target = '/__nextjs_source-map?filename=' + encodeURIComponent(file);
+    } else continue;
+    if (!groups.has(target)) groups.set(target, []);
+    groups.get(target).push(point);
+  }
+  const mapped = {};
+  let budget = 12 * 1024 * 1024;
+  for (const [target, points] of [...groups].slice(0, 12)) {
+    const reply = await request({ method: 'GET', target, headers: { accept: 'application/json' } });
+    if (reply.status !== 200 || !reply.body) continue;
+    budget -= reply.body.length;
+    if (budget < 0) break;
+    if (reply.body.length > 4 * 1024 * 1024) continue;
+    try {
+      const data = JSON.parse(Buffer.from(reply.body, 'base64').toString('utf8'));
+      const sections = data.sections || [{map:data}];
+      if (data.version !== 3 || !Array.isArray(sections) || sections.length > 4096 ||
+          !sections.every(({map}) => map?.version === 3 && !map.sections && !map.sourceRoot &&
+            Array.isArray(map.sources) && Array.isArray(map.names) && typeof map.mappings === 'string' &&
+            map.mappings.length < 512000 && /^[A-Za-z0-9+/;,]*$/.test(map.mappings))) continue;
+      const map = new SourceMap(data);
+      for (const point of points) {
+        const [, line, column, name] = point;
+        const entry = map.findEntry(line - 1, column - 1);
+        if (entry.generatedLine !== line - 1 || !entry.originalSource?.startsWith('file:///')) continue;
+        const url = new URL(entry.originalSource);
+        if (url.host) continue;
+        const source = decodeURIComponent(url.pathname).replace(/^\/(?=[a-z]:\/)/i, '');
+        const prefix = source.slice(0, checkout.length);
+        if (!prefix.endsWith('/') || createHash('sha256').update(prefix).digest('hex') !== checkout.digest) continue;
+        const path = source.slice(prefix.length);
+        if (path.length + name.length + 1 > 256 || !/^(?:[\w$@()\[\]-][\w.$@()\[\]-]*\/)*[\w$-][\w.$-]*$/.test(path)) continue;
+        mapped[JSON.stringify(point)] = 'component:' + createHash('sha256').update('component:source:' + path + '#' + name).digest('hex');
+      }
+    } catch { /* An invalid or unavailable map provides no evidence. */ }
+  }
+  checkout.mapped = mapped;
+}
+
 async function capture(script, linkClick, resolve, checkout) {
   const browser = await launch();
   if (!browser) return;
@@ -306,8 +360,25 @@ async function capture(script, linkClick, resolve, checkout) {
     });
     const fonts = new Map();
     const denied = new WeakMap();
+    const scriptsSeen = new Set();
     let pending = Promise.resolve();
-    await context.routeWebSocket(/.*/, ws => ws.close());
+    const request = packet => {
+      const exchange = pending.then(() => { send(packet); return read(); });
+      pending = exchange.then(() => {});
+      return exchange;
+    };
+    // Next sends the React owner metadata for the initial HTML over
+    // its dev channel. Never forward client messages or general HMR events.
+    let debugID = '', debugRequested = false;
+    await context.routeWebSocket(/.*/, async ws => {
+      if (debugRequested || !debugID || ws.url() !== 'wss://studio.invalid/_next/webpack-hmr?id=' + debugID) return ws.close();
+      const id = debugID;
+      debugRequested = true;
+      ws.onMessage(() => {});
+      const reply = await request({ nextDebug: id });
+      if (!Array.isArray(reply.debugChunks)) return ws.close();
+      for (const chunk of reply.debugChunks) ws.send(Buffer.from(chunk, 'base64'));
+    });
     await context.route('**/*', async (route, req) => {
       const url = new URL(req.url());
       if (url.origin !== origin || !['GET', 'HEAD'].includes(req.method())) {
@@ -318,14 +389,16 @@ async function capture(script, linkClick, resolve, checkout) {
         return route.abort();
       }
       // Serialize the pipe, but let the browser schedule its own requests.
-      const exchange = pending.then(async () => {
-        send({ method: req.method(), target: url.pathname + url.search, headers: req.headers() });
-        return read();
-      });
-      pending = exchange.then(() => {});
-      const response = await exchange;
+      const response = await request({ method: req.method(), target: url.pathname + url.search, headers: req.headers() });
+      if (response.status === 200 && req.resourceType() === 'script' && scriptsSeen.size < 4096) {
+        try { scriptsSeen.add(decodeURIComponent(url.pathname)); } catch {}
+      }
       if (!response.status) return route.abort();
       const body = Buffer.from(response.body || '', 'base64');
+      if (response.status === 200 && req.isNavigationRequest() && !debugRequested && req.frame() === page.mainFrame()) {
+        const bootstrap = /self\.__next_r="([\w-]{21}|[a-f0-9]{40}|[a-f0-9-]{36})"/.exec(body.subarray(0, 512 * 1024).toString());
+        debugID = bootstrap?.[1] || '';
+      }
       if (req.resourceType() === 'font' && response.status === 200) fonts.set(url.href, response.body);
       await route.fulfill({ ...response, body });
     });
@@ -351,6 +424,13 @@ async function capture(script, linkClick, resolve, checkout) {
     await context.addInitScript({ content: readFileSync(new URL('./lib/capture.js', import.meta.url), 'utf8') });
     const url = new URL(script.route, origin);
     if (url.origin !== origin || !(await page.goto(url.href))?.ok()) throw Error('preview');
+    // The initial Next document has markup before React has attached owners.
+    if ([...scriptsSeen].some(path => path.startsWith('/_next/static/chunks/'))) {
+      await page.waitForFunction(() => {
+        const el = document.querySelector('button,input,select,textarea') || document.querySelector('section,a,main');
+        return el && Object.keys(el).some(key => key.startsWith('__reactFiber$'));
+      }, undefined, {timeout:4000, polling:50}).catch(() => {});
+    }
     for (const selector of script.clicks || []) await page.locator(selector).click();
     if (script.hover) await page.locator(script.hover).hover();
     if (script.focus) await page.locator(script.focus).focus();
@@ -366,14 +446,26 @@ async function capture(script, linkClick, resolve, checkout) {
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
       const known = new Map(rows.filter(r => r.path !== '0').map(r => [r.path,r]));
       const placements = [], selected = new Set(), bound = new Set();
+      // Match the exact set used by the runner, even for a single class.
+      // Repeating that class on another variant must not count as a match.
+      const sets = new Map(), evidence = new Map();
+      await Promise.all([...known.values()].map(async row => {
+        if (!row.anchors?.length) return;
+        const tokens = [...new Set(row.anchors)].sort();
+        const key = tokens.join('\0');
+        if (!sets.has(key)) sets.set(key, tokens.length === 1 ? key :
+          crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)).then(bytes =>
+            'set:' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')));
+        evidence.set(row, await sets.get(key));
+      }));
       for (const item of script.instances || []) {
         const row = known.get(item.path);
         const matches = row && (item.anchor === 'mapping' ?
           item.selector && row.hints?.includes(item.key) && (!row.source || item.source === row.source) :
           row.source ? item.source === row.source && !item.anchor :
-          item.anchor && row.anchors?.includes(item.anchor));
+          item.anchor && evidence.get(row) === item.anchor);
         if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
-        if (item.anchor) selected.add(row.tag + ':' + item.anchor);
+        if (item.anchor) selected.add([row.tag, row.shape, item.anchor].join(':'));
         known.delete(item.path);
         bound.add(item.path);
         let el = root;
@@ -381,7 +473,7 @@ async function capture(script, linkClick, resolve, checkout) {
         placements.push([el,item]);
       }
       for (const row of known.values()) {
-        if (!row.source && !row.hints?.length && !row.anchors?.some(a => selected.has(row.tag + ':' + a))) continue;
+        if (!row.source && !row.hints?.length && !selected.has([row.tag, row.shape, evidence.get(row)].join(':'))) continue;
         // A fully clipped vector is measured only within a placed
         // ancestor. In that case its own binding must survive replay.
         if (row.atomic && row.clipped && row.tag === 'svg') {
@@ -407,6 +499,8 @@ async function capture(script, linkClick, resolve, checkout) {
       }
     }
     if (observe && (script.instances?.length > 512 || !await root.evaluate(el => window.uiCapture.withinLimits(el)))) return { tooLarge: true };
+    if (checkout?.digest && (observe || planned || script.root_anchor))
+      await mapReactFrames(root, checkout, scriptsSeen, request);
     if (linkClick) {
       // The locator can be positional. Wait for the source page's placements
       // before using it, even when the destination has no such placements.

@@ -194,7 +194,7 @@ func TestLateMasterLookup(t *testing.T) {
 	}
 	linked := CapturePlan{Script: &link.UiPageScript{Instances: []*link.UiInstance{{Path: copy.Path}}}, Observations: page.Observations}
 	linked.indexOccurrences(false)
-	if len(linked.Watches) != 0 {
-		t.Fatal("linked item added to discovery queue")
+	if !slices.Equal(linked.Watches, page.Watches) {
+		t.Fatal("linked occurrence lost its evidence", linked.Watches, page.Watches)
 	}
 }

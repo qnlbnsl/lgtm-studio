@@ -90,6 +90,24 @@ func TestCandidateReviewExchange(t *testing.T) {
 	if p := run(); p.Verdict == "" || len(p.Summaries[0].Notes) != 1 {
 		t.Fatal("lost a nonblocking note", p.Problem)
 	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(original), &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["Notes"] = "The guide names the wrong command."
+	fields["Unavailable"] = false
+	fields["Findings"] = []string{"None"}
+	msg, _ = json.Marshal(fields)
+	req.Answers[0].Text = string(msg)
+	if p := run(); p.Verdict == "" || len(p.Assignments) > 0 || p.ExplicitRetryRequired {
+		t.Fatal("optional fields forced another review", p.Problem)
+	}
+	fields["Approved"] = false
+	msg, _ = json.Marshal(fields)
+	req.Answers[0].Text = string(msg)
+	if p := run(); p.Verdict != "" || len(p.Assignments) > 0 || !strings.Contains(p.Problem, "wrong command") {
+		t.Fatal("negative vote was lost", p.Problem)
+	}
 	req.PreviousReview = nil
 	var blanket reviewAnswer
 	if err := json.Unmarshal([]byte(original), &blanket); err != nil {

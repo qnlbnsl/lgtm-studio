@@ -1285,7 +1285,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"path":     str("The observed path, or * only when the same reason applies to the entire observed group."),
 			"question": str("The question identifier returned with that path."),
 			"reason":   str("Explain from source why this element is unrelated to the checked components, up to 256 bytes."),
-		}, "path", "question", "reason"), "Only for unanchored matches. Use instances when the source confirms a component. Existing data-lgtm-source annotations identify a file, symbol and optional state, such as src/Button.tsx#Button@primary."),
+		}, "path", "question", "reason"), "Only for unanchored, ambiguous-anchor or incompatible-structure questions. Use instances when the source confirms a component. Existing data-lgtm-source annotations identify a file, symbol and optional state, such as src/Button.tsx#Button@primary."),
 	}, "route")
 	uiList := func(capture bool) map[string]any {
 		state := record(map[string]any{"key": uiKey}, "key")

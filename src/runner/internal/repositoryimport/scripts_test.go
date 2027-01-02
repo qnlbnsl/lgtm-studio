@@ -174,7 +174,7 @@ func TestAutomaticScriptsResolveVariants(t *testing.T) {
 func TestImportCatalogKeepsOnlyRootAndBindings(t *testing.T) {
 	plan := &CapturePlan{Observations: []*link.ImportObservation{occurrence("0", button), occurrence("0/0", "web/app.ts#Icon"), occurrence("0/2", "web/app.ts#Label")}, Script: &link.UiPageScript{Instances: []*link.UiInstance{{Path: "0/0", Key: "icon"}}}}
 	plan.indexOccurrences(true)
-	if len(plan.Catalog) != 2 || plan.Catalog[1].Path != "0/0" || len(plan.Watches) != 1 || len(plan.Observations) != 3 {
+	if len(plan.Catalog) != 2 || plan.Catalog[1].Path != "0/0" || len(plan.Watches) != 2 || len(plan.Observations) != 3 {
 		t.Fatal(plan)
 	}
 }

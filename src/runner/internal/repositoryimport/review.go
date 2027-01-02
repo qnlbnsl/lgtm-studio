@@ -65,9 +65,9 @@ type Review struct {
 	Round         uint64
 	Assignments   []ReviewRecord
 	RepairAuthors []string
-	History       map[string][]pastRejection `json:",omitempty"`
-	Restored      []pastRejection            `json:",omitempty"`
-	Waived        map[string]bool            `json:",omitempty"`
+	History       map[string]reviewHistory `json:",omitempty"`
+	Restored      []pastRejection          `json:",omitempty"`
+	Waived        map[string]bool          `json:",omitempty"`
 
 	Findings        []ReviewFinding
 	Fixes           []ReviewFix
@@ -278,7 +278,7 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		return Review{}, ErrReviewResult
 	}
 	r := Review{Candidate: c, Round: prior.Round + 1, RepairAuthors: slices.Clone(prior.RepairAuthors)}
-	r.restoreRejections(prior)
+	pending := r.restoreHistory(prior)
 	recheck := map[string][]ReviewFinding{}
 	areas := map[string]bool{flowArea: true}
 	redo := map[string]bool{flowArea: true}
@@ -308,17 +308,17 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 	}
 	// An edit outside the named output can resolve a finding. Only a
 	// new independent answer can close it. Keep it visible until then.
-	restored := map[ReviewFinding]bool{}
+	seen := map[ReviewFinding]bool{}
 	for _, old := range r.Restored {
 		for _, finding := range old.Findings {
-			restored[finding] = true
+			seen[finding] = true
 		}
 	}
-	for _, finding := range prior.originalFindings() {
-		if restored[finding] {
-			// The original objection already blocks this exact work.
+	for _, finding := range slices.Concat(prior.originalFindings(), pending) {
+		if seen[finding] {
 			continue
 		}
+		seen[finding] = true
 		area := flowArea
 		if o, ok := now[finding.Output]; ok {
 			area = o.Area
