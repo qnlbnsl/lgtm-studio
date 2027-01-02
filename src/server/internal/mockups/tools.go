@@ -293,6 +293,12 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if err != nil {
 		return toolRefusal(err)
 	}
+	if verdict := req.GetSubmitImportReview(); verdict != nil {
+		if role != "reviewer" || caller.kind != "import" {
+			return toolRefusal(errInvalid)
+		}
+		return s.submitImportReview(ctx, tx, caller, req.StartId, verdict)
+	}
 	if caller.kind == "repository" && role == "repository_chat" {
 		// Repository chats share the repository agent's design tools.
 		role = "lead"

@@ -75,23 +75,24 @@ type Options struct {
 }
 
 type Service struct {
-	StartImportReviewer func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error)
-	assignments         sync.Map // project and operation to completion channel
-	joins               sync.Map // join ID to *designJoin
-	previewLoads        previewFailures
-	sweepKey            string
-	options             Options
-	importGit           settings.GitReader
-	uiStep              sync.Mutex // Guards uiTurns.
-	uiTurns             map[string]*uiTurn
-	uiMu                sync.Mutex
-	drawing             []*drawingCall
-	lastDrawing         []drawingCall
-	uiQueues            map[uiFile]*uiQueue
-	browserSlots        chan struct{}
-	editorSlots         chan struct{}
-	lastFonts           fontReport
-	saved               savedFiles
+	RemindImportReviewer func(context.Context, *store.Tx, string, string, string, string) error
+	StartImportReviewer  func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error)
+	assignments          sync.Map // project and operation to completion channel
+	joins                sync.Map // join ID to *designJoin
+	previewLoads         previewFailures
+	sweepKey             string
+	options              Options
+	importGit            settings.GitReader
+	uiStep               sync.Mutex // Guards uiTurns.
+	uiTurns              map[string]*uiTurn
+	uiMu                 sync.Mutex
+	drawing              []*drawingCall
+	lastDrawing          []drawingCall
+	uiQueues             map[uiFile]*uiQueue
+	browserSlots         chan struct{}
+	editorSlots          chan struct{}
+	lastFonts            fontReport
+	saved                savedFiles
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.

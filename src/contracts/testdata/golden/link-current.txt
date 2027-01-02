@@ -108,6 +108,7 @@ message lgtm.link.v1.CallToolRequest
   100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
   101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
   102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportRequest oneof=tool
+  103 submit_import_review lgtm.link.v1.SubmitImportReviewRequest oneof=tool
   110 wait_for_work lgtm.link.v1.WaitForWorkRequest oneof=tool
   111 pause_team lgtm.link.v1.PauseTeamRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
@@ -182,6 +183,7 @@ message lgtm.link.v1.CallToolResponse
   100 return_result lgtm.link.v1.ReturnResultResult oneof=result
   101 decide_step lgtm.link.v1.DecideStepResult oneof=result
   102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportResult oneof=result
+  103 submit_import_review lgtm.link.v1.SubmitImportReviewResult oneof=result
   110 wait_for_work lgtm.link.v1.WaitForWorkResult oneof=result
   111 pause_team lgtm.link.v1.PauseTeamResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
@@ -648,3 +650,4 @@ message lgtm.link.v1.ImportRefreshItem
   9 instances string repeated
   10 destinations string repeated
   11 captured bool
+message lgtm.link.v1.SubmitImportReviewResult

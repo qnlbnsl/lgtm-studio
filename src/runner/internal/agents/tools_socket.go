@@ -489,7 +489,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case *linkv1.CallToolRequest_FinishImport, *linkv1.CallToolRequest_ReadImportExtras, *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
-		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
+		*linkv1.CallToolRequest_SubmitImportReview, *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_SubmitSessionReport:

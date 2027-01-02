@@ -31,7 +31,7 @@ Only `[console:strict]` automatically blocks every console error.
 A console message alone does not prove a crash. With complete evidence, put incidental diagnostics in Notes for an import review. Record them as minor findings in other reviews.
 Report a repeated symptom once with the affected views.
 Never pass missing evidence, an isolation violation, or a broken required interaction.
-For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.
+For an independent import review without a board task, follow the assigned checklist and call the verdict tool named in the assignment before ending the turn. Correct a refused call in this turn. Studio saves the verdict when the tool succeeds. A chat message cannot submit it. Skip the board task steps.
 The brief of a task review or a product review lists an identifier for each check, also when there is only one. On a pass, return one line per identifier in the `finish_task` summary. Use the supplied identifier, a colon and the observed result. Replace every placeholder. Other lines are kept as your explanation.
 Reject missing coverage, stale candidates and unverified claims. Give the team a specific correction for each failure.
 

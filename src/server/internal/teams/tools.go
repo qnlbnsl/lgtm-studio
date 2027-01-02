@@ -382,7 +382,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		return nil, connect.NewError(connect.CodeUnimplemented, errArchitectureMissing)
 	case *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
-		*linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
+		*linkv1.CallToolRequest_SubmitImportReview, *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
 		}
@@ -684,7 +684,20 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadWorker{ReadWorker: result}}, nil
 
 	case *linkv1.CallToolRequest_StopWorker:
-		closing, err := p.workers.StopWorker(ctx, tx, machineID, leadID, tool.StopWorker.GetWorkerId())
+		workerID := tool.StopWorker.GetWorkerId()
+		if p.parts().repositories != nil {
+			var reviewing bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers w
+ JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ JOIN agents a ON a.project_id=w.project_id
+ WHERE w.worker_id=$1 AND a.id=$2 AND w.answer IS NULL AND c.verdict='')`, workerID, leadID).Scan(&reviewing); err != nil {
+				return nil, err
+			}
+			if reviewing {
+				return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, Sentence: "Only the owner can stop a reviewer while the independent import review is open."}
+			}
+		}
+		closing, err := p.workers.StopWorker(ctx, tx, machineID, leadID, workerID)
 		if err != nil {
 			return nil, err
 		}

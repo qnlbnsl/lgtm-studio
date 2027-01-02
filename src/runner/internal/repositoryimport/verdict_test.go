@@ -1,56 +1,121 @@
 package repositoryimport
 
 import (
-	"errors"
+	"crypto/sha256"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
+	"google.golang.org/protobuf/proto"
 )
 
-func TestOptionalReviewFields(t *testing.T) {
-	a := ReviewAssignment{ID: "a", Commit: "commit", Candidate: "candidate", Reviewer: "sources", Area: "sources",
-		Outputs: []ReviewOutput{{ID: "guide", Area: "sources"}}}
-	const header = `{"Assignment":"a","Commit":"commit","Candidate":"candidate",`
-	const approved = `"Approved":true,"Checks":{"guide":"Compared guide with README."}`
-	run := func(fields string) (ReviewResult, error) {
-		return evaluateAnswer(a, &link.ImportReviewAnswer{Reviewer: "worker", Text: header + fields + "}"})
-	}
-	for _, empty := range []string{`"None"`, `"none."`, `"N/A"`, `" false "`, `false`, `null`, `""`, `[]`, `{}`} {
-		r, err := run(approved + `,"Findings":["None"],"Unavailable":` + empty)
-		if err != nil || !r.Approved || len(r.Findings) > 0 {
-			t.Errorf("unexpected hold for %s: %v, %v", empty, r, err)
+func TestReviewToolValidatesTheFrozenAssignment(t *testing.T) {
+	c := reviewFixture(t)
+	c.Previews = []string{"saved/index.html"}
+	for i := range c.Outputs {
+		if c.Outputs[i].ID == "guide" {
+			c.Outputs[i].Area = "interface"
 		}
 	}
-	for _, note := range []string{`"Baseline failed."`, `{"Detail":"Baseline failed."}`, `[{"Output":"guide","Detail":"Baseline failed."}]`} {
-		r, err := run(approved + `,"Notes":` + note)
-		if err != nil || !r.Approved || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "Baseline failed.") {
-			t.Errorf("lost annotation %s: %v, %v", note, r, err)
+	c.Digest = c.digest()
+	r := Review{Candidate: c, Assignments: []ReviewRecord{{ID: "a", Area: "interface", Reviewer: "slot"}}}
+	r.summarize()
+	pending, _ := json.Marshal(r)
+	answer := &link.ImportReviewAnswer{Assignment: "a", Reviewer: "worker", ObservedPreviews: c.Previews,
+		Verdict: &link.SubmitImportReviewRequest{Commit: c.Commit, Candidate: c.Digest, Assignment: "a", Approved: proto.Bool(true),
+			Checks: []*link.ImportReviewCheck{{Output: "guide", Detail: "Compared the guide with the saved example."}}}}
+	call := func(answer *link.ImportReviewAnswer, previous []byte) (*link.ImportReviewProgress, error) {
+		t.Helper()
+		data, err := proto.Marshal(&link.ImportReviewRequest{Commit: c.Commit, PreviousReview: previous, CheckAnswer: answer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		op := &link.ImportOperation{ProjectId: c.Project, SourceCommit: c.Source, ScopeRevision: c.Scope, InventorySize: uint64(len(data)), InventorySha256: sum[:], LeaseGeneration: 1, CheckoutGeneration: 1, Version: importlimits.PlanVersion, AssignmentId: "owner", RunnerId: "runner", AttemptId: "attempt", OperationId: "check", ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli(), Review: true}
+		// No working tree or repository is available during submission.
+		data, err = ReviewExchange(t.Context(), nil, op, data)
+		if err != nil {
+			return nil, err
+		}
+		out := new(link.ImportReviewProgress)
+		return out, proto.Unmarshal(data, out)
+	}
+	check := func(answer *link.ImportReviewAnswer, problem string) {
+		t.Helper()
+		out, err := call(answer, pending)
+		if err != nil || out.Manifest != c.Digest || out.Commit != c.Commit || out.Verdict != "" || len(out.Assignments) != 0 || len(out.Review) != 0 ||
+			(problem == "" && out.Problem != "") || !strings.Contains(out.Problem, problem) {
+			t.Fatalf("expected refusal %q, got %v, %v", problem, out, err)
 		}
 	}
-	for _, reason := range []string{`"None of the previews loaded."`, `["Unavailable"]`, `{"reason":"offline"}`, `true`} {
-		for _, vote := range []string{approved, `"Approved":false,"Notes":"Waiting."`} {
-			if _, err := run(vote + `,"Unavailable":` + reason); !errors.Is(err, errUnavailable) {
-				t.Errorf("outage %s: %v", reason, err)
-			}
-		}
+	check(answer, "")
+	if _, err := call(answer, []byte(strings.Replace(string(pending), r.Digest, "bad digest", 1))); err == nil {
+		t.Fatal("accepted modified pending review")
 	}
-	if _, err := run(`"Approved":true,"Notes":"Read guide.","Unavailable":false,"Findings":["None"]`); err == nil || errors.Is(err, errUnavailable) {
-		t.Error("accepted missing observations", err)
-	}
-	record := ReviewRecord{ID: a.ID, Area: a.Area, Reviewer: a.Reviewer}
-	review := Review{Candidate: Candidate{Digest: a.Candidate, CandidateSpec: CandidateSpec{Outputs: a.Outputs}}}
-	for _, fields := range []string{
-		`"Approved":false,"Findings":"Wrong command."`,
-		`"Approved":false,"Findings":{"guide":"Wrong command."}`,
-		`"Approved":false,"Notes":["Wrong command."],"Findings":[]`,
-		`"Approved":false,"Checks":{"guide":"Wrong command."},"Unavailable":"None"`,
-		`"Approved":false,"Findings":"Wrong command.","Unavailable":"Offline"`,
-		approved + `,"Findings":["None","Wrong command."]`,
+	for _, tt := range []struct {
+		problem string
+		edit    func(*link.ImportReviewAnswer)
+	}{
+		{"independent", func(a *link.ImportReviewAnswer) { a.Reviewer = "producer" }},
+		{"not pending", func(a *link.ImportReviewAnswer) { a.Assignment = "wrong" }},
+		{"does not match", func(a *link.ImportReviewAnswer) { a.Verdict.Assignment = "other" }},
+		{"does not match", func(a *link.ImportReviewAnswer) { a.Verdict.Commit = "other" }},
+		{"does not match", func(a *link.ImportReviewAnswer) { a.Verdict.Candidate = "other" }},
+		{"saved/index.html", func(a *link.ImportReviewAnswer) { a.ObservedPreviews = nil }},
+		{"submit_import_review", func(a *link.ImportReviewAnswer) { a.Verdict = nil }},
+		{"Missing a check of guide", func(a *link.ImportReviewAnswer) { a.Verdict.Checks = nil }},
+		{"Duplicate check", func(a *link.ImportReviewAnswer) { a.Verdict.Checks = append(a.Verdict.Checks, a.Verdict.Checks[0]) }},
+		{"specific observation", func(a *link.ImportReviewAnswer) { a.Verdict.Checks[0].Detail = "guide" }},
+		{"assigned output", func(a *link.ImportReviewAnswer) { a.Verdict.Checks[0].Output = "another" }},
+		{"unavailable", func(a *link.ImportReviewAnswer) { a.Verdict.Unavailable = "Offline." }},
+		{"approved", func(a *link.ImportReviewAnswer) { a.Verdict.Approved = nil }},
+		{"requires at least one finding", func(a *link.ImportReviewAnswer) {
+			a.Verdict.Approved = proto.Bool(false)
+			a.Verdict.Notes = []string{"A baseline failure."}
+		}},
+		{"cannot include findings", func(a *link.ImportReviewAnswer) {
+			a.Verdict.Findings = []*link.ImportReviewFinding{{Output: "guide", Key: "open", Detail: "Broken command."}}
+		}},
 	} {
-		r, err := run(fields)
-		if err != nil || r.Approved || !review.accepts(record, r) || len(r.Findings) != 1 || !strings.Contains(r.Findings[0].Detail, "Wrong command.") {
-			t.Errorf("lost rejection %s: %v, %v", fields, r, err)
-		}
+		bad := proto.CloneOf(answer)
+		tt.edit(bad)
+		check(bad, tt.problem)
+	}
+	answer.Verdict.Approved = nil
+	answer.Verdict.Checks = nil
+	answer.Verdict.Unavailable = "Preview unavailable."
+	check(answer, "")
+	answer.Verdict.Unavailable = ""
+	answer.Verdict.Approved = proto.Bool(false)
+	const detail = "Wrong command.\nUse the pattern \\d+ under C:\\src."
+	answer.Verdict.Findings = []*link.ImportReviewFinding{{Output: "guide", Key: "example", Detail: detail}}
+	answer.Verdict.Notes = []string{"The baseline already fails."}
+	answer.ObservedPreviews = nil
+	check(answer, "")
+	answer.Stopped = true
+	held, err := interruptedReview(&link.ImportReviewRequest{InterruptedReview: pending, InterruptedAnswers: []*link.ImportReviewAnswer{answer}}, c.Project)
+	if err != nil || len(held.Findings) != 1 || held.Findings[0].Detail != detail || !held.rejected() {
+		t.Fatal(held.Findings, err)
+	}
+}
+
+func TestIntegrationVerdictRequiresSetupAndEachAssignedCheck(t *testing.T) {
+	a := ReviewAssignment{ID: "flow", Commit: "tip", Candidate: "manifest", Flow: true, Area: flowArea}
+	v := &link.SubmitImportReviewRequest{Assignment: a.ID, Commit: a.Commit, Candidate: a.Candidate, Approved: proto.Bool(true)}
+	for i := 0; i < 24; i++ {
+		key := "screen-" + string(rune('a'+i))
+		a.Outputs = append(a.Outputs, ReviewOutput{ID: key})
+		v.Checks = append(v.Checks, &link.ImportReviewCheck{Output: key, Detail: "Checked " + key + " against its saved report. " + strings.Repeat("x", 3000)})
+	}
+	answer := &link.ImportReviewAnswer{Assignment: a.ID, Reviewer: "reviewer", Verdict: v}
+	if _, err := evaluateAnswer(a, answer); err == nil || !strings.Contains(err.Error(), setupFile) {
+		t.Fatal("missing integration check", err)
+	}
+	v.Checks = append(v.Checks, &link.ImportReviewCheck{Output: setupFile, Detail: "Walked each entry in " + setupFile + "."})
+	if result, err := evaluateAnswer(a, answer); err != nil || !result.Approved || len(result.Checks) != 25 {
+		t.Fatal("large complete review refused", err)
 	}
 }

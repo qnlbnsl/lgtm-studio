@@ -1645,6 +1645,8 @@ message ImportReviewRequest {
   bytes interrupted_review = 7;
   repeated ImportReviewAnswer interrupted_answers = 8;
   repeated ImportReviewOverride overrides = 9;
+  // Validate one tool submission against the frozen previous_review.
+  ImportReviewAnswer check_answer = 10;
 }
 
 // Only the coordinator may supply recorded owner decisions.
@@ -1665,11 +1667,42 @@ message ImportReviewOutput {
   repeated string authors = 8;
 }
 
+// Only a reviewer holding the named assignment can submit its verdict.
+// Omit approved only when a required input is unavailable.
+message SubmitImportReviewRequest {
+  string assignment = 1;
+  string candidate = 2;
+  string commit = 3;
+  optional bool approved = 4;
+  repeated ImportReviewCheck checks = 5;
+  repeated ImportReviewFinding findings = 6;
+  repeated ImportReviewFix fixes = 7;
+  repeated string notes = 8;
+  string unavailable = 9;
+}
+
+message ImportReviewCheck {
+  string output = 1;
+  string detail = 2;
+}
+
+message ImportReviewFinding {
+  string output = 1;
+  string key = 2;
+  string detail = 3;
+}
+
+message ImportReviewFix {
+  string output = 1;
+  string target = 2;
+  string proposal = 3;
+}
+
 // The answer comes only from the worker holding this assignment.
 message ImportReviewAnswer {
   string assignment = 1;
   string reviewer = 2;
-  string text = 3;
+  SubmitImportReviewRequest verdict = 3;
   // Saved preview paths observed by the assigned worker at the current revision.
   repeated string observed_previews = 4;
   // A late reply can retain a finding but cannot approve stopped work.

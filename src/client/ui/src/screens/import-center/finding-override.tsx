@@ -18,17 +18,16 @@ export function Finding({ project, input, row, index, finding }: FindingProps) {
   }
   // A poll may replace the candidate or reorder findings while the owner is typing.
   const request = { projectId: project.id, manifest, assignmentId, findingId };
-  return <Override key={JSON.stringify([request, finding])} request={request} finding={finding} paused={!!project.pause} />;
+  return <Override key={JSON.stringify([request, finding])} request={request} finding={finding} />;
 }
 
-function Override({ request, finding, paused }: {
-  paused: boolean;
+function Override({ request, finding }: {
   request: { projectId: string; manifest: string; assignmentId: string; findingId: string }; finding: string;
 }) {
   const [step, setStep] = useState<'closed' | 'edit' | 'confirm' | 'recorded'>('closed');
   const [text, setText] = useState('');
   const reason = text.trim(), tooLong = new TextEncoder().encode(reason).length > 1000;
-  const busy = workBusy('project:' + request.projectId) || paused;
+  const busy = workBusy('project:' + request.projectId);
   const record = async () => {
     if (step !== 'confirm' || !reason || tooLong || busy) return;
     if (await overrideImportFinding({ ...request, reason })) setStep('recorded');

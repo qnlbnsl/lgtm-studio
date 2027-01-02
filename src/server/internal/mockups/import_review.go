@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -38,7 +39,8 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
 	// preserving the other reviewers. Never override an explicit owner stop.
 	if _, err := tx.Exec(ctx, `UPDATE import_review_workers SET answer='' WHERE project_id=$1 AND manifest=$2
  AND answer IS NULL AND NOT stopped AND worker_id IN (SELECT id FROM agents a WHERE project_id=$1 AND role='reviewer'
- AND (state IN ('failed','stopped') OR state='idle' AND active_turn IS NULL AND NOT `+agents.UsageLimitedTurn+`)
+ AND (state IN ('failed','stopped') OR state='idle' AND active_turn IS NULL AND NOT `+agents.UsageLimitedTurn+`
+ AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id=a.id AND n.worker_id=a.id))
  AND resume_mark IS NULL AND owner_stopped_start IS DISTINCT FROM start_id AND cancel_requested_turn IS DISTINCT FROM last_turn)`, project, progress.Manifest); err != nil {
 		return err
 	}
@@ -123,41 +125,44 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
 // ImportReviewReply is called by the authenticated worker lifecycle. An old
 // worker cannot answer for a new assignment. The last answer or an owner
 // stop wakes the lead to recheck the branch and report any hold.
-func (s *Service) ImportReviewReply(ctx context.Context, tx *store.Tx, worker, answer string) (lead string, handled bool, err error) {
+func (s *Service) ImportReviewReply(ctx context.Context, tx *store.Tx, worker string, finished bool) (lead string, handled bool, err error) {
 	var project string
-	var stopped bool
-	err = tx.QueryRow(ctx, `SELECT p.id,p.lead_agent_id,r.stopped OR coalesce(a.owner_stopped_start=a.start_id OR a.cancel_requested_turn=a.last_turn,false)
+	var stopped, active, answered, reminded bool
+	var assignment, machine string
+	err = tx.QueryRow(ctx, `SELECT p.id,p.lead_agent_id,p.machine_id,r.assignment_id,a.active_turn IS NOT NULL,r.answer IS NOT NULL,r.reminded,r.stopped OR coalesce(a.owner_stopped_start=a.start_id OR a.cancel_requested_turn=a.last_turn,false)
  FROM import_review_workers r JOIN projects p ON p.id=r.project_id
  JOIN import_candidate_reviews c ON c.project_id=p.id AND c.manifest=r.manifest AND c.verdict=''
  AND (c.problem='' OR r.stopped AND r.answer IS NULL AND c.review IS NULL)
  JOIN agents a ON a.id=r.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
- WHERE r.worker_id=$1 AND a.role='reviewer' AND NOT p.archived AND NOT p.deleted AND p.import_status=1 FOR UPDATE OF p`, worker).Scan(&project, &lead, &stopped)
+ WHERE r.worker_id=$1 AND a.role='reviewer' AND NOT p.archived AND NOT p.deleted AND p.import_status=1 FOR UPDATE OF p`, worker).Scan(&project, &lead, &machine, &assignment, &active, &answered, &reminded, &stopped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	if stopped && answer == "" {
-		// Keep the row open for a late negative answer. The stop belongs
-		// to this assignment only if the reviewer had yet to answer.
+	// Send now can end the old turn after the replacement has started.
+	// Only the last turn may request a reminder or release this assignment.
+	if active && !stopped {
+		return "", true, nil
+	}
+	if !answered && stopped {
 		tag, err := tx.Exec(ctx, "UPDATE import_review_workers SET stopped=true WHERE worker_id=$1 AND answer IS NULL AND NOT stopped", worker)
 		if err != nil || tag.RowsAffected() == 0 {
 			return "", true, err
 		}
 		return lead, true, nil
 	}
-	answer = strings.ReplaceAll(strings.ToValidUTF8(answer, "�"), "\x00", "�")
-	if len(answer) > 65536 {
-		// Reviewers finish a turn with their verdict. Discard narration first.
-		answer = answer[len(answer)-65536:]
-		for len(answer) > 0 && !utf8.RuneStart(answer[0]) {
-			answer = answer[1:]
+	if !answered && finished && !reminded {
+		if _, err := tx.Exec(ctx, "UPDATE import_review_workers SET reminded=true WHERE worker_id=$1 AND answer IS NULL", worker); err != nil {
+			return "", true, err
 		}
+		return "", true, s.RemindImportReviewer(ctx, tx, machine, worker, worker, "Studio has no saved verdict for assignment "+assignment+". Call submit_import_review now with your checks and findings. Correct any refused fields before ending this turn. If an input is unavailable, give its reason and omit approved.")
 	}
-	updated, err := tx.Exec(ctx, "UPDATE import_review_workers SET answer=$2, stopped=$3 WHERE worker_id=$1 AND answer IS NULL", worker, answer, stopped)
-	if err != nil || updated.RowsAffected() == 0 {
-		return "", true, err
+	if !answered {
+		if _, err := tx.Exec(ctx, "UPDATE import_review_workers SET answer='' WHERE worker_id=$1 AND answer IS NULL", worker); err != nil {
+			return "", true, err
+		}
 	}
 	var waiting bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers
@@ -367,6 +372,73 @@ func (s *Service) reviewExchange(ctx context.Context, tx *store.Tx, p place, pro
 	return progress, op.ScopeRevision, nil
 }
 
+// Validate against the frozen assignment on the runner before acknowledging
+// the tool call. The authenticated worker and preview visits come from Studio.
+func (s *Service) submitImportReview(ctx context.Context, tx *store.Tx, c caller, start string, v *link.SubmitImportReviewRequest) (*link.CallToolResponse, error) {
+	refuse := func(reason string) (*link.CallToolResponse, error) {
+		return nil, &agents.WorkerRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: reason}
+	}
+	var pending []byte
+	var p place
+	var commit, manifest string
+	err := tx.QueryRow(ctx, `SELECT cr.pending,cr.commit_id,cr.manifest,p.machine_id,coalesce(l.worktree_path,'')
+ FROM projects p JOIN import_candidate_reviews cr ON cr.project_id=p.id
+ JOIN import_review_workers w ON w.project_id=p.id AND w.manifest=cr.manifest
+ JOIN agents a ON a.id=w.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
+ JOIN agents l ON l.id=p.lead_agent_id
+ WHERE p.id=$1 AND a.id=$2 AND a.start_id=$3 AND w.assignment_id=$4 AND a.role='reviewer'
+ AND a.active_turn IS NOT NULL AND a.owner_stopped_start IS DISTINCT FROM a.start_id
+ AND a.cancel_requested_turn IS DISTINCT FROM a.active_turn AND NOT w.stopped AND w.answer IS NULL
+ AND cr.problem='' AND cr.verdict='' AND p.import_status=1 AND NOT p.archived AND NOT p.deleted
+ FOR UPDATE OF p,cr,w`, c.projectID, c.agent, start, v.Assignment).Scan(&pending, &commit, &manifest, &p.machine, &p.checkout)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refuse("No open import review matches this reviewer and assignment. Check the assigned identifier and whether a verdict is already saved.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if commit != v.Commit || manifest != v.Candidate {
+		return refuse("The candidate and commit must match your frozen assignment.")
+	}
+	var batch link.ImportReviewProgress
+	if proto.Unmarshal(pending, &batch) != nil || batch.Commit != commit || batch.Manifest != manifest || len(batch.Review) == 0 ||
+		!slices.ContainsFunc(batch.Assignments, func(a *link.ImportReviewAssignment) bool { return a.Id == v.Assignment }) {
+		return nil, projects.ErrImportAuthority
+	}
+	answer := &link.ImportReviewAnswer{Assignment: v.Assignment, Reviewer: c.agent, Verdict: v}
+	rows, err := tx.Query(ctx, `SELECT entry FROM import_review_previews WHERE worker_id=$1
+ AND revision=(SELECT max(revision) FROM mockup_revisions WHERE scope=$2) ORDER BY entry`, c.agent, "project:"+c.projectID)
+	if err != nil {
+		return nil, err
+	}
+	answer.ObservedPreviews, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	progress, _, err := s.reviewExchange(ctx, tx, p, c.projectID, &link.ImportReviewRequest{Commit: commit, PreviousReview: batch.Review, CheckAnswer: answer})
+	if err != nil {
+		return nil, err
+	}
+	if progress.Manifest != manifest {
+		return nil, projects.ErrImportAuthority
+	}
+	if progress.Problem != "" {
+		return refuse(progress.Problem)
+	}
+	saved, err := protojson.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := tx.Exec(ctx, `UPDATE import_review_workers SET answer=$2 WHERE worker_id=$1 AND manifest=$3 AND answer IS NULL AND NOT stopped`, c.agent, string(saved), manifest)
+	if err != nil {
+		return nil, err
+	}
+	if updated.RowsAffected() != 1 {
+		return refuse("The review is no longer open.")
+	}
+	return &link.CallToolResponse{Result: &link.CallToolResponse_SubmitImportReview{SubmitImportReview: &link.SubmitImportReviewResult{}}}, nil
+}
+
 // Only authenticated answers are sent to the runner. On a change, the
 // runner still needs the answered part of the interrupted round.
 func reviewAnswers(ctx context.Context, tx *store.Tx, project, manifest string) ([]*link.ImportReviewAnswer, error) {
@@ -378,7 +450,17 @@ func reviewAnswers(ctx context.Context, tx *store.Tx, project, manifest string) 
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*link.ImportReviewAnswer, error) {
 		a := new(link.ImportReviewAnswer)
-		return a, row.Scan(&a.Assignment, &a.Reviewer, &a.Text, &a.Stopped)
+		var saved string
+		if err := row.Scan(&a.Assignment, &a.Reviewer, &saved, &a.Stopped); err != nil {
+			return nil, err
+		}
+		if saved != "" {
+			a.Verdict = new(link.SubmitImportReviewRequest)
+			if err := protojson.Unmarshal([]byte(saved), a.Verdict); err != nil {
+				return nil, err
+			}
+		}
+		return a, nil
 	})
 }
 
@@ -504,6 +586,15 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 			if hold || !board.ExplicitImportDelivery(ctx) {
 				return "", projects.ErrImportReviewPending
 			}
+			wait, err := reserveReviewBatch(ctx, tx, project, manifest, false)
+			if err != nil {
+				return "", err
+			}
+			if wait != "" {
+				// The failure already notified the lead that an owner must
+				// retry. A refused attempt must not trigger another turn.
+				return "", projects.ErrImportReviewPending
+			}
 			explicitRetry = true
 			if _, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET problem='',last_wait='' WHERE project_id=$1`, project); err != nil {
 				return "", err
@@ -610,15 +701,22 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		}
 		// The unfinished snapshot belongs to pending until a verdict is returned.
 		progress.Review = nil
+		wait, err := reserveReviewBatch(ctx, tx, project, progress.Manifest, true)
+		if err != nil {
+			return "", err
+		}
+		if wait != "" {
+			progress.Problem = wait
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest,verdict,previous_review,review,problem,pending)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT(project_id) DO UPDATE SET commit_id=excluded.commit_id,input_key=excluded.input_key,scope_revision=excluded.scope_revision,manifest=excluded.manifest,
- verdict=excluded.verdict,previous_review=excluded.previous_review,review=excluded.review,problem=excluded.problem,pending=excluded.pending,retried=false,last_wait='',blocked_assignment='',reviewer_grant=''`,
+ verdict=excluded.verdict,previous_review=excluded.previous_review,review=excluded.review,problem=excluded.problem,pending=excluded.pending,last_wait='',blocked_assignment='',reviewer_grant=''`,
 		project, inv.Head, key, scope, progress.Manifest, progress.Verdict, previous, progress.Review, progress.Problem, pending); err != nil {
 		return "", err
 	}
-	if len(progress.Assignments) > 0 {
+	if len(progress.Assignments) > 0 && progress.Problem == "" {
 		if err := s.startReviewers(ctx, tx, project, lead, p.machine, progress); err != nil {
 			return "", err
 		}
@@ -639,7 +737,7 @@ func (s *Service) retryReviewers(ctx context.Context, tx *store.Tx, project, lea
 	manifest := progress.Manifest
 	// Retry malformed or missing responses once, without launching
 	// another full review or throwing away valid independent work.
-	tag, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET retried=true WHERE project_id=$1 AND manifest=$2 AND NOT retried`, project, manifest)
+	tag, err := tx.Exec(ctx, `UPDATE import_review_attempts SET automatic_used=true WHERE project_id=$1 AND manifest=$2 AND NOT automatic_used`, project, manifest)
 	if err != nil {
 		return err
 	}
@@ -650,7 +748,11 @@ func (s *Service) retryReviewers(ctx context.Context, tx *store.Tx, project, lea
 			if !progress.ExplicitRetryRequired {
 				progress.Problem += " Automatic retry exhausted."
 			}
-			progress.Problem += " Retry delivery explicitly to replace only the unanswered reviewers."
+			instruction, err := reviewRetryInstruction(ctx, tx, project, manifest)
+			if err != nil {
+				return err
+			}
+			progress.Problem += " " + instruction
 		}
 		assignments.Summaries = slices.DeleteFunc(assignments.Summaries, func(a *link.ImportReviewSummary) bool {
 			return !a.Approved && !a.Overridden && len(a.Findings) == 0

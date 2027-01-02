@@ -28,9 +28,11 @@ func workKey(c Candidate) string {
 		c.Files = maps.Clone(c.Files)
 		c.Files[setupFile] = c.SetupDigest
 	}
+	// Receipts belong to the manifest being checked. Running the tests
+	// again leaves a rejected file or omission unchanged.
 	c.Outputs = slices.Clone(c.Outputs)
-	for i := range c.Outputs {
-		c.Outputs[i].Authors = nil
+	for i, o := range c.Outputs {
+		c.Outputs[i] = ReviewOutput{ID: o.ID, Files: o.Files, Omission: o.Omission}
 	}
 	return manifestDigest(c)
 }

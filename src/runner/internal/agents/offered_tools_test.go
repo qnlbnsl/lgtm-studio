@@ -30,7 +30,8 @@ type testScope struct {
 	// steps adds the tools of a profile that works on a step.
 	steps bool
 	// explorer is an explorer that holds a part of the discovery of an import.
-	explorer bool
+	explorer       bool
+	importReviewer bool
 }
 
 func (s testScope) scope() toolScope {
@@ -108,6 +109,9 @@ func (s testScope) setNames() []string {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
 		if s.explorer {
 			return []string{discoveryReportTool}
+		}
+		if s.importReviewer {
+			return append(slices.Clone(workerToolNames), "submit_import_review")
 		}
 		return workerToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:

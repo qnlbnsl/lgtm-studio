@@ -15,11 +15,11 @@ import (
 // Simulate a runner with two findings and one other independent assignment.
 // The response bytes are opaque to the server.
 func (r *importRunner) overrideReply(req *link.ImportReviewRequest, p *link.ImportReviewProgress) bool {
-	if len(req.Answers) == 2 && req.Answers[1].Text == "two findings" {
+	if len(req.Answers) == 2 && fixtureVerdict(req.Answers[1]) == "two findings" {
 		p.Problem = "Two findings remain."
 		p.Summaries = []*link.ImportReviewSummary{
 			{AssignmentId: "sources", Area: "sources", WorkerId: req.Answers[1].Reviewer, FindingIds: []string{"first", "second"}, Findings: []string{"First gap.", "Second gap."}},
-			{AssignmentId: "integration", Area: "integration", WorkerId: req.Answers[0].Reviewer, Approved: req.Answers[0].Text != "missing"},
+			{AssignmentId: "integration", Area: "integration", WorkerId: req.Answers[0].Reviewer, Approved: fixtureVerdict(req.Answers[0]) != "missing"},
 		}
 	} else if len(req.Overrides) > 0 || len(req.Answers) == 1 && req.Answers[0].Assignment == "replacement" {
 		if p.Commit == strings.Repeat("e", 40) {

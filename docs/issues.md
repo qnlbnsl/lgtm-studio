@@ -5409,3 +5409,24 @@ It keeps unanswered checks in the review history.
 It ignores the generated parent revision when it compares the work with earlier rejections.
 The delivery check still covers the exact saved files.
 These rules apply in every deployment mode.
+
+## 2980. An import can lose a verdict when a reviewer sends a message
+
+On 2027-01-01, formatting a chat message could turn a rejection into a new vote.
+An interrupted turn could close the replacement turn's assignment.
+Reviewers now submit a typed verdict while the assignment is open.
+The runner checks the verdict against the saved assignment.
+The same reviewer can correct a refused submission.
+The server records the decision before the tool reports success.
+A repair that restores rejected files and omissions keeps the finding even if the tests ran again.
+These rules apply in every deployment mode.
+
+## 2981. A lead can replace reviewers repeatedly or keep repairing an accepted finding
+
+On 2027-01-01, a lead could stop its own independent reviewer.
+A lead could also keep starting paid reviews of the same candidate.
+The lead can no longer stop an assigned reviewer.
+After two retries by the lead, only the owner can retry that candidate.
+The owner can accept a finding during a pause.
+Studio tells the lead which finding the owner accepted and omits it from later repair reminders.
+These rules apply in every deployment mode.

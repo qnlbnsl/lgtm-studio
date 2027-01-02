@@ -19,14 +19,14 @@ import (
 // agent lifecycle, server receipt checks and delivery code.
 func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, reply *link.CallReply) []byte {
 	var request link.ImportReviewRequest
-	if !importlimits.MatchesInventory(op, upload) || proto.Unmarshal(upload, &request) != nil || len(request.Outputs) == 0 {
+	if !importlimits.MatchesInventory(op, upload) || proto.Unmarshal(upload, &request) != nil || len(request.Outputs) == 0 && request.CheckAnswer == nil {
 		r.t.Error("invalid candidate request")
 		return nil
 	}
 	r.checkouts.mu.Lock()
 	tip := r.checkouts.work.Head
 	r.checkouts.mu.Unlock()
-	if request.Commit != tip {
+	if request.Commit != tip && request.CheckAnswer == nil {
 		r.t.Error("candidate is not the setup commit")
 	}
 	for _, o := range request.Outputs {
@@ -42,10 +42,19 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	}
 	status := &link.ImportReviewProgress{Commit: tip, Manifest: strings.Repeat("a", 64)}
-	if r.overrideReply(&request, status) {
+	if a := request.CheckAnswer; a != nil {
+		status.Commit = request.Commit
+		status.Manifest = a.GetVerdict().GetCandidate()
+		if len(request.PreviousReview) == 0 || a.Reviewer == "" || a.Assignment != a.Verdict.Assignment {
+			r.t.Error("unbound verdict")
+		}
+		if a.Verdict.Approved == nil && a.Verdict.Unavailable == "" {
+			status.Problem = "Set approved or explain the unavailable input."
+		}
+	} else if r.overrideReply(&request, status) {
 		// The receipt below is shared with ordinary reviews.
 	} else if len(request.InterruptedAnswers) > 0 {
-		if string(request.InterruptedReview) != "pending" || len(request.InterruptedAnswers) != 1 || request.InterruptedAnswers[0].Text != "first finding" || request.InterruptedAnswers[0].Assignment != "sources" {
+		if string(request.InterruptedReview) != "pending" || len(request.InterruptedAnswers) != 1 || fixtureVerdict(request.InterruptedAnswers[0]) != "first finding" || request.InterruptedAnswers[0].Assignment != "sources" {
 			r.t.Error("wrong interrupted review")
 		}
 		status.Problem = "Resolve interrupted finding."
@@ -60,25 +69,25 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	} else if len(request.Answers) == 2 && request.Answers[0].Reviewer != request.Answers[1].Reviewer {
 		for _, answer := range request.Answers {
-			if answer.Text == "interrupted" {
+			if fixtureVerdict(answer) == "interrupted" {
 				reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "Review unavailable"}}
 				return nil
 			}
-			if answer.Text == "many findings" {
+			if fixtureVerdict(answer) == "many findings" {
 				status.Problem = "Resolve independent findings. " + strings.Repeat("修正", 8000)
 				status.Review = []byte("findings")
 				continue
 			}
-			if answer.Stopped || answer.Text == "unavailable" || answer.Text == "malformed" || answer.Text == "" {
+			if answer.Stopped || fixtureVerdict(answer) == "unavailable" || fixtureVerdict(answer) == "malformed" || fixtureVerdict(answer) == "" {
 				status.Problem = "An answer was unusable."
-				if answer.Text == "unavailable" {
+				if fixtureVerdict(answer) == "unavailable" {
 					status.Problem = "The input is unavailable."
 					status.ExplicitRetryRequired = true
 				}
 				status.Assignments = append(status.Assignments, &link.ImportReviewAssignment{Area: answer.Assignment, Reviewer: answer.Assignment, Id: answer.Assignment, Brief: "Inspect " + answer.Assignment + " at " + tip})
 				continue
 			}
-			if !strings.Contains(answer.Text, "Checked "+tip) {
+			if !strings.Contains(fixtureVerdict(answer), "Checked "+tip) {
 				r.t.Error("missing review answer")
 			}
 		}
@@ -156,14 +165,53 @@ func (i *wholeImport) answerCandidateBatch(count int, malformed string) {
 	}
 }
 
+func fixtureVerdict(a *link.ImportReviewAnswer) string {
+	v := a.GetVerdict()
+	if len(v.GetFindings()) > 0 {
+		return v.Findings[0].Detail
+	}
+	if len(v.GetChecks()) > 0 {
+		return v.Checks[0].Detail
+	}
+	return v.GetUnavailable()
+}
+
+func (i *wholeImport) candidateCall(start *link.Command, answer string) *link.CallToolRequest {
+	v := new(link.SubmitImportReviewRequest)
+	i.read(`SELECT w.assignment_id,w.manifest,r.commit_id FROM import_review_workers w JOIN import_candidate_reviews r ON r.project_id=w.project_id WHERE w.worker_id=$1`, []any{start.GetStartAgent().AgentId}, &v.Assignment, &v.Candidate, &v.Commit)
+	switch answer {
+	case "unavailable", "missing":
+		v.Unavailable = answer
+	case "many findings", "two findings", "first finding":
+		v.Approved = proto.Bool(false)
+		v.Findings = []*link.ImportReviewFinding{{Output: "guide", Key: "gap", Detail: answer}}
+	case "malformed":
+	default:
+		v.Approved = proto.Bool(true)
+		v.Checks = []*link.ImportReviewCheck{{Output: "guide", Detail: answer}}
+	}
+	return &link.CallToolRequest{Tool: &link.CallToolRequest_SubmitImportReview{SubmitImportReview: v}}
+}
+
 func (i *wholeImport) answerCandidate(start *link.Command, answer string) {
 	i.t.Helper()
+	if answer != "partial response" && answer != "" && answer != "malformed" {
+		if r := i.tool(start, i.candidateCall(start, answer)); r.GetSubmitImportReview() == nil {
+			i.t.Fatal("review submission refused", r)
+		}
+	}
+	i.endCandidateTurn(start, 1, link.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if answer == "malformed" {
+		i.endCandidateTurn(start, 2, link.TurnOutcome_TURN_OUTCOME_FINISHED)
+	}
+}
+
+func (i *wholeImport) endCandidateTurn(start *link.Command, turn uint64, outcome link.TurnOutcome) {
+	i.t.Helper()
 	agent := start.GetStartAgent()
-	i.event(&link.Event{Report: &link.Event_ThreadOutput{ThreadOutput: &link.ThreadOutput{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: 1, ItemId: projectTestID(i.t),
-		Kind: link.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT, Part: &link.ThreadOutput_Text{Text: &link.OutputText{Text: answer}}}}})
 	policy := agent.GetLaunchPolicy()
-	i.event(&link.Event{Report: &link.Event_TurnEnded{TurnEnded: &link.TurnEnded{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: 1,
-		Outcome: link.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: &web.ModelObservedSelection{ResolutionId: policy.GetResolutionId(), Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
+	i.event(&link.Event{Report: &link.Event_TurnEnded{TurnEnded: &link.TurnEnded{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: turn, Outcome: outcome,
+		ObservedSelection: &web.ModelObservedSelection{ResolutionId: policy.GetResolutionId(), Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
 }
 
 // Make a second independent vendor available for the candidate reviewers.
@@ -310,10 +358,22 @@ func TestCandidateAnswerSurvivesAutomaticDelivery(t *testing.T) {
 				for n := 0; n < 10 && i.rest(i.lead); n++ {
 				}
 				if scenario == "pause" {
+					// Submit while the reviewers are working. A pause can
+					// then arrive before their terminal events.
+					starts, tip := i.startCandidateBatch(2)
+					for _, start := range starts {
+						if r := i.tool(start, i.candidateCall(start, "Checked "+tip)); r.GetSubmitImportReview() == nil {
+							t.Fatal(r)
+						}
+					}
 					_, err := i.f.web.PauseProject(t.Context(), projectRequest(&web.PauseProjectRequest{ProjectId: i.project}, i.key()))
 					sqliteCheck(t, err)
+					for _, start := range starts {
+						i.endCandidateTurn(start, 1, link.TurnOutcome_TURN_OUTCOME_FINISHED)
+					}
+				} else {
+					i.answerCandidateBatch(2, scenario)
 				}
-				i.answerCandidateBatch(2, scenario)
 				var answers int
 				i.read("SELECT count(*) FROM import_review_workers WHERE project_id=$1 AND answer IS NOT NULL", []any{i.project}, &answers)
 				if answers != 2 {
@@ -413,7 +473,7 @@ func TestImportInterruptedCandidate(t *testing.T) {
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := readyForImportReview(t, w)
 		i.requestReview()
-		i.write("UPDATE import_review_workers SET answer='first finding' WHERE project_id=$1 AND area='sources'", i.project)
+		i.write(`UPDATE import_review_workers SET answer='{"findings":[{"output":"guide","key":"first","detail":"first finding"}]}' WHERE project_id=$1 AND area='sources'`, i.project)
 		i.write("UPDATE import_candidate_reviews SET input_key='earlier' WHERE project_id=$1", i.project)
 		i.requestReview()
 		var problem string
@@ -480,7 +540,7 @@ func TestImportStoppedReviewerWaitsForExplicitRetry(t *testing.T) {
 					t.Fatal("explicit retry did not replace the stopped reviewer")
 				}
 				var kept bool
-				i.read("SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE worker_id=$1 AND answer=$2)", []any{agent.AgentId, "Checked " + tip}, &kept)
+				i.read("SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE worker_id=$1 AND answer LIKE $2)", []any{agent.AgentId, "%Checked " + tip + "%"}, &kept)
 				if !kept {
 					t.Fatal("discarded the independent answer")
 				}

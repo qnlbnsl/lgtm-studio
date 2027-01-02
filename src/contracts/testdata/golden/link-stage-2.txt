@@ -1372,6 +1372,7 @@ message lgtm.link.v1.ImportReviewRequest
   7 interrupted_review bytes
   8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
   9 overrides lgtm.link.v1.ImportReviewOverride repeated
+  10 check_answer lgtm.link.v1.ImportReviewAnswer
 message lgtm.link.v1.ImportReviewOverride
   1 manifest string
   2 assignment_id string
@@ -1388,7 +1389,7 @@ message lgtm.link.v1.ImportReviewOutput
 message lgtm.link.v1.ImportReviewAnswer
   1 assignment string
   2 reviewer string
-  3 text string
+  3 verdict lgtm.link.v1.SubmitImportReviewRequest
   4 observed_previews string repeated
   5 stopped bool
 message lgtm.link.v1.ImportReviewAssignment
@@ -1416,3 +1417,24 @@ message lgtm.link.v1.ImportReviewSummary
   7 overridden bool
   8 area string
   9 worker_id string
+message lgtm.link.v1.SubmitImportReviewRequest
+  1 assignment string
+  2 candidate string
+  3 commit string
+  4 approved bool optional
+  5 checks lgtm.link.v1.ImportReviewCheck repeated
+  6 findings lgtm.link.v1.ImportReviewFinding repeated
+  7 fixes lgtm.link.v1.ImportReviewFix repeated
+  8 notes string repeated
+  9 unavailable string
+message lgtm.link.v1.ImportReviewCheck
+  1 output string
+  2 detail string
+message lgtm.link.v1.ImportReviewFinding
+  1 output string
+  2 key string
+  3 detail string
+message lgtm.link.v1.ImportReviewFix
+  1 output string
+  2 target string
+  3 proposal string

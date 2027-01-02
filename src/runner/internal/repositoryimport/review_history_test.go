@@ -134,3 +134,34 @@ func TestUnansweredRecheckSurvivesDetour(t *testing.T) {
 		t.Fatal("a new guide answer did not complete the review", err)
 	}
 }
+
+// The same rejected files are still rejected after a successful detour.
+// Fresh receipts and a regenerated setup must not erase that history.
+func TestRevertedGuideWithFreshReceipts(t *testing.T) {
+	ctx := t.Context()
+	people := []string{"one", "two", "three"}
+	candidate := func(guide, run string) Candidate {
+		c := reviewFixture(t)
+		c.Commit = guide + run
+		c.Files[guideFile] = guide
+		for _, o := range c.Outputs {
+			o.Evidence["run"] = run
+		}
+		c.Digest = c.digest()
+		return c
+	}
+	first, err := RunReview(ctx, candidate("incorrect", "run1"), Review{}, people, 3, rejectGuide)
+	if err != nil || !first.rejected() {
+		t.Fatal("expected rejection", err)
+	}
+	repair := candidate("correct", "run2")
+	fixed, err := RunReview(ctx, repair, first, people, 3, reviewApproval)
+	if err != nil || !fixed.Approved(repair) {
+		t.Fatal("repair did not pass review", err)
+	}
+	back := candidate("incorrect", "run3")
+	held, err := RunReview(ctx, back, fixed, nil, 0, nil)
+	if err != nil || held.Approved(back) || !held.rejected() || !slices.Equal(held.Findings, first.Findings) {
+		t.Fatal("repeating the checks lost a rejection", err, held.Findings)
+	}
+}

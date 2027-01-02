@@ -5129,6 +5129,13 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: repeated lgtm.link.v1.ImportReviewOverride overrides = 9;
    */
   overrides: ImportReviewOverride[];
+
+  /**
+   * Validate one tool submission against the frozen previous_review.
+   *
+   * @generated from field: lgtm.link.v1.ImportReviewAnswer check_answer = 10;
+   */
+  checkAnswer?: ImportReviewAnswer | undefined;
 };
 
 /**
@@ -5217,6 +5224,138 @@ export declare type ImportReviewOutput = Message<"lgtm.link.v1.ImportReviewOutpu
 export declare const ImportReviewOutputSchema: GenMessage<ImportReviewOutput>;
 
 /**
+ * Only a reviewer holding the named assignment can submit its verdict.
+ * Omit approved only when a required input is unavailable.
+ *
+ * @generated from message lgtm.link.v1.SubmitImportReviewRequest
+ */
+export declare type SubmitImportReviewRequest = Message<"lgtm.link.v1.SubmitImportReviewRequest"> & {
+  /**
+   * @generated from field: string assignment = 1;
+   */
+  assignment: string;
+
+  /**
+   * @generated from field: string candidate = 2;
+   */
+  candidate: string;
+
+  /**
+   * @generated from field: string commit = 3;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: optional bool approved = 4;
+   */
+  approved?: boolean | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewCheck checks = 5;
+   */
+  checks: ImportReviewCheck[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewFinding findings = 6;
+   */
+  findings: ImportReviewFinding[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewFix fixes = 7;
+   */
+  fixes: ImportReviewFix[];
+
+  /**
+   * @generated from field: repeated string notes = 8;
+   */
+  notes: string[];
+
+  /**
+   * @generated from field: string unavailable = 9;
+   */
+  unavailable: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitImportReviewRequest.
+ * Use `create(SubmitImportReviewRequestSchema)` to create a new message.
+ */
+export declare const SubmitImportReviewRequestSchema: GenMessage<SubmitImportReviewRequest>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewCheck
+ */
+export declare type ImportReviewCheck = Message<"lgtm.link.v1.ImportReviewCheck"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewCheck.
+ * Use `create(ImportReviewCheckSchema)` to create a new message.
+ */
+export declare const ImportReviewCheckSchema: GenMessage<ImportReviewCheck>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewFinding
+ */
+export declare type ImportReviewFinding = Message<"lgtm.link.v1.ImportReviewFinding"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string detail = 3;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewFinding.
+ * Use `create(ImportReviewFindingSchema)` to create a new message.
+ */
+export declare const ImportReviewFindingSchema: GenMessage<ImportReviewFinding>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewFix
+ */
+export declare type ImportReviewFix = Message<"lgtm.link.v1.ImportReviewFix"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string target = 2;
+   */
+  target: string;
+
+  /**
+   * @generated from field: string proposal = 3;
+   */
+  proposal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewFix.
+ * Use `create(ImportReviewFixSchema)` to create a new message.
+ */
+export declare const ImportReviewFixSchema: GenMessage<ImportReviewFix>;
+
+/**
  * The answer comes only from the worker holding this assignment.
  *
  * @generated from message lgtm.link.v1.ImportReviewAnswer
@@ -5233,9 +5372,9 @@ export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswe
   reviewer: string;
 
   /**
-   * @generated from field: string text = 3;
+   * @generated from field: lgtm.link.v1.SubmitImportReviewRequest verdict = 3;
    */
-  text: string;
+  verdict?: SubmitImportReviewRequest | undefined;
 
   /**
    * Saved preview paths observed by the assigned worker at the current revision.

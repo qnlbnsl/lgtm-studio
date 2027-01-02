@@ -73,14 +73,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	}
 	endedTurn := c.Kind == agents.WorkerTurnEnded && c.Outcome != linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT
 	if a.Role == "reviewer" && b.ImportReviewReply != nil && (endedTurn || c.Kind == agents.WorkerEnded) {
-		var full string
-		if finished {
-			full, err = agents.LastTurnText(ctx, tx, a.ID)
-			if err != nil {
-				return err
-			}
-		}
-		lead, assigned, err := b.ImportReviewReply(ctx, tx, a.ID, full)
+		lead, assigned, err := b.ImportReviewReply(ctx, tx, a.ID, finished)
 		if err != nil {
 			return err
 		}

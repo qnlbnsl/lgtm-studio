@@ -204,6 +204,8 @@ message CallToolRequest {
     // Hands in the report of the caller's part of an import discovery. Only the explorer that holds
     // the part.
     SubmitDiscoveryReportRequest submit_discovery_report = 102;
+    // Record the independent verdict on the assigned import.
+    SubmitImportReviewRequest submit_import_review = 103;
     // Record that a task or a sprint waits on purpose, or end that wait. A lead.
     WaitForWorkRequest wait_for_work = 110;
     // Pause or resume a team of the caller. A project lead.
@@ -363,6 +365,8 @@ message CallToolResponse {
     DecideStepResult decide_step = 101;
     // The report of the caller's part of an import discovery is saved.
     SubmitDiscoveryReportResult submit_discovery_report = 102;
+    // Record the independent verdict on the assigned import.
+    SubmitImportReviewResult submit_import_review = 103;
     // The wait is recorded or ended.
     WaitForWorkResult wait_for_work = 110;
     // The teams that the call paused or resumed.
@@ -2603,6 +2607,9 @@ message SubmitSessionReportRequest {
 
 // SubmitSessionReportResult acknowledges a saved retrospective.
 message SubmitSessionReportResult {}
+
+// Acknowledges that the assigned verdict was saved.
+message SubmitImportReviewResult {}
 
 // Request recovery of one managed checkout.
 message RepairCheckoutRequest {
