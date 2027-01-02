@@ -30,8 +30,8 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-// From sprint 6 the joint cutover is link revision 12.
-const SprintFiveAppRevision = 12
+// From sprint 6 the joint cutover is link revision 13.
+const SprintFiveAppRevision = 13
 
 // SprintFiveAppStream is the stream of a scripted runner. Its heartbeats go beside the frames of the test, so
 // each frame is sent alone, and Receive returns no answer to a heartbeat.

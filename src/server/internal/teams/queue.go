@@ -141,7 +141,7 @@ func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Se
 // are over and the agents under a revoked version, and gives back the places of agents that ended.
 func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
 	type reviewWait struct{ Project, Lead, Machine string }
-	var reviews []reviewWait
+	var reviews, repairs []reviewWait
 	var waiting []workflow.QueuedStart
 	var finished, revoked []string
 	if err := p.workflows.Release(ctx); err != nil {
@@ -164,6 +164,23 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 				return err
 			}
 			reviews, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reviewWait])
+			if err != nil {
+				return err
+			}
+		}
+		if p.ContinueImportRepairs != nil {
+			rows, err := tx.Query(ctx, `SELECT DISTINCT p.id,p.lead_agent_id,p.machine_id FROM projects p
+ JOIN import_candidate_reviews c ON c.project_id=p.id JOIN import_repair_workers f ON f.project_id=p.id AND f.manifest=c.manifest
+ LEFT JOIN agents a ON a.id=f.worker_id
+ WHERE p.import_status=1 AND NOT p.archived AND NOT p.deleted AND NOT p.import_end_requested
+ AND NOT f.handed_off AND c.problem<>'' AND c.verdict='' AND (
+   f.answer IS NULL AND (f.worker_id='' OR (a.state IN ('failed','stopped') OR a.state='idle' AND a.active_turn IS NULL AND a.last_turn>0) AND a.resume_mark IS NULL)
+   OR NOT EXISTS(SELECT 1 FROM import_repair_workers g WHERE g.project_id=f.project_id AND g.manifest=f.manifest AND (g.answer IS NULL OR g.stopped)))
+ ORDER BY p.id`)
+			if err != nil {
+				return err
+			}
+			repairs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reviewWait])
 			if err != nil {
 				return err
 			}
@@ -230,6 +247,16 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 				return err
 			}
 			return p.work().ContinueImport(ctx, tx, r.Lead)
+		}); err != nil {
+			failed = err
+		}
+	}
+	for _, r := range repairs {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if reason, err := service.LockForStart(ctx, tx, r.Machine); err != nil || reason != "" {
+				return err
+			}
+			return p.ContinueImportRepairs(ctx, tx, r.Project, r.Machine)
 		}); err != nil {
 			failed = err
 		}

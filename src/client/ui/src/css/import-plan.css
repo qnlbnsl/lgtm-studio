@@ -60,6 +60,8 @@
 .pl-source ul { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .pl-source code { font-family: var(--font-mono); white-space: pre-wrap; }
 .pl-review header { justify-content: space-between; }
+.pl-review h4 { margin: 18px 0 0; }
+.pl-review li > span { overflow-wrap: anywhere; }
 .pl-review li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) minmax(100px, auto); align-items: center; gap: 4px 10px; }
 .pl-review .pl-report { grid-column: 1 / -1; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); }
 .pl-report strong, .pl-report code { display: block; }

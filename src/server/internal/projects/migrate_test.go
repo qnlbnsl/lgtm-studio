@@ -40,7 +40,8 @@ import (
 // Version 49 adds the stall notice, the waits on purpose and the pause.
 // Version 48 adds the committed setup that Studio applied to a repository.
 // Version 55 keeps owner stops and retry requests with the affected review assignment.
-const expectedProjectsVersion = 55
+// Version 56 tracks the isolated repair groups of a rejected import.
+const expectedProjectsVersion = 56
 
 func TestProjectMigration(t *testing.T) {
 	t.Parallel()

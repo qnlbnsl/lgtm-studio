@@ -22,7 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
-const linkRevision = 12
+const linkRevision = 13
 
 type Machine struct {
 	ID                                       string

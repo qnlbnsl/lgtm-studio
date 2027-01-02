@@ -49,7 +49,8 @@ type Workers interface {
 
 // Part is the Teams part.
 type Part struct {
-	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
+	ContinueImportRepairs func(context.Context, *store.Tx, string, string) error
+	WorkerStatus          func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	// SubmitReport saves a report of the calling agent. It returns the sentence of a refusal.
 	SubmitReport func(context.Context, *store.Tx, *linkv1.CallToolRequest) (string, error)
 	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.

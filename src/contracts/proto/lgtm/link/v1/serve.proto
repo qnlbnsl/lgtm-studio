@@ -1645,6 +1645,8 @@ message ImportReviewRequest {
   bytes interrupted_review = 7;
   repeated ImportReviewAnswer interrupted_answers = 8;
   repeated ImportReviewOverride overrides = 9;
+  // Recompute queued or stopped groups after a recorded owner decision.
+  bool revise_repairs = 10;
 }
 
 // Only the coordinator may supply recorded owner decisions.
@@ -1695,6 +1697,18 @@ message ImportReviewProgress {
   repeated ImportReviewSummary summaries = 7;
   // An unavailable input requires an explicit retry after access returns.
   bool explicit_retry_required = 8;
+  // The runner groups related findings before any worker starts.
+  repeated ImportRepairAssignment repairs = 9;
+}
+
+// Each builder receives a distinct part of the rejected candidate.
+message ImportRepairAssignment {
+  string id = 1;
+  string area = 2;
+  string brief = 3;
+  repeated string outputs = 4;
+  // A large repair brief can be read only by its assigned builder.
+  bytes evidence = 5;
 }
 
 // The runner associates findings and proposed changes with their assignment.

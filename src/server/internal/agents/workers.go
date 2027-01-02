@@ -139,6 +139,8 @@ const maxStartPointBytes = 255
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
+	// ImportRepairID is set only by the coordinator for a rejected candidate.
+	ImportRepairID string
 	// PreviousReviewer is resolved by the board from the submitted work.
 	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
@@ -340,6 +342,9 @@ SELECT role, state, project_id, harness, permission_level FROM agents WHERE id =
 	case !request.Queued:
 		return StartedWorker{}, errWorkerNotWorking
 	case lead.state != "idle" && lead.state != "starting":
+		if caller == nil {
+			return StartedWorker{}, errWorkerNotWorking
+		}
 		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: "The lead of this start has stopped."}
 	}
 
@@ -370,6 +375,14 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
+	if request.ImportRepairID != "" {
+		if !importing || place != nil && place.Folder != webv1.AgentFolder_AGENT_FOLDER_OWN {
+			return StartedWorker{}, errImportRepair
+		}
+		if err := authorizeImportRepair(ctx, tx, lead.projectID, request); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	if importing {
 		explorer := request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER
 		allowed, err := projects.ImportWorkApproved(ctx, tx, lead.projectID, explorer)
@@ -381,6 +394,7 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		}
 		if !explorer && request.TaskID == "" {
 			switch {
+			case request.ImportRepairID != "":
 			case teamLead && request.AssignmentSprintID != "":
 			case request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.ReviewedSubjectID != "":
 			default:
@@ -2126,4 +2140,43 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 		}
 	}
 	return caller, place, nil
+}
+
+var errImportRepair = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "An import repair needs an unclaimed assignment from the current rejected candidate and its own worktree.")
+
+// The coordinator binds the new worker to this row in the same transaction.
+// A repair has no board task. Its saved assignment supplies the entire brief.
+func authorizeImportRepair(ctx context.Context, tx *store.Tx, project string, r WorkerStart) error {
+	if !r.Queued || r.Role != webv1.AgentRole_AGENT_ROLE_BUILDER || r.InLeadCheckout || r.Branch != nil || r.ReadOnlyBoundary ||
+		r.StartPoint == "" || r.StartPointAgent != r.LeadID || r.Step != "" || r.RunID != "" || r.TaskID != "" || r.AssignmentSprintID != "" ||
+		r.Review != nil || r.ReviewedSubjectID != "" || r.PairedAssignmentID != "" || r.UserModelGrantID != "" ||
+		!slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
+		return errImportRepair
+	}
+	var pending []byte
+	var manifest, area string
+	err := tx.QueryRow(ctx, `SELECT c.pending,c.manifest,w.area FROM import_candidate_reviews c
+ JOIN import_repair_workers w ON w.project_id=c.project_id AND w.manifest=c.manifest
+ JOIN projects p ON p.id=c.project_id JOIN agents a ON a.id=p.lead_agent_id
+ WHERE c.project_id=$1 AND p.kind='import' AND p.lead_agent_id=$2 AND a.role='lead' AND NOT a.writer_closed
+ AND a.state IN ('idle','working') AND a.owner_stopped_start IS DISTINCT FROM a.start_id
+ AND c.commit_id=$3 AND c.verdict='' AND c.problem<>'' AND length(c.review)>0
+ AND w.assignment_id=$4 AND w.worker_id='' AND w.branch='' AND w.answer IS NULL AND NOT w.handed_off
+ FOR UPDATE OF c,w`, project, r.LeadID, r.StartPoint, r.ImportRepairID).Scan(&pending, &manifest, &area)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errImportRepair
+	}
+	if err != nil {
+		return err
+	}
+	var progress linkv1.ImportReviewProgress
+	if proto.Unmarshal(pending, &progress) != nil || progress.Manifest != manifest || progress.Commit != r.StartPoint || progress.Verdict != "" {
+		return errImportRepair
+	}
+	for _, repair := range progress.Repairs {
+		if repair.Id == r.ImportRepairID && repair.Area == area && repair.Brief == r.Task {
+			return nil
+		}
+	}
+	return errImportRepair
 }

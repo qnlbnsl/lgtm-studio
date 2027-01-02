@@ -125,7 +125,7 @@ func TestCandidateReviewExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, o := range c.Outputs {
-		if o.Area == first.Assignments[0].Area || first.Assignments[0].Area == flowArea {
+		if o.ID == "guide" {
 			rejection.Findings = []ReviewFinding{{o.ID, "open", "Wrong command"}}
 			break
 		}
@@ -155,6 +155,10 @@ func TestCandidateReviewExchange(t *testing.T) {
 		wrongAssignment.AssignmentId = first.Assignments[1].Id
 		wrongFinding.FindingId = "not a finding"
 		req.Overrides = []*link.ImportReviewOverride{wrongManifest, wrongAssignment, wrongFinding}
+		if len(blocked.Repairs) != 1 {
+			t.Fatal("the rejection did not schedule one writer")
+		}
+		blocked.Repairs = nil
 		if got := run(); !proto.Equal(got, blocked) {
 			t.Fatal("a stale decision changed the review", got.Problem)
 		}
@@ -164,9 +168,18 @@ func TestCandidateReviewExchange(t *testing.T) {
 		if partial.Verdict != "" || len(partial.Assignments) > 0 || summary2.Approved || summary2.Overridden || len(summary2.FindingIds) != 1 || summary2.FindingIds[0] != summary.FindingIds[1] || strings.Contains(partial.Problem, "Wrong command") || !strings.Contains(partial.Problem, "Wrong file") {
 			t.Fatal("a partial decision lost the remaining objection", partial.Problem)
 		}
+		req.ReviseRepairs = true
+		revised := run()
+		if len(revised.Repairs) != 1 || strings.Contains(revised.Repairs[0].Brief, "Wrong command") || !strings.Contains(revised.Repairs[0].Brief, "Wrong file") {
+			t.Fatal("owner waiver not reflected in remaining work")
+		}
 		req.PreviousReview = partial.Review
 		req.Overrides = []*link.ImportReviewOverride{decision(1)}
 		waived := run()
+		req.ReviseRepairs = false
+		if len(waived.Repairs) != 0 {
+			t.Fatal("waived repair restarted")
+		}
 		var journal Review
 		if waived.Verdict == "" || waived.Problem != "" || len(waived.Assignments) > 0 || waived.Summaries[0].Approved || !waived.Summaries[0].Overridden || len(waived.Summaries[0].Fixes) != 0 || json.Unmarshal(waived.Review, &journal) != nil || !journal.Approved(journal.Candidate) || len(journal.Assignments[0].Result.Findings) != 3 {
 			t.Fatal("lost the owner verdict or original rejection", waived.Problem)
@@ -211,6 +224,10 @@ func TestCandidateReviewExchange(t *testing.T) {
 	req.InterruptedAnswers = nil
 	decision := &link.ImportReviewOverride{Manifest: first.Manifest, AssignmentId: p.Summaries[0].AssignmentId, FindingId: p.Summaries[0].FindingIds[0]}
 	req.Overrides = []*link.ImportReviewOverride{decision}
+	if len(p.Repairs) != 1 {
+		t.Fatal("the interrupted rejection never reached a builder")
+	}
+	p.Repairs = nil
 	if stale := run(); !proto.Equal(stale, p) {
 		t.Fatal("used a waiver from another manifest", stale.Problem)
 	}
@@ -226,7 +243,7 @@ func TestCandidateReviewExchange(t *testing.T) {
 	req.InterruptedAnswers = nil
 	req.Answers[0].Stopped = true
 	blocked := run()
-	if len(blocked.Review) == 0 || !strings.Contains(blocked.Problem, "Wrong command") || len(blocked.Assignments) > 0 {
+	if len(blocked.Repairs) != 1 || len(blocked.Review) == 0 || !strings.Contains(blocked.Problem, "Wrong command") || len(blocked.Assignments) > 0 {
 		t.Fatal("partial review lost findings", blocked.Problem)
 	}
 	req.Answers = nil
@@ -255,7 +272,7 @@ func TestCandidateReviewExchange(t *testing.T) {
 	req.Answers = nil
 	req.PreviousReview = blocked.Review
 	req.Authors = append(req.Authors, "another")
-	if held := run(); held.Verdict != "" || len(held.Assignments) != 0 || !strings.Contains(held.Problem, "Wrong command") {
+	if held := run(); len(held.Repairs) != 0 || held.Verdict != "" || len(held.Assignments) != 0 || !strings.Contains(held.Problem, "Wrong command") {
 		t.Fatal("reopened unchanged work", held.Problem)
 	}
 

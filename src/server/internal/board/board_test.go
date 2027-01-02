@@ -73,6 +73,7 @@ CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text, kind text);
 CREATE TABLE import_candidate_reviews(project_id text,manifest text,pending bytea,verdict text DEFAULT '',problem text DEFAULT '',last_wait text DEFAULT '',blocked_assignment text DEFAULT '');
 CREATE TABLE import_finding_overrides(project_id text,manifest text,assignment_id text,finding_id text,finding text,reason text,recorded_at timestamptz,applied boolean DEFAULT false);
+CREATE TABLE import_repair_workers(project_id text,manifest text,assignment_id text,area text,worker_id text NOT NULL DEFAULT '',branch text NOT NULL DEFAULT '',answer text,problem text NOT NULL DEFAULT '',stopped boolean NOT NULL DEFAULT false,handed_off boolean NOT NULL DEFAULT false,PRIMARY KEY(project_id,manifest,assignment_id));
 CREATE TABLE import_review_workers(project_id text,manifest text,assignment_id text,area text,worker_id text,answer text,stopped boolean NOT NULL DEFAULT false,retry_requested boolean NOT NULL DEFAULT false);
 CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false,waived boolean DEFAULT false,waived_commit text NOT NULL DEFAULT '');
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));

@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// The tests of this file hold link revision 12 and the website contract of sprints 6 and 7, as the
+// The tests of this file hold link revision 13 and the website contract of sprints 6 and 7, as the
 // design of 2026-11-27, section "Sprints 6 and 7 share one contract", describes them.
 
 const widestNumber = "9223372036854775807"
@@ -48,12 +48,12 @@ func TestCurrentLinkSchema(t *testing.T) {
 		// The Architecture amendment of 2026-12-15 added architecture.proto.
 		want := []string{"actions.proto", "agents.proto", "architecture.proto", "commands.proto", "events.proto", "folders.proto", "labels.proto", "link.proto",
 			"previews.proto", "requests.proto", "serve.proto", "signins.proto", "tests.proto", "tools.proto", "usage.proto"}
-		if len(revisions) != 12 || revisions[11].Revision != 12 || len(revisions[11].Files) != len(want) {
-			t.Fatal("the final freeze record must be revision 12 and have fifteen files")
+		if len(revisions) != 13 || revisions[12].Revision != 13 || len(revisions[12].Files) != len(want) {
+			t.Fatal("the final freeze record must be revision 13 and have fifteen files")
 		}
 		for _, name := range want {
-			if _, ok := revisions[11].Files[name]; !ok {
-				t.Errorf("revision 12 does not record %s", name)
+			if _, ok := revisions[12].Files[name]; !ok {
+				t.Errorf("revision 13 does not record %s", name)
 			}
 		}
 		link := readLines(t, "link.proto")
@@ -61,8 +61,8 @@ func TestCurrentLinkSchema(t *testing.T) {
 			{"runner", "uint32 link_revision = 3;"},
 			{"server", "uint32 link_revision = 5;"},
 		} {
-			if !strings.Contains(normalize(commentBefore(t, link, row.field)), row.peer+" speaks, which is 12.") {
-				t.Errorf("the %s revision declaration must say 12", row.peer)
+			if !strings.Contains(normalize(commentBefore(t, link, row.field)), row.peer+" speaks, which is 13.") {
+				t.Errorf("the %s revision declaration must say 13", row.peer)
 			}
 		}
 	})

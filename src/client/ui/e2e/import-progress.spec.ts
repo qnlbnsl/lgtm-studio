@@ -361,6 +361,7 @@ test('a held review blocks delivery and keeps the individual reply visible', asy
   await expect(review.getByText('Blocked')).toBeVisible();
   await expect(review.getByText(/A known baseline failure/)).toBeVisible();
   await expect(review.getByText('Automatic retry exhausted.')).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'Repairs' })).toHaveCount(0);
   await expect(cells(page, 'Guide').nth(2)).toHaveText('Blocked');
   await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
   await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
@@ -494,4 +495,39 @@ test('a changed candidate invalidates an open override, even for the same findin
   await expect(confirm).toHaveCount(0, { timeout: 12000 });
   await expect(action).toHaveCount(1);
   expect(studio.server.callsOf(WorkService.method.overrideImportFinding)).toHaveLength(0);
+});
+
+test('parallel repairs keep the finding open and reports distinct from reviewer acceptance', async ({ page, studio }) => {
+  const branch = 'repair/' + 'a'.repeat(84);
+  studio.server.answer(WorkService.method.getImportProgress, () => ({
+    delivery: 'blocked', reviewBlocked: true, reviewProblem: 'Resolve the findings.',
+    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'blocked', findings: ['The guide lacks sources.'] }],
+    repairs: [
+      { assignmentId: 'ui', area: 'interface', state: 'queued' },
+      { assignmentId: 'scope', area: 'scope', workerId: PROJECT + '-s1', state: 'running', branch: 'repair/scope' },
+      { assignmentId: 'guide', area: 'sources', workerId: PROJECT + '-s2', state: 'reported', branch, summary: 'Added missing links.' },
+      { assignmentId: 'tests', area: 'tests', state: 'blocked', summary: 'Launch failed.' },
+    ],
+  }));
+  await (await openDiscovery(page, studio, false)).click();
+  const card = page.getByRole('region', { name: 'Independent review' });
+  const repairs = card.getByRole('list', { name: 'Repairs' });
+  const rows = repairs.getByRole('listitem');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toContainText('Screens and components');
+  await expect(rows.nth(0)).toContainText('Queued');
+  await expect(rows.nth(1)).toContainText('Explorer 1');
+  await expect(rows.nth(1)).toContainText('Repairing');
+  await expect(rows.nth(2)).toContainText('Explorer 2');
+  await expect(rows.nth(2)).toContainText('Reported');
+  await expect(rows.nth(3)).toContainText('Blocked');
+  await expect(rows.nth(3).getByText('Launch failed.')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await repairs.getByText('Repair report').click();
+  await expect(repairs.getByText('Added missing links.')).toBeVisible();
+  await expect(repairs.getByText(branch)).toBeVisible();
+  await expect(card).toContainText('The guide lacks sources.');
+  await expect(card).toContainText('0 of 1 accepted');
+  await expect(card.getByText('Accepted', { exact: true })).toHaveCount(0);
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

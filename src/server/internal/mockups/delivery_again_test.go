@@ -101,7 +101,7 @@ func checkDeliveryAgain(t *testing.T, db *store.Store) {
 	start := strings.Repeat("a", 40)
 	branch := &importBranch{inventory: &web.RepositoryInventory{Branch: "lgtm-studio-import", Head: strings.Repeat("b", 40), RepositoryGuide: "The guide.", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
 	s := New(Options{Store: db, Machines: branch})
-	s.StartImportReviewer = func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error) {
+	s.StartImportWorker = func(context.Context, *store.Tx, string, agents.WorkerStart) (agents.StartedWorker, error) {
 		t.Fatal("the runner had already returned a verdict")
 		return agents.StartedWorker{}, nil
 	}

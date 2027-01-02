@@ -102,9 +102,14 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 func assignmentEvidencePage(ctx context.Context, q querier, project, worker string, req *linkv1.ReadDesignRecordRequest) (*linkv1.ReadDesignRecordResult, error) {
 	var data []byte
 	var assignment, manifest string
-	err := q.QueryRow(ctx, `SELECT c.pending,w.assignment_id,c.manifest FROM import_review_workers w
+	var repair bool
+	err := q.QueryRow(ctx, `SELECT c.pending,w.assignment_id,c.manifest,false FROM import_review_workers w
  JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
- WHERE w.project_id=$1 AND w.worker_id=$2 AND w.answer IS NULL AND c.verdict='' AND c.problem=''`, project, worker).Scan(&data, &assignment, &manifest)
+ WHERE w.project_id=$1 AND w.worker_id=$2 AND w.answer IS NULL AND c.verdict='' AND c.problem=''
+ UNION ALL SELECT c.pending,w.assignment_id,c.manifest,true FROM import_repair_workers w
+ JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ WHERE w.project_id=$1 AND w.worker_id=$2 AND w.worker_id<>'' AND w.answer IS NULL AND NOT w.handed_off
+ AND c.problem<>'' AND c.verdict='' AND c.review IS NOT NULL`, project, worker).Scan(&data, &assignment, &manifest, &repair)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errInvalid
 	}
@@ -113,6 +118,14 @@ func assignmentEvidencePage(ctx context.Context, q querier, project, worker stri
 	}
 	var progress linkv1.ImportReviewProgress
 	if proto.Unmarshal(data, &progress) != nil || progress.Manifest != manifest {
+		return nil, errInvalid
+	}
+	if repair {
+		for _, a := range progress.Repairs {
+			if a.Id == assignment && len(a.Evidence) > 0 {
+				return textPage(req, 0, a.Evidence)
+			}
+		}
 		return nil, errInvalid
 	}
 	for _, a := range progress.Assignments {

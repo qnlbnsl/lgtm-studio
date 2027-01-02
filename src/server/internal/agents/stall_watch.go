@@ -245,10 +245,12 @@ WHERE NOT tm.deleted AND a.state = 'idle'
 const UsageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
     AND i.kind = 'note' AND i.note_kind = 3)`
 
-// Only the coordinator can start a reviewer for the import lead. Use the
-// worker's origin because a replacement releases the previous assignment.
-const importReviewWorker = `(a.role = 'reviewer' AND EXISTS (SELECT 1 FROM projects origin
-    WHERE origin.id = a.project_id AND origin.import_request_id IS NOT NULL AND origin.lead_agent_id = a.started_by_agent_id))`
+// A replacement releases the previous review assignment. Repair workers
+// retain their branch receipt. Neither belongs to generic crash recovery.
+const importReviewWorker = `((a.role = 'reviewer' AND EXISTS (SELECT 1 FROM projects origin
+    WHERE origin.id = a.project_id AND origin.import_request_id IS NOT NULL AND origin.lead_agent_id = a.started_by_agent_id))
+    OR (a.role = 'builder' AND EXISTS (SELECT 1 FROM import_repair_workers repair
+    WHERE repair.project_id=a.project_id AND repair.worker_id=a.id)))`
 
 const undecidedStart = `a.start_id IS NOT NULL AND NOT ` + importReviewWorker + ` AND NOT EXISTS (
     SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.failed_start_id = a.start_id)`

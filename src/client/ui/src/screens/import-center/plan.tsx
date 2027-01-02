@@ -25,7 +25,7 @@ const SHOWN = 3;
 
 /** One piece of work. `deliverable` is a number, because the row of its deliverable names it. */
 interface WorkRow { id: Id; title: string; team: string; deliverable?: number | undefined; since?: Ms | undefined; finished?: Ms | undefined; of?: { done: number; total: number } | undefined; to?: string | undefined }
-/** `halted` holds the assignments whose reviewer is paused. */
+/** `halted` holds the assignments whose worker is paused. */
 interface Work { halted: Set<Id>; running: WorkRow[]; next: WorkRow[]; last?: WorkRow | undefined; drawing: { now: WorkRow[]; waiting: WorkRow[]; last?: WorkRow | undefined } }
 
 /** The state of a review as a sign, so a row of the sidebar keeps its width for the name of the deliverable. */
@@ -90,7 +90,8 @@ function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[
   const halted = (input.reviews ?? []).filter(r => r.state === 'running' && paused(r.reviewerId));
   const drawing = (state: string, halted?: boolean) => (input.drawing ?? []).filter(x => x.state === state && (halted === undefined || paused(x.agentId) === halted)).map((x, i) => drawingRow(s, x, i));
   return {
-    halted: new Set(halted.map(r => r.assignmentId)),
+    halted: new Set([...halted.map(r => r.assignmentId),
+      ...(input.repairs ?? []).filter(r => r.state === 'running' && paused(r.workerId)).map(r => r.assignmentId)]),
     running: [...claimed(false).map(x => task(x, { since: begun(x) })),
       ...(still ? [] : suites), ...parts('working', false),
       ...(input.delivery === 'running' && !still ? [delivery] : [])],
@@ -175,12 +176,41 @@ function reviewArea(area: string) {
   }
 }
 
+function RepairStatus({ state }: { state: string }) {
+  switch (state) {
+    case 'queued':
+    case 'blocked': return <Review value={state} paused={false} />;
+    case 'running': return <span class="pl-verdict running"><Icon name="loader-circle" size={12} class="ip-spin" />{t('import_plan.repairing')}</span>;
+    case 'reported': return <span class="pl-verdict"><Icon name="message-square" size={12} />{t('import_plan.reported')}</span>;
+    default: return <span class="faint">—</span>;
+  }
+}
+
+function Repairs({ s, rows, halted }: { s: State; halted: Set<Id>; rows: ProgressInput['repairs'] }) {
+  if (!rows?.length) return null;
+  const title = t('import_plan.repairs');
+  return <>
+    <h4 class="ip-head">{title}</h4>
+    <ul aria-label={title}>{rows.map(row => {
+      const worker = agentOf(s, row.workerId) as Agent | undefined;
+      return <li key={row.assignmentId}>
+        <span>{reviewArea(row.area)}</span>
+        <span class="pl-reviewer">{worker ? agentLabel(s, worker) : row.workerId}</span>
+        {halted.has(row.assignmentId) ? <Review value={row.state} paused /> : <RepairStatus state={row.state} />}
+        {row.branch && <code class="pl-report muted">{row.branch}</code>}
+        {row.summary && (row.state !== 'reported' ? <p class="pl-report pl-attention">{row.summary}</p>
+          : <details class="pl-report"><summary>{t('import_plan.repair_report')}</summary><p>{row.summary}</p></details>)}
+      </li>;
+    })}</ul>
+  </>;
+}
+
 /** The review is of the entire candidate. The rows name the parallel
  * assignments and the evidence that has to be checked again after a repair. */
 function IndependentReview({ s, project, input, halted, retry }: { project: Project; retry: ComponentChildren; s: State; input: ProgressInput; halted: Set<Id> }) {
   const rows = [...input.reviews ?? []].sort((a, b) => a.number - b.number);
   const problem = input.delivery === 'blocked' && !input.reviewBlocked ? '' : input.reviewProblem ?? '';
-  if (!rows.length && !problem && !input.findingOverrides?.length) return null;
+  if (!rows.length && !problem && !input.findingOverrides?.length && !input.repairs?.length) return null;
   const title = t('import_plan.independent');
   const accepted = rows.filter(r => r.state === 'done' && !r.overridden).length;
   const overridden = rows.filter(r => r.overridden).length;
@@ -212,6 +242,7 @@ function IndependentReview({ s, project, input, halted, retry }: { project: Proj
       </li>;
     })}</ul>
     <OverrideHistory input={input} />
+    <Repairs s={s} rows={input.repairs} halted={halted} />
   </section>;
 }
 

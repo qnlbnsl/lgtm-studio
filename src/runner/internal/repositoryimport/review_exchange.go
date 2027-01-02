@@ -118,7 +118,7 @@ Verify git rev-parse HEAD is %s. The savedFiles digest identifies the files, not
 Return only a JSON object with Commit %q, Candidate %q, Assignment %q, Approved (boolean), Checks, Findings and optional Fixes, Notes and Unavailable.
 Checks maps each output ID to a specific observation naming that ID, a file or an evidence key.
 For the integration flow include a check keyed by .lgtm/studio.json that names .lgtm/studio.json in the observation.
-Findings is an array of defects in the imported work. Output must be an assigned ID from the list below, or .lgtm/studio.json for the integration flow. Key is a short stable identifier. Detail describes the defect in at most 4096 bytes. Each finding blocks approval. Repairs may change only %s. Missing required evidence and inaccurate reports are defects. Put incidental diagnostics, unrelated application defects and accurately recorded pre-existing baseline failures in Notes, an array of nonblocking strings. Set Approved to false until all findings are resolved. Fixes is an array of objects with Output, Target and Proposal. Provide a concrete replacement or a patch of at most 4096 bytes per proposal. The lead will integrate compatible fixes and resubmit for review.
+Findings is an array of defects in the imported work. Output must be an assigned ID from the list below, or .lgtm/studio.json for the integration flow. Key is a short stable identifier. Detail describes the defect in at most 4096 bytes. Each finding blocks approval. Repairs may change only %s. Missing required evidence and inaccurate reports are defects. Put incidental diagnostics, unrelated application defects and accurately recorded pre-existing baseline failures in Notes, an array of nonblocking strings. Set Approved to false until all findings are resolved. Fixes is an array of objects with Output, Target and Proposal. Provide a concrete replacement or a patch of at most 4096 bytes per proposal. Studio assigns independent builders to repair related files in parallel. The lead integrates their reports before resubmission.
 Check the recorded reason for each omission. If access to a required input is temporarily unavailable, set Unavailable to the reason and Approved to false. Preserve any actual findings. Retry can repeat an unavailable check once access returns.
 Assigned outputs follow.
 %s`, scope, a.Commit, a.Source, a.Commit, a.Candidate, a.ID, importpaths.DeliveryPaths(), evidence)
@@ -595,10 +595,26 @@ func ReviewExchange(ctx context.Context, repo *checkout.Checkout, op *link.Impor
 	} else {
 		// Keep the complete structured record above. Both the lead and the
 		// progress panel receive a readable explanation, including proposals.
+		// A previously rejected snapshot is a hold, never a request for
+		// another batch of paid builders on identical work.
+		if review.Candidate.Digest == c.Digest && review.rejected() {
+			out.Repairs = freshRepairs(review, &req)
+		}
 		var detail strings.Builder
 		detail.WriteString("Resolve the review findings and rerun the affected checks.")
-		for _, finding := range review.Findings {
-			fmt.Fprintf(&detail, "\n\n%s (%s)\n%s", finding.Output, finding.Key, finding.Detail)
+		// The lead sees a bounded preview. Put work without a builder first.
+		assigned := map[string]bool{}
+		for _, a := range out.Repairs {
+			for _, id := range a.Outputs {
+				assigned[id] = true
+			}
+		}
+		for _, delegated := range []bool{false, true} {
+			for _, finding := range review.Findings {
+				if assigned[finding.Output] == delegated {
+					fmt.Fprintf(&detail, "\n\n%s (%s)\n%s", finding.Output, finding.Key, finding.Detail)
+				}
+			}
 		}
 		for _, fix := range review.Fixes {
 			fmt.Fprintf(&detail, "\n\nSuggested change to %s\n%s", fix.Target, fix.Proposal)

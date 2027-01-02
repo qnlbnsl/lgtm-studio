@@ -74,7 +74,7 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
 		var worker agents.StartedWorker
 		err := tx.Savepoint(ctx, func(child *store.Tx) error {
 			var err error
-			worker, err = s.StartImportReviewer(ctx, child, machine, start)
+			worker, err = s.StartImportWorker(ctx, child, machine, start)
 			return err
 		})
 		if err != nil {
@@ -212,7 +212,11 @@ func reviewInputs(ctx context.Context, tx *store.Tx, project string, inv *web.Re
 		return nil, "", err
 	}
 	req := &link.ImportReviewRequest{Commit: inv.Head, Reviewers: []string{"integration", "sources", "checks"}}
-	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE project_id=$1 AND role<>'reviewer' ORDER BY id", project)
+	// A repair launch is not a change to the candidate. Add these authors
+	// to the runner request below, after computing the input key.
+	rows, err := tx.Query(ctx, `SELECT id FROM agents a WHERE project_id=$1 AND role<>'reviewer'
+ AND NOT EXISTS(SELECT 1 FROM import_repair_workers f WHERE f.project_id=$1 AND f.worker_id=a.id)
+ AND NOT EXISTS(SELECT 1 FROM import_replaced_builders f WHERE f.project_id=$1 AND f.worker_id=a.id) ORDER BY id`, project)
 	if err != nil {
 		return nil, "", err
 	}
@@ -473,6 +477,26 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if len(pending) > 0 && (proto.Unmarshal(pending, assignments) != nil || assignments.Manifest != manifest) {
 		return "", projects.ErrImportAuthority
 	}
+	if len(assignments.Repairs) > 0 {
+		// An owner decision can eliminate a stopped or queued group. Ask
+		// the runner for the remaining work before replacing any builders.
+		var active, running bool
+		if err := tx.QueryRow(ctx, `SELECT count(*)>0,count(CASE WHEN answer IS NULL AND worker_id<>'' THEN 1 END)>0
+ FROM import_repair_workers WHERE project_id=$1 AND manifest=$2 AND NOT handed_off`, project, manifest).Scan(&active, &running); err != nil {
+			return "", err
+		}
+		req.ReviseRepairs = active && !running && reconsider && oldKey == key
+		if active && !req.ReviseRepairs && !reconsider && board.OwnerImportDelivery(ctx) {
+			if retried, err := retryStoppedRepairs(ctx, tx, project, manifest); err != nil {
+				return "", err
+			} else if retried {
+				s.advanceRepairs(ctx, tx, project, p.machine)
+			}
+		}
+		if active && !req.ReviseRepairs || oldKey == key && !board.ExplicitImportDelivery(ctx) {
+			return "", projects.ErrImportReviewPending
+		}
+	}
 	hold := false
 	if oldKey != "" && verdict == "" {
 		hold, err = reviewStopPending(ctx, tx, project, manifest)
@@ -557,6 +581,22 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 			return "", projects.ErrImportReviewPending
 		}
 	}
+	// Builders launched after rejection are authors only on the next candidate.
+	// Applying a decision must preserve the reviewed manifest.
+	exclude := ""
+	if oldKey == key {
+		exclude = manifest
+	}
+	authors, err := tx.Query(ctx, `SELECT worker_id FROM import_repair_workers WHERE project_id=$1 AND worker_id<>'' AND manifest<>$2
+ UNION ALL SELECT worker_id FROM import_replaced_builders WHERE project_id=$1 AND manifest<>$2 ORDER BY worker_id`, project, exclude)
+	if err != nil {
+		return "", err
+	}
+	fixers, err := pgx.CollectRows(authors, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	req.Authors = append(req.Authors, fixers...)
 	req.PreviousReview = previous
 	progress, scope, err := s.reviewExchange(ctx, tx, p, project, req)
 	if err != nil {
@@ -589,6 +629,20 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 			return "", err
 		}
 	}
+	if req.ReviseRepairs {
+		remaining := map[string]bool{}
+		for _, g := range progress.Repairs {
+			remaining[g.Id] = true
+		}
+		for _, g := range assignments.Repairs {
+			if !remaining[g.Id] {
+				if _, err := tx.Exec(ctx, `UPDATE import_repair_workers SET handed_off=true,stopped=false,answer=coalesce(answer,''),problem='No remaining assignment after the owner decision.'
+ WHERE project_id=$1 AND manifest=$2 AND assignment_id=$3`, project, manifest, g.Id); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
 	// Completed assignments keep their attribution in the runner's summaries.
 	// A new batch must receive only its own authenticated answers.
 	if oldKey != key || reconsider && len(progress.Assignments) > 0 {
@@ -597,8 +651,11 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		}
 	}
 	pending = nil
-	if len(progress.Summaries) > 0 && len(progress.Assignments) == 0 {
-		pending, err = proto.MarshalOptions{Deterministic: true}.Marshal(&link.ImportReviewProgress{Manifest: progress.Manifest, Commit: progress.Commit, Summaries: progress.Summaries})
+	if len(progress.Repairs) > 0 && (progress.Problem == "" || progress.Verdict != "" || len(progress.Review) == 0 || len(progress.Assignments) != 0) {
+		return "", projects.ErrImportAuthority
+	}
+	if (len(progress.Summaries) > 0 || len(progress.Repairs) > 0) && len(progress.Assignments) == 0 {
+		pending, err = proto.MarshalOptions{Deterministic: true}.Marshal(&link.ImportReviewProgress{Manifest: progress.Manifest, Commit: progress.Commit, Summaries: progress.Summaries, Repairs: progress.Repairs})
 		if err != nil {
 			return "", err
 		}
@@ -620,6 +677,12 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	}
 	if len(progress.Assignments) > 0 {
 		if err := s.startReviewers(ctx, tx, project, lead, p.machine, progress); err != nil {
+			return "", err
+		}
+		return "", projects.ErrImportReviewPending
+	}
+	if len(progress.Repairs) > 0 {
+		if err := s.beginRepairs(ctx, tx, project, p.machine, progress); err != nil {
 			return "", err
 		}
 		return "", projects.ErrImportReviewPending
