@@ -1390,3 +1390,9 @@ message lgtm.link.v1.ImportReviewProgress
   4 verdict string
   5 problem string
   6 review bytes
+  7 summaries lgtm.link.v1.ImportReviewSummary repeated
+message lgtm.link.v1.ImportReviewSummary
+  1 assignment_id string
+  2 findings string repeated
+  3 fixes string repeated
+  4 approved bool

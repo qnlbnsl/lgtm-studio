@@ -5423,10 +5423,14 @@ type ImportReviewProgress struct {
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// The independent reviewer, even after the review ended.
 	ReviewerId string `protobuf:"bytes,5,opt,name=reviewer_id,json=reviewerId,proto3" json:"reviewer_id,omitempty"`
-	// One of queued, running, blocked or done.
+	// One of queued, running, answered, blocked or done.
 	State string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
 	// A stable assignment for the complete frozen candidate.
-	AssignmentId  string `protobuf:"bytes,7,opt,name=assignment_id,json=assignmentId,proto3" json:"assignment_id,omitempty"`
+	AssignmentId string `protobuf:"bytes,7,opt,name=assignment_id,json=assignmentId,proto3" json:"assignment_id,omitempty"`
+	// The runner's findings for this assignment.
+	Findings []string `protobuf:"bytes,8,rep,name=findings,proto3" json:"findings,omitempty"`
+	// The changes proposed for these findings.
+	Fixes         []string `protobuf:"bytes,9,rep,name=fixes,proto3" json:"fixes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5494,6 +5498,20 @@ func (x *ImportReviewProgress) GetAssignmentId() string {
 		return x.AssignmentId
 	}
 	return ""
+}
+
+func (x *ImportReviewProgress) GetFindings() []string {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *ImportReviewProgress) GetFixes() []string {
+	if x != nil {
+		return x.Fixes
+	}
+	return nil
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
@@ -5634,6 +5652,8 @@ type GetImportProgressResponse struct {
 	UnresolvedFamilies []*ImportUnresolvedFamily `protobuf:"bytes,16,rep,name=unresolved_families,json=unresolvedFamilies,proto3" json:"unresolved_families,omitempty"`
 	// The latest delivery hold or independent review finding for this project.
 	ReviewProblem string `protobuf:"bytes,17,opt,name=review_problem,json=reviewProblem,proto3" json:"review_problem,omitempty"`
+	// A review finding or exhausted reply prevents delivery.
+	ReviewBlocked bool `protobuf:"varint,18,opt,name=review_blocked,json=reviewBlocked,proto3" json:"review_blocked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5785,6 +5805,13 @@ func (x *GetImportProgressResponse) GetReviewProblem() string {
 		return x.ReviewProblem
 	}
 	return ""
+}
+
+func (x *GetImportProgressResponse) GetReviewBlocked() bool {
+	if x != nil {
+		return x.ReviewBlocked
+	}
+	return false
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.
@@ -10206,14 +10233,16 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0fImportBuildWork\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12,\n" +
-	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xc0\x01\n" +
+	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xf2\x01\n" +
 	"\x14ImportReviewProgress\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\rR\x06number\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1f\n" +
 	"\vreviewer_id\x18\x05 \x01(\tR\n" +
 	"reviewerId\x12\x14\n" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12#\n" +
-	"\rassignment_id\x18\a \x01(\tR\fassignmentIdJ\x04\b\x01\x10\x02J\x04\b\x04\x10\x05R\tsprint_idR\ateam_id\"\xad\x01\n" +
+	"\rassignment_id\x18\a \x01(\tR\fassignmentId\x12\x1a\n" +
+	"\bfindings\x18\b \x03(\tR\bfindings\x12\x14\n" +
+	"\x05fixes\x18\t \x03(\tR\x05fixesJ\x04\b\x01\x10\x02J\x04\b\x04\x10\x05R\tsprint_idR\ateam_id\"\xad\x01\n" +
 	"\x11ImportDrawingWork\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -10221,7 +10250,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x03key\x18\x04 \x01(\tR\x03key\x12\x12\n" +
 	"\x04done\x18\x05 \x01(\rR\x04done\x12\x14\n" +
 	"\x05total\x18\x06 \x01(\rR\x05total\x12\x14\n" +
-	"\x05state\x18\a \x01(\tR\x05state\"\xd5\a\n" +
+	"\x05state\x18\a \x01(\tR\x05state\"\xfc\a\n" +
 	"\x19GetImportProgressResponse\x12A\n" +
 	"\x10screens_recorded\x18\x01 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensRecorded\x12A\n" +
 	"\x10screens_verified\x18\x02 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensVerified\x129\n" +
@@ -10241,7 +10270,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x12linked_occurrences\x18\x0e \x01(\rR\x11linkedOccurrences\x12'\n" +
 	"\x0flocal_overrides\x18\x0f \x01(\rR\x0elocalOverrides\x12P\n" +
 	"\x13unresolved_families\x18\x10 \x03(\v2\x1f.lgtm.v1.ImportUnresolvedFamilyR\x12unresolvedFamilies\x12%\n" +
-	"\x0ereview_problem\x18\x11 \x01(\tR\rreviewProblem\"r\n" +
+	"\x0ereview_problem\x18\x11 \x01(\tR\rreviewProblem\x12%\n" +
+	"\x0ereview_blocked\x18\x12 \x01(\bR\rreviewBlocked\"r\n" +
 	"\x16ImportUnresolvedFamily\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +

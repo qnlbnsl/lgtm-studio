@@ -874,10 +874,14 @@ message ImportReviewProgress {
   string title = 3;
   // The independent reviewer, even after the review ended.
   string reviewer_id = 5;
-  // One of queued, running, blocked or done.
+  // One of queued, running, answered, blocked or done.
   string state = 6;
   // A stable assignment for the complete frozen candidate.
   string assignment_id = 7;
+  // The runner's findings for this assignment.
+  repeated string findings = 8;
+  // The changes proposed for these findings.
+  repeated string fixes = 9;
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
@@ -935,6 +939,8 @@ message GetImportProgressResponse {
   repeated ImportUnresolvedFamily unresolved_families = 16;
   // The latest delivery hold or independent review finding for this project.
   string review_problem = 17;
+  // A review finding or exhausted reply prevents delivery.
+  bool review_blocked = 18;
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.

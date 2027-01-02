@@ -2406,7 +2406,7 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
   reviewerId: string;
 
   /**
-   * One of queued, running, blocked or done.
+   * One of queued, running, answered, blocked or done.
    *
    * @generated from field: string state = 6;
    */
@@ -2418,6 +2418,20 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
    * @generated from field: string assignment_id = 7;
    */
   assignmentId: string;
+
+  /**
+   * The runner's findings for this assignment.
+   *
+   * @generated from field: repeated string findings = 8;
+   */
+  findings: string[];
+
+  /**
+   * The changes proposed for these findings.
+   *
+   * @generated from field: repeated string fixes = 9;
+   */
+  fixes: string[];
 };
 
 /**
@@ -2613,6 +2627,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: string review_problem = 17;
    */
   reviewProblem: string;
+
+  /**
+   * A review finding or exhausted reply prevents delivery.
+   *
+   * @generated from field: bool review_blocked = 18;
+   */
+  reviewBlocked: boolean;
 };
 
 /**

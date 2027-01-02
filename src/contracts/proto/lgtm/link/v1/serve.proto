@@ -1669,4 +1669,13 @@ message ImportReviewProgress {
   string verdict = 4;
   string problem = 5;
   bytes review = 6;
+  repeated ImportReviewSummary summaries = 7;
+}
+
+// The runner associates findings and proposed changes with their assignment.
+message ImportReviewSummary {
+  string assignment_id = 1;
+  repeated string findings = 2;
+  repeated string fixes = 3;
+  bool approved = 4;
 }

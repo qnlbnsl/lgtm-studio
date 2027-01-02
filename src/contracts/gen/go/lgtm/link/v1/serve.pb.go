@@ -10769,6 +10769,7 @@ type ImportReviewProgress struct {
 	Verdict       string                    `protobuf:"bytes,4,opt,name=verdict,proto3" json:"verdict,omitempty"`
 	Problem       string                    `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
 	Review        []byte                    `protobuf:"bytes,6,opt,name=review,proto3" json:"review,omitempty"`
+	Summaries     []*ImportReviewSummary    `protobuf:"bytes,7,rep,name=summaries,proto3" json:"summaries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10843,6 +10844,82 @@ func (x *ImportReviewProgress) GetReview() []byte {
 		return x.Review
 	}
 	return nil
+}
+
+func (x *ImportReviewProgress) GetSummaries() []*ImportReviewSummary {
+	if x != nil {
+		return x.Summaries
+	}
+	return nil
+}
+
+// The runner associates findings and proposed changes with their assignment.
+type ImportReviewSummary struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AssignmentId  string                 `protobuf:"bytes,1,opt,name=assignment_id,json=assignmentId,proto3" json:"assignment_id,omitempty"`
+	Findings      []string               `protobuf:"bytes,2,rep,name=findings,proto3" json:"findings,omitempty"`
+	Fixes         []string               `protobuf:"bytes,3,rep,name=fixes,proto3" json:"fixes,omitempty"`
+	Approved      bool                   `protobuf:"varint,4,opt,name=approved,proto3" json:"approved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportReviewSummary) Reset() {
+	*x = ImportReviewSummary{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[121]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportReviewSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportReviewSummary) ProtoMessage() {}
+
+func (x *ImportReviewSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[121]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportReviewSummary.ProtoReflect.Descriptor instead.
+func (*ImportReviewSummary) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{121}
+}
+
+func (x *ImportReviewSummary) GetAssignmentId() string {
+	if x != nil {
+		return x.AssignmentId
+	}
+	return ""
+}
+
+func (x *ImportReviewSummary) GetFindings() []string {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *ImportReviewSummary) GetFixes() []string {
+	if x != nil {
+		return x.Fixes
+	}
+	return nil
+}
+
+func (x *ImportReviewSummary) GetApproved() bool {
+	if x != nil {
+		return x.Approved
+	}
+	return false
 }
 
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
@@ -11617,14 +11694,20 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\breviewer\x18\x02 \x01(\tR\breviewer\x12\x12\n" +
 	"\x04area\x18\x03 \x01(\tR\x04area\x12\x14\n" +
 	"\x05brief\x18\x04 \x01(\tR\x05brief\x12\x1a\n" +
-	"\bevidence\x18\x05 \x01(\fR\bevidence\"\xde\x01\n" +
+	"\bevidence\x18\x05 \x01(\fR\bevidence\"\x9f\x02\n" +
 	"\x14ImportReviewProgress\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x1a\n" +
 	"\bmanifest\x18\x02 \x01(\tR\bmanifest\x12F\n" +
 	"\vassignments\x18\x03 \x03(\v2$.lgtm.link.v1.ImportReviewAssignmentR\vassignments\x12\x18\n" +
 	"\averdict\x18\x04 \x01(\tR\averdict\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12\x16\n" +
-	"\x06review\x18\x06 \x01(\fR\x06review*\xb9\x04\n" +
+	"\x06review\x18\x06 \x01(\fR\x06review\x12?\n" +
+	"\tsummaries\x18\a \x03(\v2!.lgtm.link.v1.ImportReviewSummaryR\tsummaries\"\x88\x01\n" +
+	"\x13ImportReviewSummary\x12#\n" +
+	"\rassignment_id\x18\x01 \x01(\tR\fassignmentId\x12\x1a\n" +
+	"\bfindings\x18\x02 \x03(\tR\bfindings\x12\x14\n" +
+	"\x05fixes\x18\x03 \x03(\tR\x05fixes\x12\x1a\n" +
+	"\bapproved\x18\x04 \x01(\bR\bapproved*\xb9\x04\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -11718,7 +11801,7 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 122)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 123)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(CallErrorKind)(0),                    // 0: lgtm.link.v1.CallErrorKind
 	(EntryKind)(0),                        // 1: lgtm.link.v1.EntryKind
@@ -11851,19 +11934,20 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*ImportReviewAnswer)(nil),            // 128: lgtm.link.v1.ImportReviewAnswer
 	(*ImportReviewAssignment)(nil),        // 129: lgtm.link.v1.ImportReviewAssignment
 	(*ImportReviewProgress)(nil),          // 130: lgtm.link.v1.ImportReviewProgress
-	nil,                                   // 131: lgtm.link.v1.ImportReviewOutput.EvidenceEntry
-	(*ArchitectureCall)(nil),              // 132: lgtm.link.v1.ArchitectureCall
-	(*v1.RepositoryInventory)(nil),        // 133: lgtm.v1.RepositoryInventory
-	(*v1.ReportTerminalViewResponse)(nil), // 134: lgtm.v1.ReportTerminalViewResponse
-	(*v1.FindPreviewsResponse)(nil),       // 135: lgtm.v1.FindPreviewsResponse
-	(*ArchitectureCallReply)(nil),         // 136: lgtm.link.v1.ArchitectureCallReply
-	(*timestamppb.Timestamp)(nil),         // 137: google.protobuf.Timestamp
-	(*v1.ModelLaunchPolicy)(nil),          // 138: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil),     // 139: lgtm.v1.ModelObservedSelection
-	(*structpb.Value)(nil),                // 140: google.protobuf.Value
-	(*v1.ImportExtras)(nil),               // 141: lgtm.v1.ImportExtras
-	(*v1.StudioActionTrigger)(nil),        // 142: lgtm.v1.StudioActionTrigger
-	(*v1.StudioView)(nil),                 // 143: lgtm.v1.StudioView
+	(*ImportReviewSummary)(nil),           // 131: lgtm.link.v1.ImportReviewSummary
+	nil,                                   // 132: lgtm.link.v1.ImportReviewOutput.EvidenceEntry
+	(*ArchitectureCall)(nil),              // 133: lgtm.link.v1.ArchitectureCall
+	(*v1.RepositoryInventory)(nil),        // 134: lgtm.v1.RepositoryInventory
+	(*v1.ReportTerminalViewResponse)(nil), // 135: lgtm.v1.ReportTerminalViewResponse
+	(*v1.FindPreviewsResponse)(nil),       // 136: lgtm.v1.FindPreviewsResponse
+	(*ArchitectureCallReply)(nil),         // 137: lgtm.link.v1.ArchitectureCallReply
+	(*timestamppb.Timestamp)(nil),         // 138: google.protobuf.Timestamp
+	(*v1.ModelLaunchPolicy)(nil),          // 139: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil),     // 140: lgtm.v1.ModelObservedSelection
+	(*structpb.Value)(nil),                // 141: google.protobuf.Value
+	(*v1.ImportExtras)(nil),               // 142: lgtm.v1.ImportExtras
+	(*v1.StudioActionTrigger)(nil),        // 143: lgtm.v1.StudioActionTrigger
+	(*v1.StudioView)(nil),                 // 144: lgtm.v1.StudioView
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -11922,7 +12006,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	109, // 53: lgtm.link.v1.MachineCall.discard_design:type_name -> lgtm.link.v1.CommitDesign
 	112, // 54: lgtm.link.v1.MachineCall.find_previews:type_name -> lgtm.link.v1.FindPreviews
 	110, // 55: lgtm.link.v1.MachineCall.join_design_room:type_name -> lgtm.link.v1.JoinDesignRoom
-	132, // 56: lgtm.link.v1.MachineCall.architecture:type_name -> lgtm.link.v1.ArchitectureCall
+	133, // 56: lgtm.link.v1.MachineCall.architecture:type_name -> lgtm.link.v1.ArchitectureCall
 	113, // 57: lgtm.link.v1.MachineCall.plan_import:type_name -> lgtm.link.v1.ImportOperation
 	16,  // 58: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
 	21,  // 59: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
@@ -11960,16 +12044,16 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	34,  // 91: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
 	96,  // 92: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
 	98,  // 93: lgtm.link.v1.CallReply.addon_folder:type_name -> lgtm.link.v1.AddonFolderReply
-	133, // 94: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
+	134, // 94: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
 	49,  // 95: lgtm.link.v1.CallReply.commit_setup:type_name -> lgtm.link.v1.GitCommitReply
 	102, // 96: lgtm.link.v1.CallReply.terminal_image:type_name -> lgtm.link.v1.TerminalImageReply
-	134, // 97: lgtm.link.v1.CallReply.terminal_view:type_name -> lgtm.v1.ReportTerminalViewResponse
+	135, // 97: lgtm.link.v1.CallReply.terminal_view:type_name -> lgtm.v1.ReportTerminalViewResponse
 	108, // 98: lgtm.link.v1.CallReply.prepare_design:type_name -> lgtm.link.v1.PreparedDesign
 	28,  // 99: lgtm.link.v1.CallReply.commit_design:type_name -> lgtm.link.v1.WriteFileReply
 	62,  // 100: lgtm.link.v1.CallReply.discard_design:type_name -> lgtm.link.v1.EntryDone
-	135, // 101: lgtm.link.v1.CallReply.find_previews:type_name -> lgtm.v1.FindPreviewsResponse
+	136, // 101: lgtm.link.v1.CallReply.find_previews:type_name -> lgtm.v1.FindPreviewsResponse
 	111, // 102: lgtm.link.v1.CallReply.join_design_room:type_name -> lgtm.link.v1.DesignRoomJoined
-	136, // 103: lgtm.link.v1.CallReply.architecture:type_name -> lgtm.link.v1.ArchitectureCallReply
+	137, // 103: lgtm.link.v1.CallReply.architecture:type_name -> lgtm.link.v1.ArchitectureCallReply
 	116, // 104: lgtm.link.v1.CallReply.plan_import:type_name -> lgtm.link.v1.ImportReceipt
 	0,   // 105: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
 	16,  // 106: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
@@ -11977,7 +12061,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	1,   // 108: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
 	2,   // 109: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
 	3,   // 110: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	137, // 111: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	138, // 111: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
 	35,  // 112: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
 	36,  // 113: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
 	31,  // 114: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
@@ -11987,7 +12071,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	5,   // 118: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
 	6,   // 119: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
 	41,  // 120: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	137, // 121: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	138, // 121: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	41,  // 122: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
 	35,  // 123: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
 	47,  // 124: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
@@ -11998,13 +12082,13 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	56,  // 129: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
 	8,   // 130: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
 	1,   // 131: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	138, // 132: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	139, // 133: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	139, // 132: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	140, // 133: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	93,  // 134: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	73,  // 135: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
 	75,  // 136: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
 	74,  // 137: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	140, // 138: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	141, // 138: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
 	76,  // 139: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
 	83,  // 140: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
 	81,  // 141: lgtm.link.v1.HttpExchange.development_site:type_name -> lgtm.link.v1.BrowserDevelopmentSite
@@ -12014,15 +12098,15 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	119, // 145: lgtm.link.v1.ResolveObjects.declarations:type_name -> lgtm.link.v1.UiItem
 	93,  // 146: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	89,  // 147: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	137, // 148: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	138, // 148: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
 	93,  // 149: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	9,   // 150: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
 	63,  // 151: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
 	93,  // 152: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	141, // 153: lgtm.link.v1.RepositoryScan.import_selection:type_name -> lgtm.v1.ImportExtras
-	142, // 154: lgtm.link.v1.CommitSetup.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
+	142, // 153: lgtm.link.v1.RepositoryScan.import_selection:type_name -> lgtm.v1.ImportExtras
+	143, // 154: lgtm.link.v1.CommitSetup.action_triggers:type_name -> lgtm.v1.StudioActionTrigger
 	47,  // 155: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
-	143, // 156: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
+	144, // 156: lgtm.link.v1.TerminalView.view:type_name -> lgtm.v1.StudioView
 	105, // 157: lgtm.link.v1.UiPageScript.instances:type_name -> lgtm.link.v1.UiInstance
 	106, // 158: lgtm.link.v1.UiPageScript.defaults:type_name -> lgtm.link.v1.UiText
 	106, // 159: lgtm.link.v1.UiInstance.overrides:type_name -> lgtm.link.v1.UiText
@@ -12039,13 +12123,14 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	125, // 170: lgtm.link.v1.ImportQuestion.occurrences:type_name -> lgtm.link.v1.ImportOccurrence
 	127, // 171: lgtm.link.v1.ImportReviewRequest.outputs:type_name -> lgtm.link.v1.ImportReviewOutput
 	128, // 172: lgtm.link.v1.ImportReviewRequest.answers:type_name -> lgtm.link.v1.ImportReviewAnswer
-	131, // 173: lgtm.link.v1.ImportReviewOutput.evidence:type_name -> lgtm.link.v1.ImportReviewOutput.EvidenceEntry
+	132, // 173: lgtm.link.v1.ImportReviewOutput.evidence:type_name -> lgtm.link.v1.ImportReviewOutput.EvidenceEntry
 	129, // 174: lgtm.link.v1.ImportReviewProgress.assignments:type_name -> lgtm.link.v1.ImportReviewAssignment
-	175, // [175:175] is the sub-list for method output_type
-	175, // [175:175] is the sub-list for method input_type
-	175, // [175:175] is the sub-list for extension type_name
-	175, // [175:175] is the sub-list for extension extendee
-	0,   // [0:175] is the sub-list for field type_name
+	131, // 175: lgtm.link.v1.ImportReviewProgress.summaries:type_name -> lgtm.link.v1.ImportReviewSummary
+	176, // [176:176] is the sub-list for method output_type
+	176, // [176:176] is the sub-list for method input_type
+	176, // [176:176] is the sub-list for extension type_name
+	176, // [176:176] is the sub-list for extension extendee
+	0,   // [0:176] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -12195,7 +12280,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   122,
+			NumMessages:   123,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

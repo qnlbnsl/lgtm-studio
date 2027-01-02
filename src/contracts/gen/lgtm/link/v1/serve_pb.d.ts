@@ -5244,6 +5244,11 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
    * @generated from field: bytes review = 6;
    */
   review: Uint8Array;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewSummary summaries = 7;
+   */
+  summaries: ImportReviewSummary[];
 };
 
 /**
@@ -5251,6 +5256,39 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
  * Use `create(ImportReviewProgressSchema)` to create a new message.
  */
 export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
+
+/**
+ * The runner associates findings and proposed changes with their assignment.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewSummary
+ */
+export declare type ImportReviewSummary = Message<"lgtm.link.v1.ImportReviewSummary"> & {
+  /**
+   * @generated from field: string assignment_id = 1;
+   */
+  assignmentId: string;
+
+  /**
+   * @generated from field: repeated string findings = 2;
+   */
+  findings: string[];
+
+  /**
+   * @generated from field: repeated string fixes = 3;
+   */
+  fixes: string[];
+
+  /**
+   * @generated from field: bool approved = 4;
+   */
+  approved: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewSummary.
+ * Use `create(ImportReviewSummarySchema)` to create a new message.
+ */
+export declare const ImportReviewSummarySchema: GenMessage<ImportReviewSummary>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.
