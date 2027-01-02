@@ -121,9 +121,12 @@ async function isolatedOverrides() {
     data.symbolOverrides = [{...path,...change}];
     const reader = archive();
     assert((await reader.read([good.id])).graph.getNode(good.id));
-    await assert.rejects(reader.read([other.id]),{code:'unsupported'});
+    if (change.overriddenSymbolID) {
+      const {graph} = await reader.read([other.id]);
+      assert.equal(graph.getChildren(instance.id)[0].componentId,swap.id);
+      assert.deepEqual(reader.dependents([swap.id]),{masters:[swap.id],screens:[other.id]});
+    } else await assert.rejects(reader.read([other.id]),{code:'unsupported'});
     if (change.prototypeInteractions) assert.deepEqual(reader.users(good.id),[instance.id]);
-    if (change.overriddenSymbolID) assert.throws(()=>reader.dependents([swap.id]),/swap/);
     const jobs = [{Action:'capture',Kind:'screen',Node:good.id,Masters:{},Key:'good'}];
     const result = await editDrawing(reader,jobs,graph=>{
       graph.updateNode(good.id,{opacity:0.75});

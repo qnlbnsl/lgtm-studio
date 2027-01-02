@@ -318,11 +318,14 @@ func (s *Service) drawGroup(ctx context.Context, l *uiList, parts []uiPart, unlo
 	// next turn so even a slow failing editor cannot monopolize the file.
 	result, updated, err := s.renderGroup(ctx, parts, base, capture, l.role != "builder")
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
+		if ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errEditorWait) || errors.Is(err, errDrawingSetup) || errors.Is(err, errUIUnapproved) {
 			return err
 		}
 		if len(parts) > 1 {
 			l.progress.Limit = len(parts) / 2
+		} else if errors.Is(err, errPencilUnavailable) {
+			// A single state may still recover on a fresh worker.
+			return err
 		} else {
 			l.record(parts[0].job.Key, previewUnavailable(err.Error()))
 		}

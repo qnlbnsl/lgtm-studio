@@ -30,6 +30,7 @@ func UIListPending(ctx context.Context, tx *store.Tx, agents []string) (bool, er
 }
 
 type uiList struct {
+	waitingForLead            bool
 	original                  []byte
 	boundary                  int
 	staged                    int
@@ -76,6 +77,9 @@ func (l *uiList) account(offset uint32) string {
 		status = "cancelled"
 	}
 	result := map[string]any{"list_id": l.input.ID, "tool": l.tool, "status": status, "total": len(l.input.States), "passed_count": len(p.Passed), "failed_count": len(p.Failed)}
+	if l.waitingForLead {
+		result["wait"] = uiLeadWait
+	}
 	if l.role == "builder" {
 		result["capture_only"] = true
 	}
@@ -140,7 +144,7 @@ func (s *Service) uiListTool(ctx context.Context, tx *store.Tx, c caller, role s
 		return uiDetails(ctx, tx, c, role, team, op.Tool, in)
 	}
 	var l uiList
-	err = l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+" FROM ui_lists WHERE project_id=$1 AND agent_id=$2 AND list_id=$3", c.projectID, c.agent, in.ID))
+	err = l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+","+uiListWaitingForLead+" FROM ui_lists l WHERE project_id=$1 AND agent_id=$2 AND list_id=$3", c.projectID, c.agent, in.ID), &l.waitingForLead)
 	if err == nil {
 		original, _ := json.Marshal(l.input)
 		requested, _ := json.Marshal(in)
@@ -264,10 +268,23 @@ func placementPage(result *pb.CaptureUiPageResult, offset uint32) (*pb.CallToolR
 	return reply, nil
 }
 
+// Keep a live team's cursor and receipts while its drawing writer is away.
+// An obsolete task or start still gets a turn to retire its list.
+const uiListWaitingForLead = `EXISTS (
+ SELECT 1 FROM projects p JOIN agents lead ON lead.id=p.lead_agent_id
+ JOIN agents caller ON caller.id=l.agent_id AND caller.project_id=p.id
+ WHERE p.id=l.project_id AND l.status='queued' AND p.import_status=1
+ AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted
+ AND caller.start_id=l.start_id AND caller.state IN ('working','idle')
+ AND (l.task_id='' OR EXISTS (SELECT 1 FROM tasks WHERE id=l.task_id AND holder_agent_id=caller.id AND state='claimed'))
+ AND lead.permission_level>1 AND (lead.state NOT IN ('working','idle') OR lead.writer_closed))`
+
+const uiLeadWait = "This drawing is waiting for the import lead. If the owner stopped the lead, the owner must select Resume. The list continues when the lead returns."
+
 // uiListHeld is the SQL condition that the list l stays in the queue without a turn, because its agent has no
 // process and Studio starts it again. A lead that gave its process back while idle holds no list: its lists
 // go on, and the notice of a finished one wakes it.
-var uiListHeld = "EXISTS (SELECT 1 FROM agents a WHERE a.id=l.agent_id AND a.start_id=l.start_id AND " + agents.ContinuesByItself("a") + ")"
+var uiListHeld = "(" + uiListWaitingForLead + " OR EXISTS (SELECT 1 FROM agents a WHERE a.id=l.agent_id AND a.start_id=l.start_id AND " + agents.ContinuesByItself("a") + "))"
 
 // ContinueUILists hands the queued lists of an agent to the start that continues it. Each turn still checks the
 // agent's team, role and task, so an agent that lost its task ends its lists.
@@ -276,8 +293,7 @@ func ContinueUILists(ctx context.Context, tx *store.Tx, agent, from, to string) 
 	return err
 }
 
-// uiListTurns is how many imports take a turn together. The drawing engine accepts two jobs, and one job can
-// use more than ten gigabytes of memory for a large drawing.
+// uiListTurns limits concurrent imports. Each runner also serializes its drawing jobs.
 const uiListTurns = 2
 
 // uiTurn is the place of one import in the queue.
@@ -541,7 +557,7 @@ func uiResult(key string, reply *pb.CallToolResponse) uiFailure {
 }
 
 func (l *uiList) addResult(f uiFailure) {
-	l.progress.Limit = 0
+	// A smaller group that worked is the ceiling for the rest of this list.
 	l.progress.Retries = 0
 	l.progress.PreviewWaits = 0
 	if len(f.AddressOnly) > 0 {

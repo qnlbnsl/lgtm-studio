@@ -35,7 +35,7 @@ export function recordDirectory(count, limits = {}) {
   const starts = column(), ends = column();
   const ids = [], types = [], positions = [], base = [], links = new Map(), reverse = new Map();
   const numbers = new Map();
-  const definitions = new Map(), swaps = new Set();
+  const definitions = new Map(), swaps = new Map();
   let rows = 0, document;
   const sessions = new Set();
   function number(id) {
@@ -87,10 +87,7 @@ export function recordDirectory(count, limits = {}) {
     }
     if (definition) definitions.set(i,definition);
     if (targets?.length) links.set(i,targets.filter(t=>t!=='4294967295:4294967295'));
-    if (overrides) for (const target of overrides) {
-      swaps.add(target);
-      sessions.add(Number.parseInt(target,10));
-    }
+    if (overrides) swaps.set(i,[...overrides]);
   }
 
   function finish() {
@@ -101,6 +98,7 @@ export function recordDirectory(count, limits = {}) {
         requireRead(types[i]==='INSTANCE' && (!master[i] || types[master[i]]==='SYMBOL'),
           'invalid','Invalid instance definition.');
       }
+      if (swaps.has(i)) for (const id of new Set(swaps.get(i))) use(i,id);
       for (const id of links.get(i) ?? []) use(i,id);
       let depth = 0;
       for (let p=i; p; p=parent[p]) {
@@ -113,7 +111,7 @@ export function recordDirectory(count, limits = {}) {
       const i = numbers.get(id);
       if (!i) return;
       return {id,type:types[i],parent:ids[parent[i]],position:positions[i],
-        master:definitions.get(i),links:[...(links.get(i) ?? [])],start:starts[i],end:ends[i]};
+        master:definitions.get(i),swaps:swaps.get(i)?.slice(),links:[...(links.get(i) ?? [])],start:starts[i],end:ends[i]};
     };
     function children(id) {
       const result = [];
@@ -147,10 +145,9 @@ export function recordDirectory(count, limits = {}) {
         requireRead(!active.has(id),'invalid','Cyclic component reference.');
         const i = numbers.get(id);
         requireRead(types[i]==='SYMBOL','invalid','Missing component definition.');
-        requireRead(!swaps.has(id),'unsupported','A component swap depends on this definition.');
         active.add(id);
         for (const user of reverse.get(i) ?? []) {
-          if (master[user]!==i) continue;
+          if (master[user]!==i && !swaps.get(user)?.includes(id)) continue;
           const root = owner(ids[user]), type = types[numbers.get(root)];
           if (type==='SYMBOL') walk(root,depth+1);
           else {
@@ -168,7 +165,7 @@ export function recordDirectory(count, limits = {}) {
 
     // Count the expanded subtree even when another instance already selected
     // this definition. Navigation can cycle, so follow links in a separate queue.
-    function select(roots,{layout=false,links:follow=true,branches=false} = {}) {
+    function select(roots,{layout=false,links:follow=true,branches=false,peers} = {}) {
       requireRead(Array.isArray(roots) && (roots.length || layout), 'invalid', 'Expected drawing roots.');
       if (roots.length) bound(roots.length,maxSelected,'Too many requested roots.');
       const wanted = new Set(base), pending = new Set(), expanded = new Map();
@@ -208,6 +205,13 @@ export function recordDirectory(count, limits = {}) {
         if (types[i]==='INSTANCE') {
           requireRead(master[i],'unsupported','Missing instance definition.');
           append(master[i]);
+        }
+        // Swapping an inner component is an override on its outer instance.
+        // Keep the original definition and charge each expanded replacement.
+        for (const id of swaps.get(i) ?? []) {
+          const target = numbers.get(id);
+          requireRead(types[target]==='SYMBOL','unsupported','Missing swapped definition.');
+          append(target);
         }
         if (types[i] === 'SYMBOL') {
           for (let p=parent[i]; p; p=parent[p]) {
@@ -256,6 +260,15 @@ export function recordDirectory(count, limits = {}) {
       if (layout) for (const i of headers) {
         // The writer uses just the bounds of loose objects for layout.
         include(i);
+      }
+      // A component placed inside a library frame can grow into a sibling.
+      // Layout needs each direct peer's bounds without opening its descendants.
+      if (layout && peers) for (const i of requested) {
+        if (types[i]!=='SYMBOL' || types[parent[i]]!=='FRAME') continue;
+        for (let c=first[parent[i]]; c; c=next[c]) if (!wanted.has(c)) {
+          include(c);
+          peers.add(ids[c]);
+        }
       }
       return [...wanted].sort((a,b)=>starts[a]-starts[b]).map(idOf);
     }

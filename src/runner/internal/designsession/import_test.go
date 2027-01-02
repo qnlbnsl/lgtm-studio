@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestRunnerImportDrawing(t *testing.T) {
@@ -54,4 +56,21 @@ func TestRunnerImportDrawing(t *testing.T) {
 	if _, _, err := m.Import(ctx, "a", data, prove, false); err == nil {
 		t.Fatal("accepted cancelled operation")
 	}
+}
+
+func TestImportSlotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := New(nil)
+		defer m.Close()
+		m.importSlot <- struct{}{}
+		start := time.Now()
+		_, _, err := m.Import(t.Context(), "key", nil, []byte("{}"), false)
+		if err != ErrImportWait || time.Since(start) != 5*time.Second {
+			t.Fatalf("queue used the worker's five-minute budget: %v %v", time.Since(start), err)
+		}
+		<-m.importSlot
+		if len(m.importSlot) != 0 {
+			t.Fatal("leaked slot")
+		}
+	})
 }

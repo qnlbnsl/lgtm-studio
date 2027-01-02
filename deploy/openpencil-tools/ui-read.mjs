@@ -87,7 +87,7 @@ function destinations(interactions,targets=new Set()) {
 // Skip fields before decoding to validate the enclosing byte range first.
 function indexRecord(cursor,table) {
   const start = cursor.offset;
-  let id,type,parent,position,master,links,overrides;
+  let id,type,parent,position,master,links,overrides,swaps;
   for (let tag=cursor.readVarUint(); tag; tag=cursor.readVarUint()) {
     const field = recordType.byId[tag];
     invalid(field,'Invalid record field.');
@@ -117,7 +117,8 @@ function indexRecord(cursor,table) {
             master = spelling(value.symbolID);
             // A click on a layer override still protects its destination
             // against deletion, even when its instance stays unloaded.
-            if (value.symbolOverrides?.length) forEachOverrideRecord({symbolData:value},record=>{
+            if (value.symbolOverrides?.length) forEachOverrideRecord({symbolData:value},(record,override)=>{
+              if (override?.overriddenSymbolID) (swaps ??= []).push(spelling(override.overriddenSymbolID));
               if (record.prototypeInteractions) links = destinations(record.prototypeInteractions,links);
             });
           }
@@ -132,6 +133,11 @@ function indexRecord(cursor,table) {
   }
   invalid(cursor.offset<=cursor.length,'Incomplete drawing record.');
   bound(cursor.offset-start,maxRecord,'Drawing record is too large.');
+  if (swaps) {
+    // Keep repeated uses of the same replacement for the expansion bound.
+    for (const target of swaps) overrides?.delete(target);
+    overrides = swaps.concat([...(overrides ?? [])]);
+  }
   table.add({id,type,parent,position,master,links:links && [...links],overrides,start,end:cursor.offset});
 }
 
@@ -177,7 +183,7 @@ function scan(raw,limits) {
 const plain = new Set(['DOCUMENT','CANVAS','SECTION','FRAME','SYMBOL','INSTANCE','RECTANGLE',
   'ROUNDED_RECTANGLE','ELLIPSE','TEXT','VECTOR','LINE','STAR','REGULAR_POLYGON','BOOLEAN_OPERATION',
   'VARIABLE','VARIABLE_SET']);
-const unsafe = /^(styleIdFor|inherit.*StyleID|sharedStyle|sharedSymbol|overrideStash|overriddenSymbolID|isSlot|customEffectId|sourceNodeId|video|animatedImage|animationTimeline|keyframeTrack)/;
+const unsafe = /^(styleIdFor|inherit.*StyleID|sharedStyle|sharedSymbol|overrideStash|isSlot|customEffectId|sourceNodeId|video|animatedImage|animationTimeline|keyframeTrack)/;
 
 // Override paths, vector regions and text ranges can carry their own references.
 // Decline features for which the compact index does not yet know every edge.
@@ -271,10 +277,10 @@ export function decodeRecord(reader,id) {
 // Loose content only contributes bounds and order to the layout pass.
 // Its original records stay in the archive. Actual dependent instances
 // are read with their definitions later, in bounded groups.
-export function layoutArchive(reader,ids) {
+export function layoutArchive(reader,ids,peers) {
   const changes = new Map();
-  for (const id of reader.headers()) {
-    if (['FRAME','SYMBOL','SECTION'].includes(reader.record(id).type)) continue;
+  for (const id of [...reader.headers(),...peers]) {
+    if (!peers.has(id) && ['FRAME','SYMBOL','SECTION'].includes(reader.record(id).type)) continue;
     const {guid,parentIndex,size,transform,name,visible} = decodeRecord(reader,id);
     const buffer = new ByteBuffer();
     schema.encode(recordType,{guid,parentIndex,size,transform,name,visible,type:'RECTANGLE'},buffer);

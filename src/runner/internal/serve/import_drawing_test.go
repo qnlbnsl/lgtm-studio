@@ -166,9 +166,18 @@ func TestProofSeparatesOwnerSaveAndWorkerExit(t *testing.T) {
 	if got := prove(old); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_CHANGED {
 		t.Fatalf("owner save during prove: %v", got)
 	}
-	if got := prove(next); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_BUSY {
+	if got := prove(next); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_WORKER_LOST {
 		t.Fatalf("dead editor: %v", got)
 	}
+	t.Run("unavailable workspace", func(t *testing.T) {
+		missing := filepath.Join(dir, "missing")
+		for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(key, missing)
+		}
+		if got := prove(next); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+			t.Fatalf("workspace failure: %v", got)
+		}
+	})
 	b, _ := os.ReadFile(filepath.Join(root, file))
 	if !bytes.Equal(b, next) {
 		t.Fatal("file changed")

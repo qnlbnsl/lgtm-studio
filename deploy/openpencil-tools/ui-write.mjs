@@ -100,7 +100,7 @@ function validateImages(source) {
   }
 }
 
-function stageRecords(reader,stage,before,after,mayEdit) {
+function stageRecords(reader,stage,before,after,mayEdit,peers) {
   const was = drawingSource(before), now = drawingSource(after);
   const earlier = was.blobs, next = now.blobs;
   if (earlier) check(next && next.count>=earlier.count &&
@@ -121,7 +121,7 @@ function stageRecords(reader,stage,before,after,mayEdit) {
     const old = before.record(id), saved = after.record(id);
     if (saved && old && same(recordBytes(before,id),recordBytes(after,id))) continue;
     // Bounds-only layout records cannot replace the original object.
-    if (old?.type==='RECTANGLE' && reader.owner(id)===id && reader.record(id)?.type!=='FRAME') {
+    if (old?.type==='RECTANGLE' && (peers?.has(id) || reader.owner(id)===id && reader.record(id)?.type!=='FRAME')) {
       check(saved?.type===old.type && old.parent===saved.parent && old.position===saved.position,'The edit moved unrelated canvas content.');
       continue;
     }
@@ -136,7 +136,7 @@ function stageRecords(reader,stage,before,after,mayEdit) {
       for (const user of reader.users(id)) {
         // A layout placeholder has the right ID but omits its references.
         // Only a real source that removed the old edge can permit deletion.
-        const references = record => record?.master===id || record?.links.includes(id);
+        const references = record => record?.master===id || record?.swaps?.includes(id) || record?.links.includes(id);
         check(references(before.record(user)) && !references(after.record(user)),
           'A deletion would break an existing drawing reference.');
       }
@@ -236,7 +236,7 @@ function placements(reader,masters,screens) {
   for (const master of masters) for (const id of reader.users(master)) {
     const owner = reader.owner(id), list = users.get(owner);
     const instance = reader.record(id);
-    if (!list || instance.master!==master) continue;
+    if (!list || instance.master!==master && !instance.swaps?.includes(master)) continue;
     let branch = id;
     for (let p=instance.parent;id!==owner;p=reader.record(p).parent) {
       const parent = decodeRecord(reader,p);
@@ -278,9 +278,24 @@ const sizeChanged = (old,node) => old?.x!==Math.fround(node.width) || old?.y!==M
 // A nested component can therefore resize its master without moving a copy.
 function layoutInstance(reader,graph,user,master) {
   const node = graph.getNode(user);
-  if (node.layoutMode==='NONE' || node.primaryAxisSizing!=='HUG' && node.counterAxisSizing!=='HUG') return;
+  // A resized swap can move the label inside a fixed-width button even
+  // when its outside dimensions and the original definition stay the same.
+  if (node.layoutMode==='NONE') return;
+  if (node.componentId===master && node.primaryAxisSizing!=='HUG' && node.counterAxisSizing!=='HUG') return;
   const old = decodeRecord(reader,master).size, current = graph.getNode(master);
   if (sizeChanged(old,current)) computeAllLayouts(graph,user);
+}
+
+// The recorded user can be a button with a swapped icon. Its own
+// component ID names the button. Check the effective children too,
+// since a simultaneous recapture can change or remove the swap.
+function usesDefinition(reader,graph,instance,master) {
+  if (instance?.type!=='INSTANCE') return false;
+  const record = reader.record(instance.id);
+  if (record.master!==instance.componentId) return false;
+  if (record.master===master) return true;
+  const uses = n => n.componentId===master || graph.getChildren(n.id).some(uses);
+  return record.swaps?.includes(master) && uses(instance);
 }
 
 // A screen in the primary projection needs the same reflow as a screen
@@ -289,7 +304,7 @@ function layoutUsers(reader,graph,users,ids) {
   const reflow = new Set();
   for (const screen of ids) for (const {id,branch,master} of users.get(screen)) {
     const node = graph.getNode(id);
-    if (node?.componentId!==master) continue;
+    if (!usesDefinition(reader,graph,node,master)) continue;
     layoutInstance(reader,graph,id,master);
     if (id!==branch && sizeChanged(decodeRecord(reader,id).size,node)) reflow.add(branch);
   }
@@ -375,8 +390,9 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
   const stage = {changes:new Map(),images:new Map(),owners:new Map(),bytes:0};
   const proof = {still:work.still,groups:[]};
   async function primary() {
-    const ids = reader.select(work.selected,{layout:true,links:false});
-    const data = layoutArchive(reader,ids);
+    const peers = new Set();
+    const ids = reader.select(work.selected,{layout:true,links:false,peers});
+    const data = layoutArchive(reader,ids,peers);
     const graph = await decode(data);
     const guards = new Set(work.masters.filter(id=>!work.edited.has(id)));
     for (const id of work.included) guards.add(id);
@@ -392,7 +408,7 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
       graph.syncInstances(id);
       for (const user of reader.users(id)) {
         const instance = graph.getNode(user);
-        if (instance?.componentId!==id || reader.record(user).master!==id ||
+        if (!usesDefinition(reader,graph,instance,id) ||
             reader.record(reader.owner(user))?.type!=='SYMBOL') continue;
         layoutInstance(reader,graph,user,id);
         const old = decodeRecord(reader,user).size;
@@ -421,7 +437,7 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
       if (old?.type==='SECTION' || !old && ['SECTION','CANVAS'].includes(saved?.type)) return true;
       if (!old && result.edits.some(edit=>edit.id===after.owner(id))) return true;
       return allowed.has(before.owner(id)) || allowed.has(after.owner(id)) || permitted(id,old,saved);
-    });
+    },peers);
     if (work.groups.length) {
       const reopened = await after.read(work.masters,{links:'headers'});
       const now = checkedRoots(reopened.graph,jobs);

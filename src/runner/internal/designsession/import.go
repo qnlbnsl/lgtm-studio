@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +17,13 @@ import (
 )
 
 const maxImportBytes = 16 << 20
+
+// ErrImportWait means the runner never started the operation.
+var ErrImportWait = errors.New("no drawing worker slot available")
+
+// ErrImportSetup is a local storage or launch failure. Repeating or
+// splitting an unchanged drawing cannot compensate for it.
+var ErrImportSetup = errors.New("cannot prepare drawing worker")
 
 type importReply struct {
 	Saved, Check, Spent bool
@@ -67,21 +75,31 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 	if key == "" || len(document) > checkout.MaxDesignFileBytes || len(args) > maxImportBytes || !json.Valid(args) {
 		return nil, nil, errProtocol
 	}
+	// Keep queueing inside the ten seconds of link overhead. A busy
+	// checkout must not spend any of the five-minute execution budget.
+	wait, endWait := context.WithTimeoutCause(ctx, 5*time.Second, ErrImportWait)
+	defer endWait()
+	select {
+	case m.importSlot <- struct{}{}:
+	case <-wait.Done():
+		return nil, nil, context.Cause(wait)
+	case <-m.ctx.Done():
+		return nil, nil, errClosed
+	}
+	defer func() { <-m.importSlot }()
+	s, err := m.acquire(wait, key)
+	if err != nil {
+		if context.Cause(wait) == ErrImportWait {
+			return nil, nil, ErrImportWait
+		}
+		return nil, nil, err
+	}
+	endWait()
+	defer m.release(s)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer stop()
-	select {
-	case m.importSlot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
-	}
-	defer func() { <-m.importSlot }()
-	s, err := m.acquire(ctx, key)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer m.release(s)
 	// An idle import worker on another checkout holds a separate drawing.
 	// Evict it before allocating this job's working set.
 	m.mu.Lock()
@@ -114,13 +132,13 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 	} else {
 		dir, err = os.MkdirTemp("", "studio-import-*")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, ErrImportSetup
 		}
 		created := dir
 		dir, err = filepath.EvalSymlinks(dir)
 		if err != nil {
 			_ = os.RemoveAll(created)
-			return nil, nil, err
+			return nil, nil, ErrImportSetup
 		}
 	}
 	part := func(name string) string { return filepath.Join(dir, name) }
@@ -137,11 +155,11 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 	open := func(command string) error {
 		cmd, e := m.importCommand(dir, "ui-worker")
 		if e != nil {
-			return e
+			return ErrImportSetup
 		}
 		s.editor, e = startWorkerAt(cmd, key, dir)
 		if e != nil {
-			return e
+			return ErrImportSetup
 		}
 		s.importing = true
 		_, e = step(ctx, s.editor, command)
@@ -152,7 +170,7 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 		if len(document) > 0 {
 			command = "load"
 			if err = os.WriteFile(part("document.fig"), document, 0600); err != nil {
-				return nil, nil, err
+				return nil, nil, ErrImportSetup
 			}
 		}
 		if err = open(command); err != nil {
@@ -160,7 +178,7 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 		}
 	}
 	if err = os.WriteFile(part("arguments.json"), args, 0600); err != nil {
-		return nil, nil, err
+		return nil, nil, ErrImportSetup
 	}
 	reply, err := step(ctx, s.editor, "run")
 	if err != nil {
@@ -191,13 +209,13 @@ func (m *Manager) Import(ctx context.Context, key string, document, args []byte,
 	if reply.Check {
 		command, e := m.importCommand(dir, "ui-check")
 		if e != nil {
-			return nil, nil, e
+			return nil, nil, ErrImportSetup
 		}
 		cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 		cmd.Dir = dir
 		cmd.Env = []string{"HOME=" + dir, "XDG_CACHE_HOME=" + dir}
 		if e = workload.Start(cmd); e != nil {
-			return nil, nil, e
+			return nil, nil, ErrImportSetup
 		}
 		if e = cmd.Wait(); e != nil {
 			return nil, nil, e

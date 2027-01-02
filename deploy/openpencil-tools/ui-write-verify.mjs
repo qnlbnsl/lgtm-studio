@@ -6,7 +6,8 @@ import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { openDrawingReader } from './ui-read.mjs';
 import { readRecords, changedRecords, knownRoots } from './ui-records.mjs';
 import { draw } from './ui-import.mjs';
-import { checkedRoots, snapshot } from './ui-spec.mjs';
+import { placeImport } from './ui-layout.mjs';
+import { canNest, checkedRoots, snapshot } from './ui-spec.mjs';
 import { editDrawing, verifyEdits, verifyUsers } from './ui-write.mjs';
 
 const encode = async graph => (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{ renderThumbnail:false })).data;
@@ -74,6 +75,14 @@ export async function verifyDrawingWriter() {
   await guardedScreen();
   await guardedScreen(true);
   await fractional();
+  await swapped();
+  await swappedStack('FRAME');
+  await swappedStack('FRAME',true);
+  await swappedStack('COMPONENT');
+  await swappedStack('FRAME',false,true);
+  await swappedStack('FRAME',true,true);
+  await swappedStack('COMPONENT',false,true);
+  await libraryNeighbours();
   await resizedMaster();
   for (const container of ['FRAME','COMPONENT_SET','SECTION']) await grouped(container);
 }
@@ -245,5 +254,85 @@ async function fractional() {
     graph.updateNode(button.id,{width:80.4,opacity:0.5});
     return {changed:true,edits:[{id:button.id}]};
   });
+  await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
+}
+
+async function swapped() {
+  const source = new SceneGraph(), page = source.getPages()[0];
+  const icon = source.createNode('COMPONENT',page.id,{width:10,height:10});
+  const replacement = source.createNode('COMPONENT',page.id,{width:10,height:10});
+  const mark = source.createNode('RECTANGLE',replacement.id,{width:8,height:8});
+  const button = source.createNode('COMPONENT',page.id,{width:40,height:20});
+  source.createInstance(icon.id,button.id);
+  const screen = source.createNode('FRAME',page.id);
+  const user = source.createInstance(button.id,screen.id);
+  source.swapInstanceComponent(source.getChildren(user.id)[0].id,replacement.id);
+  const input = await encode(source);
+  const jobs = [{Action:'capture',Kind:'component',Node:replacement.id,Masters:{},Key:'replacement'}];
+  const result = await editDrawing(openDrawingReader(input),jobs,graph=>{
+    graph.updateNode(mark.id,{opacity:0.25});
+    graph.updateNode(replacement.id,{width:15});
+    return {changed:true,edits:[{id:replacement.id}]};
+  });
+  const saved = await decode(result.data);
+  const nested = saved.getChildren(user.id)[0];
+  assert.equal(nested.componentId,replacement.id);
+  assert.equal(nested.width,15);
+  assert.equal(saved.getChildren(nested.id)[0].opacity,0.25);
+  assert.equal(saved.getChildren(button.id)[0].componentId,icon.id);
+  const evidence = await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
+  assert(!evidence.unchanged.includes(screen.id));
+  assert(result.proof.branches.some(part=>part.branches.includes(user.id)));
+}
+
+async function libraryNeighbours() {
+  const source = new SceneGraph(), page = source.getPages()[0];
+  const folder = source.createNode('FRAME',page.id,{width:700,height:400});
+  const button = source.createNode('COMPONENT',folder.id,{width:80,height:30});
+  const peer = source.createNode('FRAME',folder.id,{x:90,width:100,height:100});
+  const inner = source.createNode('RECTANGLE',peer.id);
+  const jobs = [{Action:'capture',Kind:'component',Node:button.id,Masters:{},Key:'button',Name:'Button'}];
+  const input = await encode(source);
+  const result = await editDrawing(openDrawingReader(input),jobs,graph=>{
+    assert(!graph.getNode(inner.id));
+    const previous = {...graph.getNode(button.id)};
+    graph.updateNode(button.id,{width:120});
+    placeImport(graph,graph.getNode(button.id),jobs[0],{retained:true,previous});
+    return {changed:true,edits:[{id:button.id}]};
+  });
+  const saved=await decode(result.data);
+  assert(saved.getNode(button.id).x>=190);
+  const changed=changedRecords(await records(input),await records(result.data));
+  assert(!changed.has(peer.id) && !changed.has(inner.id));
+  await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
+}
+
+async function swappedStack(parent,included=false,fixed=false) {
+  const source = new SceneGraph(), page = source.getPages()[0];
+  const base = source.createNode('COMPONENT',page.id,{width:16,height:16});
+  const replacement = source.createNode('COMPONENT',page.id,{width:16,height:16});
+  const hug = {layoutMode:'HORIZONTAL',primaryAxisSizing:'HUG',counterAxisSizing:'FIXED',height:16};
+  const width = fixed ? 48 : 16;
+  const button = source.createNode('COMPONENT',page.id,{...hug,width,primaryAxisSizing:fixed ? 'FIXED' : 'HUG'});
+  source.createInstance(base.id,button.id);
+  if (fixed) source.createNode('RECTANGLE',button.id,{x:16,width:16,height:16});
+  const stack = source.createNode(parent,page.id,{...hug,width:width+16});
+  const user = source.createInstance(button.id,stack.id);
+  const sibling = source.createNode('RECTANGLE',stack.id,{x:width,width:16,height:16});
+  source.swapInstanceComponent(source.getChildren(user.id)[0].id,replacement.id);
+  const jobs = [{Action:'capture',Kind:'component',Node:replacement.id,Masters:{},Key:'replacement'}];
+  if (included) jobs.push({Action:'capture',Kind:'screen',Node:stack.id,Masters:{},Key:'screen'});
+  const result = await editDrawing(openDrawingReader(await encode(source)),jobs,graph=>{
+    if (parent==='COMPONENT') assert(!canNest(graph,graph.getNode(replacement.id),[graph.getNode(stack.id)]));
+    graph.updateNode(replacement.id,{width:24});
+    return {changed:true,edits:[{id:replacement.id}]};
+  });
+  const saved = await decode(result.data);
+  assert.equal(saved.getChildren(user.id)[0].width,24);
+  if (fixed) assert.equal(saved.getChildren(user.id)[1].x,24);
+  const expected = fixed ? width : 24;
+  assert.equal(saved.getNode(user.id).width,expected);
+  assert.equal(saved.getNode(sibling.id).x,expected);
+  assert.equal(saved.getNode(stack.id).width,expected+16);
   await verifyEdits(openDrawingReader(result.data),result.proof,jobs);
 }

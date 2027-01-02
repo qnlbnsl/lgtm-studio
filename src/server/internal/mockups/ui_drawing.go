@@ -670,8 +670,12 @@ func (s *Service) carryDesignEdits(ctx context.Context, j *uiJob, digest []byte)
 			return errInvalid
 		}
 		raw, updated, err := s.renderDrawing(ctx, j, digest, args, false)
+		if errors.Is(err, errPencilUnavailable) && ctx.Err() == nil {
+			// Try one fresh worker before discarding evidence for this digest.
+			raw, updated, err = s.renderDrawing(ctx, j, digest, args, false)
+		}
 		switch {
-		case ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait):
+		case ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errEditorWait) || errors.Is(err, errDrawingSetup) || errors.Is(err, errUIUnapproved):
 			return err
 		case err != nil:
 			// A drawing that cannot be compared gives no evidence. Its checks must not block the work.
@@ -1073,7 +1077,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIWriteChanged, errUIUnapproved, errUIComponent, errUIOtherTask, errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
+	case errDrawingSetup, errUIWriteChanged, errUIUnapproved, errUIComponent, errUIOtherTask, errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

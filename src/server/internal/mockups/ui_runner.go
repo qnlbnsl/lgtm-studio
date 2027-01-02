@@ -18,6 +18,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var errDrawingSetup = store.NewDomainError("The runner could not prepare the drawing worker. Check the editor installation and temporary storage, then retry.")
+
 // A drawing stays in the owning checkout. Only evidence and digests cross
 // the link. The final apply shares the caller's write transaction with the
 // permission check, the guarded file replacement and the tool receipts.
@@ -135,6 +137,12 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 	}
 	if failure := result.Reply.GetError(); failure != nil {
 		if failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_BUSY {
+			return errEditorWait
+		}
+		if drawing && failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+			return errDrawingSetup
+		}
+		if failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_WORKER_LOST {
 			return errPencilUnavailable
 		}
 		if failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_CHANGED {

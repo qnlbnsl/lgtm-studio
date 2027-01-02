@@ -724,6 +724,12 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false, 
         const { cut } = box, inside = ({ cut:_,...b }) => ({ ...b,x:b.x-cut.x,y:b.y-cut.y,...(b.whole && { whole:inside(b.whole) }) });
         box = { ...cut,t:'frame',children:[inside(box)] };
       }
+      // Only the drawing pass may change an instance. The read-back
+      // below must still find the exact planned master in the saved file.
+      if (placing && box?.of && child.type==='INSTANCE' && child.componentId!==masters[box.of] &&
+          box.children?.length===1 && box.children[0].t==='svg') {
+        graph.swapInstanceComponent(child.id,masters[box.of]);
+      }
       if (!box || (box.of ? 'INSTANCE' : box.t==='text' ? 'TEXT' : 'FRAME')!==child.type || box.of && child.componentId!==masters[box.of]) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
       }
@@ -984,12 +990,13 @@ export function resolveRoots(find, read) {
 }
 
 // Check the proposed edges before rendering can replace the old tree.
-// Existing instance children may be stale, so follow the definitions.
+// Check the definitions and the effective children. A swap can add a
+// dependency that the original definition does not contain.
 export function canNest(graph,root,masters) {
   const safe=resolveRoots(id=>graph.getNode(id),(component,resolve)=>{
     if (component.id===root?.id) return false;
     function visit(node) {
-      if (node.type==='INSTANCE') return Boolean(resolve(node.componentId));
+      if (node.type==='INSTANCE' && !resolve(node.componentId)) return false;
       return graph.getChildren(node.id).every(visit);
     }
     return visit(component);

@@ -13,8 +13,8 @@ const rows = [
 
 function directory(records = rows, limits) {
   const table = recordDirectory(records.length, limits);
-  for (const [i,[id,type,parent,position,master,links]] of records.entries())
-    table.add({id,type,parent,position,master,links,start:i*5,end:i*5+5});
+  for (const [i,[id,type,parent,position,master,links,overrides]] of records.entries())
+    table.add({id,type,parent,position,master,links,overrides,start:i*5,end:i*5+5});
   return table.finish();
 }
 
@@ -205,4 +205,20 @@ test('nested sections and library frames keep transitive component users',()=>{
   assert.deepEqual(new Set(d.dependents(['buttonDef']).screens),new Set(['screen','other','placed']));
   assert(d.select(['other']).includes('variant'));
   assert(!d.select(['other']).includes('placed'));
+});
+
+test('instance swaps follow the replacement and keep its original definition',()=>{
+  const d=directory([...rows,['swapped','SYMBOL','library'],['shape','VECTOR','swapped'],
+    ['user','INSTANCE','other','b','buttonDef',null,['swapped']]]);
+  assert.deepEqual(d.dependents(['swapped']),{masters:['swapped'],screens:['other']});
+  assert.deepEqual(d.users('swapped'),['user']);
+  const branch=d.select(['user'],{branches:true});
+  assert(branch.includes('shape') && branch.includes('buttonDef') && !branch.includes('otherChild'));
+  assert(!d.select(['screen']).includes('swapped'));
+  const repeats=directory([...rows,['copy','INSTANCE','other','a','buttonDef',null,Array(15).fill('iconDef')]],{maxExpanded:24});
+  assert.throws(()=>repeats.select(['other']),{code:'limit'});
+  const cycle=directory([...rows,['def','SYMBOL','library'],['bad','INSTANCE','iconDef','a','def',null,['iconDef']]]);
+  assert.throws(()=>cycle.select(['other','iconDef']),{code:'invalid'});
+  const broken=directory([...rows,['bad','INSTANCE','other','b','buttonDef',null,['missing']]]);
+  assert.throws(()=>broken.select(['other']),{code:'unsupported'});
 });
