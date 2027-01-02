@@ -28,7 +28,7 @@ For a canvas or stream, verify the scene, required progression and controls with
 Report a missing runner capability separately and stop retrying that environment.
 Apply the agreed console checks and their exceptions, including any required direct comparison.
 Only `[console:strict]` automatically blocks every console error.
-A console message alone does not prove a crash. With complete evidence, record incidental diagnostics as minor findings.
+A console message alone does not prove a crash. With complete evidence, put incidental diagnostics in Notes for an import review. Record them as minor findings in other reviews.
 Report a repeated symptom once with the affected views.
 Never pass missing evidence, an isolation violation, or a broken required interaction.
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.

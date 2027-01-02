@@ -14,7 +14,6 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -176,28 +175,6 @@ func candidateFiles(ctx context.Context, repo *checkout.Checkout, head string, s
 		return nil, ErrCandidate
 	}
 	return objects, nil
-}
-
-// CommitCandidate is the writer's final setup step. It only accepts an
-// automatic import request. Permission and lease checks belong to the owner
-// of the checkout. A recovered commit goes straight to FreezeCandidate.
-func CommitCandidate(ctx context.Context, repo *checkout.Checkout, setup *link.CommitSetup, spec CandidateSpec) (Candidate, error) {
-	if repo == nil || setup.GetImportBranch() == "" || setup.TriggerBranch != "" || setup.LocalTargetBranch != "" || setup.LocalImportCommit != "" || setup.AssetsSize != 0 {
-		return Candidate{}, ErrCandidate
-	}
-	req := proto.CloneOf(setup)
-	spec, err := prepareSpec(spec)
-	if err != nil {
-		return Candidate{}, err
-	}
-	if _, err = candidateFiles(ctx, repo, req.Head, spec, req.Design, req.Screens, req.DeferredParts, req.RequireGuide); err != nil {
-		return Candidate{}, err
-	}
-	committed, err := repo.CommitSetup(ctx, req)
-	if err != nil {
-		return Candidate{}, err
-	}
-	return FreezeCandidate(ctx, repo, committed.Commit, spec)
 }
 
 // FreezeCandidate resolves a saved setup and every selected output at the

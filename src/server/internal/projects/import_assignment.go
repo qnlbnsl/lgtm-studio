@@ -244,13 +244,6 @@ func importGuard(ctx context.Context, tx *store.Tx, runner, path string, op *lin
 	return receipt, nil
 }
 
-// GuardImport protects a state change in the same transaction. The transport
-// must independently verify the authenticated runner and payload digest.
-func GuardImport(ctx context.Context, tx *store.Tx, runner, path string, op *link.ImportOperation) error {
-	_, err := importGuard(ctx, tx, runner, path, op)
-	return err
-}
-
 // CompleteImportOperation records only the receipt for the verified transfer.
 // A replay must agree byte-for-byte with the first successful response.
 func CompleteImportOperation(ctx context.Context, tx *store.Tx, runner, path string, receipt *link.ImportReceipt) error {
@@ -273,12 +266,6 @@ func CompleteImportOperation(ctx context.Context, tx *store.Tx, runner, path str
 		return nil
 	}
 	_, err = tx.Exec(ctx, "UPDATE import_operations SET receipt=$3,plan_digest=$4 WHERE project_id=$1 AND operation_id=$2", op.ProjectId, op.OperationId, data, receipt.PlanSha256)
-	return err
-}
-
-// RevokeImport fences all open attempts before an authorized reassignment.
-func RevokeImport(ctx context.Context, tx *store.Tx, project string) error {
-	_, err := tx.Exec(ctx, "UPDATE import_assignments SET expires_ms=0 WHERE project_id=$1", project)
 	return err
 }
 

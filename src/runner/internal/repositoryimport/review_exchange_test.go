@@ -3,6 +3,7 @@ package repositoryimport
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,7 +65,32 @@ func TestCandidateReviewExchange(t *testing.T) {
 		text, _ := json.Marshal(reviewAnswer{Commit: c.Commit, Candidate: first.Manifest, Assignment: a.Id, Checks: checks, Approved: true})
 		req.Answers[i].Text = string(text)
 	}
+	req.PreviousReview = first.Review
+	if len(first.Review) == 0 || run().Verdict == "" {
+		t.Fatal("pending assignments must survive the round trip")
+	}
 	original := req.Answers[0].Text
+	req.Answers[0].Stopped = true
+	if p := run(); !p.ExplicitRetryRequired || len(p.Assignments) != 1 || p.Verdict != "" {
+		t.Fatal("a stopped reply approved a candidate")
+	}
+	req.Answers[0].Stopped = false
+	var unavailable reviewAnswer
+	json.Unmarshal([]byte(original), &unavailable)
+	unavailable.Unavailable = "Preview service offline"
+	unavailable.Notes = []string{"Baseline already fails"}
+	msg, _ := json.Marshal(unavailable)
+	req.Answers[0].Text = string(msg)
+	if p := run(); !p.ExplicitRetryRequired || len(p.Assignments) != 1 || p.Verdict != "" || !strings.Contains(p.Problem, unavailable.Unavailable) {
+		t.Fatal("unavailable input must wait", p.Problem)
+	}
+	unavailable.Unavailable = ""
+	msg, _ = json.Marshal(unavailable)
+	req.Answers[0].Text = string(msg)
+	if p := run(); p.Verdict == "" || len(p.Summaries[0].Notes) != 1 {
+		t.Fatal("lost a nonblocking note", p.Problem)
+	}
+	req.PreviousReview = nil
 	var blanket reviewAnswer
 	if err := json.Unmarshal([]byte(original), &blanket); err != nil {
 		t.Fatal(err)
@@ -107,6 +133,19 @@ func TestCandidateReviewExchange(t *testing.T) {
 	raw, _ = json.Marshal(rejection)
 	req.Answers[0].Text = string(raw)
 	req.Answers[1].Text = "No verdict"
+	saved := req.Answers
+	req.InterruptedReview = first.Review
+	req.InterruptedAnswers = saved[:1]
+	req.Answers = nil
+	req.Authors = append(req.Authors, "additional")
+	if p := run(); p.Verdict != "" || len(p.Assignments) != 0 || !strings.Contains(p.Problem, "Wrong command") {
+		t.Fatal("lost interrupted finding", p.Problem)
+	}
+	req.Authors = req.Authors[:1]
+	req.Answers = saved
+	req.InterruptedReview = nil
+	req.InterruptedAnswers = nil
+	req.Answers[0].Stopped = true
 	blocked := run()
 	if len(blocked.Review) == 0 || !strings.Contains(blocked.Problem, "Wrong command") || len(blocked.Assignments) > 0 {
 		t.Fatal("partial review lost findings", blocked.Problem)
@@ -221,11 +260,50 @@ func TestReviewerFinalAnswer(t *testing.T) {
 			t.Error("accepted a non-final verdict", text)
 		}
 	}
+	for _, msg := range []string{
+		`{"Assignment":"a","Candidate":"m","Commit":"c","Findings":{"Output":"guide","Key":"k","Detail":"Wrong"}}`,
+		`{"review":{"Assignment":"a","Candidate":"m","Commit":"c","Findings":[{"Output":"guide","Key":"k","Detail":"Wrong"}]}}`,
+	} {
+		if r, err := run(msg); err != nil || r.Approved || len(r.Findings) != 1 || r.Findings[0].Detail != "Wrong" {
+			t.Fatal("dropped a bound rejection", r, err)
+		}
+	}
+	if _, err := run(`{"Assignment":"a","Candidate":"m","Commit":"c","Unavailable":"Offline"} Closing line`); !errors.Is(err, errUnavailable) {
+		t.Fatal(err)
+	}
+	if r, err := run(`{"Assignment":"a","Candidate":"m","Commit":"c","Findings":[{"Output":"guide.md","Key":"typo","Detail":"wrong"}],"Fixes":[{"Output":"guide.md","Target":"guide.md","Proposal":"change"}]}`); err != nil || len(r.Fixes) != 1 || r.Fixes[0].Output != "guide" {
+		t.Fatal("lost remapped proposal", r, err)
+	}
+	wrapped := `{"review":{"Assignment":"a","Candidate":"m","Commit":"c","Notes":"Baseline","Findings":[{"Output":"guide","Key":"one","Detail":"wrong"}],"Fixes":[{"Output":"guide","Target":"guide","Proposal":"first"}]}}`
+	r, err := run(wrapped + "\n" + `{"Assignment":"a","Candidate":"m","Commit":"c","Findings":[{"Output":"guide","Key":"two","Detail":"wrong too"}]}`)
+	if err != nil || len(r.Findings) != 2 || len(r.Fixes) != 1 {
+		t.Fatal("lost wrapped findings or proposals", r, err)
+	}
+	if _, err := evaluateAnswer(a, &link.ImportReviewAnswer{Stopped: true, Reviewer: "w", Text: strings.Repeat("x", 65537)}); !errors.Is(err, errUnavailable) {
+		t.Fatal(err)
+	}
+	var review Review
+	review.Assignments = []ReviewRecord{{Result: &ReviewResult{Findings: []ReviewFinding{{"guide", "typo", "Wrong line"}, {"guide", "typo", "Wrong file"}, {"guide", "typo", "Wrong line"}}}}}
+	review.summarize()
+	if len(review.Findings) != 2 {
+		t.Fatal("collapsed distinct details", review.Findings)
+	}
 	reply.Findings = []ReviewFinding{{"guide", "typo", "Wrong command"}}
 	raw, _ = json.Marshal(reply)
 	if r, err := run(string(raw)); err != nil || r.Approved || len(r.Findings) != 1 {
 		t.Fatal("lost a finding", r, err)
 	}
+	for _, output := range []string{"screen", ".lgtm/repository.md", "guide"} {
+		reply.Findings = []ReviewFinding{{output, "wrong command", strings.Repeat("修正", 800)}}
+		b, _ := json.Marshal(reply)
+		for _, tail := range []string{"\nClosing line", "\n```\nOne issue", "\n" + good} {
+			r, err := run(string(b) + tail)
+			if err != nil || r.Approved || len(r.Findings) != 1 || !utf8Text(r.Findings[0].Detail) || r.Findings[0].Output != "guide" {
+				t.Fatalf("lost %s rejection (%v)", output, err)
+			}
+		}
+	}
+	reply.Findings = []ReviewFinding{{"guide", "typo", "Wrong command"}}
 	reply.Fixes = []ReviewFix{{Output: "guide", Target: "guide", Proposal: strings.Repeat("a", 4097)}}
 	raw, _ = json.Marshal(reply)
 	if r, err := run(string(raw)); err != nil || r.Approved || len(r.Findings) != 1 || len(r.Fixes) != 0 {

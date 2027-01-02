@@ -42,6 +42,7 @@ type ReviewConflict struct {
 type ReviewResult struct {
 	Worker                          string
 	Checks                          map[string]string
+	Notes                           []string
 	Assignment, Reviewer, Candidate string
 	Approved                        bool
 	Findings                        []ReviewFinding
@@ -204,14 +205,13 @@ func (r *Review) summarize() {
 	r.Findings = nil
 	r.Fixes = nil
 	r.Conflicts = nil
-	findings := map[[2]string]bool{}
+	findings := map[ReviewFinding]bool{}
 	proposals := map[string]map[string]ReviewFix{}
 	collect := func(result ReviewResult) {
 		for _, f := range result.Findings {
-			key := [2]string{f.Output, f.Key}
-			if !findings[key] {
+			if !findings[f] {
 				r.Findings = append(r.Findings, f)
-				findings[key] = true
+				findings[f] = true
 			}
 		}
 		for _, f := range result.Fixes {
@@ -376,6 +376,13 @@ func (r Review) participants(reviewers []string) ([]string, []int) {
 // Findings are a review outcome, not a dispatch error.
 func RunReview(ctx context.Context, c Candidate, prior Review, reviewers []string, capacity int,
 	dispatch func(context.Context, ReviewAssignment) (ReviewResult, error), progress ...func(context.Context, Review) error) (Review, error) {
+	return runReview(ctx, c, prior, reviewers, capacity, false, dispatch, progress...)
+}
+
+// An exchange completes already dispatched assignments. A direct retry
+// instead gets fresh identities so late replies cannot be replayed.
+func runReview(ctx context.Context, c Candidate, prior Review, reviewers []string, capacity int, dispatched bool,
+	dispatch func(context.Context, ReviewAssignment) (ReviewResult, error), progress ...func(context.Context, Review) error) (Review, error) {
 	if err := ctx.Err(); err != nil {
 		return prior, err
 	}
@@ -426,6 +433,9 @@ func RunReview(ctx context.Context, c Candidate, prior Review, reviewers []strin
 		}
 		for _, i := range batch {
 			a := &r.Assignments[i]
+			if dispatched && a.ID != "" {
+				continue
+			}
 			a.Attempt++
 			a.Reviewer = available[next%len(available)]
 			next++
@@ -441,6 +451,7 @@ func RunReview(ctx context.Context, c Candidate, prior Review, reviewers []strin
 			go func() {
 				result, err := dispatch(batchCtx, a)
 				result.Checks = maps.Clone(result.Checks)
+				result.Notes = slices.Clone(result.Notes)
 				result.Findings = slices.Clone(result.Findings)
 				result.Fixes = slices.Clone(result.Fixes)
 				answers <- reply{i, result, err}

@@ -9,8 +9,7 @@ import (
 
 var ErrImportsDraining = projectError(connect.CodeFailedPrecondition, "Finish the outstanding repository imports before switching releases.")
 
-// Both admission and the last check before a switch lock the singleton.
-// Commit DrainImports before letting the old workers finish.
+// Admission checks the release fence under the same lock as the import start.
 func admitImport(ctx context.Context, tx *store.Tx) (int64, error) {
 	var epoch int64
 	var draining bool
@@ -21,34 +20,6 @@ func admitImport(ctx context.Context, tx *store.Tx) (int64, error) {
 		return 0, ErrImportsDraining
 	}
 	return epoch, nil
-}
-
-func DrainImports(ctx context.Context, tx *store.Tx) error {
-	_, err := tx.Exec(ctx, "UPDATE import_admission SET draining=true WHERE id=1")
-	return err
-}
-
-// SwitchImports is the final admission fence for a quiesced installation.
-// Historical drawings and Git state remain untouched. Interrupted merges,
-// pending saves and paused projects still block a switch after workers stop.
-func SwitchImports(ctx context.Context, tx *store.Tx) error {
-	var draining, busy bool
-	if err := tx.QueryRow(ctx, "SELECT draining FROM import_admission WHERE id=1 FOR UPDATE").Scan(&draining); err != nil {
-		return err
-	}
-	if !draining {
-		return ErrImportsDraining
-	}
-	if err := tx.QueryRow(ctx, outstandingImports+`
- OR EXISTS (SELECT 1 FROM import_operations o JOIN import_assignments a ON a.project_id=o.project_id
-            WHERE o.lease_generation=a.lease_generation AND a.expires_ms>$1 AND o.expires_ms>$1 AND o.receipt IS NULL)`, leaseNow()).Scan(&busy); err != nil {
-		return err
-	}
-	if busy {
-		return ErrImportsDraining
-	}
-	_, err := tx.Exec(ctx, "UPDATE import_admission SET epoch=epoch+1,draining=false WHERE id=1")
-	return err
 }
 
 const outstandingImports = `SELECT

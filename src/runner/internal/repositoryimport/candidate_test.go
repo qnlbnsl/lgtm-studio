@@ -1,7 +1,9 @@
 package repositoryimport
 
 import (
+	"context"
 	"encoding/json"
+	"google.golang.org/protobuf/proto"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,26 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 )
+
+// CommitCandidate builds a frozen fixture through the checkout writer.
+func CommitCandidate(ctx context.Context, repo *checkout.Checkout, setup *link.CommitSetup, spec CandidateSpec) (Candidate, error) {
+	if repo == nil || setup.GetImportBranch() == "" || setup.TriggerBranch != "" || setup.LocalTargetBranch != "" || setup.LocalImportCommit != "" || setup.AssetsSize != 0 {
+		return Candidate{}, ErrCandidate
+	}
+	req := proto.CloneOf(setup)
+	spec, err := prepareSpec(spec)
+	if err != nil {
+		return Candidate{}, err
+	}
+	if _, err = candidateFiles(ctx, repo, req.Head, spec, req.Design, req.Screens, req.DeferredParts, req.RequireGuide); err != nil {
+		return Candidate{}, err
+	}
+	committed, err := repo.CommitSetup(ctx, req)
+	if err != nil {
+		return Candidate{}, err
+	}
+	return FreezeCandidate(ctx, repo, committed.Commit, spec)
+}
 
 func candidateRepo(t *testing.T) (*checkout.Checkout, *link.CommitSetup, CandidateSpec) {
 	t.Helper()
