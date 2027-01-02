@@ -72,6 +72,6 @@ export function useServerProgress(s: State, project: Project): Scope & { ready: 
     runState: p.runState ? TestRunState[p.runState]?.toLowerCase() : undefined, kind: kindOf(p.capability) })),
     reuse, reviewRetryable: response?.reviewRetryable, reviewBlocked: response?.reviewBlocked, reviewProblem: response?.reviewProblem,
     reviewManifest: response?.reviewManifest, findingOverrides: response?.findingOverrides,
-    reviews: response?.reviews, delivery: response?.delivery, drawing: response?.drawing,
+    reviews: response?.reviews, repairs: response?.repairs, delivery: response?.delivery, drawing: response?.drawing,
     buildWork: response?.buildWork, emptyScreenSprintIds: response?.emptyScreenSprintIds, leftOut: response?.leftOut ?? [], estimates, ...decisionOf(settings) };
 }

@@ -1030,7 +1030,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.ImportReviewReply = mockupService.ImportReviewReply
-	mockupService.StartImportReviewer = agentService.StartWorker
+	mockupService.StartImportWorker = agentService.StartWorker
+	notices.ImportRepairReply = mockupService.ImportRepairReply
+	tools.ContinueImportRepairs = mockupService.ContinueImportRepairs
 	work.SetImportSettings(testruns.PromoteImport)
 	work.CompositionProgress = mockups.CompositionProgress
 	work.DrawingProgress = mockupService.DrawingProgress

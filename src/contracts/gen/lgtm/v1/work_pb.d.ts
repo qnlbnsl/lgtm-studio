@@ -2781,6 +2781,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   reviewRetryable: boolean;
 
   /**
+   * Isolated repairs of the last rejected candidate.
+   *
+   * @generated from field: repeated lgtm.v1.ImportRepairProgress repairs = 20;
+   */
+  repairs: ImportRepairProgress[];
+
+  /**
    * The exact candidate to which current findings belong.
    *
    * @generated from field: string review_manifest = 21;
@@ -2800,6 +2807,61 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
  * Use `create(GetImportProgressResponseSchema)` to create a new message.
  */
 export declare const GetImportProgressResponseSchema: GenMessage<GetImportProgressResponse>;
+
+/**
+ * A repair report records work submitted for integration.
+ *
+ * @generated from message lgtm.v1.ImportRepairProgress
+ */
+export declare type ImportRepairProgress = Message<"lgtm.v1.ImportRepairProgress"> & {
+  /**
+   * The repair assignment within this candidate.
+   *
+   * @generated from field: string assignment_id = 1;
+   */
+  assignmentId: string;
+
+  /**
+   * The part of the import to repair.
+   *
+   * @generated from field: string area = 2;
+   */
+  area: string;
+
+  /**
+   * The assigned builder when started.
+   *
+   * @generated from field: string worker_id = 3;
+   */
+  workerId: string;
+
+  /**
+   * One of queued, running, reported or blocked.
+   *
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * The builder's isolated branch.
+   *
+   * @generated from field: string branch = 5;
+   */
+  branch: string;
+
+  /**
+   * The reported result or reason for a hold.
+   *
+   * @generated from field: string summary = 6;
+   */
+  summary: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportRepairProgress.
+ * Use `create(ImportRepairProgressSchema)` to create a new message.
+ */
+export declare const ImportRepairProgressSchema: GenMessage<ImportRepairProgress>;
 
 /**
  * ImportUnresolvedFamily groups one question across the affected screens.

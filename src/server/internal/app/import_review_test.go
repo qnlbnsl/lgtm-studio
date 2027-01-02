@@ -64,6 +64,16 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 				reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "Review unavailable"}}
 				return nil
 			}
+			if answer.Text == "two repairs" {
+				status.Problem = "Two independent fixes are required."
+				status.Review = []byte("two repairs")
+				status.Repairs = nil
+				for _, area := range []string{"guide", "tests"} {
+					status.Repairs = append(status.Repairs, &link.ImportRepairAssignment{
+						Id: fmt.Sprintf("%x", sha256.Sum256([]byte(tip+area))), Area: area, Brief: "Repair " + area + " at " + tip + ". Commit the fix only on your own branch.", Outputs: []string{area}})
+				}
+				continue
+			}
 			if answer.Text == "many findings" {
 				status.Problem = "Resolve independent findings. " + strings.Repeat("修正", 8000)
 				status.Review = []byte("findings")
@@ -492,10 +502,7 @@ func TestImportStoppedReviewerWaitsForExplicitRetry(t *testing.T) {
 func TestImportReviewResumesWhenMachineHasRoom(t *testing.T) {
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := readyForImportReview(t, w)
-		limit := func(n uint32) {
-			i.event(&link.Event{Report: &link.Event_Facts{Facts: &link.Facts{Os: "Fixture", Cores: 8, AgentLimit: n, Isolation: &link.Isolation{Kind: link.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: link.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}}}})
-		}
-		limit(1)
+		i.reviewLimit(1)
 		i.requestReview()
 		for n := 0; n < 10 && i.rest(i.lead); n++ {
 		}
@@ -504,7 +511,7 @@ func TestImportReviewResumesWhenMachineHasRoom(t *testing.T) {
 		if !strings.Contains(wait, "free reviewer place") || i.working() != 0 {
 			t.Fatal("expected capacity hold", wait, i.working())
 		}
-		limit(798)
+		i.reviewLimit(798)
 		for end := time.Now().Add(testtime.Wait(t, 12*time.Second)); i.working() == 0; time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("a free reviewer place did not restart independent review")
@@ -588,4 +595,8 @@ func TestImportReviewSingleRetryForMixedStops(t *testing.T) {
 			t.Fatal("one owner retry should replace both stopped workers", replacements)
 		}
 	})
+}
+
+func (i *wholeImport) reviewLimit(n uint32) {
+	i.event(&link.Event{Report: &link.Event_Facts{Facts: &link.Facts{Os: "Fixture", Cores: 8, AgentLimit: n, Isolation: &link.Isolation{Kind: link.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: link.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}}}})
 }

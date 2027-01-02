@@ -19,7 +19,7 @@ import (
 func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 	db := migrated.OpenSQLite(t, projects.Migrations())
 	s := new(Service)
-	s.StartImportReviewer = func(ctx context.Context, tx *store.Tx, machine string, r agents.WorkerStart) (agents.StartedWorker, error) {
+	s.StartImportWorker = func(ctx context.Context, tx *store.Tx, machine string, r agents.WorkerStart) (agents.StartedWorker, error) {
 		if r.InLeadCheckout || r.Review.StartPoint != "tip" || r.Review.SubjectAgent != "lead" || r.LeadID != "lead" || machine != "runner" {
 			t.Fatal("review did not use isolated tip")
 		}

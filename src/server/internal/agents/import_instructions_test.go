@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
@@ -618,22 +620,7 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
 	importTestStage(t, f, "import")
-	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
-		t.Fatal(err)
-	}
-	setupImportPolicyMachine(t, f)
-	var placements []md.Placement
-	for _, option := range []struct{ harness, model string }{{"codex", "gpt-6.1-sol"}, {"claude", "claude-sonnet-5-5"}} {
-		harness, model := option.harness, option.model
-		placements = append(placements, md.Placement{
-			MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1,
-			Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
-			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}},
-		})
-	}
-	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
-		return modelpolicy.Inventory{Revision: "snapshot", Placements: placements}, nil
-	}}))
+	setupImportBuilderPolicy(t, f)
 	request := WorkerStart{
 		LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, AssignmentSprintID: "team",
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
@@ -711,5 +698,154 @@ func setupImportPolicyMachine(t *testing.T, f *architectureChatFixture) {
 			Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "1.0.0", SignedIn: true, Levels: []webv1.PermissionLevel{levelReadOnly, levelEdit, levelAutomatic}}}}
 		savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)
 
+	}
+}
+
+func setupImportBuilderPolicy(t *testing.T, f *architectureChatFixture) {
+	t.Helper()
+	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	setupImportPolicyMachine(t, f)
+	var placements []md.Placement
+	for _, option := range []struct{ harness, model string }{{"codex", "gpt-6.1-sol"}, {"claude", "claude-sonnet-5-5"}} {
+		harness, model := option.harness, option.model
+		placements = append(placements, md.Placement{
+			MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1,
+			Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}},
+		})
+	}
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: placements}, nil
+	}}))
+}
+
+func TestSQLiteImportRepairWorker(t *testing.T) {
+	t.Parallel()
+	f, lead := sqliteImportLead(t)
+	importTestStage(t, f, "import")
+	setupImportBuilderPolicy(t, f)
+	level := levelReadOnly
+	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return level, nil }})
+	commit := strings.Repeat("a", 40)
+	repair := &linkv1.ImportRepairAssignment{Id: "repair", Area: "guide", Brief: "Repair the command in the guide.", Outputs: []string{"guide"}}
+	pending, err := proto.Marshal(&linkv1.ImportReviewProgress{Manifest: "manifest", Commit: commit, Repairs: []*linkv1.ImportRepairAssignment{repair}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,commit_id,input_key,scope_revision,manifest,pending,review,problem)
+ SELECT id,$1,'inputs','scope','manifest',$2,$3,'Rejected' FROM projects WHERE lead_agent_id=$4`, commit, pending, []byte("rejected"), lead); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO import_repair_workers(project_id,manifest,assignment_id,area)
+ SELECT id,'manifest',$1,$2 FROM projects WHERE lead_agent_id=$3`, repair.Id, repair.Area, lead)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := WorkerStart{LeadID: lead, Queued: true, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, ImportRepairID: repair.Id, Task: repair.Brief, StartPoint: commit, StartPointAgent: lead,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_DEBUGGING, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH, ComplexityReason: "Repair a rejected candidate.", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}}
+	start := func(r WorkerStart) (w StartedWorker, err error) {
+		err = f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var e error
+			w, e = f.service.StartWorker(ctx, tx, f.machine, r)
+			return e
+		})
+		return
+	}
+	if _, err := start(request); err != errImportReadOnly {
+		t.Fatalf("expected read-only refusal, got %v", err)
+	}
+	level = levelEdit
+	for _, change := range []func(*WorkerStart){
+		func(r *WorkerStart) { r.ImportRepairID = "" },
+		func(r *WorkerStart) { r.ImportRepairID = "wrong" },
+		func(r *WorkerStart) { r.Queued = false },
+		func(r *WorkerStart) { r.Task += " Other work." },
+		func(r *WorkerStart) { r.StartPoint = "other" },
+		func(r *WorkerStart) { r.StartPointAgent = "other" },
+		func(r *WorkerStart) { r.Branch = proto.String("other") },
+		func(r *WorkerStart) { r.InLeadCheckout = true },
+	} {
+		r := request
+		change(&r)
+		if _, err := start(r); err == nil {
+			t.Fatal("accepted unauthorized repair", r)
+		}
+	}
+	// A release returns only the process. The checkout still supports a queued
+	// start, and the combined notice will wake the lead when the repairs end.
+	for _, stopped := range []bool{true, false} {
+		if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE agents SET state='idle',active_turn=NULL,idle_release='released',run_id=NULL,
+ owner_stopped_start=CASE WHEN $2 THEN start_id END WHERE id=$1`, lead, stopped)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if stopped {
+			if _, err := start(request); err != errImportRepair {
+				t.Fatalf("owner stop did not block repair: %v", err)
+			}
+		}
+	}
+	w, err := start(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts := f.starts(t)
+	if len(starts) != 1 || w.Resolution == nil || w.Branch == nil || *w.Branch == "" {
+		t.Fatal("missing isolated launch", w, starts)
+	}
+	a := starts[0]
+	if a.GetWorktreeStartPoint() != commit || a.GetWorktreeBranch() != *w.Branch || a.GetSharedClaimAgentId() != "" || a.GetPermissionLevel() != linkv1.PermissionLevel(levelEdit) || a.GetGoal() != repair.Brief || !a.GetImportWorker() || a.GetLaunchPolicy() == nil {
+		t.Fatal("wrong repair start", a)
+	}
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE import_repair_workers SET worker_id=$1,branch=$2`, w.ID, *w.Branch)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start(request); err == nil {
+		t.Fatal("launched a second worker for the same assignment")
+	}
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var coordinated bool
+		if err := tx.QueryRow(ctx, "SELECT "+importReviewWorker+" FROM agents a WHERE a.id=$1", w.ID).Scan(&coordinated); err != nil {
+			return err
+		}
+		if !coordinated {
+			t.Fatal("builder eligible for independent restart")
+		}
+		for _, tc := range []struct {
+			state              string
+			handedOff, waiting bool
+		}{
+			{"idle", false, true},
+			{"idle", true, false},
+			{"failed", false, false},
+			{"stopped", false, false},
+		} {
+			if _, err := tx.Exec(ctx, "UPDATE import_repair_workers SET handed_off=$1", tc.handedOff); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE agents SET state=$2, idle_release=CASE WHEN $2='idle' THEN 'released' END,
+ holds_folder=$2='idle',failure_reason=CASE WHEN $2='failed' THEN 'other' END WHERE id=$1`, lead, tc.state); err != nil {
+				return err
+			}
+			var waiting bool
+			if err := tx.QueryRow(ctx, "SELECT "+idleDuringRepairs+" FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1", lead).Scan(&waiting); err != nil {
+				return err
+			}
+			if waiting != tc.waiting {
+				t.Fatalf("lead %s, handed off %t, suppressed recovery %t", tc.state, tc.handedOff, waiting)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

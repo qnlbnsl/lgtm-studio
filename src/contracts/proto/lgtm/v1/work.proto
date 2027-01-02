@@ -985,10 +985,28 @@ message GetImportProgressResponse {
   bool review_blocked = 18;
   // Retry only unanswered assignments once the cause has been addressed.
   bool review_retryable = 19;
+  // Isolated repairs of the last rejected candidate.
+  repeated ImportRepairProgress repairs = 20;
   // The exact candidate to which current findings belong.
   string review_manifest = 21;
   // Decisions are retained across subsequent candidates.
   repeated ImportFindingOverride finding_overrides = 22;
+}
+
+// A repair report records work submitted for integration.
+message ImportRepairProgress {
+  // The repair assignment within this candidate.
+  string assignment_id = 1;
+  // The part of the import to repair.
+  string area = 2;
+  // The assigned builder when started.
+  string worker_id = 3;
+  // One of queued, running, reported or blocked.
+  string state = 4;
+  // The builder's isolated branch.
+  string branch = 5;
+  // The reported result or reason for a hold.
+  string summary = 6;
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.

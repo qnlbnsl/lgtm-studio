@@ -380,8 +380,16 @@ message lgtm.v1.GetImportProgressResponse
   17 review_problem string
   18 review_blocked bool
   19 review_retryable bool
+  20 repairs lgtm.v1.ImportRepairProgress repeated
   21 review_manifest string
   22 finding_overrides lgtm.v1.ImportFindingOverride repeated
+message lgtm.v1.ImportRepairProgress
+  1 assignment_id string
+  2 area string
+  3 worker_id string
+  4 state string
+  5 branch string
+  6 summary string
 message lgtm.v1.ImportUnresolvedFamily
   1 id string
   2 reason string

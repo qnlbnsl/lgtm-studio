@@ -1372,6 +1372,7 @@ message lgtm.link.v1.ImportReviewRequest
   7 interrupted_review bytes
   8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
   9 overrides lgtm.link.v1.ImportReviewOverride repeated
+  10 revise_repairs bool
 message lgtm.link.v1.ImportReviewOverride
   1 manifest string
   2 assignment_id string
@@ -1406,6 +1407,13 @@ message lgtm.link.v1.ImportReviewProgress
   6 review bytes
   7 summaries lgtm.link.v1.ImportReviewSummary repeated
   8 explicit_retry_required bool
+  9 repairs lgtm.link.v1.ImportRepairAssignment repeated
+message lgtm.link.v1.ImportRepairAssignment
+  1 id string
+  2 area string
+  3 brief string
+  4 outputs string repeated
+  5 evidence bytes
 message lgtm.link.v1.ImportReviewSummary
   1 assignment_id string
   2 findings string repeated

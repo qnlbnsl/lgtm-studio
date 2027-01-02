@@ -280,6 +280,7 @@ const goesOn = `NOT p.deleted AND NOT p.archived AND (p.import_request_id IS NUL
 
 const hasWork = `EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id AND t.state = 'claimed')
     OR EXISTS (SELECT 1 FROM import_review_workers w WHERE w.worker_id = a.id AND w.answer IS NULL)
+    OR EXISTS (SELECT 1 FROM import_repair_workers w WHERE w.worker_id = a.id AND w.answer IS NULL AND NOT w.handed_off)
     OR EXISTS (SELECT 1 FROM teams tm JOIN sprints s ON s.id = ANY(tm.sprint_ids) WHERE tm.id = a.id AND NOT tm.deleted AND s.phase_id NOT IN ('paused', 'done'))`
 
 // watchProjects ends the waits on purpose whose awaited work is done, and lists what a project waited for

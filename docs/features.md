@@ -4229,3 +4229,16 @@ The website asks for a reason and records the original finding and the time of t
 Every other finding stays open.
 The decision does not publish the import or grant approval for changed work.
 The same rules apply in all four deployment modes.
+
+## Parallel repairs after an import review
+
+The owner agreed to this feature on 2027-01-01.
+The runner groups findings about the same files and keeps each drawing with its component reuse findings.
+Studio starts one builder per group on a private branch at the rejected commit as capacity allows.
+Only the owner can replace a stopped builder by retrying delivery.
+The lead receives one report when the group of builders finishes, including blocked work.
+Only the authorized writer changes the shared drawing.
+The lead integrates compatible repairs and checks the changed work before independent review.
+A builder cannot approve a repair.
+Submitting unchanged work leaves the findings open.
+The same rules apply in all four deployment modes.

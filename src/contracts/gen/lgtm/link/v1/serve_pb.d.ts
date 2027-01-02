@@ -5129,6 +5129,13 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: repeated lgtm.link.v1.ImportReviewOverride overrides = 9;
    */
   overrides: ImportReviewOverride[];
+
+  /**
+   * Recompute queued or stopped groups after a recorded owner decision.
+   *
+   * @generated from field: bool revise_repairs = 10;
+   */
+  reviseRepairs: boolean;
 };
 
 /**
@@ -5341,6 +5348,13 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
    * @generated from field: bool explicit_retry_required = 8;
    */
   explicitRetryRequired: boolean;
+
+  /**
+   * The runner groups related findings before any worker starts.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportRepairAssignment repairs = 9;
+   */
+  repairs: ImportRepairAssignment[];
 };
 
 /**
@@ -5348,6 +5362,46 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
  * Use `create(ImportReviewProgressSchema)` to create a new message.
  */
 export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
+
+/**
+ * Each builder receives a distinct part of the rejected candidate.
+ *
+ * @generated from message lgtm.link.v1.ImportRepairAssignment
+ */
+export declare type ImportRepairAssignment = Message<"lgtm.link.v1.ImportRepairAssignment"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string area = 2;
+   */
+  area: string;
+
+  /**
+   * @generated from field: string brief = 3;
+   */
+  brief: string;
+
+  /**
+   * @generated from field: repeated string outputs = 4;
+   */
+  outputs: string[];
+
+  /**
+   * A large repair brief can be read only by its assigned builder.
+   *
+   * @generated from field: bytes evidence = 5;
+   */
+  evidence: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportRepairAssignment.
+ * Use `create(ImportRepairAssignmentSchema)` to create a new message.
+ */
+export declare const ImportRepairAssignmentSchema: GenMessage<ImportRepairAssignment>;
 
 /**
  * The runner associates findings and proposed changes with their assignment.

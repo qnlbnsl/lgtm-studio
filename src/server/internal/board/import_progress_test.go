@@ -884,3 +884,55 @@ func TestReviewProblemBelongsToItsAssignment(t *testing.T) {
 		})
 	})
 }
+
+func TestImportRepairProgress(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		f.plan(lead, "Guide")
+		f.write("show only the held candidate's repair assignments", func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO import_candidate_reviews(project_id,manifest,problem) VALUES('p1','current','Resolve the finding.');
+INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id,answer) VALUES('p1','current','a','sources','reviewer','Findings');
+INSERT INTO import_repair_workers(project_id,manifest,assignment_id,area,worker_id,branch,answer,problem) VALUES
+ ('p1','current','d','tests','','',NULL,''),
+ ('p1','current','c','sources','builder-2','fix/guide','Updated the guide.',''),
+ ('p1','current','b','interface','builder-1','fix/buttons',NULL,''),
+ ('p1','current','a','interface','','','','Launch failed.'),
+ ('p1','old','e','integration','old','','Old report.',''),
+ ('p2','current','f','integration','other','','Other report.','')`); err != nil {
+				return err
+			}
+			read := func() *webv1.GetImportProgressResponse {
+				t.Helper()
+				got := new(webv1.GetImportProgressResponse)
+				if err := importReviewProgress(ctx, tx, "p1", got); err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			got := read()
+			want := []*webv1.ImportRepairProgress{
+				{AssignmentId: "a", Area: "interface", State: "blocked", Summary: "Launch failed."},
+				{AssignmentId: "b", Area: "interface", State: "running", WorkerId: "builder-1", Branch: "fix/buttons"},
+				{AssignmentId: "c", Area: "sources", State: "reported", WorkerId: "builder-2", Branch: "fix/guide", Summary: "Updated the guide."},
+				{AssignmentId: "d", Area: "tests", State: "queued"},
+			}
+			if !slices.EqualFunc(got.Repairs, want, func(a, b *webv1.ImportRepairProgress) bool { return proto.Equal(a, b) }) ||
+				!got.ReviewBlocked || got.Delivery != "blocked" || len(got.Reviews) != 1 || got.Reviews[0].State != "answered" {
+				t.Fatal(got)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_repair_workers SET stopped=true,answer='' WHERE worker_id='builder-1'"); err != nil {
+				return err
+			}
+			if got := read(); !got.ReviewRetryable || got.Repairs[1].State != "blocked" || !strings.Contains(got.Repairs[1].Summary, "owner stopped") {
+				t.Fatal(got)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET verdict='accepted'"); err != nil {
+				return err
+			}
+			if got := read(); len(got.Repairs) != 0 {
+				t.Fatal("repair rows outlived the hold", got)
+			}
+			return nil
+		})
+	})
+}

@@ -20,7 +20,8 @@ import (
 
 // Notices turns actionable changes into board posts in the originating transaction.
 type Notices struct {
-	importBoard *board.Board
+	ImportRepairReply func(context.Context, *store.Tx, agents.WorkerChange) (bool, error)
+	importBoard       *board.Board
 
 	// stall is the time without output after which a worker is called stalled, for the notice's text.
 	stall interface{ WorkerStall() time.Duration }
@@ -67,6 +68,11 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	a, err := board.ReadAgent(ctx, tx, c.WorkerID)
 	if err != nil {
 		return err
+	}
+	if a.Role == "builder" && n.ImportRepairReply != nil {
+		if handled, err := n.ImportRepairReply(ctx, tx, c); err != nil || handled {
+			return err
+		}
 	}
 	if c.Kind == agents.WorkerStarted {
 		return workerStartNotice(ctx, tx, b, c, a)

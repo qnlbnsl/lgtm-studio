@@ -20,6 +20,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
+// An idle lead can receive the combined handoff, even after releasing its
+// process. An ended lead still needs recovery before repairs can continue.
+const idleDuringRepairs = `(a.state='idle' AND NOT a.writer_closed AND EXISTS (SELECT 1 FROM import_repair_workers repair
+ JOIN import_candidate_reviews candidate ON candidate.project_id=repair.project_id AND candidate.manifest=repair.manifest
+ WHERE repair.project_id=p.id AND NOT repair.handed_off AND candidate.verdict='' AND candidate.problem<>''))`
+
 // The task, sprint and standalone start arms have disjoint responsibilities.
 // The import arm stands for an import whose lead is idle or ended. superviseWork uses it only
 // when no other arm names work of that import.
@@ -70,6 +76,7 @@ SELECT a.machine_id,'',a.id,'',p.name,a.id,0,false,'import'
  WHERE p.import_request_id IS NOT NULL AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.deleted AND NOT p.archived
  AND (a.state IN ('idle','failed','stopped') OR ` + silentTurn("a") + `)
  AND (ps.phase_id='import' AND ps.end_result_agreed OR ps.phase_id='handover' OR ` + leadDefines + `)
+ AND NOT ` + idleDuringRepairs + `
  AND NOT EXISTS(SELECT 1 FROM agents w WHERE w.project_id=p.id AND ` + movingAgent("w") + `)
  AND NOT EXISTS(SELECT 1 FROM sprints s WHERE s.project_id=p.id AND s.phase_id='paused')
 UNION ALL
@@ -263,9 +270,10 @@ func (s *Service) noticeStands(ctx context.Context, tx *store.Tx, key string) (b
 		return false, err
 	}
 	if kind == "import" {
-		// The owner has the next step of this definition, or its map. A later stall is told again.
+		// The owner or repair workers have the next step. Announce a later stall again.
 		var waits bool
-		if err := tx.QueryRow(ctx, "SELECT ps.phase_id='define' AND NOT ("+leadDefines+") FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1", id).Scan(&waits); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT (ps.phase_id='define' AND NOT (`+leadDefines+`)) OR `+idleDuringRepairs+`
+ FROM projects p JOIN project_stages ps ON ps.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id WHERE p.lead_agent_id=$1`, id).Scan(&waits); err != nil {
 			return false, err
 		}
 		if waits {
@@ -1052,4 +1060,18 @@ func (s *Service) replaceLaunch(ctx context.Context, tx *store.Tx, w *stalledWor
 		w.Revision = revision
 	}
 	return err
+}
+
+// RepairWaiting keeps an interim answer out of the final handoff while a
+// message, request, usage retry or action still belongs to the worker.
+func (s *Service) RepairWaiting(ctx context.Context, tx *store.Tx, id string) (bool, error) {
+	var waiting, limited bool
+	if err := tx.QueryRow(ctx, `SELECT a.active_turn IS NOT NULL OR a.resume_mark IS NOT NULL OR EXISTS(SELECT 1 FROM requests r WHERE r.open AND r.agent_id=a.id),`+UsageLimitedTurn+` FROM agents a WHERE a.id=$1`, id).Scan(&waiting, &limited); err != nil || waiting {
+		return waiting, err
+	}
+	if limited {
+		rules, err := s.readStallRules(ctx, tx)
+		return rules.on && rules.usageWait > 0 && rules.usageTries > 0, err
+	}
+	return s.recoveryRunsPending(ctx, tx, []string{id})
 }

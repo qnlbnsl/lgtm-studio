@@ -362,6 +362,11 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 	if err := findingOverrides(ctx, q, project, out); err != nil {
 		return err
 	}
+	if out.ReviewBlocked {
+		if err := importRepairProgress(ctx, q, project, manifest, out); err != nil {
+			return err
+		}
+	}
 	// Only the runner interprets reviewer answers. A hold on the candidate
 	// does not tell us which assignment reported a finding.
 	summaries := make(map[string]*linkv1.ImportReviewSummary)
@@ -450,4 +455,35 @@ func setReviewSummary(a *webv1.ImportReviewProgress, summary *linkv1.ImportRevie
 	} else {
 		a.State = "blocked"
 	}
+}
+
+// A report belongs to one held candidate. It says nothing about whether the
+// lead integrated the branch or the reviewers accepted the result.
+func importRepairProgress(ctx context.Context, q querier, project, manifest string, out *webv1.GetImportProgressResponse) error {
+	rows, err := q.Query(ctx, `SELECT assignment_id,area,worker_id,branch,
+ CASE WHEN stopped OR (answer IS NULL AND worker_id IN (
+ SELECT id FROM agents WHERE project_id=$1 AND (owner_stopped_start=start_id OR cancel_requested_turn=last_turn)
+ )) THEN 'stopped' WHEN answer='' THEN 'blocked'
+      WHEN answer IS NOT NULL THEN 'reported'
+      WHEN worker_id='' THEN 'queued'
+      ELSE 'running' END,
+ CASE WHEN answer='' OR worker_id='' THEN problem ELSE coalesce(answer,'') END
+ FROM import_repair_workers WHERE project_id=$1 AND manifest=$2 ORDER BY area,assignment_id`, project, manifest)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a := new(webv1.ImportRepairProgress)
+		if err := rows.Scan(&a.AssignmentId, &a.Area, &a.WorkerId, &a.Branch, &a.State, &a.Summary); err != nil {
+			return err
+		}
+		if a.State == "stopped" {
+			a.State = "blocked"
+			a.Summary = "The owner stopped this repair. Only the owner can retry delivery to replace stopped builders."
+			out.ReviewRetryable = true
+		}
+		out.Repairs = append(out.Repairs, a)
+	}
+	return rows.Err()
 }

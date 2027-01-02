@@ -16,6 +16,9 @@ import (
 // The response bytes are opaque to the server.
 func (r *importRunner) overrideReply(req *link.ImportReviewRequest, p *link.ImportReviewProgress) bool {
 	if len(req.Answers) == 2 && req.Answers[1].Text == "two findings" {
+		if req.Answers[0].Text == "repaired" || req.Answers[0].Text == "stopped" {
+			p.Repairs = []*link.ImportRepairAssignment{{Id: "repair", Area: "sources", Outputs: []string{"guide"}, Brief: "Repair the guide."}}
+		}
 		p.Problem = "Two findings remain."
 		p.Summaries = []*link.ImportReviewSummary{
 			{AssignmentId: "sources", Area: "sources", WorkerId: req.Answers[1].Reviewer, FindingIds: []string{"first", "second"}, Findings: []string{"First gap.", "Second gap."}},
@@ -32,6 +35,9 @@ func (r *importRunner) overrideReply(req *link.ImportReviewRequest, p *link.Impo
 		}
 		p.Summaries = saved.Summaries
 		a, b := p.Summaries[0], p.Summaries[1]
+		if len(saved.Repairs) > 0 && req.ReviseRepairs && len(req.Overrides) < 2 {
+			r.t.Fatal("missing owner decisions")
+		}
 		if saved.Manifest != p.Manifest {
 			p.Problem = "Two findings remain."
 			b.Approved = false
@@ -73,12 +79,12 @@ func (r *importRunner) overrideReply(req *link.ImportReviewRequest, p *link.Impo
 }
 
 func TestImportFindingOverride(t *testing.T) {
-	for _, other := range []string{"approved", "missing", "revised"} {
+	for _, other := range []string{"approved", "missing", "revised", "repaired", "stopped"} {
 		t.Run(other, func(t *testing.T) {
 			wholeServers(t, func(t *testing.T, w wholeServer) {
 				i := readyForImportReview(t, w)
 				i.requestReview()
-				starts, _ := i.startCandidateBatch(2)
+				starts, rejected := i.startCandidateBatch(2)
 				msg := &web.OverrideImportFindingRequest{ProjectId: i.project, Manifest: strings.Repeat("a", 64), AssignmentId: "sources", FindingId: "first", Reason: "Accepted exception"}
 				deny := func(code connect.Code, edit func(*web.OverrideImportFindingRequest)) {
 					t.Helper()
@@ -102,6 +108,21 @@ func TestImportFindingOverride(t *testing.T) {
 					}
 				}
 				i.requestReview()
+				if other == "repaired" || other == "stopped" {
+					if n := i.working(); n != 1 {
+						t.Fatal("expected one isolated builder", n)
+					}
+					builder := i.startRepair(rejected)
+					if other == "stopped" {
+						id := builder.GetStartAgent().AgentId
+						agents := lgtmv1connect.NewAgentServiceClient(i.f.http, i.f.cfg.PublicURL)
+						_, err := agents.StopAgent(t.Context(), projectRequest(&web.StopAgentRequest{AgentId: id}, i.key()))
+						sqliteCheck(t, err)
+						i.event(&link.Event{Report: &link.Event_AgentEnded{AgentEnded: &link.AgentEnded{AgentId: id, StartId: builder.Id, RunId: i.machine.RunID, Reason: link.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED}}})
+					} else {
+						i.answerCandidate(builder, "The reviewer named an excluded control. No files needed edits.")
+					}
+				}
 				progress := func() *web.GetImportProgressResponse {
 					t.Helper()
 					got, err := i.work.GetImportProgress(t.Context(), connect.NewRequest(&web.GetImportProgressRequest{ProjectId: i.project}))
@@ -109,7 +130,7 @@ func TestImportFindingOverride(t *testing.T) {
 					return got.Msg
 				}
 				before := progress()
-				if before.ReviewManifest != msg.Manifest || !before.ReviewBlocked || before.ReviewRetryable || len(before.Reviews) != 2 || len(before.Reviews[1].FindingIds) != 2 {
+				if before.ReviewManifest != msg.Manifest || !before.ReviewBlocked || before.ReviewRetryable != (other == "stopped") || len(before.Reviews) != 2 || len(before.Reviews[1].FindingIds) != 2 {
 					t.Fatal(before)
 				}
 				guest := lgtmv1connect.NewWorkServiceClient(&http.Client{Transport: w.http.Transport}, w.cfg.PublicURL)
@@ -145,6 +166,17 @@ func TestImportFindingOverride(t *testing.T) {
 					_, err := i.work.MoveProject(t.Context(), projectRequest(&web.MoveProjectRequest{ProjectId: i.project, ToPhaseId: "delivery"}, i.key()))
 					sqliteCheck(t, err)
 				}
+				if other == "stopped" {
+					msg.FindingId = "second"
+					_, err := i.work.OverrideImportFinding(t.Context(), projectRequest(msg, i.key()))
+					sqliteCheck(t, err)
+					retry()
+					if i.working() != 0 {
+						t.Fatal("an owner override restarted a stopped repair")
+					}
+					i.stage("handover")
+					return
+				}
 				audits := 2
 				if other == "revised" {
 					// A new commit carrying the same work receives the earlier
@@ -179,7 +211,7 @@ func TestImportFindingOverride(t *testing.T) {
 				sqliteCheck(t, err)
 				retry()
 				expected := 2
-				if other != "approved" {
+				if other != "approved" && other != "repaired" {
 					expected++
 					replacement, tip := i.startCandidateBatch(1)
 					i.answerCandidate(replacement[0], "Checked "+tip)

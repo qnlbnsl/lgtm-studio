@@ -258,7 +258,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		}
 	}
 	if direct {
-		if s.StartImportReviewer == nil {
+		if s.StartImportWorker == nil {
 			return "", "Independent import review is unavailable.", nil
 		}
 		if problem, err := s.reviewCandidate(ctx, tx, p, project, inv, assets); err != nil || problem != "" {
