@@ -323,4 +323,5 @@ test('a clipped card retains its footer vector when the scroll region hides the 
   const instances = observations.map(({source,path,shape}) => ({key:source.split('#')[1],source,path,shape}));
   const placed = await capture(linked, {observe:false,instances});
   assert.equal(layers(placed.spec).find(n => n.t==='instance').boxes[0].of,'Icon');
+  await assert.rejects(capture(linked, {observe:false,instances:instances.slice(0,1)}));
 });

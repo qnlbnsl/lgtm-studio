@@ -365,7 +365,7 @@ async function capture(script, linkClick, resolve, checkout) {
       const rows = await lib.observe(root, !script.selector, checkout);
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
       const known = new Map(rows.filter(r => r.path !== '0').map(r => [r.path,r]));
-      const placements = [], selected = new Set();
+      const placements = [], selected = new Set(), bound = new Set();
       for (const item of script.instances || []) {
         const row = known.get(item.path);
         const matches = row && (item.anchor === 'mapping' ?
@@ -375,13 +375,22 @@ async function capture(script, linkClick, resolve, checkout) {
         if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
         if (item.anchor) selected.add(row.tag + ':' + item.anchor);
         known.delete(item.path);
+        bound.add(item.path);
         let el = root;
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
-      if ([...known.values()].some(r => !(r.atomic && r.clipped && r.tag === 'svg') &&
-          (r.source || r.hints?.length || r.anchors?.some(a => selected.has(r.tag + ':' + a)))))
+      for (const row of known.values()) {
+        if (!row.source && !row.hints?.length && !row.anchors?.some(a => selected.has(row.tag + ':' + a))) continue;
+        // A fully clipped vector is measured only within a placed
+        // ancestor. In that case its own binding must survive replay.
+        if (row.atomic && row.clipped && row.tag === 'svg') {
+          let path = row.path;
+          while (path !== '0' && !bound.has(path)) path = path.slice(0, path.lastIndexOf('/'));
+          if (path === '0') continue;
+        }
         throw Error('The plan missed a component.');
+      }
       for (const [el,item] of placements) {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));
         lib.markInstance(el,item.key,{},text,item.path+' >> nth=0');
