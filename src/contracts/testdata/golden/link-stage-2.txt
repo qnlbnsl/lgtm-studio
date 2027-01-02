@@ -389,6 +389,7 @@ message lgtm.link.v1.MachineCall
   55 join_design_room lgtm.link.v1.JoinDesignRoom oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   61 plan_import lgtm.link.v1.ImportOperation oneof=kind
+  62 check_import_answer lgtm.link.v1.CheckImportAnswer oneof=kind
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallReply
@@ -440,6 +441,7 @@ message lgtm.link.v1.CallReply
   55 join_design_room lgtm.link.v1.DesignRoomJoined oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   61 plan_import lgtm.link.v1.ImportReceipt oneof=result
+  62 check_import_answer lgtm.link.v1.CheckedImportAnswer oneof=result
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallError
@@ -805,6 +807,7 @@ enum lgtm.link.v1.CallErrorKind
   14 CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED
   15 CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED
   16 CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN
+  17 CALL_ERROR_KIND_WORKER_LOST
 enum lgtm.link.v1.EntryKind
   0 ENTRY_KIND_UNSPECIFIED
   1 ENTRY_KIND_FILE
@@ -1235,6 +1238,11 @@ message lgtm.link.v1.UiPageScript
   8 observe bool
   9 root_anchor string
   10 root_shape string
+  11 non_components lgtm.link.v1.UiNonComponent repeated
+message lgtm.link.v1.UiNonComponent
+  1 path string
+  2 question string
+  3 reason string
 message lgtm.link.v1.UiInstance
   1 selector string
   2 key string
@@ -1356,6 +1364,18 @@ message lgtm.link.v1.ImportQuestion
 message lgtm.link.v1.ImportOccurrence
   1 item string
   2 path string
+message lgtm.link.v1.CheckImportAnswer
+  1 project_id string
+  2 size uint64
+  3 sha256 bytes
+message lgtm.link.v1.ImportReviewSubmission
+  1 commit string
+  2 previous_review bytes
+  3 answer lgtm.link.v1.ImportReviewAnswer
+message lgtm.link.v1.CheckedImportAnswer
+  1 commit string
+  2 manifest string
+  3 problem string
 message lgtm.link.v1.ImportReviewRequest
   1 commit string
   2 outputs lgtm.link.v1.ImportReviewOutput repeated
@@ -1363,6 +1383,13 @@ message lgtm.link.v1.ImportReviewRequest
   4 reviewers string repeated
   5 answers lgtm.link.v1.ImportReviewAnswer repeated
   6 previous_review bytes
+  7 interrupted_review bytes
+  8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
+  9 overrides lgtm.link.v1.ImportReviewOverride repeated
+message lgtm.link.v1.ImportReviewOverride
+  1 manifest string
+  2 assignment_id string
+  3 finding_id string
 message lgtm.link.v1.ImportReviewOutput
   1 id string
   2 area string
@@ -1375,8 +1402,9 @@ message lgtm.link.v1.ImportReviewOutput
 message lgtm.link.v1.ImportReviewAnswer
   1 assignment string
   2 reviewer string
-  3 text string
+  3 verdict lgtm.link.v1.SubmitImportReviewRequest
   4 observed_previews string repeated
+  5 stopped bool
 message lgtm.link.v1.ImportReviewAssignment
   1 id string
   2 reviewer string
@@ -1390,3 +1418,36 @@ message lgtm.link.v1.ImportReviewProgress
   4 verdict string
   5 problem string
   6 review bytes
+  7 summaries lgtm.link.v1.ImportReviewSummary repeated
+  8 explicit_retry_required bool
+message lgtm.link.v1.ImportReviewSummary
+  1 assignment_id string
+  2 findings string repeated
+  3 fixes string repeated
+  4 approved bool
+  5 notes string repeated
+  6 finding_ids string repeated
+  7 overridden bool
+  8 area string
+  9 worker_id string
+message lgtm.link.v1.SubmitImportReviewRequest
+  1 assignment string
+  2 candidate string
+  3 commit string
+  4 approved bool optional
+  5 checks lgtm.link.v1.ImportReviewCheck repeated
+  6 findings lgtm.link.v1.ImportReviewFinding repeated
+  7 fixes lgtm.link.v1.ImportReviewFix repeated
+  8 notes string repeated
+  9 unavailable string
+message lgtm.link.v1.ImportReviewCheck
+  1 output string
+  2 detail string
+message lgtm.link.v1.ImportReviewFinding
+  1 output string
+  2 key string
+  3 detail string
+message lgtm.link.v1.ImportReviewFix
+  1 output string
+  2 target string
+  3 proposal string

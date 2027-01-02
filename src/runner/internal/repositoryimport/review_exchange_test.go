@@ -46,51 +46,229 @@ func TestCandidateReviewExchange(t *testing.T) {
 		t.Fatal(first)
 	}
 	for i, a := range first.Assignments {
-		req.Answers = append(req.Answers, &link.ImportReviewAnswer{Assignment: a.Id, Reviewer: fmt.Sprint("agent-", i), Text: "Looks good"})
+		req.Answers = append(req.Answers, &link.ImportReviewAnswer{Assignment: a.Id, Reviewer: fmt.Sprint("agent-", i)})
 	}
-	if failed := run(); failed.Verdict != "" || failed.Problem == "" {
+	if failed := run(); failed.Verdict != "" || !strings.Contains(failed.Problem, "submit_import_review") {
 		t.Fatal("accepted a blanket approval")
 	}
 	for i, a := range first.Assignments {
-		checks := map[string]string{}
+		var checks []*link.ImportReviewCheck
 		for _, o := range c.Outputs {
 			if a.Area == flowArea || a.Area == o.Area {
-				checks[o.ID] = "Verified " + o.ID + " in the saved import against the evidence."
+				checks = append(checks, &link.ImportReviewCheck{Output: o.ID, Detail: "Verified " + o.ID + " in the saved import against the evidence."})
 			}
 		}
 		if a.Area == flowArea {
-			checks[setupFile] = "Compared .lgtm/studio.json with the delivered tree."
+			checks = append(checks, &link.ImportReviewCheck{Output: setupFile, Detail: "Compared .lgtm/studio.json with the delivered tree."})
 		}
-		text, _ := json.Marshal(reviewAnswer{Commit: c.Commit, Candidate: first.Manifest, Assignment: a.Id, Checks: checks, Approved: true})
-		req.Answers[i].Text = string(text)
+		if strings.Contains(a.Brief, "a check with output .lgtm/studio.json") != (a.Area == flowArea) {
+			t.Fatal("incorrect setup instructions", a.Area)
+		}
+		if !strings.Contains(a.Brief, "submit_import_review") {
+			t.Fatal("missing verdict tool", a.Brief)
+		}
+		req.Answers[i].Verdict = &link.SubmitImportReviewRequest{Commit: c.Commit, Candidate: first.Manifest, Assignment: a.Id, Checks: checks, Approved: proto.Bool(true)}
 	}
-	original := req.Answers[0].Text
-	var blanket reviewAnswer
-	if err := json.Unmarshal([]byte(original), &blanket); err != nil {
-		t.Fatal(err)
+	req.PreviousReview = first.Review
+	for _, answer := range req.Answers {
+		checked, err := checkSubmission(t, c, first.Review, answer)
+		if err != nil || checked.Problem != "" || checked.Manifest != first.Manifest {
+			t.Fatalf("individual verdict rejected for %s: %v %v", answer.Assignment, checked, err)
+		}
 	}
-	for key := range blanket.Checks {
-		blanket.Checks[key] = "Looks good"
+	if len(first.Review) == 0 || run().Verdict == "" {
+		t.Fatal("pending assignments must survive the round trip")
 	}
-	raw, _ := json.Marshal(blanket)
-	req.Answers[0].Text = string(raw)
+	original := req.Answers[0].Verdict
+	req.Answers[0].Stopped = true
+	if p := run(); !p.ExplicitRetryRequired || len(p.Assignments) != 1 || p.Verdict != "" {
+		t.Fatal("a stopped reply approved a candidate")
+	}
+	req.Answers[0].Stopped = false
+	unavailable := proto.CloneOf(original)
+	unavailable.Approved, unavailable.Checks = nil, nil
+	unavailable.Unavailable = "Preview service offline"
+	unavailable.Notes = []string{"Baseline already fails"}
+	req.Answers[0].Verdict = unavailable
+	if p := run(); !p.ExplicitRetryRequired || len(p.Assignments) != 1 || p.Verdict != "" || !strings.Contains(p.Problem, unavailable.Unavailable) {
+		t.Fatal("unavailable input must wait", p.Problem)
+	}
+	withNote := proto.CloneOf(original)
+	withNote.Notes = unavailable.Notes
+	req.Answers[0].Verdict = withNote
+	if p := run(); p.Verdict == "" || len(p.Summaries[0].Notes) != 1 {
+		t.Fatal("lost a nonblocking note", p.Problem)
+	}
+	req.PreviousReview = nil
+	blanket := proto.CloneOf(original)
+	for _, check := range blanket.Checks {
+		check.Detail = "Looks good"
+	}
+	req.Answers[0].Verdict = blanket
 	if retry := run(); retry.Verdict != "" || len(retry.Assignments) != 1 || retry.Assignments[0].Id != req.Answers[0].Assignment {
 		t.Fatal("a blanket answer should reopen only that assignment", retry.Problem)
 	}
-	req.Answers[0].Text = original
+	req.Answers[0].Verdict = original
 	req.Answers[0].Reviewer = "lead"
 	if run().Verdict != "" {
 		t.Fatal("self approval")
 	}
 	req.Answers[0].Reviewer = "agent-0"
 	approved := run()
-	if approved.Verdict == "" || len(approved.Review) == 0 || !proto.Equal(approved, run()) {
+	if len(approved.Summaries) != len(req.Answers) || approved.Verdict == "" || len(approved.Review) == 0 || !proto.Equal(approved, run()) {
 		t.Fatal("missing stable verdict", approved.Problem)
 	}
+	previous := req.Outputs[1].Evidence["read"]
 	req.Outputs[1].Evidence["read"] = "different"
 	if run().Verdict != "" {
 		t.Fatal("stale approval survived changed evidence")
 	}
+	req.Outputs[1].Evidence["read"] = previous
+	// One bad reply cannot discard a different assignment's valid rejection.
+	rejection := proto.CloneOf(original)
+	rejection.Approved = proto.Bool(false)
+	rejection.Findings = []*link.ImportReviewFinding{{Output: rejection.Checks[0].Output, Key: "open", Detail: "Wrong command"}}
+	t.Run("owner decisions", func(t *testing.T) {
+		initial := req
+		req = proto.Clone(initial).(*link.ImportReviewRequest)
+		defer func() { req = initial }()
+		msg := proto.CloneOf(rejection)
+		f := rejection.Findings[0]
+		msg.Findings = []*link.ImportReviewFinding{f, {Output: f.Output, Key: f.Key, Detail: "Wrong file"}, f}
+		msg.Fixes = []*link.ImportReviewFix{{Output: f.Output, Target: "example", Proposal: "Replace the example."}}
+		req.Answers[0].Verdict = msg
+		blocked := run()
+		summary := blocked.Summaries[0]
+		if len(summary.Findings) != 2 || len(summary.FindingIds) != 2 || summary.FindingIds[0] == summary.FindingIds[1] || summary.Area != first.Assignments[0].Area || summary.WorkerId != req.Answers[0].Reviewer {
+			t.Fatal("missing distinct, identified findings", summary)
+		}
+		decision := func(i int) *link.ImportReviewOverride {
+			return &link.ImportReviewOverride{Manifest: blocked.Manifest, AssignmentId: summary.AssignmentId, FindingId: summary.FindingIds[i]}
+		}
+		req.PreviousReview = blocked.Review
+		req.Answers = nil
+		wrongManifest, wrongAssignment, wrongFinding := decision(0), decision(0), decision(0)
+		wrongManifest.Manifest = "another"
+		wrongAssignment.AssignmentId = first.Assignments[1].Id
+		wrongFinding.FindingId = "not a finding"
+		req.Overrides = []*link.ImportReviewOverride{wrongManifest, wrongAssignment, wrongFinding}
+		if got := run(); !proto.Equal(got, blocked) {
+			t.Fatal("a stale decision changed the review", got.Problem)
+		}
+		req.Overrides = []*link.ImportReviewOverride{decision(0), decision(0)}
+		partial := run()
+		summary2 := partial.Summaries[0]
+		if partial.Verdict != "" || len(partial.Assignments) > 0 || summary2.Approved || summary2.Overridden || len(summary2.FindingIds) != 1 || summary2.FindingIds[0] != summary.FindingIds[1] || strings.Contains(partial.Problem, "Wrong command") || !strings.Contains(partial.Problem, "Wrong file") {
+			t.Fatal("a partial decision lost the remaining objection", partial.Problem)
+		}
+		req.PreviousReview = partial.Review
+		req.Overrides = []*link.ImportReviewOverride{decision(1)}
+		waived := run()
+		var journal Review
+		if waived.Verdict == "" || waived.Problem != "" || len(waived.Assignments) > 0 || waived.Summaries[0].Approved || !waived.Summaries[0].Overridden || len(waived.Summaries[0].Fixes) != 0 || json.Unmarshal(waived.Review, &journal) != nil || !journal.Approved(journal.Candidate) || len(journal.Assignments[0].Result.Findings) != 3 {
+			t.Fatal("lost the owner verdict or original rejection", waived.Problem)
+		}
+		req.PreviousReview = waived.Review
+		req.Authors = append(req.Authors, "another")
+		req.Overrides = []*link.ImportReviewOverride{decision(0), decision(1)}
+		reappeared := run()
+		if reappeared.Manifest == waived.Manifest || reappeared.Verdict != "" || len(reappeared.Assignments) != 0 ||
+			!proto.Equal(reappeared.Summaries[len(reappeared.Summaries)-1], summary) {
+			t.Fatal("the waiver followed an author change", reappeared.Problem)
+		}
+		req.PreviousReview = reappeared.Review
+		for _, override := range req.Overrides {
+			override.Manifest = reappeared.Manifest
+		}
+		if now := run(); now.Verdict != "" || len(now.Assignments) == 0 || !now.Summaries[len(now.Summaries)-1].Overridden {
+			t.Fatal("the new owner decision did not release the fresh checks", now.Problem)
+		}
+		req.Authors = req.Authors[:1]
+		req.PreviousReview = waived.Review
+		req.Outputs[1].Evidence["read"] = "different"
+		if next := run(); next.Verdict != "" || len(next.Assignments) != 0 || !strings.Contains(next.Problem, "Wrong command") {
+			t.Fatal("waiver escaped its manifest", next.Problem)
+		}
+	})
+	req.Answers[0].Verdict = rejection
+	originalSecond := req.Answers[1].Verdict
+	req.Answers[1].Verdict = nil
+	saved := req.Answers
+	req.InterruptedReview = first.Review
+	req.InterruptedAnswers = saved[:1]
+	req.Answers = nil
+	req.Authors = append(req.Authors, "additional")
+	p := run()
+	if p.Verdict != "" || len(p.Assignments) != 0 || !strings.Contains(p.Problem, "Wrong command") || len(p.Summaries) != 1 || len(p.Summaries[0].FindingIds) != 1 || p.Manifest == first.Manifest {
+		t.Fatal("lost interrupted finding", p.Problem)
+	}
+	req.PreviousReview = p.Review
+	req.InterruptedReview = nil
+	req.InterruptedAnswers = nil
+	decision := &link.ImportReviewOverride{Manifest: first.Manifest, AssignmentId: p.Summaries[0].AssignmentId, FindingId: p.Summaries[0].FindingIds[0]}
+	req.Overrides = []*link.ImportReviewOverride{decision}
+	if stale := run(); !proto.Equal(stale, p) {
+		t.Fatal("used a waiver from another manifest", stale.Problem)
+	}
+	decision.Manifest = p.Manifest
+	if reopened := run(); reopened.Verdict != "" || len(reopened.Assignments) == 0 || !reopened.Summaries[0].Overridden {
+		t.Fatal("the interrupted review must still complete", reopened.Problem)
+	}
+	req.PreviousReview = nil
+	req.Overrides = nil
+	req.Authors = req.Authors[:1]
+	req.Answers = saved
+	req.InterruptedReview = nil
+	req.InterruptedAnswers = nil
+	req.Answers[0].Stopped = true
+	blocked := run()
+	if len(blocked.Review) == 0 || !strings.Contains(blocked.Problem, "Wrong command") || len(blocked.Assignments) > 0 {
+		t.Fatal("partial review lost findings", blocked.Problem)
+	}
+	req.Answers = nil
+	req.PreviousReview = blocked.Review
+	req.Overrides = []*link.ImportReviewOverride{{Manifest: blocked.Manifest, AssignmentId: blocked.Summaries[0].AssignmentId, FindingId: blocked.Summaries[0].FindingIds[0]}}
+	missing := run()
+	if missing.Verdict != "" || len(missing.Assignments) != 1 || missing.Assignments[0].Area != first.Assignments[1].Area || missing.Assignments[0].Id == first.Assignments[1].Id || !missing.Summaries[0].Overridden {
+		t.Fatal("waiving a finding bypassed the missing independent answer", missing.Problem)
+	}
+	req.Overrides = nil
+	completion := proto.CloneOf(originalSecond)
+	completion.Assignment = missing.Assignments[0].Id
+	req.PreviousReview = missing.Review
+	req.Answers = []*link.ImportReviewAnswer{{Reviewer: blocked.Summaries[0].WorkerId, Assignment: completion.Assignment, Verdict: completion}}
+	if run().Verdict != "" {
+		t.Fatal("the waived reviewer also completed the missing check")
+	}
+	req.Answers[0].Reviewer = "new-reviewer"
+	if complete := run(); complete.Verdict == "" || !complete.Summaries[0].Overridden {
+		t.Fatal("the independent approval did not complete the review", complete.Problem)
+	}
+	req.Answers = nil
+	req.PreviousReview = blocked.Review
+	req.Authors = append(req.Authors, "another")
+	if held := run(); held.Verdict != "" || len(held.Assignments) != 0 || !strings.Contains(held.Problem, "Wrong command") {
+		t.Fatal("reopened unchanged work", held.Problem)
+	}
+
+	// A repair needs a fresh answer. The previous finding is a recheck,
+	// not a new rejection by an interrupted reviewer.
+	for _, out := range req.Outputs {
+		if out.Id == "architecture" {
+			out.Omission = "Deferred by owner until the next import"
+		}
+	}
+	pending := run()
+	if len(pending.Assignments) == 0 {
+		t.Fatal("repair did not reopen assignments", pending.Problem)
+	}
+	for i, a := range pending.Assignments {
+		req.Answers = append(req.Answers, &link.ImportReviewAnswer{Reviewer: fmt.Sprint("worker-", i), Assignment: a.Id})
+	}
+	if interrupted := run(); len(interrupted.Assignments) == 0 || len(interrupted.Review) > 0 {
+		t.Fatal("treated an unanswered recheck as a rejection", interrupted.Problem)
+	}
+
 }
 
 func TestReviewBriefCompactsAssetInventory(t *testing.T) {
@@ -131,8 +309,10 @@ func TestReviewBriefPagesLongEvidence(t *testing.T) {
 
 func TestInterfaceApprovalRequiresAuthenticatedPreviewObservations(t *testing.T) {
 	a := ReviewAssignment{ID: "work", Candidate: "candidate", Commit: "tip", Area: "interface", Previews: []string{"home.html", "orders.html"}, Outputs: []ReviewOutput{{ID: "drawing"}}}
-	raw, _ := json.Marshal(reviewAnswer{Commit: a.Commit, Candidate: a.Candidate, Assignment: a.ID, Approved: true, Checks: map[string]string{"drawing": "Checked drawing in both previews."}})
-	answer := &link.ImportReviewAnswer{Text: string(raw), Reviewer: "worker"}
+	answer := &link.ImportReviewAnswer{Assignment: a.ID, Reviewer: "worker", Verdict: &link.SubmitImportReviewRequest{
+		Assignment: a.ID, Commit: a.Commit, Candidate: a.Candidate, Approved: proto.Bool(true),
+		Checks: []*link.ImportReviewCheck{{Output: "drawing", Detail: "Checked drawing in both previews."}},
+	}}
 	for _, observed := range [][]string{nil, {"home.html", "home.html"}, {"orders.html", "unrelated.html"}} {
 		answer.ObservedPreviews = observed
 		if _, err := evaluateAnswer(a, answer); err == nil {
@@ -146,10 +326,13 @@ func TestInterfaceApprovalRequiresAuthenticatedPreviewObservations(t *testing.T)
 }
 
 func TestReviewFixBindsTheActualProposal(t *testing.T) {
-	a := ReviewAssignment{ID: "work", Candidate: "candidate", Commit: "tip"}
+	a := ReviewAssignment{ID: "work", Candidate: "candidate", Commit: "tip", Outputs: []ReviewOutput{{ID: "guide"}}}
 	for _, proposal := range []string{"", strings.Repeat("a", 4097), "Replace the stale command with npm test."} {
-		raw, _ := json.Marshal(reviewAnswer{Commit: a.Commit, Candidate: a.Candidate, Assignment: a.ID, Fixes: []ReviewFix{{Output: "guide", Target: "example", Proposal: proposal, Digest: "untrusted"}}})
-		result, err := evaluateAnswer(a, &link.ImportReviewAnswer{Text: string(raw), Reviewer: "worker"})
+		result, err := evaluateAnswer(a, &link.ImportReviewAnswer{Assignment: a.ID, Reviewer: "worker", Verdict: &link.SubmitImportReviewRequest{
+			Assignment: a.ID, Commit: a.Commit, Candidate: a.Candidate, Approved: proto.Bool(false),
+			Findings: []*link.ImportReviewFinding{{Output: "guide", Key: "example", Detail: "Incorrect example."}},
+			Fixes:    []*link.ImportReviewFix{{Output: "guide", Target: "example", Proposal: proposal}},
+		}})
 		if !utf8Text(proposal) {
 			if err == nil {
 				t.Fatal("accepted an empty or unbounded fix")

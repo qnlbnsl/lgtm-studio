@@ -66,6 +66,9 @@ const (
 	WorkServiceAddTaskProcedure = "/lgtm.v1.WorkService/AddTask"
 	// WorkServiceGetWorkflowProcedure is the fully-qualified name of the WorkService's GetWorkflow RPC.
 	WorkServiceGetWorkflowProcedure = "/lgtm.v1.WorkService/GetWorkflow"
+	// WorkServiceOverrideImportFindingProcedure is the fully-qualified name of the WorkService's
+	// OverrideImportFinding RPC.
+	WorkServiceOverrideImportFindingProcedure = "/lgtm.v1.WorkService/OverrideImportFinding"
 	// WorkServiceGetImportProgressProcedure is the fully-qualified name of the WorkService's
 	// GetImportProgress RPC.
 	WorkServiceGetImportProgressProcedure = "/lgtm.v1.WorkService/GetImportProgress"
@@ -135,6 +138,8 @@ type WorkServiceClient interface {
 	// GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
 	// reason of each override that was not valid.
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// OverrideImportFinding records the owner’s decision about a single named finding.
+	OverrideImportFinding(context.Context, *connect.Request[v1.OverrideImportFindingRequest]) (*connect.Response[v1.OverrideImportFindingResponse], error)
 	// GetImportProgress counts the screens and the tests of an import project from the records the
 	// server already keeps, and lists what the owner's answers left out of the import.
 	GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error)
@@ -259,6 +264,12 @@ func NewWorkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(workServiceMethods.ByName("GetWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		overrideImportFinding: connect.NewClient[v1.OverrideImportFindingRequest, v1.OverrideImportFindingResponse](
+			httpClient,
+			baseURL+WorkServiceOverrideImportFindingProcedure,
+			connect.WithSchema(workServiceMethods.ByName("OverrideImportFinding")),
+			connect.WithClientOptions(opts...),
+		),
 		getImportProgress: connect.NewClient[v1.GetImportProgressRequest, v1.GetImportProgressResponse](
 			httpClient,
 			baseURL+WorkServiceGetImportProgressProcedure,
@@ -336,31 +347,32 @@ func NewWorkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // workServiceClient implements WorkServiceClient.
 type workServiceClient struct {
-	watchSprints       *connect.Client[v1.WatchSprintsRequest, v1.WatchSprintsResponse]
-	watchTasks         *connect.Client[v1.WatchTasksRequest, v1.WatchTasksResponse]
-	watchChannels      *connect.Client[v1.WatchChannelsRequest, v1.WatchChannelsResponse]
-	watchPosts         *connect.Client[v1.WatchPostsRequest, v1.WatchPostsResponse]
-	listPosts          *connect.Client[v1.ListPostsRequest, v1.ListPostsResponse]
-	createPost         *connect.Client[v1.CreatePostRequest, v1.CreatePostResponse]
-	setPostAnswered    *connect.Client[v1.SetPostAnsweredRequest, v1.SetPostAnsweredResponse]
-	purgePost          *connect.Client[v1.PurgePostRequest, v1.PurgePostResponse]
-	markChannelRead    *connect.Client[v1.MarkChannelReadRequest, v1.MarkChannelReadResponse]
-	moveSprint         *connect.Client[v1.MoveSprintRequest, v1.MoveSprintResponse]
-	rankSprint         *connect.Client[v1.RankSprintRequest, v1.RankSprintResponse]
-	addTask            *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
-	getWorkflow        *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
-	getImportProgress  *connect.Client[v1.GetImportProgressRequest, v1.GetImportProgressResponse]
-	endImport          *connect.Client[v1.EndImportRequest, v1.EndImportResponse]
-	watchTeams         *connect.Client[v1.WatchTeamsRequest, v1.WatchTeamsResponse]
-	deleteTeam         *connect.Client[v1.DeleteTeamRequest, v1.DeleteTeamResponse]
-	setTeamNeedToKnow  *connect.Client[v1.SetTeamNeedToKnowRequest, v1.SetTeamNeedToKnowResponse]
-	watchProjectStages *connect.Client[v1.WatchProjectStagesRequest, v1.WatchProjectStagesResponse]
-	agreeEndResult     *connect.Client[v1.AgreeEndResultRequest, v1.AgreeEndResultResponse]
-	reopenEndResult    *connect.Client[v1.ReopenEndResultRequest, v1.ReopenEndResultResponse]
-	moveProject        *connect.Client[v1.MoveProjectRequest, v1.MoveProjectResponse]
-	watchReviews       *connect.Client[v1.WatchReviewsRequest, v1.WatchReviewsResponse]
-	decideStatement    *connect.Client[v1.DecideStatementRequest, v1.DecideStatementResponse]
-	approveReviewRound *connect.Client[v1.ApproveReviewRoundRequest, v1.ApproveReviewRoundResponse]
+	watchSprints          *connect.Client[v1.WatchSprintsRequest, v1.WatchSprintsResponse]
+	watchTasks            *connect.Client[v1.WatchTasksRequest, v1.WatchTasksResponse]
+	watchChannels         *connect.Client[v1.WatchChannelsRequest, v1.WatchChannelsResponse]
+	watchPosts            *connect.Client[v1.WatchPostsRequest, v1.WatchPostsResponse]
+	listPosts             *connect.Client[v1.ListPostsRequest, v1.ListPostsResponse]
+	createPost            *connect.Client[v1.CreatePostRequest, v1.CreatePostResponse]
+	setPostAnswered       *connect.Client[v1.SetPostAnsweredRequest, v1.SetPostAnsweredResponse]
+	purgePost             *connect.Client[v1.PurgePostRequest, v1.PurgePostResponse]
+	markChannelRead       *connect.Client[v1.MarkChannelReadRequest, v1.MarkChannelReadResponse]
+	moveSprint            *connect.Client[v1.MoveSprintRequest, v1.MoveSprintResponse]
+	rankSprint            *connect.Client[v1.RankSprintRequest, v1.RankSprintResponse]
+	addTask               *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
+	getWorkflow           *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
+	overrideImportFinding *connect.Client[v1.OverrideImportFindingRequest, v1.OverrideImportFindingResponse]
+	getImportProgress     *connect.Client[v1.GetImportProgressRequest, v1.GetImportProgressResponse]
+	endImport             *connect.Client[v1.EndImportRequest, v1.EndImportResponse]
+	watchTeams            *connect.Client[v1.WatchTeamsRequest, v1.WatchTeamsResponse]
+	deleteTeam            *connect.Client[v1.DeleteTeamRequest, v1.DeleteTeamResponse]
+	setTeamNeedToKnow     *connect.Client[v1.SetTeamNeedToKnowRequest, v1.SetTeamNeedToKnowResponse]
+	watchProjectStages    *connect.Client[v1.WatchProjectStagesRequest, v1.WatchProjectStagesResponse]
+	agreeEndResult        *connect.Client[v1.AgreeEndResultRequest, v1.AgreeEndResultResponse]
+	reopenEndResult       *connect.Client[v1.ReopenEndResultRequest, v1.ReopenEndResultResponse]
+	moveProject           *connect.Client[v1.MoveProjectRequest, v1.MoveProjectResponse]
+	watchReviews          *connect.Client[v1.WatchReviewsRequest, v1.WatchReviewsResponse]
+	decideStatement       *connect.Client[v1.DecideStatementRequest, v1.DecideStatementResponse]
+	approveReviewRound    *connect.Client[v1.ApproveReviewRoundRequest, v1.ApproveReviewRoundResponse]
 }
 
 // WatchSprints calls lgtm.v1.WorkService.WatchSprints.
@@ -426,6 +438,11 @@ func (c *workServiceClient) AddTask(ctx context.Context, req *connect.Request[v1
 // GetWorkflow calls lgtm.v1.WorkService.GetWorkflow.
 func (c *workServiceClient) GetWorkflow(ctx context.Context, req *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return c.getWorkflow.CallUnary(ctx, req)
+}
+
+// OverrideImportFinding calls lgtm.v1.WorkService.OverrideImportFinding.
+func (c *workServiceClient) OverrideImportFinding(ctx context.Context, req *connect.Request[v1.OverrideImportFindingRequest]) (*connect.Response[v1.OverrideImportFindingResponse], error) {
+	return c.overrideImportFinding.CallUnary(ctx, req)
 }
 
 // GetImportProgress calls lgtm.v1.WorkService.GetImportProgress.
@@ -523,6 +540,8 @@ type WorkServiceHandler interface {
 	// GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
 	// reason of each override that was not valid.
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// OverrideImportFinding records the owner’s decision about a single named finding.
+	OverrideImportFinding(context.Context, *connect.Request[v1.OverrideImportFindingRequest]) (*connect.Response[v1.OverrideImportFindingResponse], error)
 	// GetImportProgress counts the screens and the tests of an import project from the records the
 	// server already keeps, and lists what the owner's answers left out of the import.
 	GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error)
@@ -643,6 +662,12 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(workServiceMethods.ByName("GetWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workServiceOverrideImportFindingHandler := connect.NewUnaryHandler(
+		WorkServiceOverrideImportFindingProcedure,
+		svc.OverrideImportFinding,
+		connect.WithSchema(workServiceMethods.ByName("OverrideImportFinding")),
+		connect.WithHandlerOptions(opts...),
+	)
 	workServiceGetImportProgressHandler := connect.NewUnaryHandler(
 		WorkServiceGetImportProgressProcedure,
 		svc.GetImportProgress,
@@ -743,6 +768,8 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 			workServiceAddTaskHandler.ServeHTTP(w, r)
 		case WorkServiceGetWorkflowProcedure:
 			workServiceGetWorkflowHandler.ServeHTTP(w, r)
+		case WorkServiceOverrideImportFindingProcedure:
+			workServiceOverrideImportFindingHandler.ServeHTTP(w, r)
 		case WorkServiceGetImportProgressProcedure:
 			workServiceGetImportProgressHandler.ServeHTTP(w, r)
 		case WorkServiceEndImportProcedure:
@@ -826,6 +853,10 @@ func (UnimplementedWorkServiceHandler) AddTask(context.Context, *connect.Request
 
 func (UnimplementedWorkServiceHandler) GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.GetWorkflow is not implemented"))
+}
+
+func (UnimplementedWorkServiceHandler) OverrideImportFinding(context.Context, *connect.Request[v1.OverrideImportFindingRequest]) (*connect.Response[v1.OverrideImportFindingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.OverrideImportFinding is not implemented"))
 }
 
 func (UnimplementedWorkServiceHandler) GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error) {

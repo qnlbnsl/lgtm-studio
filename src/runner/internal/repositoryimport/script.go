@@ -8,6 +8,8 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+var placementEvidence = regexp.MustCompile("^(css|component|set):[a-f0-9]{64}$")
+var questionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var uiProperty = regexp.MustCompile(`^[^\p{Cc}]{1,48}$`)
 
 // ValidScript checks preview navigation and editable properties on the runner.
@@ -48,7 +50,27 @@ func ValidScript(component bool, script *pb.UiPageScript) bool {
 		}
 		return len(props) <= 64
 	}
+	if len(script.NonComponents) > 4096 {
+		return false
+	}
 	paths := map[string]bool{}
+	for _, decision := range script.NonComponents {
+		if decision == nil || !questionPattern.MatchString(decision.Question) || !validKey(decision.Reason) {
+			return false
+		}
+		path := decision.Path
+		if path != "*" && (path == "0" || len(path) > 512 || !pathPattern.MatchString(path)) {
+			return false
+		}
+		// Two questions at one path can be a current and a stale
+		// answer. Let the planner identify the stale one.
+		path += ":" + decision.Question
+		if paths[path] {
+			return false
+		}
+		paths[path] = true
+	}
+	clear(paths)
 	for _, i := range script.Instances {
 		if !validKey(i.GetKey()) || !valid(i.Overrides) {
 			return false
@@ -58,7 +80,7 @@ func ValidScript(component bool, script *pb.UiPageScript) bool {
 				if strings.TrimSpace(i.Selector) == "" {
 					return false
 				}
-			} else if i.Selector != "" || i.Anchor != "" && !anchorPattern.MatchString(i.Anchor) {
+			} else if i.Selector != "" || i.Anchor != "" && !placementEvidence.MatchString(i.Anchor) {
 				return false
 			}
 			if i.Path == "0" || len(i.Path) > 512 || !pathPattern.MatchString(i.Path) || paths[i.Path] || len(i.Source) > 256 || !sourcePattern.MatchString(i.Source) || !validKey(i.Shape) {

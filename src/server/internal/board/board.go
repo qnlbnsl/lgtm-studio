@@ -88,7 +88,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
-	ImportReviewReply      func(context.Context, *store.Tx, string, string) (string, bool, error)
+	ImportReviewReply      func(context.Context, *store.Tx, string, bool) (string, bool, error)
 	ImportOperationPending func(context.Context, *store.Tx, string) (bool, error)
 	CompositionProgress    func(context.Context, *store.ReadTx, string, *webv1.GetImportProgressResponse) error
 	DrawingProgress        func(context.Context, *store.ReadTx, string) ([]*webv1.ImportDrawingWork, error)

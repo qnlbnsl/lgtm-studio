@@ -17,6 +17,8 @@ export interface LeftOutInput { kind: string; label: string; answer: string; com
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
 export interface Review {
   assignmentId: string; number: number; title: string; reviewerId: string; state: string;
+  findingIds?: readonly string[]; overridden?: boolean;
+  notes?: readonly string[]; findings?: readonly string[]; fixes?: readonly string[];
 }
 export interface DrawingWork {
   teamId: string; agentId: string; tool: string; key: string; state: string; done: number; total: number;
@@ -27,7 +29,7 @@ export interface ProgressInput extends Scope {
 }
 
 export interface ProgressItem {
-  id: string; state: ItemState; title: string;
+  id: string; state: ItemState; title: string; retryDelivery?: string;
   /** The items that passed every check, and the total. */
   done?: number; total?: number;
   /** The same in items, with a third for each finished step of an item. Equals `done` for tests and tasks. */
@@ -251,7 +253,7 @@ function summary(all: Counted[], input: ProgressInput,
   if (total) result.workPct = percent(share, 1);
   const complete = !input.paused && !expected && delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
     drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
-    input.sprints.every(s => s.phaseId === 'done') && (!input.sprints.length || reviews.length > 0) &&
+    input.sprints.every(s => s.phaseId === 'done') &&
     input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
   // Splitting a review among more agents does not change its weight.
   const reviewShare = reviews.length ? reviewsDone / reviews.length : 0;

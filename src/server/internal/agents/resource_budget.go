@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -97,4 +98,17 @@ func workerBudget(ctx context.Context, tx *store.Tx, projectID, machineID, role,
 		return importAgentsFull, nil
 	}
 	return "", nil
+}
+
+// ReviewerRoom checks the shared machine budget before a queued import
+// repeats its delivery checks. The actual start still applies every limit.
+func (s *Service) ReviewerRoom(ctx context.Context, tx *store.Tx, project, machine string) (bool, error) {
+	if err := s.checkMachineCapacity(ctx, tx, machine); err != nil {
+		if errors.Is(err, errChatCapacity) {
+			return false, nil
+		}
+		return false, err
+	}
+	reason, err := workerBudget(ctx, tx, project, machine, "reviewer", "")
+	return reason == "", err
 }

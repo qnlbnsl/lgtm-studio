@@ -1,6 +1,7 @@
 // Exercise the managed capture command through its local preview pipe. No application or editor is needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { studio } from './replay.mjs';
 
 const capture = (html, script = {}) => studio({ capture: { route: '/', observe: true, ...script } }, () => ({
@@ -233,4 +234,285 @@ test('A saved card keeps the button shadow and only the three changed background
   assert.deepEqual(result.savedCounts,{linked:6,overrides:3});
   assert.deepEqual(result.composition,result.savedCounts);
   assert.equal(result.pass,true,JSON.stringify(result.regions).slice(0,400));
+});
+
+test('compound rules distinguish button variants and do not nominate utility selectors', async () => {
+  const { observations: [a, b, c, d, e] } = await capture(`
+    <style>.btn{display:block}.btn.primary{color:red}button.ghost.btn{color:blue}.px-4.rounded{color:green}</style>
+    <button class="btn primary">A</button><button class="btn ghost">B</button><button class="btn">C</button>
+    <button class="rounded px-4">D</button><button class="primary btn px-4">E</button>`);
+  assert.equal(a.anchors.length, 2);
+  assert.equal(b.anchors.length, 2);
+  assert.deepEqual(a.anchors.filter(t => b.anchors.includes(t)), c.anchors);
+  assert.equal(d.anchors, undefined);
+  assert.deepEqual(a.anchors, e.anchors);
+});
+
+test('only the owner location identifies a React 19 component root', async () => {
+  const { observations } = await capture(`
+    <button>A</button><button>B</button><button>C</button><button>D</button><button>E</button>
+    <script>
+      for (const [i, el] of document.querySelectorAll('button').entries()) {
+        const owner = {type:{name:'Button'}};
+        const fiber = el.__reactFiber$test = owner.child = {
+          return:owner, _debugOwner:owner, _debugStack:{stack:
+            'Error: react-stack-top-frame\\n    at jsxDEV (https://studio.invalid/runtime.js:9:4)\\n    at Button (https://studio.invalid/src/' +
+            (i===2 ? 'Two' : 'One') + '.tsx?t=' + i + ':3:10)\\n    at renderWithHooks (https://studio.invalid/runtime.js:1:2)'}
+        };
+        if (i === 3) fiber.sibling = {};
+        if (i === 4) fiber.return = {};
+      }
+    </script>`);
+  const [a,b,c,d,e] = observations;
+  assert.match(a.anchors[0], /^component:[a-f0-9]{64}$/);
+  assert.deepEqual(a.anchors, b.anchors);
+  assert.ok(c.anchors.every(t => !a.anchors.includes(t)));
+  assert.equal(d.anchors, undefined);
+  assert.equal(e.anchors, undefined);
+  assert.ok(!JSON.stringify(observations).includes('One'));
+});
+
+test('icon paths identify icons without forcing another button variant', async () => {
+  const { observations: [a, first, b, second] } = await capture(`
+    <button><svg width="16" height="16"><path d="M1 1H9V9Z"/></svg></button>
+    <button><svg width="16" height="16"><path d="M3 1L4 3H0Z"/></svg></button>`);
+  assert.equal(a.shape, b.shape);
+  assert.notEqual(first.shape, second.shape);
+});
+
+test('a saved button can swap its nested icon without losing either component link', async () => {
+  const { replay } = await import('./replay.mjs');
+  const icon = (key, path) => `<svg width="24" height="24" data-lgtm-source="src/icons.ts#${key}"><path d="${path}"/></svg>`;
+  const square = icon('Square', 'M1 1H23V23H1Z'), triangle = icon('Triangle', 'M12 1L23 23H1Z');
+  const state = async (glyph, selector = '') => {
+    const html = `<style>body{margin:0}button{display:block;padding:0;border:0;width:80px;height:32px;background:#1266ee}svg{display:block}</style>
+      <button data-lgtm-source="src/Button.ts#Button">${glyph}</button>`;
+    const { observations } = await capture(html, {selector});
+    const instances = observations.filter(o => o.path !== '0').map(({path,shape,source}) => ({path,shape,source,key:source.split('#')[1]}));
+    return capture(html, {selector,instances,observe:false});
+  };
+  const masters = { Square: await state(square, 'svg'), Triangle: await state(triangle, 'svg'), Button: await state(square, 'button') };
+  const [result] = await replay([{component:'page',state:'changed',capture:await state(triangle),masters}], {jobs:1});
+  assert.equal(result.error, undefined);
+  assert.equal(result.placement, true, result.problem);
+  assert.equal(result.savedCounts.linked, 2);
+  assert.equal(result.pass, true, JSON.stringify(result.regions).slice(0, 400));
+});
+
+test('React 19 server-relative URLs are scoped to the approved application', async () => {
+  const markup = '<!doctype html><button>Buy</button><script>const owner={type:{name:"Button"}};document.querySelector("button").__reactFiber$={_debugOwner:owner,return:owner,_debugStack:{stack:"Error\\n    at Button (https://studio.invalid/src/Button.tsx:5:9)"}}</script>';
+  const anchors = async (component, scheme) => (await studio({capture:{route:'/',observe:true},checkout:{component}}, () => ({
+    status:200, headers:{'content-type':'text/html'}, body:Buffer.from(markup.replace('https://studio.invalid/', scheme)).toString('base64'),
+  }))).observations[0].anchors;
+  for (const scheme of ['https://studio.invalid/','webpack-internal:///./']) {
+    const web = await anchors('apps/web',scheme), admin = await anchors('apps/admin',scheme);
+    assert.ok(web.length > 0 && admin.length > 0 && web.every(token => !admin.includes(token)), scheme);
+  }
+});
+
+test('a clipped card retains its footer vector when the scroll region hides the whole icon', async () => {
+  const markup = '<style>body{margin:0}div{height:20px;overflow:hidden}section{height:60px;padding-top:32px;box-sizing:border-box}</style>' +
+    '<div><section data-lgtm-source="src/Card.tsx#Card"><svg width="16" height="16"><path d="M1 1H9V9Z"/></svg></section></div>';
+  const master = await capture(markup.replace('20px','60px'), {selector:'section'});
+  const {observations:[card,icon],spec} = await capture(markup);
+  assert.equal(card.clipped,true);
+  assert.equal(icon?.shape,master.observations[1].shape);
+  assert.ok(icon.atomic && icon.clipped);
+  assert.ok(layers(spec).every(n => n.occurrence !== icon.path));
+  const linked = markup.replace('<svg ', '<svg data-lgtm-source="src/Icon.tsx#Icon" ');
+  const { observations } = await capture(linked);
+  const instances = observations.map(({source,path,shape}) => ({key:source.split('#')[1],source,path,shape}));
+  const placed = await capture(linked, {observe:false,instances});
+  assert.equal(layers(placed.spec).find(n => n.t==='instance').boxes[0].of,'Icon');
+  await assert.rejects(capture(linked, {observe:false,instances:instances.slice(0,1)}));
+});
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+const component = family => 'component:' + sha('component:source:' + family);
+const resource = (value, type = 'text/html') => ({
+  status: 200, headers: {'content-type': type}, body: Buffer.from(value).toString('base64'),
+});
+
+test('Next webpack layers preserve route groups, server owners and separate application styles', async () => {
+  const page = `<link rel="stylesheet" href="/styles.css">
+    <button class="btn primary">Save</button><section>Card</section><button class="border-input bg-card bg-sidebar">Plain</button>
+    <script>
+      const owner = {type:{name:'Button'}}, server = {name:'Card'};
+      document.querySelector('button').__reactFiber$test = {
+        _debugOwner:owner, return:owner, _debugStack:{stack:
+          '    at Button (webpack-internal:///(app-pages-browser)/./app/(shop)/[id]/button.jsx:9:87)'}
+      };
+      document.querySelector('section').__reactFiber$test = {
+        _debugOwner:server, _debugInfo:[server], return:{type:'main'}, _debugStack:{stack:
+          '    at Card (about://React/Server/webpack-internal:///(rsc)/./components/card.jsx?6:9:87)'}
+      };
+    </script>`;
+  const css = '.btn{display:block}.btn.primary{color:red}.border-input{color:black}.bg-card{color:blue}.bg-sidebar{color:green}';
+  const rows = async app => (await studio({capture:{route:'/',observe:true}, checkout:{component:app}},
+    ({target}) => target === '/styles.css' ? resource(css, 'text/css') : resource(page))).observations;
+  const [button, card, plain] = await rows('apps/web');
+  const [admin] = await rows('apps/admin');
+  assert.ok(button.anchors.includes(component('apps/web/app/(shop)/[id]/button.jsx#Button')));
+  assert.deepEqual(card.anchors, [component('apps/web/components/card.jsx#Card')]);
+  assert.equal(button.anchors.filter(a => a.startsWith('css:')).length, 2);
+  assert.ok(admin.anchors.every(a => !button.anchors.includes(a)));
+  assert.equal(plain.anchors, undefined);
+});
+
+test('Next Turbopack chunks resolve to the same checked client and server sources across routes', async () => {
+  const prefix = '/checkout/';
+  const checkout = {component:'.',length:prefix.length,digest:sha(prefix)};
+  for (const route of ['first','second']) {
+    const chunk = '/_next/static/chunks/_' + route + '._.js';
+    const server = '.next/dev/server/chunks/ssr/[root]__' + route + '.js';
+    const requests = [];
+    const html = `<button>Save</button><section>Panel</section><script src="${chunk}"></script>`;
+    const code = `
+      const owner = {type:{name:'Button'}}, server = {name:'Card'};
+      document.querySelector('button').__reactFiber$test = {
+        _debugOwner:owner, return:owner, _debugStack:{stack:
+          '    at Button (https://studio.invalid${chunk}?secret:15:214)'}
+      };
+      document.querySelector('section').__reactFiber$test = {
+        _debugOwner:server, _debugInfo:[server], return:{type:'main'}, _debugStack:{stack:
+          '    at Card (about://React/Server/file://${prefix}${server}?secret:15:214)'}
+      };`;
+    const {observations} = await studio({capture:{route:'/' + route, observe:true},checkout}, ({target}) => {
+      if (target === '/' + route) return resource(html);
+      if (target === chunk) return resource(code, 'application/javascript');
+      requests.push(target);
+      const file = target === chunk + '.map' ? 'button' : 'card';
+      return resource(JSON.stringify({version:3, sources:[], sections:[{offset:{line:14,column:0},
+        map:{version:3,sources:['file://' + prefix + 'components/' + file + '.jsx'], names:[], mappings:'AAAA'}}]}), 'application/json');
+    });
+    assert.deepEqual(requests.sort(), [chunk + '.map', '/__nextjs_source-map?filename=' + encodeURIComponent(server)].sort());
+    assert.deepEqual(observations[0].anchors, [component('components/button.jsx#Button')]);
+    assert.deepEqual(observations[1].anchors, [component('components/card.jsx#Card')]);
+    assert.doesNotMatch(JSON.stringify(observations), /secret|checkout|\.next|\.jsx/);
+  }
+});
+
+test('unloaded, external and unverified React chunk locations never cause source map requests', async () => {
+  const requests = [];
+  const html = `<button>A</button><button>B</button><button>C</button>
+    <script>
+      const urls = ['https://other.invalid/_next/static/chunks/x.js','https://studio.invalid/_next/static/chunks/unloaded.js',
+        'about://React/Server/file:///outside/.next/dev/server/chunks/ssr/secret.js'];
+      document.querySelectorAll('button').forEach((el,i) => {
+        const owner = {type:{name:'Button'}};
+        el.__reactFiber$test = {return:owner,_debugOwner:owner,_debugStack:{stack:'    at Button (' + urls[i] + ':1:2)'}};
+      });
+    </script>`;
+  const {observations} = await studio({capture:{route:'/',observe:true},checkout:{component:'.',length:9,digest:sha('/managed/')}},
+    ({target}) => {requests.push(target); return resource(html);});
+  assert.deepEqual(requests, ['/']);
+  assert.ok(observations.every(row => row.anchors?.length === 1 && row.anchors[0] === 'owner:' + sha('owner:name:Button')));
+});
+
+test('only the document’s Next request can receive an initial debug stream', async () => {
+  const id = 'A12345678901234567890', packets = [];
+  const html = `<button>Ready</button><script>
+    self.__next_r="${id}";
+    const other = new WebSocket('wss://studio.invalid/_next/webpack-hmr?id=B12345678901234567890');
+    const channel = new WebSocket('wss://studio.invalid/_next/webpack-hmr?id=' + self.__next_r);
+    channel.binaryType = 'arraybuffer';
+    channel.onopen = () => channel.send('must stay in the browser');
+    channel.onmessage = event => {
+      if (new Uint8Array(event.data)[0] === 0) document.querySelector('button').id = 'hydrated';
+    };
+  </script>`;
+  await studio({capture:{route:'/',observe:true,selector:'#hydrated'}}, message => {
+    if (message.target === '/') return resource(html);
+    packets.push(message);
+    return {debugChunks:[Buffer.from([0,id.length,...Buffer.from(id)]).toString('base64')]};
+  });
+  assert.deepEqual(packets, [{nextDebug:id}]);
+});
+
+test('only-child React wrappers keep each creation site, including a provider and a forwarded ref', async () => {
+  const { observations: [button, label, slot, inner] } = await capture(`
+    <button>Save</button><label>Label</label><a href="/">Go</a><span class="x">Inner</span>
+    <script>
+      function edge(child, parent, owner, name) {
+        parent.child = child;
+        Object.assign(child, {return:parent, _debugOwner:owner, _debugStack:{stack:
+          '    at exports.jsxDEV (https://studio.invalid/runtime.js:1:2)\\n    at ' + name + ' (https://studio.invalid/app/ui.jsx:4:8)'}});
+      }
+      const fiber = selector => document.querySelector(selector).__reactFiber$test = {};
+      const ref = {type:{displayName:'RefButton',render:{name:'_c6'}}};
+      edge(fiber('button'),ref,ref,'_c6');
+      const wrapper = {type:{name:'Field'}}, primitive = {type:{name:'Label'}}, provider = {type:{}};
+      edge(fiber('label'),primitive,primitive,'Label');
+      edge(primitive,provider,wrapper,'Field');
+      edge(provider,wrapper,wrapper,'Field');
+      const link = fiber('a');
+      link._debugInfo = [{name:'Button',env:'Server'},{name:'Slot',env:'Server'}];
+      edge(fiber('span'),{type:'div'},wrapper,'Field');
+    </script>`);
+  assert.deepEqual(button.anchors, [component('app/ui.jsx#RefButton')]);
+  assert.deepEqual(label.anchors, ['Field', 'Label'].map(n => component('app/ui.jsx#' + n)).sort());
+  assert.deepEqual(slot.anchors, ['Button', 'Slot'].map(n => 'owner:' + sha('owner:name:' + n)).sort());
+  assert.equal(inner.anchors, undefined);
+});
+
+test('deep React trees keep source evidence and the nearest distinct names within the runner limit', async () => {
+  const { observations: [button, main] } = await capture(`
+    <button class="order-button">Save</button><main>Content</main>
+    <style>.order-button { color: red }</style>
+    <script>
+      for (const el of document.querySelectorAll('button,main')) {
+        let child = el.__reactFiber$test = {};
+        for (let i = 0; i < 24; i++) {
+          const source = i === 23 && el.localName === 'button';
+          const parent = {type: {name: source ? 'SaveButton' : 'Provider' + Math.max(0, i - 1)}};
+          child.return = child._debugOwner = parent;
+          if (source) child._debugSource = {fileName:'src/buttons.jsx', lineNumber:1};
+          child = parent;
+        }
+      }
+    </script>`);
+  const names = n => Array.from({length:n}, (_, i) => 'owner:' + sha('owner:name:Provider' + i));
+  const css = button.anchors.find(t => t.startsWith('css:'));
+  assert.ok(css);
+  assert.deepEqual(button.anchors, [component('src/buttons.jsx#SaveButton'), css, ...names(14)].sort());
+  assert.deepEqual(main.anchors, names(16).sort());
+});
+
+test('provider names yield to source evidence across a large page', async () => {
+  const { observations } = await capture(`
+    <style>button { appearance: none; background: #123456; border: 0; width: 4px; height: 4px; padding: 0 }</style>
+    ${'<button></button>'.repeat(900)}
+    <script>
+      for (const el of document.querySelectorAll('button')) {
+        let child = el.__reactFiber$test = {};
+        for (let i = 0; i < 18; i++) {
+          const parent = {type: {name: i === 17 ? 'Button' : 'Layout' + i}};
+          child.return = child._debugOwner = parent;
+          if (i === 17) child._debugSource = {fileName:'src/button.jsx', lineNumber:1};
+          child = parent;
+        }
+      }
+    </script>`);
+  assert.equal(observations.length, 900);
+  const definition = component('src/button.jsx#Button');
+  assert.ok(observations[0].anchors.length < 16);
+  assert.ok(observations[0].anchors.includes(definition));
+  for (const row of observations) assert.deepEqual(row.anchors, observations[0].anchors);
+  assert.ok(Buffer.byteLength(JSON.stringify(observations)) <= 1024 * 1024);
+});
+
+test('replay refuses a mapped wrapper when the selected definition disappears', async () => {
+  const html = `<button style="appearance:none">Open</button><script>
+    const button = {type:{name:'Button'}}, trigger = {type:{name:'DialogTrigger'}};
+    document.querySelector('button').__reactFiber$test = {
+      return: button, _debugOwner: button, _debugSource: {fileName:'ui/button.jsx'}
+    };
+    Object.assign(button, {return:trigger, _debugOwner:trigger, _debugSource:{fileName:'ui/dialog.jsx'}});
+  </script>`;
+  const {observations:[{path,shape}]} = await capture(html);
+  const replay = dom => capture(dom, {observe:false, instances:[{
+    path, shape, key:'open', source:'ui/dialog.jsx#DialogTrigger@default', anchor:'mapping', selector:'button'
+  }]});
+  await replay(html);
+  await assert.rejects(replay(html.replace('ui/dialog.jsx','ui/other.jsx')));
 });

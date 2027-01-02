@@ -47,7 +47,7 @@
   // gives the repository path, declaration and optional state.
   function sourceOf(el) {
     const value = el.getAttribute('data-lgtm-source');
-    if (value && value.length <= 256 && /^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
+    if (value && value.length <= 256 && /^(?:[\w$@()\[\]-][\w.$@()\[\]-]*\/)*[\w$-][\w.$-]*#[a-zA-Z_$][\w$]*(?:@[\w-][\w.-]*)?$/.test(value)) return value;
   }
 
   // A structural grouping hint only. Never identify a component by this hash.
@@ -86,15 +86,18 @@
           continue;
         }
         if (!(rule instanceof CSSStyleRule) || !rule.style.length || rule.selectorText.length > 256) continue;
-        const match = /^([a-z][\w-]*)?\.([a-zA-Z_][\w-]*)$/.exec(rule.selectorText);
+        const match = /^([a-z][\w-]*)?((?:\.[a-zA-Z_][\w-]*){1,8})$/.exec(rule.selectorText);
         if (!match) continue;
-        const [, tag, name] = match;
+        const [, tag, selector] = match;
+        const classes = selector.slice(1).split('.');
         // Require a component convention, e.g. .order-button, .sidebar or
         // a generated module scope. Do not promote utility rules like .flex.
-        if (!/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(name) &&
-            !/^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(name)) continue;
+        const utility = /^(?:bg|border|ring|divide|outline|text|fill|stroke|shadow|from|via|to|accent|caret|placeholder|decoration|rounded|offset|size|h|w|min|max|p[trblxy]?|m[trblxy]?)-/i;
+        const name = classes.find(c => !utility.test(c) && (/(?:^|[-_])(button|btn|icon|sidebar|tabrow|menu|dialog|panel|card|modal|toolbar|badge|tabs?|input|checkbox|select|switch|header|footer|navbar|avatar|toast|dropdown|tooltip|chip|alert|link|label|listbox|combobox)(?:$|[-_])/i.test(c) ||
+            /^_[a-zA-Z][\w-]*_[a-z0-9]{6,}_[0-9]+$/.test(c)));
+        if (!name) continue;
         if (!byClass.has(name)) byClass.set(name, []);
-        byClass.get(name).push({ tag, definition: sheet + '#' + rule.selectorText });
+        byClass.get(name).push({ tag, classes, definition: sheet + '#' + rule.selectorText });
       }
     }
     let i = 0;
@@ -110,49 +113,218 @@
     return byClass;
   }
 
-  // Source information never leaves the browser in clear text. In particular
-  // framework debug paths and local stylesheet names can include home folders.
-  function anchorReader() {
-    const styles = styleSources(), cache = new Map(), encoder = new TextEncoder();
-    function digest(kind, value) {
-      const key = kind + ':' + value;
-      if (!cache.has(key)) cache.set(key, crypto.subtle.digest('SHA-256', encoder.encode(key)).then(bytes =>
-        kind + ':' + Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('')));
+  // A component can return a provider or another component instead of
+  // creating the host itself. Stop at a host parent or a multi-root render.
+  // Only the edge created by an owner carries that owner's source location.
+  function reactRoots(el) {
+    const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+    const roots = new Map(), chain = [];
+    let child = key && el[key];
+    if (!child) return [];
+    const host = child;
+    for (let depth = 0; child && depth < 64; depth++) {
+      chain.push(child);
+      if (Array.isArray(child._debugInfo)) {
+        for (const info of child._debugInfo.slice(0, 64)) {
+          if (info?.name && (info.env !== undefined || info.owner !== undefined || info === child._debugOwner))
+            roots.set(info, {name:info.name});
+        }
+      }
+      const parent = child.return;
+      if (!parent || parent === el.parentElement?.[key] || typeof parent.type === 'string' || parent.tag === 3 ||
+          child.sibling || parent.child && parent.child !== child) break;
+      const type = parent.type;
+      const name = type?.displayName || type?.name || type?.render?.displayName || type?.render?.name;
+      if (name) roots.set(parent, {name, renderName:type.render?.name});
+      child = parent;
+    }
+    for (const edge of chain) {
+      const owner = roots.get(edge._debugOwner);
+      if (owner && !owner.child) owner.child = edge;
+    }
+    // Older JSX runtimes may give only the creation location.
+    if (!roots.size && host._debugSource && !host.sibling && (!host._debugOwner || host.return !== host._debugOwner))
+      return [{child:host}];
+    return [...roots.values()];
+  }
+
+  function reactLocation({child, name, renderName}, checkout) {
+    if (!child) return;
+    if (child._debugSource) return child._debugSource;
+    if (!name || !/^[a-zA-Z_$][\w$]{0,255}$/.test(name)) return;
+    const stack = child._debugStack?.stack;
+    if (typeof stack !== 'string') return;
+    for (const line of stack.slice(0, 8192).split('\n', 16)) {
+      const parts = /^\s*at ([\w$.]+) \((.{1,1024}):(\d{1,8}):(\d{1,8})\)$/.exec(line);
+      if (!parts || parts[1] !== name && parts[1] !== name + '.render' && parts[1] !== renderName) continue;
+      const app = checkout?.component && checkout.component !== '.' ? checkout.component + '/' : '';
+      const server = parts[2].startsWith('about://React/Server/');
+      let file = parts[2].replace(/^about:\/\/React\/Server\//, '').split(/[?#]/, 1)[0];
+      const lineNumber = Number(parts[3]), columnNumber = Number(parts[4]);
+      try {
+        if (/^(?:https?|file):/.test(file)) {
+          const url = new URL(file);
+          if (url.protocol === 'file:') {
+            if (!server || url.host) return;
+            file = decodeURIComponent(url.pathname).replace(/^\/(?=[a-z]:\/)/i, '');
+            const prefix = file.slice(0, checkout?.length);
+            if (file.includes('/.next/')) {
+              if (!checkout?.length || !prefix.endsWith('/') || !file.slice(prefix.length).startsWith(app + '.next/')) return;
+              return {chunk:file.slice(prefix.length + app.length), prefix, lineNumber, columnNumber, name};
+            }
+          } else {
+            if (url.origin !== location.origin || url.username || url.password) return;
+            file = decodeURIComponent(url.pathname);
+            if (file.includes('/_next/')) return {chunk:file, lineNumber, columnNumber, name};
+            if (!file.startsWith('/@fs/')) file = app + file.slice(1);
+          }
+        } else if (/^webpack(?:-internal)?:\/\/\//.test(file)) {
+          file = app + decodeURIComponent(file.replace(/^webpack(?:-internal)?:\/\/\//, ''))
+            .replace(/^\([\w-]+\)\/(?=\.\/)/, '').replace(/^\.\//, '');
+        } else if (!/^(?:\/|[a-z]:[\\/])/i.test(file)) return;
+      } catch { return; }
+      return {fileName:file, lineNumber, columnNumber};
+    }
+  }
+
+  async function hash(key) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Only coordinates within a chunk can leave this page. Never pass a
+  // debug stack, query, absolute checkout path or source text to the pipe.
+  async function reactChunks(root, checkout) {
+    const frames = new Map(), prefixes = new Map();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    let el = root;
+    for (let i = 0; el && i < maxElements && frames.size < 512; i++, el = walker.nextNode()) {
+      for (const owner of reactRoots(el)) {
+        const frame = reactLocation(owner, checkout);
+        if (!frame?.chunk) continue;
+        if (frame.prefix) {
+          if (!prefixes.has(frame.prefix)) prefixes.set(frame.prefix, hash(frame.prefix));
+          if (await prefixes.get(frame.prefix) !== checkout.digest) continue;
+        }
+        const point = [frame.chunk, frame.lineNumber, frame.columnNumber, frame.name];
+        frames.set(JSON.stringify(point), point);
+        if (frames.size >= 512) break;
+      }
+    }
+    return [...frames.values()];
+  }
+
+  // Resolve and deduplicate before applying the runner's limit. Stable
+  // sorting keeps the nearest owners first within each kind of evidence.
+  const maxAnchors = 16, maxInventoryBytes = 1024 * 1024;
+  function selectAnchors(keys, priority) {
+    const tokens = [...new Set(keys.filter(Boolean))];
+    if (tokens.length > maxAnchors) {
+      // A name can prompt a question but cannot replace a definition.
+      const rank = token => (token.startsWith('owner:') ? 2 : 0) + (priority.has(token) ? 0 : 1);
+      tokens.sort((a, b) => rank(a) - rank(b));
+      tokens.length = maxAnchors;
+    }
+    return tokens;
+  }
+
+  // Reserve space for definitions and styles on every row before spending
+  // the remaining bytes on names. Trim the furthest names across the page
+  // first, so identical controls keep identical evidence.
+  function fitAnchors(rows, size, priority) {
+    for (const row of rows) {
+      if (row.anchors?.length) size += 13 + row.anchors.length * 77;
+    }
+    if (size <= maxInventoryBytes) return true;
+    const groups = Array.from({length: 2 * maxAnchors}, () => []);
+    for (const row of rows) {
+      if (!row.anchors?.length) continue;
+      let checked = 0, other = maxAnchors;
+      for (const token of row.anchors) {
+        if (!token.startsWith('owner:')) continue;
+        groups[priority.has(token) ? checked++ : other++].push([row, token]);
+      }
+    }
+    for (let i = groups.length - 1; i >= 0 && size > maxInventoryBytes; i--) {
+      for (const [row, token] of groups[i]) {
+        row.anchors.splice(row.anchors.indexOf(token), 1);
+        size -= 77;
+        if (!row.anchors.length) {
+          delete row.anchors;
+          size -= 13;
+        }
+      }
+    }
+    return size <= maxInventoryBytes;
+  }
+
+  function anchorReader(checkout) {
+    const styles = styleSources(), cache = new Map(), prefixes = new Map();
+    // Strip only the exact directory of this managed preview. Guessing by
+    // basename or a common suffix would merge different packages in a monorepo.
+    async function relative(file) {
+      file = file.replaceAll('\\', '/').replace(/^\.\//, '');
+      if (!checkout?.length) return file;
+      const path = file.replace(/^\/@fs\/+/, '/').replace(/^file:\/\//, '').replace(/^\/(?=[a-z]:\/)/i, '');
+      const prefix = path.slice(0, checkout.length);
+      if (!prefix.endsWith('/')) return file;
+      if (!prefixes.has(prefix)) prefixes.set(prefix, hash(prefix));
+      return await prefixes.get(prefix) === checkout.digest ? path.slice(prefix.length) : file;
+    }
+    function digest(kind, prefix, file, suffix = '') {
+      const key = kind + ':' + prefix + file + suffix;
+      if (!cache.has(key)) cache.set(key, (async () => {
+        const path = await relative(file);
+        if (prefix === 'source:' && (path.length + suffix.length > 256 ||
+            !/^(?:[\w$@()\[\]-][\w.$@()\[\]-]*\/)*[\w$-][\w.$-]*$/.test(path))) return;
+        return kind + ':' + await hash(kind + ':' + prefix + path + suffix);
+      })());
       return cache.get(key);
     }
-    return el => {
+    return (el, candidate) => {
       const found = new Set();
-      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:' + el.localName));
-      // Only the root of a source component can offer its definition. Relative
-      // file paths and exported names must match the checked declaration.
+      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:', el.localName));
+      // Only the root of a source component can offer its definition.
       function definition(file, name) {
-        if (typeof file !== 'string' || typeof name !== 'string' || file.length + name.length > 256) return;
-        file = file.replace(/^\.\//, '');
-        if (/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(file) && /^[a-zA-Z_$][\w$]*$/.test(name))
-          found.add(digest('component', 'source:' + file + '#' + name));
+        if (typeof file === 'string' && file.length <= 1024 && typeof name === 'string' &&
+            name.length <= 256 && /^[a-zA-Z_$][\w$]*$/.test(name))
+          found.add(digest('component', 'source:', file, '#' + name));
       }
       const vue = el.__vueParentComponent;
       if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
       if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
-        found.add(digest('component', 'vue:' + vue.type.__file));
-      const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
-      const child = fiber && el[fiber], location = child?._debugSource;
-      const owner = child?._debugOwner;
-      if (owner && owner === child.return) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
-      if (typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
-        found.add(digest('component', 'react:' + location.fileName + ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+        found.add(digest('component', 'vue:', vue.type.__file));
+      for (const owner of reactRoots(el)) {
+        const {name} = owner;
+        const location = reactLocation(owner, checkout);
+        let mapped;
+        if (location?.chunk) {
+          const point = [location.chunk, location.lineNumber, location.columnNumber, name];
+          mapped = checkout?.mapped?.[JSON.stringify(point)];
+        }
+        if (mapped) found.add(mapped);
+        else if (location?.fileName && name) definition(location.fileName, name);
+        else if (!name && candidate && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+          found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+        // A name without a definition can only raise a question.
+        else if (typeof name === 'string' && /^[a-zA-Z_$][\w$]{0,255}$/.test(name))
+          found.add(digest('owner', 'name:', name));
+      }
+      const stylesFound = new Set();
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
-          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', rule.definition));
-          if (found.size > 16) return null;
+          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) stylesFound.add(digest('css', (checkout?.component || '.') + ':', rule.definition));
+          if (stylesFound.size > maxAnchors) return null;
         }
       }
-      return [...found];
+      // Keep the stylesheet limit independent of the number of providers.
+      return [...stylesFound, ...found];
     };
   }
 
-  async function observe(root, viewport, retain = true) {
-    const rows = [], paths = new WeakMap(), anchors = anchorReader(), pending = [];
+  async function observe(root, viewport, checkout) {
+    const rows = [], paths = new WeakMap(), anchors = anchorReader(checkout), pending = [];
+    const priority = new Set(checkout?.priority);
     const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
       bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
     const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
@@ -170,7 +342,7 @@
     };
     let size = 2, count = 0, full = false;
     const encoder = new TextEncoder();
-    function visit(el, path, depth, clip) {
+    function visit(el, path, depth, clip, clippedParent = false) {
       if (++count > maxElements || depth > maxDepth) { full = true; return; }
       const cs = getComputedStyle(el);
       if (hidden(cs)) return;
@@ -180,17 +352,25 @@
       const keys = hints.get(el), source = sourceOf(el);
       const box = intersect(r, clip), { left, right, top, bottom } = box;
       let row;
-      if (left < right && top < bottom && cs.visibility === 'visible' &&
-          (keys || source || !viewport && el === root || Element.prototype.matches.call(el, potential) ||
-            tag === 'div' && el.childElementCount > 1 || tag.includes('-'))) {
+      // A checked definition can be rooted on any tag, including a list item
+      // or table cell. Keep the ordinary inventory small for unrelated markup.
+      const visible = left < right && top < bottom && cs.visibility === 'visible';
+      const candidate = visible && (Element.prototype.matches.call(el, potential) ||
+        tag === 'div' && el.childElementCount > 1 || tag.includes('-'));
+      // The outer capture clips a card to the visible scroll region.
+      // Measuring its instance visits the entire card, including vector
+      // slots past that edge. Keep their evidence without creating layers.
+      const vectorSlot = clippedParent && !visible && tag === 'svg' && !el.ownerSVGElement &&
+        r.width > 0 && r.height > 0 && cs.visibility === 'visible';
+      const tokens = (visible || vectorSlot) && anchors(el, candidate || vectorSlot);
+      if (tokens === null) { full = true; return; }
+      if (vectorSlot || visible && (candidate || tokens.length || keys || source || !viewport && el === root)) {
         if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
         row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
+        if (vectorSlot) row.atomic = true;
         if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
-        const tokens = anchors(el);
-        if (!tokens) { full = true; return; }
         if (tokens.length) {
-          size += 13 + tokens.length * 77;
-          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.sort(); }));
+          pending.push(Promise.all(tokens).then(keys => { row.anchors = selectAnchors(keys, priority); }));
         }
         rows.push(row);
         paths.set(el, path);
@@ -199,16 +379,18 @@
       let index = 0;
       const children = [];
       for (const child of el.children) {
-        const shape = visit(child, path + '/' + index++, depth + 1, clip);
+        const shape = visit(child, path + '/' + index++, depth + 1, clip, clippedParent || row?.clipped);
         if (full) return;
-        if (shape) children.push(shape);
+        // Vector geometry distinguishes individual icons. In an enclosing
+        // control, the icon occupies a slot whose shape stays the same.
+        if (shape) children.push(child.localName === 'svg' && !child.ownerSVGElement ? 'svg' : shape);
       }
       const shape = shapeOf(el, children);
       if (row) {
         row.shape = shape;
         // Include the separator and room for the optional atomic flag after drawing.
         size += 15 + encoder.encode(JSON.stringify(row)).length;
-        if (size > 1024 * 1024) full = true;
+        if (size > maxInventoryBytes) full = true;
       }
       return shape;
     }
@@ -229,7 +411,10 @@
     visit(root, '0', 0, clip);
     if (full) return null;
     await Promise.all(pending);
-    if (retain) occurrences = paths;
+    if (!fitAnchors(rows, size, priority)) return null;
+    // The placement plan and replay use the canonical order of the set.
+    for (const row of rows) row.anchors?.sort();
+    occurrences = paths;
     return rows;
   }
 
@@ -2285,7 +2470,7 @@
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
-    hint, withinLimits, observe,
+    hint, withinLimits, observe, reactChunks,
     selectorMatches(root) {
       const matches = {};
       for (const el of [root, ...root.querySelectorAll('*')]) {

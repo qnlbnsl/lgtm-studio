@@ -304,8 +304,100 @@ func TestFindingRequiresNewAnswerEvenAfterAnUnrelatedEdit(t *testing.T) {
 			}
 			return reviewApproval(ctx, a)
 		})
+		if edit != "source" {
+			if err != nil || reviewed || review.Approved(next) || !slices.Equal(review.Findings, first.Findings) {
+				t.Fatal("unchanged work lost its finding", edit, err)
+			}
+			continue
+		}
 		if err != nil || !reviewed || !review.Approved(next) {
 			t.Fatal(edit, err)
+		}
+	}
+}
+
+func TestRevertedReviewRestoresOnlyRejectedFindings(t *testing.T) {
+	ctx := t.Context()
+	c := reviewFixture(t)
+	people := []string{"one", "two", "three"}
+	first, err := RunReview(ctx, c, Review{}, people, 3, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+		r, _ := reviewApproval(ctx, a)
+		if a.Area == "guide" {
+			r.Approved = false
+			r.Findings = []ReviewFinding{{"guide", "syntax", "Wrong command"}}
+		}
+		return r, nil
+	})
+	if err != nil || !first.rejected() {
+		t.Fatal("missing initial rejection", err)
+	}
+	rejected := first.Assignments[0]
+	if rejected.Area != "guide" {
+		t.Fatal("expected guide first")
+	}
+	waived := first.snapshot()
+	waived.applyOverrides(map[string]string{findingID(rejected.ID, first.Findings[0]): rejected.ID})
+	if !waived.Approved(c) {
+		t.Fatal("waiver did not release the verdict")
+	}
+	unrelated := reviewFixture(t)
+	unrelated.Files["test.config"] = "changed"
+	for _, o := range unrelated.Outputs {
+		if o.ID == "tests" {
+			o.Evidence["check"] = "rechecked"
+		}
+	}
+	unrelated.Digest = unrelated.digest()
+	reopened, err := resumeReview(unrelated, waived)
+	if err != nil || !slices.Equal(reopened.Assignments[0].Recheck, first.Findings) {
+		t.Fatal("waived finding omitted from changed work", err)
+	}
+
+	b := reviewFixture(t)
+	b.Commit = "second"
+	b.Files[guideFile] = "fixed"
+	for _, o := range b.Outputs {
+		if o.ID == "guide" {
+			o.Evidence["check"] = "retested"
+		}
+	}
+	b.Digest = b.digest()
+	var interrupted Review
+	approved, err := RunReview(ctx, b, first, people, 3, reviewApproval, func(_ context.Context, r Review) error {
+		if interrupted.Digest == "" {
+			interrupted = r
+		}
+		return nil
+	})
+	if err != nil || !approved.Approved(b) || interrupted.Approved(b) {
+		t.Fatal("repair did not complete", err)
+	}
+	for _, prior := range []Review{interrupted, approved} {
+		for _, changed := range []bool{false, true} {
+			next := reviewFixture(t)
+			if changed {
+				next.Commit = "back"
+				next.Authors = []string{"another"}
+				next.Outputs[0].Authors = []string{"new-author"}
+				next.Digest = next.digest()
+			}
+			held, err := RunReview(ctx, next, prior, nil, 0, nil)
+			if err != nil || !held.valid() || held.Candidate.Digest != next.Digest || !held.rejected() || !slices.Equal(held.Findings, first.Findings) || len(held.Restored) != 1 {
+				t.Fatal("reversion did not retain the finding", err, held.Findings)
+			}
+			old := held.Restored[0]
+			overrides := map[string]string{findingID(old.Assignment, old.Findings[0]): old.Assignment}
+			resumed, err := runReview(ctx, next, held, people, 3, false, overrides, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+				for _, original := range first.Assignments {
+					if a.ID == original.ID {
+						t.Error("replayed an assignment from before the repair", a.Area)
+					}
+				}
+				return reviewApproval(ctx, a)
+			})
+			if err != nil || !resumed.Approved(next) || resumed.rejected() {
+				t.Fatal("waiver did not permit the remaining independent checks", err)
+			}
 		}
 	}
 }

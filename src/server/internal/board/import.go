@@ -393,13 +393,24 @@ func integrateMerge(commit string) string {
 	return "merge the commit " + commit + " into the import branch."
 }
 
+const (
+	ImportReviewStoppedWait  = "The owner stopped an independent reviewer. Only the owner can retry delivery to replace stopped reviewers."
+	ImportReviewCapacityWait = "The independent review is waiting for a free reviewer place. Studio will resume it automatically."
+)
+
 type explicitImportDelivery struct{}
 
 // ExplicitImportDelivery distinguishes an owner or lead move from a
 // continuation after a turn. Only explicit moves can retry exhausted work.
 func ExplicitImportDelivery(ctx context.Context) bool {
-	explicit, _ := ctx.Value(explicitImportDelivery{}).(bool)
+	_, explicit := ctx.Value(explicitImportDelivery{}).(bool)
 	return explicit
+}
+
+// OwnerImportDelivery permits the owner alone to restart a stopped review.
+func OwnerImportDelivery(ctx context.Context) bool {
+	owner, _ := ctx.Value(explicitImportDelivery{}).(bool)
+	return owner
 }
 
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
@@ -445,11 +456,16 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("Studio cannot check the import on this machine.")
 	}
 	if next == "delivery" && (out.byOwner || out.actor == p.LeadID && p.LeadID != "") {
-		ctx = context.WithValue(ctx, explicitImportDelivery{}, true)
+		ctx = context.WithValue(ctx, explicitImportDelivery{}, out.byOwner)
 	}
 	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
 	if errors.Is(err, projects.ErrImportReviewPending) {
 		out.reviewPending = true
+		// Review has resumed. A previous delivery interruption must not
+		// obscure the current assignment status or invite another retry.
+		if _, e := tx.Exec(ctx, "UPDATE project_stages SET delivery_problem='' WHERE project_id=$1 AND phase_id='import' AND delivery_problem<>''", p.ID); e != nil {
+			return e
+		}
 		var wait *projects.ReviewWait
 		if errors.As(err, &wait) {
 			// A lead ending a turn can re-enter delivery immediately. An unchanged
@@ -459,6 +475,10 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			changed, err := tx.Exec(ctx, `UPDATE import_candidate_reviews SET last_wait=$2 WHERE project_id=$1 AND last_wait<>$2`, p.ID, wait.Message)
 			if err != nil || changed.RowsAffected() == 0 {
 				return err
+			}
+			if wait.Message == ImportReviewCapacityWait {
+				// The queue owns this request. No paid lead turn can make space.
+				return nil
 			}
 			return b.tellProjectLead(ctx, tx, p, importNotice(wait.Message))
 		}

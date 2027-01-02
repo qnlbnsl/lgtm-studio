@@ -14,7 +14,6 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -52,8 +51,11 @@ type CandidateSpec struct {
 type Candidate struct {
 	CandidateSpec
 	Commit, Digest, SourceDelta string
-	Previews                    []string
-	Files                       map[string]string
+	// The history key omits the generated parent commit. The manifest
+	// still includes the exact setup object in Files.
+	SetupDigest string
+	Previews    []string
+	Files       map[string]string
 }
 
 // All inputs to this function consist of JSON values with string keys.
@@ -178,28 +180,6 @@ func candidateFiles(ctx context.Context, repo *checkout.Checkout, head string, s
 	return objects, nil
 }
 
-// CommitCandidate is the writer's final setup step. It only accepts an
-// automatic import request. Permission and lease checks belong to the owner
-// of the checkout. A recovered commit goes straight to FreezeCandidate.
-func CommitCandidate(ctx context.Context, repo *checkout.Checkout, setup *link.CommitSetup, spec CandidateSpec) (Candidate, error) {
-	if repo == nil || setup.GetImportBranch() == "" || setup.TriggerBranch != "" || setup.LocalTargetBranch != "" || setup.LocalImportCommit != "" || setup.AssetsSize != 0 {
-		return Candidate{}, ErrCandidate
-	}
-	req := proto.CloneOf(setup)
-	spec, err := prepareSpec(spec)
-	if err != nil {
-		return Candidate{}, err
-	}
-	if _, err = candidateFiles(ctx, repo, req.Head, spec, req.Design, req.Screens, req.DeferredParts, req.RequireGuide); err != nil {
-		return Candidate{}, err
-	}
-	committed, err := repo.CommitSetup(ctx, req)
-	if err != nil {
-		return Candidate{}, err
-	}
-	return FreezeCandidate(ctx, repo, committed.Commit, spec)
-}
-
 // FreezeCandidate resolves a saved setup and every selected output at the
 // exact commit. It neither advances a ref nor consults the working tree.
 func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string, spec CandidateSpec) (Candidate, error) {
@@ -225,7 +205,16 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 	// SetupAt has checked every recorded asset. Include even the transitive
 	// resources that the preview reader discovered while assembling setup.
 	var doc struct{ Objects map[string]string }
-	err = repo.ImportSources(ctx, commit, []string{setupFile}, func(_ string, data []byte) error { return json.Unmarshal(data, &doc) })
+	var setupDigest string
+	err = repo.ImportSources(ctx, commit, []string{setupFile}, func(_ string, data []byte) error {
+		var setup map[string]json.RawMessage
+		if err := json.Unmarshal(data, &setup); err != nil {
+			return err
+		}
+		delete(setup, "source")
+		setupDigest = manifestDigest(setup)
+		return json.Unmarshal(data, &doc)
+	})
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -235,7 +224,19 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 		}
 		files[path] = id
 	}
-	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
+	// Receipts can legitimately repeat after a repair. Bind each file-backed
+	// output to what Git actually saved, independently of any caller labels.
+	for _, out := range spec.Outputs {
+		if len(out.Files) == 0 {
+			continue
+		}
+		objects := make(map[string]string, len(out.Files))
+		for _, path := range out.Files {
+			objects[path] = files[path]
+		}
+		out.Evidence["savedFiles"] = manifestDigest(objects)
+	}
+	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, SetupDigest: setupDigest, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
 	c.Digest = c.digest()
 	return c, nil
 }

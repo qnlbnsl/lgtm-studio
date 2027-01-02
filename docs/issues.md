@@ -5324,3 +5324,258 @@ On 2027-01-01, the command round trip test exposed two missing fields.
 The server rebuilt the listing and execution commands without the chosen test suites and the approved definition digest.
 Both commands now carry the original selection to the runner.
 The command contract is the same in all deployment modes.
+
+## 2972. An unchanged submission can lose a review finding
+
+On 2027-01-01, the owner decided that a finding stays open when the lead submits the same work again.
+The runner retains the finding even when another reviewer sends an incomplete answer.
+A repair requires independent inspection of the affected areas and the combined result.
+The runner binds file evidence to the saved Git objects.
+A change to a shared asset can reopen several areas at once.
+The reviewer must check the affected outputs against the saved files.
+The runner accepts a final structured answer after narration.
+A finding takes precedence over an approval in that answer.
+
+The desktop shows the answers, findings and proposed changes for each assignment.
+An interrupted delivery keeps the answers and notifies the lead.
+The server and runner use link revision 12 together in every deployment mode.
+
+## 2973. Component matching can miss a source or force an unrelated button into a component
+
+On 2027-01-01, the second import review reproduced a false match between two buttons that shared only their shape.
+The runner now flags that similarity for review and lets the capture continue.
+A proven component still requires an instance.
+A distinct variant can share its base style with other variants.
+The browser records source evidence on elements such as list items and headings.
+The runner identifies the checkout boundary so different worktrees can agree on a source.
+These rules apply in every deployment mode.
+
+## 2974. A missing link or an interrupted editor can invalidate unrelated drawing work
+
+On 2027-01-01, an unset destination prevented the editor from indexing an entire drawing.
+The reader now isolates missing references and checks the dependencies of the requested operation.
+The writer preserves unrelated records and checks enclosing layouts when a nested component changes.
+A concurrent save or a lost editor process supplies no evidence that a checked screen changed.
+A lead restart can delay a render.
+The server accepts a new result only under a current grant.
+These rules apply in every deployment mode.
+
+## 2975. A lost reviewer reply can reopen rejected work
+
+On 2027-01-01, a filename in a finding or a closing sentence could erase a rejection.
+A replacement reviewer could then approve the same files.
+An outage could also block a sound submission indefinitely.
+The runner keeps the findings from authenticated replies, including interrupted rounds.
+An inaccessible input requires an explicit retry.
+A note about a known baseline failure remains visible without blocking the import.
+Only the owner can replace a reviewer the owner stopped.
+These rules apply in every deployment mode.
+
+## 2976. A checked component can disappear from an imported screen
+
+On 2027-01-01, a React 19 preview yielded no component identifiers for two buttons and a card.
+A checked definition without an identifier could leave an identical button unlinked.
+The runner now uses source evidence and compound selectors when available.
+An unresolved match for a definition without an identifier requires a mapping or a recorded explanation.
+The independent reviewer can inspect those explanations.
+A nested icon can change while its button remains linked.
+These rules apply in every deployment mode.
+
+## 2977. A failed drawing job can repeat the same oversized group
+
+On 2027-01-01, Studio treated the loss of an editor process as a wait for capacity.
+The runner now distinguishes a busy drawing from a lost worker.
+Studio can split a failed group and discard a proof that still fails after a retry.
+The selective reader follows manual component swaps and checks the neighbours of a resized frame.
+These rules apply in every deployment mode.
+
+## 2978. A component can lose its identity on another route
+
+On 2027-01-01, Next.js gave a shared button different script locations on two routes.
+The runner now resolves the file and the component name before it compares the captures.
+It checks the complete set of style and source evidence when it replays a placement.
+A wrapper cannot claim the component that rendered its button.
+The runner watches linked controls when another definition arrives.
+It asks about an uncertain match at the affected path.
+The answer can map a container with different content or explain why the control is unrelated.
+These rules apply in every deployment mode.
+
+## 2979. A review can lose an answer after an interruption or a repair
+
+On 2027-01-01, optional notes could invalidate a complete approval.
+A repair followed by a reversion could also hide the original finding.
+The runner reads the optional fields separately from the required checks.
+It keeps unanswered checks in the review history.
+It ignores the generated parent revision when it compares the work with earlier rejections.
+The delivery check still covers the exact saved files.
+These rules apply in every deployment mode.
+
+## 2980. An import can lose a verdict when a reviewer sends a message
+
+On 2027-01-01, formatting a chat message could turn a rejection into a new vote.
+An interrupted turn could close the replacement turn's assignment.
+Reviewers now submit a typed verdict while the assignment is open.
+The runner checks the verdict against the saved assignment.
+The same reviewer can correct a refused submission.
+The server records the decision before the tool reports success.
+A repair that restores rejected files and omissions keeps the finding even if the tests ran again.
+These rules apply in every deployment mode.
+
+## 2981. A lead can replace reviewers repeatedly or keep repairing an accepted finding
+
+On 2027-01-01, a lead could stop its own independent reviewer.
+A lead could also keep starting paid reviews of the same candidate.
+The lead can no longer stop an assigned reviewer.
+After two retries by the lead, only the owner can retry that candidate.
+The owner can accept a finding during a pause.
+Studio tells the lead which finding the owner accepted and omits it from later repair reminders.
+These rules apply in every deployment mode.
+
+## 2982. An import could miss a control behind a wrapper
+
+On 2027-01-01, the runner could overlook a checked component behind a provider, a slot or a forwarded reference.
+The browser now follows the chain of components that share one root element.
+It stops at the next host element or a branch with several children.
+A name alone can prompt a question.
+The runner requires an answer when a control lacks evidence and a checked component uses its tag.
+These rules apply in every deployment mode.
+
+## 2983. A container mapping could invalidate an answer about its children
+
+On 2027-01-01, an unrelated component could reopen an answered question about a card.
+A mapping could also hide a question about a button inside the card.
+The runner now scopes the question to the relevant evidence before applying selectors.
+An agent can explain why a container needs its own content while keeping its children linked.
+These rules apply in every deployment mode.
+
+## 2984. Button variants can require repeated decisions on every screen
+
+On 2027-01-01, a reviewer reported four to seven manual decisions per screen for buttons styled with Tailwind.
+Several variants shared the same source evidence.
+Check whether a digest of the class set or a variant attribute can distinguish the checked states without authorizing a placement by style alone.
+
+## 2985. Editing a server component can hide its identity during a preview
+
+On 2027-01-01, a reviewer reported that Turbopack lost the identity of a server component after an edit.
+Restarting the preview restored the identity.
+Check how the capture refreshes the debug information after an edit.
+
+## 2986. A missing source map can look like a change to the files
+
+On 2027-01-01, a reviewer delayed or withheld the debug channel and source maps.
+The import could tell an agent to remove a valid answer.
+The runner should distinguish a temporary loss of evidence from a confirmed change and offer a retry.
+
+## 2987. A page can need more source maps than the capture reads
+
+On 2027-01-01, a review found that the browser capture reads maps for at most twelve chunk files per page.
+Later chunks can contain the definitions of checked components.
+Check how to resolve the remaining definitions within the time and memory limits.
+
+## 2988. A password field and an empty state can lose their component links
+
+On 2027-01-01, a reviewer reported loose layers for a password field and an empty state without an icon on a page styled like Studio.
+Check whether the runner can recover each variant from its source evidence and preserve the links through replay.
+
+## 2989. A fresh check could leave an import permanently rejected
+
+On 2027-01-01, a reviewer rejected a stale test run.
+A fresh run could never clear that finding without a file change.
+The runner now compares evidence for each output, including outputs without files.
+It sends the original finding for a new review when that evidence changes.
+Returning to the rejected evidence restores the rejection.
+
+## 2990. A valid verdict could depend on the lead running
+
+On 2027-01-01, a working reviewer could lose a verdict while the lead was stopped or starting.
+A project pause could also block a submission in flight.
+The runner now validates the saved assignment without opening the lead’s checkout.
+The server keeps a saved verdict if the reviewer runs out of usage at the end of the turn.
+The runner explains which identifiers and finding keys the reviewer may submit.
+
+## 2991. A lead could miss the commit for an owner decision
+
+On 2027-01-01, an override notice could arrive after the lead started a repair.
+The notice and the recovery reminder now identify the reviewed commit.
+They tell the lead to preserve unrelated work before undoing the repair.
+The lead must return to that commit to use the decision.
+
+## 2992. Deep component trees could prevent a page capture
+
+On 2027-01-01, a page with eighteen nested React components failed with a message about its pixel dimensions.
+The same page with fourteen components passed.
+In every deployment mode, the runner now gives checked source definitions priority within the sixteen available places for each element.
+When owner names would exceed the inventory byte limit, the runner drops distant names across the page first.
+A test with nine hundred buttons checks that each one keeps the evidence for its source.
+A name alone can still raise a question, but it cannot authorize a link.
+
+## 2993. A checked wrapper could claim its child’s source
+
+On 2027-01-01, capturing SaveButton could prevent an import from mapping DeleteButton to the Button it used.
+A Button captured inside SaveButton could also require that wrapper on every screen.
+In every deployment mode, the runner now uses the component’s own declared definition to identify it.
+Several checked definitions can share one element.
+An exact composition can resolve the choice when the state is also clear.
+Otherwise a selector can choose between the observed definitions.
+Replay refuses a selector when the source now contradicts it.
+
+## 2994. The same header could require fresh answers on every screen
+
+On 2027-01-01, a checked header and footer raised five questions on each of three screens.
+The catalog now retains the plain controls in a checked component.
+An exact instance reuses the prior decision for a control at the same relative path with the same evidence.
+Changed controls and new source matches still go through the planner.
+
+## 2995. Checking another button could invalidate an answer about a plain button
+
+On 2027-01-01, a new button definition changed an answer about a native control with no source evidence.
+The runner now scopes that answer to the observed control, the set of paths and the capture state.
+A new source on the control still invalidates the answer.
+
+## 2996. A server component can expose only its child’s definition
+
+On 2027-01-01, the review of a server-rendered card and button found links to their inner components.
+The runner refused a mapping to the outer wrapper.
+Investigate how to recover the wrapper’s definition when only the child has a verified source.
+
+## 2997. A card can lose its source after state updates
+
+On 2027-01-01, a reviewer reported that a card needed a new answer after several state updates.
+Check whether React’s alternate fiber still points to the same owner after the update.
+
+## 2998. A composed navigation link can lose the button that styles it
+
+On 2027-01-01, a button using the asChild property to render a navigation link was linked only to the navigation component.
+Check how to preserve both roles when the button’s checked root has a different element type.
+
+## 2999. A preview started through a symbolic link can lose source evidence
+
+On 2027-01-01, the runner linked both buttons when the preview used the real checkout path.
+Starting the same preview through a symbolic link produced a question about both buttons at every tested depth.
+Check how to resolve both paths while verifying that each source belongs to the authorized checkout.
+
+## 3000. An unchecked danger button could link to the primary button
+
+On 2027-01-01, the runner linked a danger button to the only checked state of the same component.
+In every deployment mode, the runner now asks when it observes styles but a style of the checked state is missing.
+An extra local style alone still permits the match to a single checked state.
+A capture without style evidence can still use the component definition.
+
+## 3001. Checking StatCard invalidated answers about Card
+
+On 2027-01-01, checking a wrapper changed the evidence for the component inside it.
+The runner now scopes an answer to the checked definitions on the observed element.
+Shared styles and other context can still raise questions when the element has no matching checked definition.
+
+## 3002. A button and its wrapper can have identical evidence
+
+On 2027-01-01, a Button captured only inside SaveButton had the same evidence as the checked SaveButton.
+The runner asks which component to use.
+An explicit mapping resolves the question.
+Investigate whether the order of the owners can resolve it automatically.
+
+## 3003. An extra style can prompt a question when several button states are checked
+
+On 2027-01-01, a wider primary button linked automatically when only the primary state was checked.
+Checking the danger state too caused the runner to ask about the wider button.
+Investigate when an extra style can safely be treated as a local override across several checked states.

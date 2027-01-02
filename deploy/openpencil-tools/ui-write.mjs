@@ -12,7 +12,7 @@ import { ByteBuffer } from '../kiwi/src/schema-runtime/index.ts';
 import { writeFigArchive } from '../fig/src/archive/index.ts';
 import { layoutArchive, decodeRecord, drawingSource, openDrawingReader, workingArchive } from './ui-read.mjs';
 import { bound, DrawingReadError, releaseProjection, requireRead } from './ui-read-index.mjs';
-import { matchesImport } from './ui-layout.mjs';
+import { importKey, matchesImport } from './ui-layout.mjs';
 import { checkedRoots, snapshot, snapshots } from './ui-spec.mjs';
 
 const check = (ok,message) => requireRead(ok,'unsupported',message);
@@ -22,9 +22,14 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 const encode = async graph => (await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false})).data;
 const decode = bytes => readFigFile(new Blob([bytes]),{populate:'all'});
 
-function rootsOf(reader) {
-  const roots = new Map();
-  for (const id of reader.headers()) {
+function rootsOf(reader,jobs) {
+  const roots = new Map(), ids = new Set(reader.headers());
+  // A recorded component can live inside a library frame or variant set.
+  // Keep nested screens out of the import inventory.
+  for (const job of jobs) for (const id of [job.Node,...Object.values(job.Masters)]) {
+    if (reader.record(id)?.type==='SYMBOL') ids.add(id);
+  }
+  for (const id of ids) {
     const {type} = reader.record(id);
     if (type!=='SYMBOL' && type!=='FRAME') continue;
     const record = decodeRecord(reader,id);
@@ -36,7 +41,7 @@ function rootsOf(reader) {
 }
 
 function plan(reader,jobs) {
-  const roots = rootsOf(reader), edited = new Set(), selected = new Set();
+  const roots = rootsOf(reader,jobs), edited = new Set(), selected = new Set();
   for (const job of jobs) {
     const type = job.Kind==='component' ? 'SYMBOL' : 'FRAME';
     if (reader.has(job.Node)) {
@@ -56,15 +61,23 @@ function plan(reader,jobs) {
       selected.add(id);
     }
   }
-  // Unread boards may keep their previous checks only with a complete,
-  // acyclic index of all definition users.
-  reader.dependents([...roots.values()].filter(r=>r.type==='SYMBOL').map(r=>r.id));
   const direct = [...edited].filter(id=>roots.get(id).type==='SYMBOL');
   const {masters,screens} = reader.dependents(direct);
   for (const id of [...edited,...masters]) selected.add(id);
   const groups = screens.filter(id=>!selected.has(id));
+  const included = screens.filter(id=>selected.has(id)), enclosing = new Set();
   const touched = new Set([...selected,...groups]);
-  return {edited,selected:[...selected],masters,groups,still:[...roots.keys()].filter(id=>!touched.has(id))};
+  // A nested master is also part of the surrounding frame's proof.
+  for (const id of masters) {
+    for (let p=reader.record(id).parent;p;p=reader.record(p).parent) {
+      touched.add(p);
+      const root = roots.get(p);
+      // A stored screen guard covers nested definitions. Read the whole
+      // screen for that guard, but keep unmarked library folders partial.
+      if (root?.type==='FRAME' && (importKey(root) || / \[[a-f0-9]{12}\]$/i.test(root.name))) enclosing.add(p);
+    }
+  }
+  return {edited,selected:[...selected],masters,groups,included,enclosing,still:[...roots.keys()].filter(id=>!touched.has(id))};
 }
 
 function reserveIds(reader) {
@@ -87,7 +100,7 @@ function validateImages(source) {
   }
 }
 
-function stageRecords(reader,stage,before,after,mayEdit) {
+function stageRecords(reader,stage,before,after,mayEdit,peers) {
   const was = drawingSource(before), now = drawingSource(after);
   const earlier = was.blobs, next = now.blobs;
   if (earlier) check(next && next.count>=earlier.count &&
@@ -108,13 +121,26 @@ function stageRecords(reader,stage,before,after,mayEdit) {
     const old = before.record(id), saved = after.record(id);
     if (saved && old && same(recordBytes(before,id),recordBytes(after,id))) continue;
     // Bounds-only layout records cannot replace the original object.
-    if (old?.type==='RECTANGLE' && reader.owner(id)===id && reader.record(id)?.type!=='FRAME') {
+    if (old?.type==='RECTANGLE' && (peers?.has(id) || reader.owner(id)===id && reader.record(id)?.type!=='FRAME')) {
       check(saved?.type===old.type && old.parent===saved.parent && old.position===saved.position,'The edit moved unrelated canvas content.');
       continue;
     }
     check(old || !reader.has(id),'New layer collides with an existing identifier.');
     check(!stage.changes.has(id) && mayEdit(id,old,saved),'The exporter changed a layer outside this edit.');
-    if (!saved) for (const child of reader.children(id)) check(before.has(child),'A deletion would orphan an unloaded layer.');
+    for (const target of saved?.links ?? []) {
+      check(after.has(target) || !before.has(target) && (reader.has(target) || old?.links.includes(target)),
+        'The edit would add a missing navigation destination.');
+    }
+    if (!saved) {
+      for (const child of reader.children(id)) check(before.has(child),'A deletion would orphan an unloaded layer.');
+      for (const user of reader.users(id)) {
+        // A layout placeholder has the right ID but omits its references.
+        // Only a real source that removed the old edge can permit deletion.
+        const references = record => record?.master===id || record?.swaps?.includes(id) || record?.links.includes(id);
+        check(references(before.record(user)) && !references(after.record(user)),
+          'A deletion would break an existing drawing reference.');
+      }
+    }
     if (old?.parent!==saved?.parent || old?.position!==saved?.position) {
       if (old) parents.add(old.parent);
       if (saved) parents.add(saved.parent);
@@ -210,7 +236,7 @@ function placements(reader,masters,screens) {
   for (const master of masters) for (const id of reader.users(master)) {
     const owner = reader.owner(id), list = users.get(owner);
     const instance = reader.record(id);
-    if (!list || instance.master!==master) continue;
+    if (!list || instance.master!==master && !instance.swaps?.includes(master)) continue;
     let branch = id;
     for (let p=instance.parent;id!==owner;p=reader.record(p).parent) {
       const parent = decodeRecord(reader,p);
@@ -218,7 +244,7 @@ function placements(reader,masters,screens) {
       if (parent.resizeToFit || parent.stackMode && parent.stackMode!=='NONE') branch = p;
       if (p===owner) break;
     }
-    list.push({id,branch});
+    list.push({id,branch,master});
   }
   return users;
 }
@@ -244,15 +270,66 @@ async function groups(ids,size,prepare,accept) {
   }
 }
 
+// Compare at the precision stored by the archive. A fractional width from
+// a capture can otherwise trigger a resize on every recolour.
+const sizeChanged = (old,node) => old?.x!==Math.fround(node.width) || old?.y!==Math.fround(node.height);
+
+// OpenPencil deliberately leaves the size of a hugging instance to layout.
+// A nested component can therefore resize its master without moving a copy.
+function layoutInstance(reader,graph,user,master) {
+  const node = graph.getNode(user);
+  // A resized swap can move the label inside a fixed-width button even
+  // when its outside dimensions and the original definition stay the same.
+  if (node.layoutMode==='NONE') return;
+  if (node.componentId===master && node.primaryAxisSizing!=='HUG' && node.counterAxisSizing!=='HUG') return;
+  const old = decodeRecord(reader,master).size, current = graph.getNode(master);
+  if (sizeChanged(old,current)) computeAllLayouts(graph,user);
+}
+
+// The recorded user can be a button with a swapped icon. Its own
+// component ID names the button. Check the effective children too,
+// since a simultaneous recapture can change or remove the swap.
+function usesDefinition(reader,graph,instance,master) {
+  if (instance?.type!=='INSTANCE') return false;
+  const record = reader.record(instance.id);
+  if (record.master!==instance.componentId) return false;
+  if (record.master===master) return true;
+  const uses = n => n.componentId===master || graph.getChildren(n.id).some(uses);
+  return record.swaps?.includes(master) && uses(instance);
+}
+
+// A screen in the primary projection needs the same reflow as a screen
+// loaded in a later group. The capture may have replaced a former instance.
+function layoutUsers(reader,graph,users,ids) {
+  const reflow = new Set();
+  for (const screen of ids) for (const {id,branch,master} of users.get(screen)) {
+    const node = graph.getNode(id);
+    if (!usesDefinition(reader,graph,node,master)) continue;
+    layoutInstance(reader,graph,id,master);
+    if (id!==branch && sizeChanged(decodeRecord(reader,id).size,node)) reflow.add(branch);
+  }
+  for (const branch of reflow) computeAllLayouts(graph,branch);
+  return reflow;
+}
+
+function layoutChanges(before,users,ids,reflow) {
+  const allowed = new Set(reflow);
+  for (const id of allowed) for (const child of before.children(id)) allowed.add(child);
+  for (const screen of ids) for (const user of users.get(screen)) allowed.add(user.id);
+  // Layout can move a sibling but cannot delete, reorder or reparent it.
+  return (id,old,saved)=>allowed.has(id) && saved && old &&
+    old.parent===saved.parent && old.position===saved.position && old.type===saved.type;
+}
+
 const branchRead = {links:'headers',branches:true};
 async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) {
-  if (!work.groups.length) return;
+  if (!work.groups.length && !work.enclosing.size) return;
   bound(groupSize,64,'Invalid dependent group size.');
   // Include every changed definition and the complete definitions it now uses.
   const library = new Set([...work.masters,...jobs.flatMap(j=>Object.values(j.Masters))]);
   const extra = [...stage.changes.keys()].filter(id=>!reader.has(id) && library.has(stage.owners.get(id)));
   const users = placements(reader,work.masters,work.groups);
-  const moved = [];
+  const moved = work.enclosing;
   proof.branches = [];
   await groups(work.groups,groupSize,async ids=>{
     const branches = [...new Set(ids.flatMap(id=>users.get(id).map(user=>user.branch)))];
@@ -267,21 +344,11 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
     // move siblings and resize a hugging ancestor. Only recompute complete
     // layout branches, and leave stored geometry alone for a style-only edit.
     const owners = new Map(branches.map(branch=>[branch,reader.owner(branch)]));
-    const reflow = new Set();
-    for (const screen of ids) for (const {id,branch} of users.get(screen)) {
-      if (id===branch) continue;
-      const old = decodeRecord(reader,id).size, node = graph.getNode(id);
-      if (old?.x!==node.width || old?.y!==node.height) reflow.add(branch);
-    }
-    for (const branch of reflow) computeAllLayouts(graph,branch);
+    const reflow = layoutUsers(reader,graph,users,ids);
     const shape = geometry(graph,branches);
     const after = openDrawingReader(await encode(graph));
-    const allowed = new Set(reflow);
-    for (const id of allowed) for (const child of before.children(id)) allowed.add(child);
-    for (const screen of ids) for (const user of users.get(screen)) allowed.add(user.id);
-    // Layout can move a sibling but cannot delete, reorder or reparent it.
-    stageRecords(reader,stage,before,after,(id,old,saved)=>allowed.has(id) && saved &&
-      old.parent===saved.parent && old.position===saved.position && old.type===saved.type);
+    const permitted = layoutChanges(before,users,ids,reflow);
+    stageRecords(reader,stage,before,after,permitted);
 
     // A nested edit often leaves every placement's own values intact. The
     // persistent guard hashes an instance once and deliberately stops there.
@@ -293,14 +360,14 @@ async function dependents(reader,stage,work,jobs,proof,{groupSize=16,progress}) 
     }
     const prior = await stamps(reader), current = await stamps(after);
     const changes = new Set([...owners.values()].filter((_,i)=>prior[i]!==current[i]));
-    for (const id of changes) if (reader.record(id).type==='FRAME') moved.push(id);
+    for (const id of changes) if (reader.record(id).type==='FRAME') moved.add(id);
     proof.branches.push({branches,geometry:shape});
     progress?.();
   });
 
   // A changed dependency already invalidates a previous proof for its
   // screens. The much smaller persistent edit guard ignores inherited children.
-  await groups(moved,Math.min(groupSize,6),ids=>reader.read(ids,{links:'headers'}),({graph},ids)=>{
+  await groups([...moved],Math.min(groupSize,6),ids=>reader.read(ids,{links:'headers'}),({graph},ids)=>{
     proof.groups.push({ids,guardOnly:true,guards:ids.map(id=>snapshots(graph,graph.getNode(id)))});
   });
 }
@@ -323,22 +390,54 @@ export async function editDrawing(reader,jobs,mutate,options={}) {
   const stage = {changes:new Map(),images:new Map(),owners:new Map(),bytes:0};
   const proof = {still:work.still,groups:[]};
   async function primary() {
-    const ids = reader.select(work.selected,{layout:true,links:false});
-    const data = layoutArchive(reader,ids);
+    const peers = new Set();
+    const ids = reader.select(work.selected,{layout:true,links:false,peers});
+    const data = layoutArchive(reader,ids,peers);
     const graph = await decode(data);
     const guards = new Set(work.masters.filter(id=>!work.edited.has(id)));
+    for (const id of work.included) guards.add(id);
+    for (const id of work.selected) if (work.enclosing.delete(id)) guards.add(id);
     const part = capture(graph,work.selected,jobs,guards);
     const result = await mutate(graph);
     if (!result.changed) return {...result,graph};
-    for (const id of work.masters) graph.syncInstances(id);
+    // Update from the innermost master out. A resized child can change a
+    // hugging component's bounds before its own copies are synchronized.
+    const resized = new Set();
+    for (const id of work.masters) {
+      if (resized.has(id)) computeAllLayouts(graph,id);
+      graph.syncInstances(id);
+      for (const user of reader.users(id)) {
+        const instance = graph.getNode(user);
+        if (!usesDefinition(reader,graph,instance,id) ||
+            reader.record(reader.owner(user))?.type!=='SYMBOL') continue;
+        layoutInstance(reader,graph,user,id);
+        const old = decodeRecord(reader,user).size;
+        if (sizeChanged(old,instance)) resized.add(reader.owner(user));
+      }
+    }
+    const users = placements(reader,work.masters,work.included);
+    const reflow = layoutUsers(reader,graph,users,work.included);
+    if (reflow.size) part.layout = {ids:[...reflow],geometry:geometry(graph,reflow)};
+    // A frame used as a library folder is only a header. If a component
+    // can move its siblings we cannot safely change its bounds in isolation.
+    for (const id of work.masters) {
+      const parent = reader.record(id).parent;
+      if (reader.record(parent).type!=='FRAME') continue;
+      const old = decodeRecord(reader,id).size, current = graph.getNode(id);
+      if (current && !sizeChanged(old,current)) continue;
+      const folder = decodeRecord(reader,parent);
+      check(!folder.resizeToFit && (!folder.stackMode || folder.stackMode==='NONE'),
+        'Resizing a component requires its complete layout frame.');
+    }
     const before = openDrawingReader(data), after = openDrawingReader(await encode(graph));
+    const permitted = layoutChanges(before,users,work.included,reflow);
     const allowed = new Set([...work.edited,...work.masters]);
     stageRecords(reader,stage,before,after,(id,old,saved)=>{
       if (!old) stage.owners.set(id,after.owner(id));
       if (old?.type==='SECTION' || !old && ['SECTION','CANVAS'].includes(saved?.type)) return true;
       if (!old && result.edits.some(edit=>edit.id===after.owner(id))) return true;
-      return allowed.has(before.owner(id)) || allowed.has(after.owner(id));
-    });
+      return allowed.has(before.owner(id)) || allowed.has(after.owner(id)) || permitted(id,old,saved);
+    },peers);
     if (work.groups.length) {
       const reopened = await after.read(work.masters,{links:'headers'});
       const now = checkedRoots(reopened.graph,jobs);
@@ -406,6 +505,8 @@ export async function verifyEdits(reader,proof,jobs) {
     const ids = part.ids.filter(reader.has);
     if (!ids.length) return;
     const {graph} = await reader.read(ids,{links:'headers'});
+    if (part.layout) check(geometry(graph,part.layout.ids)===part.layout.geometry,
+      'A selected screen did not retain its updated geometry.');
     const now = part.prior && checkedRoots(graph,jobs);
     for (const [i,id] of part.ids.entries()) {
       if (part.prior?.[i] && now.get(id)===part.prior[i]) unchanged.push(id);

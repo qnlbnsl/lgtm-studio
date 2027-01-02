@@ -72,9 +72,11 @@ export function matchesImport(node,key) {
 }
 
 export function onBoard(graph,node) {
-  const parent = graph.getNode(node.parentId);
-  return parent?.type==='CANVAS' ||
-    (parent?.type==='SECTION' && graph.getNode(parent.parentId)?.type==='CANVAS');
+  let parent = graph.getNode(node.parentId);
+  while (parent?.type==='SECTION' || node.type==='COMPONENT' && (parent?.type==='FRAME' || parent?.type==='COMPONENT_SET')) {
+    parent = graph.getNode(parent.parentId);
+  }
+  return parent?.type==='CANVAS';
 }
 
 // The inventory supplies human names. Older jobs may still supply a route

@@ -1,11 +1,14 @@
 package board
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // A stateResult is what Studio's own check of a declared state found. A check counts only while it is
@@ -170,8 +173,8 @@ func (s declaredState) label() string { return fmt.Sprintf("%q %q", s.name+s.rou
 
 // A reviewedInterface is the complete interface record for a candidate review.
 type reviewedInterface struct {
-	// declaration is the text that the brief is bound to. results holds one text for each state and
-	// changes with every check. Joined they form a list.
+	// The brief is bound to the declaration. Results keep each state and
+	// its recorded exceptions on individual lines for paging.
 	declaration string
 	results     []string
 }
@@ -195,6 +198,10 @@ func readReviewedInterface(ctx context.Context, q querier, project string) (revi
 	if err != nil {
 		return out, err
 	}
+	decisions, err := reviewComponentDecisions(ctx, q, project)
+	if err != nil {
+		return out, err
+	}
 	for i, r := range results {
 		s := states[i]
 		text := s.label() + " " + r.String()
@@ -207,8 +214,43 @@ func readReviewedInterface(ctx context.Context, q querier, project string) (revi
 			text = "\n " + text
 		}
 		out.results = append(out.results, text)
+		if r.checked {
+			for _, d := range decisions[s.key] {
+				out.results = append(out.results, fmt.Sprintf("\n   Unlinked control at %q (question %q). Reason given by the author was %q.", d.GetPath(), d.GetQuestion(), d.GetReason()))
+			}
+		}
 	}
 	return out, nil
+}
+
+// Read the small capture scripts without loading screenshot or drawing data.
+// Only the runner decides whether an occurrence requires a link.
+func reviewComponentDecisions(ctx context.Context, q querier, project string) (map[string][]*link.UiNonComponent, error) {
+	rows, err := q.Query(ctx, `SELECT i.item_key,i.capture_script FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ WHERE p.id=$1 AND i.inventory_project=p.id AND i.checked AND i.capture_script IS NOT NULL`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	decisions := map[string][]*link.UiNonComponent{}
+	for rows.Next() {
+		var key string
+		var data []byte
+		if err := rows.Scan(&key, &data); err != nil {
+			return nil, err
+		}
+		if !bytes.Contains(data, []byte(`"non_components"`)) {
+			continue
+		}
+		var script struct {
+			NonComponents []*link.UiNonComponent `json:"non_components"`
+		}
+		if err := json.Unmarshal(data, &script); err != nil {
+			return nil, err
+		}
+		decisions[key] = script.NonComponents
+	}
+	return decisions, rows.Err()
 }
 
 // CandidateInterfaceDigest covers the same evidence that reviewers can page

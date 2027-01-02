@@ -189,12 +189,12 @@ func TestLateMasterLookup(t *testing.T) {
 	copy.Source = ""
 	page := CapturePlan{Observations: []*link.ImportObservation{copy}}
 	page.indexOccurrences(false)
-	if len(page.Watches) != 1 || !slices.Contains(master.Defines, page.Watches[0]) {
+	if len(page.Watches) != 2 || !slices.ContainsFunc(page.Watches, func(w string) bool { return slices.Contains(master.Defines, w) }) {
 		t.Fatal(master.Defines, page.Watches)
 	}
 	linked := CapturePlan{Script: &link.UiPageScript{Instances: []*link.UiInstance{{Path: copy.Path}}}, Observations: page.Observations}
 	linked.indexOccurrences(false)
-	if len(linked.Watches) != 0 {
-		t.Fatal("linked item added to discovery queue")
+	if !slices.Equal(linked.Watches, page.Watches) {
+		t.Fatal("linked occurrence lost its evidence", linked.Watches, page.Watches)
 	}
 }

@@ -13,8 +13,8 @@ const rows = [
 
 function directory(records = rows, limits) {
   const table = recordDirectory(records.length, limits);
-  for (const [i,[id,type,parent,position,master,links]] of records.entries())
-    table.add({id,type,parent,position,master,links,start:i*5,end:i*5+5});
+  for (const [i,[id,type,parent,position,master,links,overrides]] of records.entries())
+    table.add({id,type,parent,position,master,links,overrides,start:i*5,end:i*5+5});
   return table.finish();
 }
 
@@ -35,11 +35,10 @@ test('a screen reads nested definitions, ancestors and cyclic navigation without
   assert.deepEqual(d.select(['screen','screen']), first);
 });
 
-test('duplicate records, broken ownership and missing dependencies fail explicitly', () => {
+test('duplicate records, broken ownership and wrong definition types fail explicitly', () => {
   for (const bad of [
     ['screen','FRAME','page'], ['orphan','FRAME','absent'], ['self','FRAME','self'],
-    ['use','INSTANCE','page','a','noMaster'], ['use','INSTANCE','page','a','screen'],
-    ['bad','TEXT','screen','a',null,['gone']]
+    ['use','INSTANCE','page','a','screen']
   ]) assert.throws(()=>directory([...rows,bad]),{ code:'invalid' });
   assert.throws(()=>directory().select(['missing']),{ code:'invalid' });
   assert.throws(()=>directory().select(['page']),{ code:'unsupported' });
@@ -172,4 +171,54 @@ test('an instance on a canvas participates in bounded selection and master updat
   assert(!layout.includes('vector'));
   assert(d.select(['loose'],{branches:true}).includes('vector'));
   assert(!layout.includes('otherChild'));
+});
+
+test('a broken reference blocks only a selection that needs it',async()=>{
+  // Forward references, including broken ones, must not reserve record slots.
+  const d = directory([
+    ['goneLink','TEXT','other','a',null,['absent','absent2','4294967295:4294967295']],
+    ['broken','INSTANCE','other','b','deleted'], ...rows,
+    ['unset','RECTANGLE','detail','b',null,['4294967295:4294967295']]
+  ]);
+  assert.equal(d.has('absent'),false);
+  assert.equal([...d.ids()].length,d.size);
+  assert.deepEqual(d.record('unset').links,[]);
+  assert.deepEqual(d.record('goneLink').links,['absent','absent2']);
+  assert.equal(d.record('broken').master,'deleted');
+  assert(d.select(['screen']).includes('detail'));
+  assert.throws(()=>d.select(['other'],{links:false}),/Missing instance definition/);
+  const link = directory([...rows,['bad','TEXT','other','a',null,['gone']]]);
+  assert(link.select(['other'],{links:false}).includes('bad'));
+  assert.throws(()=>link.select(['other']),/Missing navigation destination/);
+  const {proveSelections} = await import('./ui-read-index.mjs');
+  const reader = {read:ids=>({graph:new Set(d.select(ids))})};
+  assert.deepEqual(await proveSelections(reader,['screen','other'],g=>id=>g.has(id)?[id]:[]),['screen']);
+});
+
+test('nested sections and library frames keep transitive component users',()=>{
+  const d = directory([...rows,['nest','SECTION','section'],['placed','INSTANCE','nest','a','buttonDef'],
+    ['folder','FRAME','page'],['variant','SYMBOL','folder'],['inner','INSTANCE','variant','a','buttonDef'],
+    ['placed2','INSTANCE','other','a','variant']]);
+  assert.equal(d.owner('placed'),'placed');
+  assert.equal(d.owner('inner'),'variant');
+  assert.deepEqual(d.dependents(['buttonDef']).masters,['buttonDef','variant']);
+  assert.deepEqual(new Set(d.dependents(['buttonDef']).screens),new Set(['screen','other','placed']));
+  assert(d.select(['other']).includes('variant'));
+  assert(!d.select(['other']).includes('placed'));
+});
+
+test('instance swaps follow the replacement and keep its original definition',()=>{
+  const d=directory([...rows,['swapped','SYMBOL','library'],['shape','VECTOR','swapped'],
+    ['user','INSTANCE','other','b','buttonDef',null,['swapped']]]);
+  assert.deepEqual(d.dependents(['swapped']),{masters:['swapped'],screens:['other']});
+  assert.deepEqual(d.users('swapped'),['user']);
+  const branch=d.select(['user'],{branches:true});
+  assert(branch.includes('shape') && branch.includes('buttonDef') && !branch.includes('otherChild'));
+  assert(!d.select(['screen']).includes('swapped'));
+  const repeats=directory([...rows,['copy','INSTANCE','other','a','buttonDef',null,Array(15).fill('iconDef')]],{maxExpanded:24});
+  assert.throws(()=>repeats.select(['other']),{code:'limit'});
+  const cycle=directory([...rows,['def','SYMBOL','library'],['bad','INSTANCE','iconDef','a','def',null,['iconDef']]]);
+  assert.throws(()=>cycle.select(['other','iconDef']),{code:'invalid'});
+  const broken=directory([...rows,['bad','INSTANCE','other','b','buttonDef',null,['missing']]]);
+  assert.throws(()=>broken.select(['other']),{code:'unsupported'});
 });

@@ -598,6 +598,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: ImportOperation;
     case: "planImport";
+  } | {
+    /**
+     * Validate a frozen submission without a checkout or a lead operation.
+     *
+     * @generated from field: lgtm.link.v1.CheckImportAnswer check_import_answer = 62;
+     */
+    value: CheckImportAnswer;
+    case: "checkImportAnswer";
   } | { case: undefined; value?: undefined };
 };
 
@@ -989,6 +997,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: ImportReceipt;
     case: "planImport";
+  } | {
+    /**
+     * The runner's decision on one submission.
+     *
+     * @generated from field: lgtm.link.v1.CheckedImportAnswer check_import_answer = 62;
+     */
+    value: CheckedImportAnswer;
+    case: "checkImportAnswer";
   } | { case: undefined; value?: undefined };
 };
 
@@ -4217,6 +4233,11 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
    * @generated from field: string root_shape = 10;
    */
   rootShape: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.UiNonComponent non_components = 11;
+   */
+  nonComponents: UiNonComponent[];
 };
 
 /**
@@ -4224,6 +4245,34 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
  * Use `create(UiPageScriptSchema)` to create a new message.
  */
 export declare const UiPageScriptSchema: GenMessage<UiPageScript>;
+
+/**
+ * A reviewed exception applies only to this occurrence and matching question.
+ *
+ * @generated from message lgtm.link.v1.UiNonComponent
+ */
+export declare type UiNonComponent = Message<"lgtm.link.v1.UiNonComponent"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string question = 2;
+   */
+  question: string;
+
+  /**
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiNonComponent.
+ * Use `create(UiNonComponentSchema)` to create a new message.
+ */
+export declare const UiNonComponentSchema: GenMessage<UiNonComponent>;
 
 /**
  * A component placement on the captured screen.
@@ -5079,6 +5128,23 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: bytes previous_review = 6;
    */
   previousReview: Uint8Array;
+
+  /**
+   * Preserve answers received before a change interrupted the round.
+   *
+   * @generated from field: bytes interrupted_review = 7;
+   */
+  interruptedReview: Uint8Array;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewAnswer interrupted_answers = 8;
+   */
+  interruptedAnswers: ImportReviewAnswer[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewOverride overrides = 9;
+   */
+  overrides: ImportReviewOverride[];
 };
 
 /**
@@ -5086,6 +5152,114 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
  * Use `create(ImportReviewRequestSchema)` to create a new message.
  */
 export declare const ImportReviewRequestSchema: GenMessage<ImportReviewRequest>;
+
+/**
+ * The byte stream holds one ImportReviewSubmission.
+ *
+ * @generated from message lgtm.link.v1.CheckImportAnswer
+ */
+export declare type CheckImportAnswer = Message<"lgtm.link.v1.CheckImportAnswer"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: bytes sha256 = 3;
+   */
+  sha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckImportAnswer.
+ * Use `create(CheckImportAnswerSchema)` to create a new message.
+ */
+export declare const CheckImportAnswerSchema: GenMessage<CheckImportAnswer>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewSubmission
+ */
+export declare type ImportReviewSubmission = Message<"lgtm.link.v1.ImportReviewSubmission"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: bytes previous_review = 2;
+   */
+  previousReview: Uint8Array;
+
+  /**
+   * @generated from field: lgtm.link.v1.ImportReviewAnswer answer = 3;
+   */
+  answer?: ImportReviewAnswer | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewSubmission.
+ * Use `create(ImportReviewSubmissionSchema)` to create a new message.
+ */
+export declare const ImportReviewSubmissionSchema: GenMessage<ImportReviewSubmission>;
+
+/**
+ * @generated from message lgtm.link.v1.CheckedImportAnswer
+ */
+export declare type CheckedImportAnswer = Message<"lgtm.link.v1.CheckedImportAnswer"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string manifest = 2;
+   */
+  manifest: string;
+
+  /**
+   * @generated from field: string problem = 3;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckedImportAnswer.
+ * Use `create(CheckedImportAnswerSchema)` to create a new message.
+ */
+export declare const CheckedImportAnswerSchema: GenMessage<CheckedImportAnswer>;
+
+/**
+ * Only the coordinator may supply recorded owner decisions.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewOverride
+ */
+export declare type ImportReviewOverride = Message<"lgtm.link.v1.ImportReviewOverride"> & {
+  /**
+   * @generated from field: string manifest = 1;
+   */
+  manifest: string;
+
+  /**
+   * @generated from field: string assignment_id = 2;
+   */
+  assignmentId: string;
+
+  /**
+   * @generated from field: string finding_id = 3;
+   */
+  findingId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewOverride.
+ * Use `create(ImportReviewOverrideSchema)` to create a new message.
+ */
+export declare const ImportReviewOverrideSchema: GenMessage<ImportReviewOverride>;
 
 /**
  * @generated from message lgtm.link.v1.ImportReviewOutput
@@ -5139,6 +5313,138 @@ export declare type ImportReviewOutput = Message<"lgtm.link.v1.ImportReviewOutpu
 export declare const ImportReviewOutputSchema: GenMessage<ImportReviewOutput>;
 
 /**
+ * Only a reviewer holding the named assignment can submit its verdict.
+ * Omit approved only when a required input is unavailable.
+ *
+ * @generated from message lgtm.link.v1.SubmitImportReviewRequest
+ */
+export declare type SubmitImportReviewRequest = Message<"lgtm.link.v1.SubmitImportReviewRequest"> & {
+  /**
+   * @generated from field: string assignment = 1;
+   */
+  assignment: string;
+
+  /**
+   * @generated from field: string candidate = 2;
+   */
+  candidate: string;
+
+  /**
+   * @generated from field: string commit = 3;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: optional bool approved = 4;
+   */
+  approved?: boolean | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewCheck checks = 5;
+   */
+  checks: ImportReviewCheck[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewFinding findings = 6;
+   */
+  findings: ImportReviewFinding[];
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewFix fixes = 7;
+   */
+  fixes: ImportReviewFix[];
+
+  /**
+   * @generated from field: repeated string notes = 8;
+   */
+  notes: string[];
+
+  /**
+   * @generated from field: string unavailable = 9;
+   */
+  unavailable: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitImportReviewRequest.
+ * Use `create(SubmitImportReviewRequestSchema)` to create a new message.
+ */
+export declare const SubmitImportReviewRequestSchema: GenMessage<SubmitImportReviewRequest>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewCheck
+ */
+export declare type ImportReviewCheck = Message<"lgtm.link.v1.ImportReviewCheck"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewCheck.
+ * Use `create(ImportReviewCheckSchema)` to create a new message.
+ */
+export declare const ImportReviewCheckSchema: GenMessage<ImportReviewCheck>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewFinding
+ */
+export declare type ImportReviewFinding = Message<"lgtm.link.v1.ImportReviewFinding"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string detail = 3;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewFinding.
+ * Use `create(ImportReviewFindingSchema)` to create a new message.
+ */
+export declare const ImportReviewFindingSchema: GenMessage<ImportReviewFinding>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewFix
+ */
+export declare type ImportReviewFix = Message<"lgtm.link.v1.ImportReviewFix"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: string target = 2;
+   */
+  target: string;
+
+  /**
+   * @generated from field: string proposal = 3;
+   */
+  proposal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewFix.
+ * Use `create(ImportReviewFixSchema)` to create a new message.
+ */
+export declare const ImportReviewFixSchema: GenMessage<ImportReviewFix>;
+
+/**
  * The answer comes only from the worker holding this assignment.
  *
  * @generated from message lgtm.link.v1.ImportReviewAnswer
@@ -5155,9 +5461,9 @@ export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswe
   reviewer: string;
 
   /**
-   * @generated from field: string text = 3;
+   * @generated from field: lgtm.link.v1.SubmitImportReviewRequest verdict = 3;
    */
-  text: string;
+  verdict?: SubmitImportReviewRequest | undefined;
 
   /**
    * Saved preview paths observed by the assigned worker at the current revision.
@@ -5165,6 +5471,13 @@ export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswe
    * @generated from field: repeated string observed_previews = 4;
    */
   observedPreviews: string[];
+
+  /**
+   * A late reply can retain a finding but cannot approve stopped work.
+   *
+   * @generated from field: bool stopped = 5;
+   */
+  stopped: boolean;
 };
 
 /**
@@ -5244,6 +5557,18 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
    * @generated from field: bytes review = 6;
    */
   review: Uint8Array;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewSummary summaries = 7;
+   */
+  summaries: ImportReviewSummary[];
+
+  /**
+   * An unavailable input requires an explicit retry after access returns.
+   *
+   * @generated from field: bool explicit_retry_required = 8;
+   */
+  explicitRetryRequired: boolean;
 };
 
 /**
@@ -5251,6 +5576,64 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
  * Use `create(ImportReviewProgressSchema)` to create a new message.
  */
 export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
+
+/**
+ * The runner associates findings and proposed changes with their assignment.
+ *
+ * @generated from message lgtm.link.v1.ImportReviewSummary
+ */
+export declare type ImportReviewSummary = Message<"lgtm.link.v1.ImportReviewSummary"> & {
+  /**
+   * @generated from field: string assignment_id = 1;
+   */
+  assignmentId: string;
+
+  /**
+   * @generated from field: repeated string findings = 2;
+   */
+  findings: string[];
+
+  /**
+   * @generated from field: repeated string fixes = 3;
+   */
+  fixes: string[];
+
+  /**
+   * @generated from field: bool approved = 4;
+   */
+  approved: boolean;
+
+  /**
+   * @generated from field: repeated string notes = 5;
+   */
+  notes: string[];
+
+  /**
+   * @generated from field: repeated string finding_ids = 6;
+   */
+  findingIds: string[];
+
+  /**
+   * @generated from field: bool overridden = 7;
+   */
+  overridden: boolean;
+
+  /**
+   * @generated from field: string area = 8;
+   */
+  area: string;
+
+  /**
+   * @generated from field: string worker_id = 9;
+   */
+  workerId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewSummary.
+ * Use `create(ImportReviewSummarySchema)` to create a new message.
+ */
+export declare const ImportReviewSummarySchema: GenMessage<ImportReviewSummary>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.
@@ -5378,6 +5761,13 @@ export enum CallErrorKind {
    * @generated from enum value: CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
    */
   MODEL_OUTCOME_UNCERTAIN = 16,
+
+  /**
+   * The worker exited or timed out after starting a drawing job.
+   *
+   * @generated from enum value: CALL_ERROR_KIND_WORKER_LOST = 17;
+   */
+  WORKER_LOST = 17,
 }
 
 /**

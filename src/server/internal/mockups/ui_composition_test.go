@@ -2,19 +2,22 @@ package mockups
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"strings"
 	"testing"
 
-	"errors"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
 )
@@ -247,9 +250,172 @@ func TestPlanListWaitsForLeadRestart(t *testing.T) {
 	}
 	service := New(Options{Store: db})
 	job := &uiJob{project: "import", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
-	for range 4 {
+	for _, state := range []string{"starting", "stopped"} {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET state=$1 WHERE id='lead'", state)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := service.planStates(ctx, job, &pb.ImportInventory{Chunk: true}); !errors.Is(err, errUIOffline) {
 			t.Fatalf("restart consumed a retry: %v", err)
+		}
+	}
+}
+
+func TestRenderAfterLeadWake(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return setupUIImport(ctx, tx, strings.Repeat("a", 40)) }); err != nil {
+		t.Fatal(err)
+	}
+	job := &uiJob{project: "import", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
+	calls := 0
+	machine := designMachineFunc(func(_ string, r machinecalls.Request) machinecalls.Result {
+		calls++
+		if calls == 1 {
+			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "UPDATE agents SET writer_fence=writer_fence+1 WHERE id='lead'")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls == 2 {
+			return machinecalls.Result{Reply: &pb.CallReply{Result: &pb.CallReply_Error{Error: &pb.CallError{Kind: pb.CallErrorKind_CALL_ERROR_KIND_BUSY}}}}
+		}
+		data, _ := proto.Marshal(&pb.ImportDrawingResult{Result: []byte("{}")})
+		hash := sha256.Sum256(data)
+		receipt := &pb.ImportReceipt{Operation: r.Call.GetPlanImport(), PlanSha256: hash[:], PlanSize: uint64(len(data))}
+		return machinecalls.Result{Data: data, Reply: &pb.CallReply{Result: &pb.CallReply_PlanImport{PlanImport: receipt}}}
+	})
+	s := New(Options{Store: db, Machines: machine})
+	for _, want := range []error{errUIOffline, errEditorWait, nil} {
+		_, _, err := s.renderDrawing(ctx, job, nil, []byte("{}"), false)
+		if !errors.Is(err, want) {
+			t.Errorf("attempt %d got %v, want %v", calls, err, want)
+		}
+	}
+}
+
+func TestDrawingWorkerRecovery(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
+	ctx := t.Context()
+	job := uiJob{project: "import", repo: "repo", Path: "shared.fig", Action: "capture", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return setupUIImport(ctx, tx, strings.Repeat("a", 40)) }); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	kind := pb.CallErrorKind_CALL_ERROR_KIND_WORKER_LOST
+	machine := designMachineFunc(func(_ string, r machinecalls.Request) machinecalls.Result {
+		if r.Call.GetStatFile() != nil {
+			return machinecalls.Result{Reply: &pb.CallReply{Result: &pb.CallReply_Error{Error: &pb.CallError{Kind: pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}}}
+		}
+		attempts++
+		return machinecalls.Result{Reply: &pb.CallReply{Result: &pb.CallReply_Error{Error: &pb.CallError{Kind: kind}}}}
+	})
+	s := New(Options{Store: db, Machines: machine})
+	p := uiPart{plan: &job, job: job}
+	list := &uiList{}
+	group := []uiPart{p, p, p, p}
+	if err := s.drawGroup(ctx, list, group, func() {}); err != nil || list.progress.Limit != 2 || list.done() != 0 {
+		t.Errorf("lost worker should halve the batch: %v %+v", err, list.progress)
+	}
+	if err := s.drawGroup(ctx, list, group[:1], func() {}); !errors.Is(err, errPencilUnavailable) || list.done() != 0 {
+		t.Errorf("a single state should retain its retry: %v", err)
+	}
+	list.addResult(uiFailure{Key: "one"})
+	if list.progress.Limit != 2 {
+		t.Errorf("successful result dropped the reduced group size: %+v", list.progress)
+	}
+	kind = pb.CallErrorKind_CALL_ERROR_KIND_BUSY
+	list = &uiList{}
+	if err := s.drawGroup(ctx, list, group, func() {}); !errors.Is(err, errEditorWait) || list.progress.Limit != 0 {
+		t.Errorf("queued operation spent a retry: %v %+v", err, list.progress)
+	}
+	old := sha256.Sum256([]byte("old"))
+	changed := sha256.Sum256([]byte("changed"))
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := setDrawingHead(ctx, tx, "repo", job.Path, old[:]); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,route,state,node_id,design_path,checked,checked_proof,valid_digest)
+VALUES ('repo','page','web','web/app.ts','/','ready','page','shared.fig',true,'proof',$1)`, old[:])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	attempts = 0
+	if err := s.carryDesignEdits(ctx, &job, changed[:]); !errors.Is(err, errEditorWait) || attempts != 1 {
+		t.Errorf("queued proof: %d %v", attempts, err)
+	}
+	attempts = 0
+	kind = pb.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED
+	if err := s.carryDesignEdits(ctx, &job, changed[:]); err == nil || attempts != 1 {
+		t.Errorf("workspace failure consumed the drawing proof: %d %v", attempts, err)
+	}
+	attempts = 0
+	kind = pb.CallErrorKind_CALL_ERROR_KIND_WORKER_LOST
+	if err := s.carryDesignEdits(ctx, &job, changed[:]); err != nil || attempts != 2 {
+		t.Errorf("lost proof worker: %d %v", attempts, err)
+	}
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var stale bool
+		if err := tx.QueryRow(ctx, `SELECT checked OR valid_digest IS NOT NULL FROM ui_items WHERE item_key='page'`).Scan(&stale); err != nil {
+			return err
+		}
+		if stale {
+			t.Error("retained a check without evidence")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.carryDesignEdits(ctx, &job, changed[:]); err != nil || attempts != 2 {
+		t.Errorf("repeated unavailable proof: %d %v", attempts, err)
+	}
+}
+
+func TestDrawingQueueWaitsForImportLead(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), teams.Migrations(), Migrations())
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := setupUIImport(ctx, tx, strings.Repeat("a", 40)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO ui_lists(id,project_id,agent_id,start_id,machine_id,team_id,task_id,role,tool,list_id,request,call_id,progress)
+VALUES ('batch','import','first','first-start','machine','first','','team_lead','check_ui_item','batch',$1,'call',$2)`, []byte(`{"list_id":"batch","states":[{"key":"page"}]}`), []byte(`{"calls":["call"]}`))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{Store: db})
+	for _, state := range []string{"stopped", "starting", "working", "idle"} {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET state=$1,active_turn=CASE WHEN $1='working' THEN 1 END,run_id=CASE WHEN $1 IN ('working','idle') THEN 'run' END WHERE id='lead'", state); err != nil {
+				return err
+			}
+			c := caller{place: place{agent: "first", machine: "machine"}, target: target{projectID: "import", repositoryID: "repo"}, kind: "import"}
+			for _, args := range []string{`{"list_id":"batch"}`, `{"list_queued":true}`} {
+				req := &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: args}}}
+				reply, err := s.uiListTool(ctx, tx, c, "team_lead", req)
+				if err != nil {
+					return err
+				}
+				if strings.Contains(reply.GetOpenpencil().GetResultJson(), "import lead") != (state != "working" && state != "idle") || state == "stopped" && !strings.Contains(reply.GetOpenpencil().GetResultJson(), "owner") {
+					t.Errorf("state %s status: %v", state, reply)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		list, end, err := s.takeUIList(ctx)
+		if end != nil {
+			end()
+		}
+		if err != nil || (list != nil) != (state == "working" || state == "idle") {
+			t.Errorf("state %s: queued list scheduled=%v err=%v", state, list != nil, err)
 		}
 	}
 }

@@ -71,15 +71,16 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	if c.Kind == agents.WorkerStarted {
 		return workerStartNotice(ctx, tx, b, c, a)
 	}
-	if a.Role == "reviewer" && b.ImportReviewReply != nil && (finished || c.Kind == agents.WorkerEnded) {
-		var full string
-		if finished {
-			full, err = agents.LastTurnText(ctx, tx, a.ID)
-			if err != nil {
-				return err
-			}
+	endedTurn := c.Kind == agents.WorkerTurnEnded && c.Outcome != linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT
+	if a.Role == "reviewer" && b.ImportReviewReply != nil && c.Kind == agents.WorkerTurnEnded && !endedTurn {
+		// Usage exhaustion suspends an unanswered review. A saved verdict
+		// is final even if the reviewer ran out of usage before signing off.
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE worker_id=$1 AND answer<>'')", a.ID).Scan(&endedTurn); err != nil {
+			return err
 		}
-		lead, assigned, err := b.ImportReviewReply(ctx, tx, a.ID, full)
+	}
+	if a.Role == "reviewer" && b.ImportReviewReply != nil && (endedTurn || c.Kind == agents.WorkerEnded) {
+		lead, assigned, err := b.ImportReviewReply(ctx, tx, a.ID, finished)
 		if err != nil {
 			return err
 		}

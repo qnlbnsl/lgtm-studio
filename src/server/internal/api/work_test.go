@@ -40,6 +40,7 @@ func TestWorkServiceRoutes(t *testing.T) {
 		webrpc.WorkServiceRankSprintProcedure,
 		webrpc.WorkServiceAddTaskProcedure,
 		webrpc.WorkServiceGetWorkflowProcedure,
+		webrpc.WorkServiceOverrideImportFindingProcedure,
 		webrpc.WorkServiceGetImportProgressProcedure,
 		webrpc.WorkServiceEndImportProcedure,
 	}

@@ -210,7 +210,7 @@ WHERE a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
 	}
 	if rules.usageWait > 0 {
 		arms = append(arms, `
-SELECT a.machine_id FROM agents a WHERE a.state = 'idle' AND `+usageLimitedTurn+`
+SELECT a.machine_id FROM agents a WHERE a.state = 'idle' AND `+UsageLimitedTurn+`
     AND NOT EXISTS (SELECT FROM agent_usage_waits w WHERE w.agent_id = a.id AND w.turn = a.last_turn)`)
 	}
 	// A queued crash still needs a delivery decision if the watch was turned
@@ -241,8 +241,8 @@ WHERE NOT tm.deleted AND a.state = 'idle'
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// usageLimitedTurn holds when the latest turn of the agent, aliased a, ended at a usage limit.
-const usageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
+// UsageLimitedTurn holds when the latest turn of the agent, aliased a, ended at a usage limit.
+const UsageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
     AND i.kind = 'note' AND i.note_kind = 3)`
 
 // Only the coordinator can start a reviewer for the import lead. Use the
@@ -679,7 +679,7 @@ func (s *Service) watchUsageLimits(ctx context.Context, tx *store.Tx, machine ma
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.last_turn, coalesce(w.tries, 0), w.turn = a.last_turn
 FROM agents a LEFT JOIN agent_usage_waits w ON w.agent_id = a.id
-WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'idle' AND `+usageLimitedTurn+`
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'idle' AND `+UsageLimitedTurn+`
     AND (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
         AND i.kind = 'note' AND i.note_kind = 3) <= $2::timestamptz - $3::bigint * interval '1 microsecond'
 ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())

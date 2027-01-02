@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
@@ -59,6 +62,14 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	if req.CompareUi {
 		packet, err = comparePicture(ctx, job)
 	} else {
+		if provider, ok := p.Previews.(interface{ ManagedCheckout(string) (string, string) }); ok {
+			if dir, component := provider.ManagedCheckout(req.PreviewId); filepath.IsAbs(dir) {
+				prefix := strings.TrimSuffix(filepath.ToSlash(dir), "/") + "/"
+				sum := sha256.Sum256([]byte(prefix))
+				job.Checkout = &checkoutPrefix{Length: len(utf16.Encode([]rune(prefix))), Digest: hex.EncodeToString(sum[:]), Component: component}
+			}
+		}
+		job.Priority = repositoryimport.CapturePriority(req)
 		packet, err = p.execute(ctx, req.PreviewId, job)
 	}
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -79,9 +90,19 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	return head, io.NopCloser(bytes.NewReader(packet.Result)), nil
 }
 
-// Only the fixed capture program and selectors leave the runner. The checked
-// component inventory stays here while the browser waits for its placement plan.
+// A preview may expose absolute debug paths. Identify only its own checkout
+// prefix, in JavaScript string units, without sending local paths to the page.
+type checkoutPrefix struct {
+	Component string `json:"component,omitempty"`
+	Length    int    `json:"length"`
+	Digest    string `json:"digest"`
+}
+
+// The browser may prioritize observed tokens by digest. The inventory
+// and the authority to bind a component stay with the runner.
 type uiJob struct {
+	Priority  []string        `json:"priority,omitempty"`
+	Checkout  *checkoutPrefix `json:"checkout,omitempty"`
 	prior     *link.UiPageScript
 	Capture   *link.UiPageScript `json:"capture,omitempty"`
 	Compare   json.RawMessage    `json:"compare,omitempty"`
@@ -91,6 +112,7 @@ type uiJob struct {
 }
 
 type uiPacket struct {
+	NextDebug  string
 	Inventory  json.RawMessage
 	Comparator string
 	Method     string
@@ -331,6 +353,7 @@ func (proc *uiProcess) exchange(ctx context.Context, p uiExchange, id string, jo
 	}
 	request, _ := job.(uiJob)
 	waiting := request.Resolve
+	var debugID string
 	var err error
 	for i := 0; i < 1024 && scanner.Scan(); i++ {
 		var msg uiPacket
@@ -385,7 +408,25 @@ func (proc *uiProcess) exchange(ctx context.Context, p uiExchange, id string, jo
 			}
 			return msg, nil
 		}
-		if err = writer.Encode(p.resource(ctx, id, msg)); err != nil {
+		if msg.NextDebug != "" {
+			var chunks [][]byte
+			if debugID == msg.NextDebug {
+				debugID = ""
+				chunks = p.nextDebug(ctx, id, msg.NextDebug)
+			}
+			if err = writer.Encode(map[string]any{"debugChunks": chunks}); err != nil {
+				break
+			}
+			continue
+		}
+		resource := p.resource(ctx, id, msg)
+		if request.Checkout != nil && resource.Status == 200 && strings.HasPrefix(resource.Headers["content-type"], "text/html") {
+			debugID = ""
+			if match := nextBootstrap.FindSubmatch(resource.Body[:min(len(resource.Body), 512<<10)]); match != nil {
+				debugID = string(match[1])
+			}
+		}
+		if err = writer.Encode(resource); err != nil {
 			break
 		}
 	}

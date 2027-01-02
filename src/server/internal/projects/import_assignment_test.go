@@ -70,7 +70,7 @@ func TestPlannedImportLeaseReplay(t *testing.T) {
 		if ok, err := ImportOperationPending(ctx, tx, "p"); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		if err := RevokeImport(ctx, tx, "p"); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_assignments SET expires_ms=0 WHERE project_id='p'"); err != nil {
 			return err
 		}
 		second, err := AuthorizeImport(ctx, tx, input)
@@ -108,7 +108,7 @@ func TestPlannedImportLeaseReplay(t *testing.T) {
 		if _, err := tx.Exec(ctx, `UPDATE agents SET writer_fence=writer_fence+1`); err != nil {
 			return err
 		}
-		if err := GuardImport(ctx, tx, input.Runner, input.Checkout, second); !errors.Is(err, ErrImportAuthority) {
+		if _, err := importGuard(ctx, tx, input.Runner, input.Checkout, second); !errors.Is(err, ErrImportAuthority) {
 			t.Fatal("old checkout not fenced", err)
 		}
 		third, err := AuthorizeImport(ctx, tx, input)
@@ -121,7 +121,7 @@ func TestPlannedImportLeaseReplay(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=3"); err != nil {
 			return err
 		}
-		if err := GuardImport(ctx, tx, input.Runner, input.Checkout, third); !errors.Is(err, ErrImportAuthority) {
+		if _, err := importGuard(ctx, tx, input.Runner, input.Checkout, third); !errors.Is(err, ErrImportAuthority) {
 			t.Fatal("inactive import retained ownership", err)
 		}
 		return nil
@@ -133,7 +133,7 @@ func TestPlannedImportLeaseReplay(t *testing.T) {
 func TestPlannedImportCutover(t *testing.T) {
 	db, input := importLeaseStore(t)
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if err := DrainImports(ctx, tx); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_admission SET draining=true WHERE id=1"); err != nil {
 			t.Fatalf("%#v", err)
 		}
 		if _, err := admitImport(ctx, tx); !errors.Is(err, ErrImportsDraining) {
@@ -144,7 +144,15 @@ func TestPlannedImportCutover(t *testing.T) {
 			t.Fatalf("%#v", err)
 		}
 		blocked := func() {
-			if err := SwitchImports(ctx, tx); !errors.Is(err, ErrImportsDraining) {
+			var busy bool
+			if err := tx.QueryRow(ctx, outstandingImports).Scan(&busy); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := ImportOperationPending(ctx, tx, input.Project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !busy && !pending {
 				t.Fatal("switched with pending work", err)
 			}
 		}
@@ -163,13 +171,17 @@ func TestPlannedImportCutover(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE project_merges SET state='declined'"); err != nil {
 			t.Fatalf("%#v", err)
 		}
-		if err := SwitchImports(ctx, tx); err != nil {
+		var busy bool
+		if err := tx.QueryRow(ctx, outstandingImports).Scan(&busy); err != nil || busy {
+			t.Fatal("still busy", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_admission SET epoch=epoch+1,draining=false WHERE id=1"); err != nil {
 			t.Fatalf("%#v", err)
 		}
 		if epoch, err := admitImport(ctx, tx); err != nil || epoch != 2 {
 			t.Fatal(epoch, err)
 		}
-		if err := GuardImport(ctx, tx, input.Runner, input.Checkout, op); !errors.Is(err, ErrImportAuthority) {
+		if _, err := importGuard(ctx, tx, input.Runner, input.Checkout, op); !errors.Is(err, ErrImportAuthority) {
 			t.Fatal("old assignment survived switch", err)
 		}
 		return nil
@@ -188,6 +200,13 @@ func TestDrawingLeaseRenewalAndFailure(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE import_assignments SET expires_ms=$1", time.Now().Add(5*time.Minute).UnixMilli()); err != nil {
 			return err
 		}
+		in.Operation = "review"
+		in.Review = true
+		review, err := AuthorizeImport(ctx, tx, in)
+		if err != nil || review.ExpiresUnixMs < time.Now().Add(310*time.Second).UnixMilli() {
+			t.Fatal("short review grant", err)
+		}
+		in.Review = false
 		in.Operation = "draw"
 		in.Drawing = true
 		in.Apply = true
@@ -198,13 +217,13 @@ func TestDrawingLeaseRenewalAndFailure(t *testing.T) {
 		if !draw.Drawing || !draw.Apply || draw.ExpiresUnixMs < time.Now().Add(310*time.Second).UnixMilli() || draw.AssignmentId != first.AssignmentId {
 			t.Fatal("drawing needs a full budget without releasing ongoing work")
 		}
-		if err := GuardImport(ctx, tx, in.Runner, in.Checkout, first); err != nil {
+		if _, err := importGuard(ctx, tx, in.Runner, in.Checkout, first); err != nil {
 			return err
 		}
 		if err := RevokeImportOperation(ctx, tx, in.Runner, in.Checkout, draw); err != nil {
 			return err
 		}
-		if err := GuardImport(ctx, tx, in.Runner, in.Checkout, draw); !errors.Is(err, ErrImportAuthority) {
+		if _, err := importGuard(ctx, tx, in.Runner, in.Checkout, draw); !errors.Is(err, ErrImportAuthority) {
 			t.Fatal("operation still active", err)
 		}
 		again, err := AuthorizeImport(ctx, tx, in)
@@ -214,7 +233,8 @@ func TestDrawingLeaseRenewalAndFailure(t *testing.T) {
 		if draw.AttemptId == again.AttemptId {
 			t.Fatal("failed attempt reused")
 		}
-		return GuardImport(ctx, tx, in.Runner, in.Checkout, first)
+		_, guardErr := importGuard(ctx, tx, in.Runner, in.Checkout, first)
+		return guardErr
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +258,12 @@ func TestImportUpgradeBeforeMigration(t *testing.T) {
 	check(nil)
 	exec("UPDATE schema_migrations SET version=51 WHERE part='projects'")
 	check(ErrImportsDraining)
-	exec("UPDATE agents SET state='stopped'; UPDATE projects SET import_status=3")
+	exec("UPDATE agents SET state='stopped'")
 	check(ErrImportsDraining)
+	exec("UPDATE projects SET import_status=3")
+	check(nil)
+	exec("UPDATE projects SET import_status=4")
+	check(nil)
 	exec("UPDATE projects SET import_status=2; INSERT INTO ui_items(pending_save) VALUES ('pending')")
 	check(ErrImportsDraining)
 	exec("UPDATE projects SET deleted=true,archived=true")
@@ -293,10 +317,11 @@ func TestPermissionChangeReissuesIdenticalImportOperation(t *testing.T) {
 		if first.OperationId == next.OperationId || first.ScopeRevision == next.ScopeRevision {
 			t.Fatal("old authority reused")
 		}
-		if err := GuardImport(ctx, tx, input.Runner, input.Checkout, first); !errors.Is(err, ErrImportAuthority) {
+		if _, err := importGuard(ctx, tx, input.Runner, input.Checkout, first); !errors.Is(err, ErrImportAuthority) {
 			t.Fatal("previous grant survived", err)
 		}
-		return GuardImport(ctx, tx, input.Runner, input.Checkout, next)
+		_, guardErr := importGuard(ctx, tx, input.Runner, input.Checkout, next)
+		return guardErr
 	}); err != nil {
 		t.Fatal(err)
 	}

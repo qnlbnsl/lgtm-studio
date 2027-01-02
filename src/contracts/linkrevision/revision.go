@@ -2,4 +2,4 @@
 package linkrevision
 
 // Current is the revision exchanged in Hello and Welcome.
-const Current = 11
+const Current = 12

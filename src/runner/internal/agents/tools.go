@@ -319,7 +319,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]string{"step_id": result.ReturnResult.GetStepId()}
 	case *linkv1.CallToolResponse_DecideStep:
 		value = map[string]string{"step_id": result.DecideStep.GetStepId()}
-	case *linkv1.CallToolResponse_SubmitDiscoveryReport:
+	case *linkv1.CallToolResponse_SubmitImportReview, *linkv1.CallToolResponse_SubmitDiscoveryReport:
 		value = map[string]any{"saved": true}
 	case *linkv1.CallToolResponse_StartWorker:
 		if result.StartWorker.GetQueuedStartId() != "" {
@@ -710,7 +710,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		return request, refusal
 	}
 	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "finish_import" || name == "read_import_extras" || name == "defer_import_baseline" ||
-		name == "return_result" || name == "decide_step" || name == discoveryReportTool {
+		name == "return_result" || name == "decide_step" || name == discoveryReportTool || name == "submit_import_review" {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == answerWorkerTool {
@@ -821,6 +821,13 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 		}
 		return map[string]any{"description": description, "inputSchema": schema}
 	}
+	reviewRows := func(description string, fields ...string) map[string]any {
+		properties := map[string]any{}
+		for _, field := range fields {
+			properties[field] = str("The " + field + " for this entry.")
+		}
+		return map[string]any{"type": "array", "description": description, "items": map[string]any{"type": "object", "properties": properties, "required": fields, "additionalProperties": false}}
+	}
 	tools := []struct {
 		name   string
 		schema map[string]any
@@ -876,6 +883,14 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"approved": map[string]any{"type": "boolean", "description": "True to accept the result."},
 			"reason":   map[string]any{"type": "string", "maxLength": 4096, "description": "The reason. Required for a refusal."},
 		}, "approved")},
+		{"submit_import_review", object("Save the verdict for your independent import assignment. For approval give one check per output. For rejection give at least one finding. If a required input is unavailable, supply only the identifiers and unavailable. Correct a refusal in this turn.", map[string]any{
+			"assignment": str("Assigned identifier."), "candidate": str("Frozen manifest digest."), "commit": str("Reviewed revision."),
+			"approved": map[string]any{"type": "boolean", "description": "True to approve or false to report findings."},
+			"checks":   reviewRows("Evidence for each assigned output.", "output", "detail"),
+			"findings": reviewRows("Blocking findings with stable keys.", "output", "key", "detail"),
+			"fixes":    reviewRows("Suggested repairs for outputs with findings.", "output", "target", "proposal"),
+			"notes":    map[string]any{"type": "array", "description": "Nonblocking observations.", "items": str("A nonblocking observation.")}, "unavailable": str("Explain the missing input. Omit for a verdict."),
+		}, "assignment", "candidate", "commit")},
 		{discoveryReportTool, object("Hand in the report of your part of the import discovery as soon as it is complete. Studio saves it at once and gives it to the import lead. "+
 			"A second call replaces the report until the owner's import choices begin.", map[string]any{
 			"report": map[string]any{"type": "string", "maxLength": 16384, "description": "The whole report, at most 16,384 bytes. No secrets."},
@@ -1281,6 +1296,11 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"hover":    str("An optional hover selector."), "focus": str("An optional focus selector."),
 		"defaults":  list(64, uiText, "Component defaults in text layer order."),
 		"instances": list(128, record(map[string]any{"selector": str("A selector for matching placements."), "key": uiKey, "overrides": list(64, uiText, "Only explicitly overridden properties.")}, "selector", "key"), "Optional mappings for unresolved occurrences and explicit text changes. The runner places known components automatically."),
+		"non_components": list(4096, record(map[string]any{
+			"path":     str("The observed path, or * only when the same reason applies to the entire observed group."),
+			"question": str("The question identifier returned with that path."),
+			"reason":   str("Explain from source why this element is unrelated to the checked components, up to 256 bytes."),
+		}, "path", "question", "reason"), "Only for unanchored, ambiguous-anchor or incompatible-structure questions. Use instances when the source confirms a component. Existing data-lgtm-source annotations identify a file, symbol and optional state, such as src/Button.tsx#Button@primary."),
 	}, "route")
 	uiList := func(capture bool) map[string]any {
 		state := record(map[string]any{"key": uiKey}, "key")

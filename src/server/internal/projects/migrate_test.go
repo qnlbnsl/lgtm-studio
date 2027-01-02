@@ -39,7 +39,8 @@ import (
 // Version 47 adds the reports that the explorers of a discovery hand in.
 // Version 49 adds the stall notice, the waits on purpose and the pause.
 // Version 48 adds the committed setup that Studio applied to a repository.
-const expectedProjectsVersion = 53
+// Version 55 keeps owner stops and retry requests with the affected review assignment.
+const expectedProjectsVersion = 55
 
 func TestProjectMigration(t *testing.T) {
 	t.Parallel()

@@ -4,9 +4,10 @@
 // and what this import leaves out stand around them. A part that the server does not offer is left out.
 import type { StepProps } from './index';
 import { t } from '../../texts';
-import { ownerDecisions, resultRoute } from '../../data';
+import { importActive, ownerDecisions, resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
 import { projectRecord } from '../../server/sync';
+import { moveProject, projectStage, workBusy } from '../../server/work-records';
 import { ReviewDeliverables } from './review-deliverables';
 import { buildProgress, type MeasureRow, type ProgressItem, type ProgressGroup } from './progress-model';
 import { progressInputOf } from './progress-input';
@@ -34,9 +35,14 @@ export function ProgressStep({ s, project, settled, blockedSprints }: StepProps 
   const step = ownerDecisions(s, project.id).find((r) => r.importStep)?.id;
   const input = { ...all, requests: all.requests.filter((r) => r.id !== step) };
   const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
-  // A refused delivery needs the owner like every other blocked row. The page of the deliverables holds the choice.
-  const blocked: ProgressItem[] = !loading && input.delivery === 'blocked' ? [{ id: 'delivery', state: 'blocked', title: t('import_plan.deliver', { count: input.sprints.length }),
-    detail: projectRecord(project.id)?.merge?.deliveryError, route: resultRoute(project.id) }] : [];
+  // Only a retryable hold can replace an unanswered reviewer.
+  const stage = projectStage(project.id);
+  const retry = stage?.phaseId === 'import' && stage.endResult?.agreed && importActive(project) && !project.pause &&
+    input.reviewProblem && !all.requests.length && !blockedSprints.length && input.sprints.length > 0 &&
+    input.sprints.every(sprint => sprint.phaseId === 'done') && !input.parts.some(p => p.acceptanceStale) &&
+    (input.reviewRetryable || !input.reviews?.some(r => r.state === 'running' || r.state === 'blocked'));
+  const blocked: ProgressItem[] = !loading && input.delivery === 'blocked' && !input.reviewBlocked ? [{ id: 'delivery', state: 'blocked', title: t('import_plan.deliver', { count: input.sprints.length }),
+    detail: input.reviewProblem || projectRecord(project.id)?.merge?.deliveryError, route: resultRoute(project.id), ...(retry && { retryDelivery: project.id }) }] : [];
   const group = (id: GroupId) => {
     const items = [...(id === 'needs' ? blocked : []), ...groups.find((x) => x.id === id)?.items ?? []];
     return items.length > 0 && <Group id={id} items={items} />;
@@ -46,12 +52,17 @@ export function ProgressStep({ s, project, settled, blockedSprints }: StepProps 
   const button = deliverablesReady(project) && <ReviewDeliverables project={project} />;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {loading ? <div class="ip-card"><header class="pl-head"><span class="muted">{t('import_center.progress.loading')}</span>{button}</header></div>
-      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !input.reuse && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
-    {!loading && <Plan s={s} project={project} input={input} overall={overall} before={before} button={button} />}
+      : !decision && groups.length === 0 && !blocked.length && !input.reviews?.length && !input.findingOverrides?.length && !input.reuse && !before ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
+    {!loading && <Plan s={s} project={project} input={input} overall={overall} before={before} button={button} retryReview={retry && input.reviewRetryable && <RetryDelivery project={project.id} />} />}
     {group('needs')}
     {group('unresolved')}
     {group('left')}
   </section>;
+}
+
+function RetryDelivery({ project }: { project: string }) {
+  return <button type="button" class="btn sm" disabled={workBusy('project:' + project)}
+    onClick={() => void moveProject(project, 'delivery')}>{t('import_plan.retry_delivery')}</button>;
 }
 
 function Group({ id, items }: { id: GroupId; items: ProgressGroup['items'] }) {
@@ -120,6 +131,7 @@ function Item({ x }: { x: ProgressItem }) {
     <span class="name">{x.route && x.state !== 'blocked' ? <a href={href(x.route)}>{title}</a> : title}<StateTag x={x} /></span>
     <span class="measure"><Measure x={x} /></span>
     <span class="right">
+      {x.retryDelivery && <RetryDelivery project={x.retryDelivery} />}
       {x.route && x.state === 'blocked' && <a class="btn sm" href={href(x.route)}>{x.id !== 'delivery' && <Icon name="message-square" size={13} />}{t(actionText)}</a>}
       {x.requests?.map(r => <a key={r.id} class="btn sm" href={href(r.route)}><Icon name="message-square" size={13} />{r.title}</a>)}
     </span>

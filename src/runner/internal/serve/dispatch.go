@@ -89,6 +89,10 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	if s.archiveCall(c, machineCall) {
 		return
 	}
+	if machineCall.GetCheckImportAnswer() != nil {
+		s.checkImportAnswer(c, machineCall)
+		return
+	}
 	if machineCall.GetPlanImport() != nil {
 		s.planImport(c, machineCall)
 		return

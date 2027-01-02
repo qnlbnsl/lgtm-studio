@@ -173,6 +173,8 @@ message MachineCall {
     ArchitectureCall architecture = 60;
     // Plan component reuse for the assigned import. The payload travels in the byte stream.
     ImportOperation plan_import = 61;
+    // Validate a frozen submission without a checkout or a lead operation.
+    CheckImportAnswer check_import_answer = 62;
   }
 }
 
@@ -273,6 +275,8 @@ message CallReply {
     ArchitectureCallReply architecture = 60;
     // Plan component reuse for the assigned import. The payload travels in the byte stream.
     ImportReceipt plan_import = 61;
+    // The runner's decision on one submission.
+    CheckedImportAnswer check_import_answer = 62;
   }
 }
 
@@ -328,6 +332,8 @@ enum CallErrorKind {
   // Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
   // sends this value. A legacy request without launch_policy receives OTHER instead.
   CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
+  // The worker exited or timed out after starting a drawing job.
+  CALL_ERROR_KIND_WORKER_LOST = 17;
 }
 
 // CallBytes is a piece of a call's bytes.
@@ -1409,6 +1415,14 @@ message UiPageScript {
   bool observe = 8;
   string root_anchor = 9;
   string root_shape = 10;
+  repeated UiNonComponent non_components = 11;
+}
+
+// A reviewed exception applies only to this occurrence and matching question.
+message UiNonComponent {
+  string path = 1;
+  string question = 2;
+  string reason = 3;
 }
 // A component placement on the captured screen.
 message UiInstance {
@@ -1631,6 +1645,36 @@ message ImportReviewRequest {
   repeated string reviewers = 4;
   repeated ImportReviewAnswer answers = 5;
   bytes previous_review = 6;
+  // Preserve answers received before a change interrupted the round.
+  bytes interrupted_review = 7;
+  repeated ImportReviewAnswer interrupted_answers = 8;
+  repeated ImportReviewOverride overrides = 9;
+}
+
+// The byte stream holds one ImportReviewSubmission.
+message CheckImportAnswer {
+  string project_id = 1;
+  uint64 size = 2;
+  bytes sha256 = 3;
+}
+
+message ImportReviewSubmission {
+  string commit = 1;
+  bytes previous_review = 2;
+  ImportReviewAnswer answer = 3;
+}
+
+message CheckedImportAnswer {
+  string commit = 1;
+  string manifest = 2;
+  string problem = 3;
+}
+
+// Only the coordinator may supply recorded owner decisions.
+message ImportReviewOverride {
+  string manifest = 1;
+  string assignment_id = 2;
+  string finding_id = 3;
 }
 
 message ImportReviewOutput {
@@ -1644,13 +1688,46 @@ message ImportReviewOutput {
   repeated string authors = 8;
 }
 
+// Only a reviewer holding the named assignment can submit its verdict.
+// Omit approved only when a required input is unavailable.
+message SubmitImportReviewRequest {
+  string assignment = 1;
+  string candidate = 2;
+  string commit = 3;
+  optional bool approved = 4;
+  repeated ImportReviewCheck checks = 5;
+  repeated ImportReviewFinding findings = 6;
+  repeated ImportReviewFix fixes = 7;
+  repeated string notes = 8;
+  string unavailable = 9;
+}
+
+message ImportReviewCheck {
+  string output = 1;
+  string detail = 2;
+}
+
+message ImportReviewFinding {
+  string output = 1;
+  string key = 2;
+  string detail = 3;
+}
+
+message ImportReviewFix {
+  string output = 1;
+  string target = 2;
+  string proposal = 3;
+}
+
 // The answer comes only from the worker holding this assignment.
 message ImportReviewAnswer {
   string assignment = 1;
   string reviewer = 2;
-  string text = 3;
+  SubmitImportReviewRequest verdict = 3;
   // Saved preview paths observed by the assigned worker at the current revision.
   repeated string observed_previews = 4;
+  // A late reply can retain a finding but cannot approve stopped work.
+  bool stopped = 5;
 }
 
 message ImportReviewAssignment {
@@ -1669,4 +1746,20 @@ message ImportReviewProgress {
   string verdict = 4;
   string problem = 5;
   bytes review = 6;
+  repeated ImportReviewSummary summaries = 7;
+  // An unavailable input requires an explicit retry after access returns.
+  bool explicit_retry_required = 8;
+}
+
+// The runner associates findings and proposed changes with their assignment.
+message ImportReviewSummary {
+  string assignment_id = 1;
+  repeated string findings = 2;
+  repeated string fixes = 3;
+  bool approved = 4;
+  repeated string notes = 5;
+  repeated string finding_ids = 6;
+  bool overridden = 7;
+  string area = 8;
+  string worker_id = 9;
 }

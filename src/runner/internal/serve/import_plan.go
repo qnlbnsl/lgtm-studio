@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -10,6 +11,26 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/designsession"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
 )
+
+func (s *Server) checkImportAnswer(c *call, request *link.MachineCall) {
+	op := request.GetCheckImportAnswer()
+	bad := func() { _ = c.session.send(replyError(c.id, link.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadCall)) }
+	if request.Changes || request.CheckoutPath != "" || op.ProjectId == "" || op.Size == 0 || op.Size > importlimits.InventoryBytes || len(op.Sha256) != sha256.Size {
+		bad()
+		return
+	}
+	data, err := c.receiveInput(op.Size)
+	if err != nil {
+		s.inputFailed(c, err)
+		return
+	}
+	checked, err := repositoryimport.CheckImportAnswer(op, data)
+	if err != nil {
+		bad()
+		return
+	}
+	_ = c.session.send(reply(&link.CallReply{CallId: c.id, Result: &link.CallReply_CheckImportAnswer{CheckImportAnswer: checked}}))
+}
 
 func (s *Server) planImport(c *call, request *link.MachineCall) {
 	op := request.GetPlanImport()

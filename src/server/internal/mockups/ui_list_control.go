@@ -34,7 +34,7 @@ func (s *Service) controlUIList(ctx context.Context, tx *store.Tx, c caller, rol
 		// IDs are local to the submitting agent. Never return capture scripts,
 		// screenshots, or failure details belonging to another team.
 		const page = 32
-		rows, err := tx.Query(ctx, "SELECT "+listColumns+","+uiListTouched+scope+` AND status='queued' AND id>$5 ORDER BY id LIMIT 33`, c.projectID, tool, role, c.agent, in.Cursor)
+		rows, err := tx.Query(ctx, "SELECT "+listColumns+","+uiListTouched+","+uiListWaitingForLead+scope+` AND status='queued' AND id>$5 ORDER BY id LIMIT 33`, c.projectID, tool, role, c.agent, in.Cursor)
 		if err != nil {
 			return nil, err
 		}
@@ -49,11 +49,15 @@ func (s *Service) controlUIList(ctx context.Context, tx *store.Tx, c caller, rol
 			}
 			var l uiList
 			var touched bool
-			if err := l.scan(rows, &touched); err != nil {
+			if err := l.scan(rows, &touched, &l.waitingForLead); err != nil {
 				return nil, err
 			}
 			cursor = l.id
-			items = append(items, map[string]any{"list_id": l.input.ID, "agent_id": l.agent, "team_id": l.team, "status": l.status, "total": len(l.input.States), "done": l.done(), "cancellable": !touched && !l.progress.Started && l.done() == 0})
+			item := map[string]any{"list_id": l.input.ID, "agent_id": l.agent, "team_id": l.team, "status": l.status, "total": len(l.input.States), "done": l.done(), "cancellable": !touched && !l.progress.Started && l.done() == 0}
+			if l.waitingForLead {
+				item["wait"] = uiLeadWait
+			}
+			items = append(items, item)
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err

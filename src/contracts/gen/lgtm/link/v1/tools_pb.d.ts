@@ -41,6 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
+import type { SubmitImportReviewRequest, UiItem, UiPageScript } from "./serve_pb.js";
 import type { ArchitectureProbe, ArchitectureProbeReply, ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { ImportPreviewFailure } from "../../v1/preview_pb.js";
@@ -52,7 +53,6 @@ import type { ImportPart, RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
-import type { UiItem, UiPageScript } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -622,6 +622,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: SubmitDiscoveryReportRequest;
     case: "submitDiscoveryReport";
+  } | {
+    /**
+     * Record the independent verdict on the assigned import.
+     *
+     * @generated from field: lgtm.link.v1.SubmitImportReviewRequest submit_import_review = 103;
+     */
+    value: SubmitImportReviewRequest;
+    case: "submitImportReview";
   } | {
     /**
      * Record that a task or a sprint waits on purpose, or end that wait. A lead.
@@ -1212,6 +1220,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: SubmitDiscoveryReportResult;
     case: "submitDiscoveryReport";
+  } | {
+    /**
+     * Record the independent verdict on the assigned import.
+     *
+     * @generated from field: lgtm.link.v1.SubmitImportReviewResult submit_import_review = 103;
+     */
+    value: SubmitImportReviewResult;
+    case: "submitImportReview";
   } | {
     /**
      * The wait is recorded or ended.
@@ -7099,6 +7115,20 @@ export declare type SubmitSessionReportResult = Message<"lgtm.link.v1.SubmitSess
  * Use `create(SubmitSessionReportResultSchema)` to create a new message.
  */
 export declare const SubmitSessionReportResultSchema: GenMessage<SubmitSessionReportResult>;
+
+/**
+ * Acknowledges that the assigned verdict was saved.
+ *
+ * @generated from message lgtm.link.v1.SubmitImportReviewResult
+ */
+export declare type SubmitImportReviewResult = Message<"lgtm.link.v1.SubmitImportReviewResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitImportReviewResult.
+ * Use `create(SubmitImportReviewResultSchema)` to create a new message.
+ */
+export declare const SubmitImportReviewResultSchema: GenMessage<SubmitImportReviewResult>;
 
 /**
  * Request recovery of one managed checkout.

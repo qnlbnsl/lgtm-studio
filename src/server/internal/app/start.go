@@ -1031,6 +1031,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	mockupService.SetImportGit(gitChoice)
 	work.ImportReviewReply = mockupService.ImportReviewReply
 	mockupService.StartImportReviewer = agentService.StartWorker
+	mockupService.RemindImportReviewer = agentService.SendNotice
 	work.SetImportSettings(testruns.PromoteImport)
 	work.CompositionProgress = mockups.CompositionProgress
 	work.DrawingProgress = mockupService.DrawingProgress

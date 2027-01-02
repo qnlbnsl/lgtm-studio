@@ -72,16 +72,18 @@ func boundedInventory(data []byte, planning bool) bool {
 				if len(part) == 0 || len(part) > 1<<20 || !check(part, 4) {
 					return false
 				}
-			case level == 4 && (field == 6 || field == 7), level == 5 && field == 3:
+			case level == 4 && (field == 6 || field == 7 || field == 11), level == 5 && field == 3:
 				hints++
 				nested := 6
 				if level == 4 && field == 6 {
 					nested = 5
+				} else if level == 4 && field == 11 {
+					nested = 7
 				}
 				if hints > maxOccurrences || len(part) == 0 || !check(part, nested) {
 					return false
 				}
-			case level == 4 && (field >= 1 && field <= 5 || field == 9 || field == 10), level == 5 && field >= 1 && field <= 7, level == 6 && (field == 1 || field == 2):
+			case level == 4 && (field >= 1 && field <= 5 || field == 9 || field == 10), level == 5 && field >= 1 && field <= 7, level == 6 && (field == 1 || field == 2), level == 7 && field >= 1 && field <= 3:
 				if len(part) > 64<<10 {
 					return false
 				}

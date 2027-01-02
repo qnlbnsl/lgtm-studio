@@ -2029,6 +2029,123 @@ export declare type TaskSpec = Message<"lgtm.v1.TaskSpec"> & {
 export declare const TaskSpecSchema: GenMessage<TaskSpec>;
 
 /**
+ * Only the website owner may override a finding on the held candidate.
+ *
+ * @generated from message lgtm.v1.OverrideImportFindingRequest
+ */
+export declare type OverrideImportFindingRequest = Message<"lgtm.v1.OverrideImportFindingRequest"> & {
+  /**
+   * The active import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The reviewed candidate digest.
+   *
+   * @generated from field: string manifest = 2;
+   */
+  manifest: string;
+
+  /**
+   * The independent review assignment.
+   *
+   * @generated from field: string assignment_id = 3;
+   */
+  assignmentId: string;
+
+  /**
+   * The runner identifier of one finding.
+   *
+   * @generated from field: string finding_id = 4;
+   */
+  findingId: string;
+
+  /**
+   * The reason the owner gave.
+   *
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.v1.OverrideImportFindingRequest.
+ * Use `create(OverrideImportFindingRequestSchema)` to create a new message.
+ */
+export declare const OverrideImportFindingRequestSchema: GenMessage<OverrideImportFindingRequest>;
+
+/**
+ * The decision has been recorded.
+ *
+ * @generated from message lgtm.v1.OverrideImportFindingResponse
+ */
+export declare type OverrideImportFindingResponse = Message<"lgtm.v1.OverrideImportFindingResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.OverrideImportFindingResponse.
+ * Use `create(OverrideImportFindingResponseSchema)` to create a new message.
+ */
+export declare const OverrideImportFindingResponseSchema: GenMessage<OverrideImportFindingResponse>;
+
+/**
+ * A permanent record of the original finding and the owner’s decision.
+ *
+ * @generated from message lgtm.v1.ImportFindingOverride
+ */
+export declare type ImportFindingOverride = Message<"lgtm.v1.ImportFindingOverride"> & {
+  /**
+   * The reviewed candidate digest.
+   *
+   * @generated from field: string manifest = 1;
+   */
+  manifest: string;
+
+  /**
+   * The independent review assignment.
+   *
+   * @generated from field: string assignment_id = 2;
+   */
+  assignmentId: string;
+
+  /**
+   * The runner identifier of one finding.
+   *
+   * @generated from field: string finding_id = 3;
+   */
+  findingId: string;
+
+  /**
+   * The original reviewer finding.
+   *
+   * @generated from field: string finding = 4;
+   */
+  finding: string;
+
+  /**
+   * The reason the owner gave.
+   *
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * The server time of the owner decision.
+   *
+   * @generated from field: google.protobuf.Timestamp recorded_at = 6;
+   */
+  recordedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportFindingOverride.
+ * Use `create(ImportFindingOverrideSchema)` to create a new message.
+ */
+export declare const ImportFindingOverrideSchema: GenMessage<ImportFindingOverride>;
+
+/**
  * GetImportProgressRequest names an import project.
  *
  * @generated from message lgtm.v1.GetImportProgressRequest
@@ -2406,7 +2523,7 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
   reviewerId: string;
 
   /**
-   * One of queued, running, blocked or done.
+   * One of queued, running, answered, blocked or done.
    *
    * @generated from field: string state = 6;
    */
@@ -2418,6 +2535,41 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
    * @generated from field: string assignment_id = 7;
    */
   assignmentId: string;
+
+  /**
+   * The runner's findings for this assignment.
+   *
+   * @generated from field: repeated string findings = 8;
+   */
+  findings: string[];
+
+  /**
+   * The changes proposed for these findings.
+   *
+   * @generated from field: repeated string fixes = 9;
+   */
+  fixes: string[];
+
+  /**
+   * Observations outside the scope of repairs.
+   *
+   * @generated from field: repeated string notes = 10;
+   */
+  notes: string[];
+
+  /**
+   * One runner identifier for each finding shown above.
+   *
+   * @generated from field: repeated string finding_ids = 11;
+   */
+  findingIds: string[];
+
+  /**
+   * The owner waived the findings of this assignment.
+   *
+   * @generated from field: bool overridden = 12;
+   */
+  overridden: boolean;
 };
 
 /**
@@ -2613,6 +2765,34 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: string review_problem = 17;
    */
   reviewProblem: string;
+
+  /**
+   * A review finding or exhausted reply prevents delivery.
+   *
+   * @generated from field: bool review_blocked = 18;
+   */
+  reviewBlocked: boolean;
+
+  /**
+   * Retry only unanswered assignments once the cause has been addressed.
+   *
+   * @generated from field: bool review_retryable = 19;
+   */
+  reviewRetryable: boolean;
+
+  /**
+   * The exact candidate to which current findings belong.
+   *
+   * @generated from field: string review_manifest = 21;
+   */
+  reviewManifest: string;
+
+  /**
+   * Decisions are retained across subsequent candidates.
+   *
+   * @generated from field: repeated lgtm.v1.ImportFindingOverride finding_overrides = 22;
+   */
+  findingOverrides: ImportFindingOverride[];
 };
 
 /**
@@ -5914,7 +6094,7 @@ export declare const FindingSeveritySchema: GenEnum<FindingSeverity>;
  * WorkService follows the work of projects and lets the owner act on it. Every call requires a
  * website session under the rules of AgentService. Each call that changes something requires
  * Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
- * MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
+ * MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport, OverrideImportFinding,
  * DecideStatement and ApproveReviewRound.
  *
  * The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -6062,6 +6242,16 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof GetWorkflowRequestSchema;
     output: typeof GetWorkflowResponseSchema;
+  },
+  /**
+   * OverrideImportFinding records the owner’s decision about a single named finding.
+   *
+   * @generated from rpc lgtm.v1.WorkService.OverrideImportFinding
+   */
+  overrideImportFinding: {
+    methodKind: "unary";
+    input: typeof OverrideImportFindingRequestSchema;
+    output: typeof OverrideImportFindingResponseSchema;
   },
   /**
    * GetImportProgress counts the screens and the tests of an import project from the records the

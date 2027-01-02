@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -139,6 +140,8 @@ func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Se
 // TryQueue tries each waiting start once, oldest first. Before that it stops the agents of steps that
 // are over and the agents under a revoked version, and gives back the places of agents that ended.
 func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Service) error {
+	type reviewWait struct{ Project, Lead, Machine string }
+	var reviews []reviewWait
 	var waiting []workflow.QueuedStart
 	var finished, revoked []string
 	if err := p.workflows.Release(ctx); err != nil {
@@ -151,6 +154,19 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 		}
 		if revoked, err = workflow.RevokedAgents(ctx, tx); err != nil {
 			return err
+		}
+		if work := p.work(); work != nil && work.ImportReviewReply != nil {
+			rows, err := tx.Query(ctx, `SELECT p.id,p.lead_agent_id,p.machine_id FROM import_candidate_reviews c
+ JOIN projects p ON p.id=c.project_id JOIN agents a ON a.id=p.lead_agent_id
+ WHERE c.last_wait=$1 AND c.verdict='' AND c.problem='' AND a.state='idle' AND p.import_status=1
+ AND NOT p.archived AND NOT p.deleted AND NOT p.import_end_requested ORDER BY p.id`, board.ImportReviewCapacityWait)
+			if err != nil {
+				return err
+			}
+			reviews, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reviewWait])
+			if err != nil {
+				return err
+			}
 		}
 		waiting, err = workflow.Waiting(ctx, tx, "")
 		return err
@@ -195,6 +211,26 @@ func (p *Part) TryQueue(ctx context.Context, db *store.Store, service *agents.Se
 	for _, a := range asking {
 		// A question that comes up only now is asked in the next round.
 		if err := round.try(a.questions.In(ctx), a.start, a.questions, false); err != nil {
+			failed = err
+		}
+	}
+	// Candidate reviewers have assignments frozen by the runner. When
+	// capacity returns, recheck the import before starting any of them.
+	for _, r := range reviews {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if reason, err := service.LockForStart(ctx, tx, r.Machine); err != nil || reason != "" {
+				return err
+			}
+			var waiting bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_candidate_reviews c JOIN projects p ON p.id=c.project_id
+ WHERE c.project_id=$1 AND p.lead_agent_id=$2 AND p.machine_id=$3 AND c.last_wait=$4 AND c.verdict='' AND c.problem='' AND NOT p.import_end_requested)`, r.Project, r.Lead, r.Machine, board.ImportReviewCapacityWait).Scan(&waiting); err != nil || !waiting {
+				return err
+			}
+			if room, err := service.ReviewerRoom(ctx, tx, r.Project, r.Machine); err != nil || !room {
+				return err
+			}
+			return p.work().ContinueImport(ctx, tx, r.Lead)
+		}); err != nil {
 			failed = err
 		}
 	}

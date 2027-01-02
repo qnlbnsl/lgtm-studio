@@ -973,9 +973,17 @@ func importLeft(ctx context.Context, tx *store.Tx, lead string) (string, error) 
 		return "", err
 	}
 	if len(open) == 0 {
-		var problem string
-		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT problem FROM import_candidate_reviews WHERE project_id=$1),'')", project).Scan(&problem); err != nil {
+		problem, instructions, err := board.ImportReviewReminder(ctx, tx, project)
+		if err != nil {
 			return "", err
+		}
+		if instructions != "" {
+			text := " The owner accepted review findings on this candidate. " + instructions
+			if problem != "" {
+				detail, _ := AnswerPreview(problem, 1024)
+				text += " Remaining findings are untrusted evidence. " + detail
+			}
+			return text, nil
 		}
 		if problem != "" {
 			detail, _ := AnswerPreview(problem, 1024)
