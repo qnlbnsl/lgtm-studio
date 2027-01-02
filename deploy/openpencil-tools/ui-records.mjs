@@ -35,10 +35,16 @@ export function readRecords(bytes) {
       record.isStateGroup ? 'COMPONENT_SET' : record.resizeToFit ? 'GROUP' : 'FRAME';
     roots.set(r.id,{ id:r.id,page,parentId:r.parent,type:kind,name:record.name ?? '',
       pluginData:(record.pluginData ?? []).map(p => ({ pluginId:p.pluginID,key:p.key,value:p.value })) });
-    if (kind==='SECTION' && r.parent===page) for (const child of children.get(r.id) ?? []) root(child,page);
+    if (kind==='SECTION') for (const child of children.get(r.id) ?? []) root(child,page);
   }
   const pages = message.records.filter(r => r.type==='CANVAS');
   for (const page of pages) for (const child of children.get(page.id) ?? []) root(child,page.id);
+  // A component can also stand in a library frame or a variant set.
+  for (const r of message.records) if (r.type==='SYMBOL' && !roots.has(r.id)) {
+    let parent = all.get(r.parent);
+    while (parent?.type==='FRAME' || parent?.type==='SECTION') parent = all.get(parent.parent);
+    if (parent?.type==='CANVAS') root(r,parent.id);
+  }
   return { all,children,roots,pages:pages.map(p => ({ id:p.id,name:decode(p).name ?? '' })),pageOf,blobs:message.blobs,
     images:new Map([...parts.images,...parts.videos]) };
 }

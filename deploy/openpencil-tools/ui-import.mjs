@@ -366,6 +366,11 @@ async function edit(graph,job,exists,begin) {
       const change = await redraw(graph,root,job,begin);
       if (change) return change;
     }
+    // A capture can reproduce placements, never a definition that the
+    // owner put inside this screen. A full replacement would destroy it.
+    const ownsDefinition = n => n.type!=='INSTANCE' && graph.getChildren(n.id)
+      .some(child=>child.type==='COMPONENT' || child.type==='COMPONENT_SET' || ownsDefinition(child));
+    if (root && ownsDefinition(root)) return {id:root.id,preserved:true,recreated};
     job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
     const { jsx,images,gradients,measurements,root:tree } = renderSpec(job,masters);
     await useFonts(job.Capture.fonts);

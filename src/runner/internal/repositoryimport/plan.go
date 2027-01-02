@@ -149,8 +149,12 @@ func Plan(inventory *link.ImportInventory) (*link.ImportPlan, error) {
 	return plan(inv, false)
 }
 
-// During incremental capture an unknown repeat with no component candidate
-// is advisory. It remains a question for the complete inventory.
+// A shape alone cannot establish identity. Unknown repeats also remain
+// advisory until the complete inventory is available.
+func advisoryQuestion(reason string, partial bool) bool {
+	return reason == "unidentified" || partial && reason == "repeated"
+}
+
 func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, error) {
 	if len(inventory.GetItems()) == 0 || len(inventory.Items) > maxItems {
 		return nil, invalid
@@ -218,7 +222,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 		if !inventory.Chunk && q.Reason == "repeated" && len(q.Occurrences) < 2 {
 			continue
 		}
-		if !incremental && !inventory.Chunk || q.Reason != "repeated" {
+		if !advisoryQuestion(q.Reason, incremental || inventory.Chunk) {
 			for _, occ := range q.Occurrences {
 				p.tasks[occ.Item].Blocked = true
 			}

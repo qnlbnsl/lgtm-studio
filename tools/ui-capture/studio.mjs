@@ -295,7 +295,7 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
   return names.map((name, i) => ({ name: name.slice(0, 60), share: all ? Math.round(1000 * counts[i + 2] / all) / 1000 : 0 }));
 }
 
-async function capture(script, linkClick, resolve) {
+async function capture(script, linkClick, resolve, checkout) {
   const browser = await launch();
   if (!browser) return;
   let page;
@@ -360,12 +360,12 @@ async function capture(script, linkClick, resolve) {
     const planned = script.instances?.some(item => item.path);
     // Verify the whole occurrence set before collapsing a parent. The same
     // path may now contain a different control or another component state.
-    const applyPlan = () => root.evaluate(async (root, script) => {
+    const applyPlan = () => root.evaluate(async (root, {script, checkout}) => {
       const lib = window.uiCapture;
-      const rows = await lib.observe(root, !script.selector);
+      const rows = await lib.observe(root, !script.selector, checkout);
       if (!rows) throw Error('The observed inventory exceeds the capture limit.');
       const known = new Map(rows.filter(r => r.path !== '0').map(r => [r.path,r]));
-      const placements = [];
+      const placements = [], selected = new Set();
       for (const item of script.instances || []) {
         const row = known.get(item.path);
         const matches = row && (item.anchor === 'mapping' ?
@@ -373,19 +373,19 @@ async function capture(script, linkClick, resolve) {
           row.source ? item.source === row.source && !item.anchor :
           item.anchor && row.anchors?.includes(item.anchor));
         if (!matches || item.shape !== row.shape || item.selector && item.anchor !== 'mapping') throw Error('The observed component changed.');
+        if (item.anchor) selected.add(row.tag + ':' + item.anchor);
         known.delete(item.path);
         let el = root;
         for (const index of item.path.split('/').slice(1)) el = el.children[Number(index)];
         placements.push([el,item]);
       }
-      const selected = new Set((script.instances || []).map(i => i.anchor).filter(Boolean));
-      if ([...known.values()].some(r => r.source || r.hints?.length || r.anchors?.some(a => selected.has(a))))
+      if ([...known.values()].some(r => r.source || r.hints?.length || r.anchors?.some(a => selected.has(r.tag + ':' + a))))
         throw Error('The plan missed a component.');
       for (const [el,item] of placements) {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property,t.value ?? '']));
         lib.markInstance(el,item.key,{},text,item.path+' >> nth=0');
       }
-    }, script);
+    }, {script, checkout});
     if (planned) {
       const mappings = new Map();
       for (const item of script.instances) if (item.anchor === 'mapping') {
@@ -536,12 +536,12 @@ async function capture(script, linkClick, resolve) {
       return found;
     });
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
-    const draw = () => root.evaluate(async (el, script) => {
+    const draw = () => root.evaluate(async (el, {script, checkout}) => {
       const lib = window.uiCapture;
-      const observations = script.observe === true ? await lib.observe(el, !script.selector) : undefined;
+      const observations = script.observe === true ? await lib.observe(el, !script.selector, checkout) : undefined;
       if (observations === null) return { tooLarge: true };
       if (script.root_anchor || script.root_shape) {
-        const rows = observations ?? await lib.observe(el, false);
+        const rows = observations ?? await lib.observe(el, false, checkout);
         const root = rows?.find(o => o.path === '0');
         const same = script.root_anchor === 'source' ? !!root?.source : root?.anchors?.includes(script.root_anchor);
         if (!same || root.shape !== script.root_shape || root.clipped) throw Error('The planned component root changed.');
@@ -567,7 +567,7 @@ async function capture(script, linkClick, resolve) {
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       const { spec } = lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? ''])));
       return { spec, observations, matches };
-    }, script);
+    }, {script, checkout});
     let untouched = await page.evaluate(() => window.uiCapture.changes());
     let drawn = await draw();
     if (drawn.tooLarge) return drawn;
@@ -803,7 +803,7 @@ try {
       if (!job.compare) throw Error('Expected a comparison.');
     }
   } else {
-    const result = await capture(job.capture, job.linkClick, job.resolve);
+    const result = await capture(job.capture, job.linkClick, job.resolve, job.checkout);
     if (result?.tooLarge) send({ tooLarge:true });
     else if (result) send({ result, comparator:comparisonVersion() });
   }

@@ -112,38 +112,62 @@
 
   // Source information never leaves the browser in clear text. In particular
   // framework debug paths and local stylesheet names can include home folders.
-  function anchorReader() {
-    const styles = styleSources(), cache = new Map(), encoder = new TextEncoder();
-    function digest(kind, value) {
-      const key = kind + ':' + value;
-      if (!cache.has(key)) cache.set(key, crypto.subtle.digest('SHA-256', encoder.encode(key)).then(bytes =>
-        kind + ':' + Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('')));
+  function anchorReader(checkout) {
+    const styles = styleSources(), cache = new Map(), prefixes = new Map(), encoder = new TextEncoder();
+    async function hash(key) {
+      const bytes = await crypto.subtle.digest('SHA-256', encoder.encode(key));
+      return Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+    }
+    // Strip only the exact directory of this managed preview. Guessing by
+    // basename or a common suffix would merge different packages in a monorepo.
+    async function relative(file) {
+      file = file.replaceAll('\\', '/').replace(/^\.\//, '');
+      if (!checkout) return file;
+      const path = file.replace(/^\/@fs\/+/, '/').replace(/^file:\/\//, '').replace(/^\/(?=[a-z]:\/)/i, '');
+      const prefix = path.slice(0, checkout.length);
+      if (!prefix.endsWith('/')) return file;
+      if (!prefixes.has(prefix)) prefixes.set(prefix, hash(prefix));
+      return await prefixes.get(prefix) === checkout.digest ? path.slice(prefix.length) : file;
+    }
+    function digest(kind, prefix, file, suffix = '') {
+      const key = kind + ':' + prefix + file + suffix;
+      if (!cache.has(key)) cache.set(key, (async () => {
+        const path = await relative(file);
+        if (prefix === 'source:' && (path.length + suffix.length > 256 ||
+            !/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(path))) return;
+        return kind + ':' + await hash(kind + ':' + prefix + path + suffix);
+      })());
       return cache.get(key);
     }
-    return el => {
+    return (el, candidate) => {
       const found = new Set();
-      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:' + el.localName));
-      // Only the root of a source component can offer its definition. Relative
-      // file paths and exported names must match the checked declaration.
+      if (el.localName.includes('-') && customElements.get(el.localName)) found.add(digest('component', 'custom:', el.localName));
+      // Only the root of a source component can offer its definition.
       function definition(file, name) {
-        if (typeof file !== 'string' || typeof name !== 'string' || file.length + name.length > 256) return;
-        file = file.replace(/^\.\//, '');
-        if (/^(?:[\w$@-][\w.$@-]*\/)*[\w$-][\w.$-]*$/.test(file) && /^[a-zA-Z_$][\w$]*$/.test(name))
-          found.add(digest('component', 'source:' + file + '#' + name));
+        if (typeof file === 'string' && file.length <= 1024 && typeof name === 'string' &&
+            name.length <= 256 && /^[a-zA-Z_$][\w$]*$/.test(name))
+          found.add(digest('component', 'source:', file, '#' + name));
       }
       const vue = el.__vueParentComponent;
       if (vue?.subTree?.el === el) definition(vue.type?.__file, vue.type?.name || vue.type?.__name);
       if (vue?.subTree?.el === el && typeof vue.type?.__file === 'string' && vue.type.__file.length <= 1024)
-        found.add(digest('component', 'vue:' + vue.type.__file));
+        found.add(digest('component', 'vue:', vue.type.__file));
       const fiber = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
       const child = fiber && el[fiber], location = child?._debugSource;
       const owner = child?._debugOwner;
-      if (owner && owner === child.return) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
-      if (typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
-        found.add(digest('component', 'react:' + location.fileName + ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
+      // Keep source locations for controls already in the inventory. React
+      // also labels every host descendant, but only a component root can
+      // nominate another element by its source position alone.
+      const direct = owner && owner === child.return;
+      // A top-level fragment can attach several hosts directly to the
+      // same owner. No sibling represents the complete component.
+      const fragment = direct && (child.sibling || owner.child && owner.child !== child);
+      if (direct && !fragment) definition(location?.fileName, owner.type?.displayName || owner.type?.name);
+      if (!fragment && (direct || candidate) && typeof location?.fileName === 'string' && location.fileName.length <= 1024 && Number.isInteger(location.lineNumber))
+        found.add(digest('component', 'react:', location.fileName, ':' + location.lineNumber + ':' + (location.columnNumber || 0)));
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
-          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', rule.definition));
+          if (!rule.tag || rule.tag === el.localName) found.add(digest('css', '', rule.definition));
           if (found.size > 16) return null;
         }
       }
@@ -151,8 +175,8 @@
     };
   }
 
-  async function observe(root, viewport, retain = true) {
-    const rows = [], paths = new WeakMap(), anchors = anchorReader(), pending = [];
+  async function observe(root, viewport, checkout) {
+    const rows = [], paths = new WeakMap(), anchors = anchorReader(checkout), pending = [];
     const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
       bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
     const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
@@ -180,17 +204,20 @@
       const keys = hints.get(el), source = sourceOf(el);
       const box = intersect(r, clip), { left, right, top, bottom } = box;
       let row;
-      if (left < right && top < bottom && cs.visibility === 'visible' &&
-          (keys || source || !viewport && el === root || Element.prototype.matches.call(el, potential) ||
-            tag === 'div' && el.childElementCount > 1 || tag.includes('-'))) {
+      // A checked definition can be rooted on any tag, including a list item
+      // or table cell. Keep the ordinary inventory small for unrelated markup.
+      const visible = left < right && top < bottom && cs.visibility === 'visible';
+      const candidate = visible && (Element.prototype.matches.call(el, potential) ||
+        tag === 'div' && el.childElementCount > 1 || tag.includes('-'));
+      const tokens = visible && anchors(el, candidate);
+      if (tokens === null) { full = true; return; }
+      if (visible && (candidate || tokens.length || keys || source || !viewport && el === root)) {
         if (rows.length >= 4096 || path.length > 512 || tag.length > 64) { full = true; return; }
         row = { path, tag, shape: '', ...(source && { source }), ...(keys && { hints: [...keys].sort() }) };
         if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
-        const tokens = anchors(el);
-        if (!tokens) { full = true; return; }
         if (tokens.length) {
           size += 13 + tokens.length * 77;
-          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.sort(); }));
+          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.filter(Boolean).sort(); }));
         }
         rows.push(row);
         paths.set(el, path);
@@ -229,7 +256,7 @@
     visit(root, '0', 0, clip);
     if (full) return null;
     await Promise.all(pending);
-    if (retain) occurrences = paths;
+    occurrences = paths;
     return rows;
   }
 

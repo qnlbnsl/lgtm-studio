@@ -2,11 +2,15 @@ package serve
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -273,4 +277,144 @@ func TestUICaptureFromObservedScript(t *testing.T) {
 	fake.response = bytes.ReplaceAll([]byte(html), []byte("Buy.vue"), []byte("Other.vue"))
 	capture(script, nil, true)
 	capture(script, master, true)
+}
+
+type captureCheckout struct {
+	*fakePreviews
+	dir string
+}
+
+func (f captureCheckout) ManagedCheckout(id string) string { return f.dir }
+
+func TestUICaptureAcrossCheckouts(t *testing.T) {
+	type observedCapture struct {
+		Script                *link.UiPageScript
+		Observations, Catalog []*link.ImportObservation
+		Blocked               bool
+		Explanation           string
+	}
+	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
+		t.Skip("requires sandboxed Chromium")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	capture := func(dir, source, selector string, inventory ...*link.ImportItem) observedCapture {
+		t.Helper()
+		html := strings.ReplaceAll(`<!doctype html><meta charset="utf-8"><style data-vite-dev-id="ROOT/src/Chip.css">.chip{padding:2px;color:blue}</style>
+        <style data-vite-dev-id="/@fsROOT/src/Card.css">.card{color:purple}</style><section class="card">Card</section>
+        <main class="chip"><ul class="chip"><li class="chip">First</li></ul><h2 class="chip">Title</h2><p class="chip">Text</p>
+        <table><tr class="chip"><td class="chip">Cell</td></tr></table></main>
+        <button>Save</button><button>Cancel</button>
+        <script>
+        const [save,cancel] = document.querySelectorAll('button');
+        save.__vueParentComponent = {subTree:{el:save}, type:{__file:'ROOT/src/Save.vue', __name:'Save'}};
+        const owner = {type:{name:'Cancel'}};
+        cancel.__reactFiber$ = {_debugOwner:owner, return:owner, _debugSource:{fileName:'ROOT/src/Cancel.tsx',lineNumber:1,columnNumber:5}};
+        </script>`, "ROOT", source)
+		p := uiExchange{captureCheckout{&fakePreviews{response: []byte(html)}, dir}}
+		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", ItemKey: inventory[len(inventory)-1].Key,
+			ComponentCapture: selector != "", Capture: &link.UiPageScript{Route: "/demo", Selector: selector}, Inventory: inventory}
+		_, reader, failure := p.Exchange(t.Context(), req, nil)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		defer reader.Close()
+		var c observedCapture
+		if err := json.NewDecoder(reader).Decode(&c); err != nil || c.Blocked {
+			t.Fatal(err, c.Explanation)
+		}
+		return c
+	}
+	master := &link.ImportItem{Key: "chip", Component: true, Source: "src/Chip.ts#Chip"}
+	master.Observations = capture("/test/first", "/test/first", "li", master).Catalog
+	page := &link.ImportItem{Key: "page"}
+	first := capture("/test/first", "/test/first", "", master, page)
+	const otherCheckout = "/test/other/\U00020000second"
+	next := capture(otherCheckout, otherCheckout, "", master, page)
+	for _, c := range []observedCapture{first, next} {
+		if len(c.Script.Instances) != 1 || c.Script.Instances[0].Key != "chip" {
+			t.Errorf("missing list item binding: %v", c.Observations)
+		}
+		tags := map[string]bool{}
+		for _, o := range c.Observations {
+			if len(o.Anchors) > 0 {
+				tags[o.Tag] = true
+			}
+		}
+		for _, tag := range []string{"main", "ul", "li", "h2", "p", "tr", "td"} {
+			if !tags[tag] {
+				t.Errorf("missing %s", tag)
+			}
+		}
+	}
+	if !proto.Equal(&link.ImportItem{Observations: first.Observations}, &link.ImportItem{Observations: next.Observations}) {
+		t.Errorf("different checkout changed the observations: %v %v", first.Observations, next.Observations)
+	}
+	vite := fmt.Sprintf("css:%x", sha256.Sum256([]byte("css:src/Card.css#.card")))
+	if !slices.ContainsFunc(next.Observations, func(o *link.ImportObservation) bool { return slices.Contains(o.Anchors, vite) }) {
+		t.Errorf("Vite's file URL did not match the repository stylesheet")
+	}
+	for _, family := range []string{"src/Save.vue#Save", "src/Cancel.tsx#Cancel"} {
+		token := fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:"+family)))
+		if !slices.ContainsFunc(next.Observations, func(o *link.ImportObservation) bool { return slices.Contains(o.Anchors, token) }) {
+			t.Errorf("no declaration for %s", family)
+		}
+	}
+	outside := capture(otherCheckout, otherCheckout+"-other", "", master, page)
+	if len(outside.Script.Instances) != 0 {
+		t.Fatal("matched a different checkout by suffix")
+	}
+}
+
+func TestUICaptureReactHostElements(t *testing.T) {
+	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
+		t.Skip("requires sandboxed Chromium")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	// React records a source location on every host element. Only the list
+	// roots an actual component. Its children must fit without raising limits.
+	const html = `<!doctype html><style>li{display:inline-block;width:2px;height:2px}</style><ul></ul><button>Save</button>
+    <dl><dt>Term</dt><dd>Description</dd></dl><button>One</button><button>Two</button>
+    <script>
+    const list=document.querySelector('ul'), owner={type:{name:'List'}};
+    const debug={_debugOwner:owner,_debugSource:{fileName:'src/List.tsx',lineNumber:1}};
+    list.__reactFiber$={...debug,return:owner};
+    document.querySelector('button').__reactFiber$={...debug,return:{}};
+    // Fragment hosts share their owner and may have the same source location.
+    for (const pair of [document.querySelectorAll('dl > *'),document.querySelectorAll('dl ~ button')]) {
+        const fragment={type:{name:'Item'}};
+        const [first,last]=Array.from(pair,el=>el.__reactFiber$={...debug,_debugOwner:fragment,return:fragment});
+        fragment.child=first;
+        first.sibling=last;
+    }
+    for (let i=0;i<4100;i++) {
+        const li=document.createElement('li');
+        li.__reactFiber$={...debug,return:list.__reactFiber$};
+        list.appendChild(li);
+    }
+    </script>`
+	p := uiExchange{&fakePreviews{response: []byte(html)}}
+	req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: &link.UiPageScript{Route: "/demo", Observe: true}}
+	_, reader, problem := p.Exchange(t.Context(), req, nil)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	defer reader.Close()
+	var c struct{ Observations []*link.ImportObservation }
+	if err := json.NewDecoder(reader).Decode(&c); err != nil || len(c.Observations) != 4 || c.Observations[0].Tag != "ul" || len(c.Observations[0].Anchors) == 0 ||
+		c.Observations[1].Tag != "button" || len(c.Observations[1].Anchors) != 1 {
+		t.Fatal("expected the React root and three controls", c.Observations, err)
+	}
+	for _, o := range c.Observations[2:] {
+		if o.Tag != "button" || len(o.Anchors) > 0 {
+			t.Errorf("fragment child claimed an entire component: %v", o)
+		}
+	}
 }

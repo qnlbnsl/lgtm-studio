@@ -120,9 +120,6 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 		}
 		if owner == "" {
 			ambiguous = true
-			if len(hints) == 1 && !slices.Contains(a.roots[key].GetAnchors(), token) {
-				return "", "", "conflicting-hint"
-			}
 			continue
 		}
 		if key != "" && owner != key {
@@ -136,10 +133,10 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 			anchor = token
 		}
 	}
-	if ambiguous && len(hints) == 0 {
-		return "", "", "ambiguous-anchor"
-	}
 	if key == "" {
+		if ambiguous {
+			return "", "", "ambiguous-anchor"
+		}
 		for _, token := range o.Anchors {
 			if family, found := a.definitions[token]; found {
 				if family == "" || source != "" && family != source {
@@ -156,6 +153,32 @@ func (a anchorIndex) match(o *link.ImportObservation, hints []string) (source, a
 	}
 	if shapeOf(root) != shapeOf(o) {
 		return "", "", "incompatible-structure"
+	}
+	// A base class alone cannot identify even the only variant checked so
+	// far. A supplied selector can explain the missing token on replay.
+	for _, token := range root.Anchors {
+		if !slices.Contains(o.Anchors, token) {
+			if len(hints) == 0 {
+				return "", "", "ambiguous-anchor"
+			}
+			anchor = "mapping"
+			break
+		}
+	}
+	// Extra local styles are valid overrides. Shared definitions and other
+	// source evidence must still agree with the selected variant.
+	if ambiguous {
+		for _, token := range o.Anchors {
+			if _, known := a.owners[o.Tag+"\x00"+token]; !known && strings.HasPrefix(token, "css:") {
+				continue
+			}
+			if !slices.Contains(root.Anchors, token) {
+				if len(hints) > 0 {
+					return "", "", "conflicting-hint"
+				}
+				return "", "", "ambiguous-anchor"
+			}
+		}
 	}
 	if anchor == "" || ambiguous && len(hints) == 1 {
 		anchor = "mapping"

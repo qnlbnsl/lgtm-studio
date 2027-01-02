@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/repositoryimport"
@@ -59,6 +62,13 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	if req.CompareUi {
 		packet, err = comparePicture(ctx, job)
 	} else {
+		if provider, ok := p.Previews.(interface{ ManagedCheckout(string) string }); ok {
+			if dir := provider.ManagedCheckout(req.PreviewId); filepath.IsAbs(dir) {
+				prefix := strings.TrimSuffix(filepath.ToSlash(dir), "/") + "/"
+				sum := sha256.Sum256([]byte(prefix))
+				job.Checkout = &checkoutPrefix{Length: len(utf16.Encode([]rune(prefix))), Digest: hex.EncodeToString(sum[:])}
+			}
+		}
 		packet, err = p.execute(ctx, req.PreviewId, job)
 	}
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -79,9 +89,17 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	return head, io.NopCloser(bytes.NewReader(packet.Result)), nil
 }
 
+// A preview may expose absolute debug paths. Identify only its own checkout
+// prefix, in JavaScript string units, without sending local paths to the page.
+type checkoutPrefix struct {
+	Length int    `json:"length"`
+	Digest string `json:"digest"`
+}
+
 // Only the fixed capture program and selectors leave the runner. The checked
 // component inventory stays here while the browser waits for its placement plan.
 type uiJob struct {
+	Checkout  *checkoutPrefix `json:"checkout,omitempty"`
 	prior     *link.UiPageScript
 	Capture   *link.UiPageScript `json:"capture,omitempty"`
 	Compare   json.RawMessage    `json:"compare,omitempty"`

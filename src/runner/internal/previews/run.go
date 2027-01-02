@@ -849,14 +849,21 @@ func (r *Runner) Shutdown() {
 
 // Managed reports whether the runner owns the launch. Sharing an external
 // website does not authorize the browser capture helper.
-func (r *Runner) Managed(id string) bool {
+func (r *Runner) Managed(id string) bool { return r.ManagedCheckout(id) != "" }
+
+// ManagedCheckout returns the resolved repository root only for a running
+// preview launched by this runner. The capture helper uses its digest.
+func (r *Runner) ManagedCheckout(id string) string {
 	if r == nil {
-		return false
+		return ""
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.previews[id]
-	return p != nil && !p.external && p.endpoint != nil
+	if p == nil || p.external || p.endpoint == nil {
+		return ""
+	}
+	return p.dir
 }
 
 // endpoint returns the protocol and transport bound to a running preview.

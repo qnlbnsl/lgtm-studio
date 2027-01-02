@@ -34,7 +34,7 @@ var guidance = map[string]string{
 	"ambiguous-anchor":       "Multiple checked components share a definition. Map this selector to the intended component state.",
 	"conflicting-hint":       "The selector conflicts with other component evidence. Check the selector and state.",
 	"unchecked-hint":         "Capture and check the selected component before placing it.",
-	"unidentified":           "A known component has the same structure. Confirm its source with a selector mapping.",
+	"unidentified":           "A known component has the same structure. Map it only if the source confirms the match.",
 	"incompatible-structure": "The component structure changed. Capture the correct variant.",
 	"repeated":               "A repeated structure has no checked master. Review it for a reusable component.",
 	"atomic":                 "The component has no individual editable layer. Capture its enclosing component.",
@@ -141,7 +141,7 @@ func ResolveCapture(req *link.HttpExchange, raw []byte) (*CapturePlan, error) {
 	for _, q := range planned.Questions {
 		scoped := &link.ImportQuestion{Id: q.Id, Reason: q.Reason}
 		for _, place := range q.Occurrences {
-			if needed[place.Item] && (q.Reason != "repeated" || place.Item == current.Key) {
+			if needed[place.Item] && (place.Item == current.Key || !advisoryQuestion(q.Reason, true)) {
 				scoped.Occurrences = append(scoped.Occurrences, place)
 			}
 		}

@@ -5,6 +5,8 @@ import { inflateRawSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { figmaSchema } from '../kiwi/src/fig/index.ts';
 import { ByteBuffer, compileSchema, encodeBinarySchema } from '../kiwi/src/schema-runtime/index.ts';
+import { forEachOverrideRecord } from '../fig/src/instance-overrides/types.ts';
+import { componentDependencies } from '../fig/src/document/component/dependencies.ts';
 import { writeFigArchive } from '../fig/src/archive/index.ts';
 import { readZipCentralDirectory, zipDirectoryRange, zipEntryStoredBytes, ZIP_TAIL_BYTES } from '../fig/src/zip/directory.ts';
 import { DrawingReadError, bound, recordDirectory, releaseProjection, requireRead } from './ui-read-index.mjs';
@@ -69,24 +71,23 @@ function archiveParts(bytes,limits) {
   return {files,schemaDeflated,raw};
 }
 
-function destinations(interactions) {
-  const targets = new Set();
-  for (const item of interactions) {
-    if (item.isDeleted) continue;
-    for (const action of item.actions ?? []) {
-      supported(!action.conditionalActions?.length,'Conditional navigation needs a complete action reader.');
+function destinations(interactions,targets=new Set()) {
+  function visit(actions,depth) {
+    bound(depth,96,'Navigation action is too deep.');
+    for (const action of actions ?? []) {
       if (action.transitionNodeID) targets.add(spelling(action.transitionNodeID));
-      else supported(['BACK','CLOSE'].includes(action.navigationType),'Unsupported navigation action.');
+      for (const group of action.conditionalActions ?? []) visit(group.actions,depth+1);
     }
   }
-  return [...targets];
+  for (const item of interactions) if (!item.isDeleted) visit(item.actions,1);
+  return targets;
 }
 
 // Read only identity, ownership, ordering, and reference fields during the scan.
 // Skip fields before decoding to validate the enclosing byte range first.
 function indexRecord(cursor,table) {
   const start = cursor.offset;
-  let id,type,parent,position,master,links;
+  let id,type,parent,position,master,links,overrides;
   for (let tag=cursor.readVarUint(); tag; tag=cursor.readVarUint()) {
     const field = recordType.byId[tag];
     invalid(field,'Invalid record field.');
@@ -108,12 +109,21 @@ function indexRecord(cursor,table) {
         invalid(cursor.offset<=cursor.length,'Incomplete drawing record.');
         bound(cursor.offset-offset,maxRecord,'Drawing reference field is too large.');
         const value = schema.read(field,new ByteBuffer(cursor.bytes.subarray(offset,cursor.offset)));
-        if (field.name==='prototypeInteractions') links = destinations(value);
+        if (field.name==='prototypeInteractions') links = destinations(value,links);
         else {
-          // A hidden instance swap could refer to the definition being
-          // changed. Check these small reference fields on omitted layers too.
-          dependencies({type:'INSTANCE',[field.name]:value},undefined,new Set());
-          if (field.name==='symbolData') master = spelling(value.symbolID);
+          // Index hidden swap targets even on omitted layers. The full
+          // override check belongs to the projection that needs the instance.
+          if (field.name==='symbolData') {
+            master = spelling(value.symbolID);
+            // A click on a layer override still protects its destination
+            // against deletion, even when its instance stays unloaded.
+            if (value.symbolOverrides?.length) forEachOverrideRecord({symbolData:value},record=>{
+              if (record.prototypeInteractions) links = destinations(record.prototypeInteractions,links);
+            });
+          }
+          for (const target of componentDependencies({[field.name]:value},undefined,()=>{})) {
+            if (target!==master) (overrides ??= new Set()).add(target);
+          }
         }
         break;
       }
@@ -122,7 +132,7 @@ function indexRecord(cursor,table) {
   }
   invalid(cursor.offset<=cursor.length,'Incomplete drawing record.');
   bound(cursor.offset-start,maxRecord,'Drawing record is too large.');
-  table.add({id,type,parent,position,master,links,start,end:cursor.offset});
+  table.add({id,type,parent,position,master,links:links && [...links],overrides,start,end:cursor.offset});
 }
 
 function scan(raw,limits) {
@@ -167,7 +177,7 @@ function scan(raw,limits) {
 const plain = new Set(['DOCUMENT','CANVAS','SECTION','FRAME','SYMBOL','INSTANCE','RECTANGLE',
   'ROUNDED_RECTANGLE','ELLIPSE','TEXT','VECTOR','LINE','STAR','REGULAR_POLYGON','BOOLEAN_OPERATION',
   'VARIABLE','VARIABLE_SET']);
-const unsafe = /^(styleIdFor|inherit.*StyleID|sharedStyle|sharedSymbol|overrideStash|overriddenSymbolID|isSlot|isStateGroup|customEffectId|sourceNodeId|video|animatedImage|animationTimeline|keyframeTrack)/;
+const unsafe = /^(styleIdFor|inherit.*StyleID|sharedStyle|sharedSymbol|overrideStash|overriddenSymbolID|isSlot|customEffectId|sourceNodeId|video|animatedImage|animationTimeline|keyframeTrack)/;
 
 // Override paths, vector regions and text ranges can carry their own references.
 // Decline features for which the compact index does not yet know every edge.
@@ -183,6 +193,15 @@ function dependencies(record,directory,images) {
     for (const [field,child] of Object.entries(value)) {
       if (unsafe.test(field) && child && (!Array.isArray(child) || child.length)) {
         throw new DrawingReadError('unsupported','Unsupported drawing dependency: '+field);
+      }
+      if (field==='prototypeInteractions') for (const item of child) {
+        if (item.isDeleted) continue;
+        for (const action of item.actions ?? []) {
+          supported(!action.conditionalActions?.length &&
+            (action.transitionNodeID || action.connectionType==='URL' ||
+              ['BACK','CLOSE'].includes(action.navigationType ?? action.connectionType)),
+            'Unsupported navigation action.');
+        }
       }
       if (field==='componentPropDefs' || field==='componentPropAssignments' || field==='componentPropRefs') {
         for (const item of child) {
