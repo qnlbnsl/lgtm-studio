@@ -324,7 +324,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text DEFAULT '',source_path text,design_path text DEFAULT '',node_id text DEFAULT '',snapshot text DEFAULT '',capture bytea,checked boolean DEFAULT false,placement_ok boolean DEFAULT false,interaction_ok boolean DEFAULT false,visual_ok boolean DEFAULT false,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start',valid_digest bytea,placement_problem text DEFAULT '',blocked_frames text DEFAULT '',link_checks bytea,prior_capture bytea,prior_checked boolean DEFAULT false,prior_source_commit text DEFAULT '',prior_digest bytea,verified_through text DEFAULT '');
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,capture_script bytea,item_key text DEFAULT '',source_path text,design_path text DEFAULT '',node_id text DEFAULT '',snapshot text DEFAULT '',capture bytea,checked boolean DEFAULT false,placement_ok boolean DEFAULT false,interaction_ok boolean DEFAULT false,visual_ok boolean DEFAULT false,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start',valid_digest bytea,placement_problem text DEFAULT '',blocked_frames text DEFAULT '',link_checks bytea,prior_capture bytea,prior_checked boolean DEFAULT false,prior_source_commit text DEFAULT '',prior_digest bytea,verified_through text DEFAULT '');
  CREATE VIEW ui_item_proofs AS SELECT i.*,i.valid_digest AS current_digest,i.prior_digest AS baseline_digest FROM ui_items i;
  CREATE TABLE ui_evidence(repository_id text,evidence_hash text,verdict text,reason text DEFAULT '');
  CREATE TABLE ui_regions(repository_id text,item_key text,evidence_hash text);`
@@ -756,6 +756,24 @@ func TestImportReviewProgress(t *testing.T) {
 			exec(`INSERT INTO import_candidate_reviews(project_id,manifest) VALUES('p1','current');
 			INSERT INTO import_review_workers(project_id,manifest,assignment_id,area,worker_id) VALUES('p1','old','expired','Wrong','builder-1'),('p1','current','a','Guide','builder-2')`)
 			read("running", "queued", builder2)
+			exec("UPDATE agents SET start_id='attempt',owner_stopped_start='attempt' WHERE id='builder-2'")
+			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable || got.ReviewProblem != ImportReviewStoppedWait {
+				t.Fatal("missing owner retry", got)
+			}
+			exec("UPDATE agents SET owner_stopped_start=NULL,cancel_requested_turn=1,last_turn=1 WHERE id='builder-2'")
+			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable {
+				t.Fatal(got)
+			}
+			exec("UPDATE agents SET cancel_requested_turn=NULL WHERE id='builder-2'")
+			exec("UPDATE import_review_workers SET stopped=true")
+			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable {
+				t.Fatal(got)
+			}
+			exec("UPDATE import_review_workers SET retry_requested=true")
+			if got := read("queued", "queued", builder2); got.ReviewRetryable {
+				t.Fatal(got)
+			}
+			exec("UPDATE import_review_workers SET stopped=false,retry_requested=false")
 			exec("UPDATE import_review_workers SET answer='Observed'")
 			read("answered", "queued", builder2)
 			exec("UPDATE import_candidate_reviews SET last_wait='No reviewer slot.'")
@@ -763,20 +781,20 @@ func TestImportReviewProgress(t *testing.T) {
 				t.Fatal("lost the scheduling wait", got)
 			}
 			// An exhausted retry leaves the original assignments and the malformed
-			// answer in place. There are no completed summaries yet.
-			pending, err := proto.Marshal(&linkv1.ImportReviewProgress{Manifest: "current", Assignments: []*linkv1.ImportReviewAssignment{{Id: "a"}}})
+			// answer in place. The runner identifies the unanswered assignment.
+			pending, err := proto.Marshal(&linkv1.ImportReviewProgress{Manifest: "current", Assignments: []*linkv1.ImportReviewAssignment{{Id: "a"}}, Summaries: []*linkv1.ImportReviewSummary{{AssignmentId: "a"}}})
 			if err != nil {
 				return err
 			}
 			exec("UPDATE import_candidate_reviews SET problem='Automatic retry exhausted.',pending=$1", pending)
-			if got := read("answered", "blocked", builder2); !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
+			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable || !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
 				t.Fatal("candidate hold did not replace the scheduling wait", got)
 			}
 			exec("UPDATE project_stages SET delivery_problem='Retry delivery.'")
-			if got := read("answered", "blocked", builder2); !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
+			if got := read("blocked", "blocked", builder2); !got.ReviewRetryable || !got.ReviewBlocked || got.ReviewProblem != "Automatic retry exhausted." {
 				t.Fatal("a concurrent delivery failure hid the review hold", got)
 			}
-			exec("UPDATE import_candidate_reviews SET verdict='approved'")
+			exec("UPDATE import_candidate_reviews SET verdict='approved',pending=NULL")
 			if got := read("done", "blocked", builder2); got.ReviewBlocked || got.ReviewProblem != "Retry delivery." {
 				t.Fatal("a verdict clears only the review hold", got)
 			}
@@ -807,7 +825,7 @@ func TestReviewProblemBelongsToItsAssignment(t *testing.T) {
 			finding := "The back button is hidden."
 			fix := "Show the back button."
 			progress := &linkv1.ImportReviewProgress{Manifest: "current", Summaries: []*linkv1.ImportReviewSummary{
-				{AssignmentId: "guide", Approved: true},
+				{AssignmentId: "guide", Approved: true, Notes: []string{"baseline"}},
 				{AssignmentId: "ui", Findings: []string{finding}, Fixes: []string{fix}},
 				{AssignmentId: "another", Findings: []string{"Different assignment."}},
 			}}
@@ -830,8 +848,18 @@ func TestReviewProblemBelongsToItsAssignment(t *testing.T) {
 				t.Fatal(out)
 			}
 			guide, ui := out.Reviews[0], out.Reviews[1]
-			if guide.State != "done" || len(guide.Findings)+len(guide.Fixes) != 0 || ui.State != "blocked" || !slices.Equal(ui.Findings, []string{finding}) || !slices.Equal(ui.Fixes, []string{fix}) {
+			if out.ReviewRetryable || !slices.Equal(guide.Notes, []string{"baseline"}) || guide.State != "done" || len(guide.Findings)+len(guide.Fixes) != 0 || ui.State != "blocked" || !slices.Equal(ui.Findings, []string{finding}) || !slices.Equal(ui.Fixes, []string{fix}) {
 				t.Fatal(out)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET last_wait='Recheck the affected output.'"); err != nil {
+				return err
+			}
+			fresh := new(webv1.GetImportProgressResponse)
+			if err := importReviewProgress(ctx, tx, "p1", fresh); err != nil {
+				return err
+			}
+			if !strings.HasPrefix(fresh.ReviewProblem, "Recheck") || !strings.Contains(fresh.ReviewProblem, "A gap.") || fresh.ReviewRetryable {
+				t.Fatal(fresh)
 			}
 			if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET manifest='next'; UPDATE import_review_workers SET manifest='next'"); err != nil {
 				return err

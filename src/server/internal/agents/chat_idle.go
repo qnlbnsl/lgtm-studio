@@ -53,7 +53,7 @@ func (s *Service) stopIdleChat(ctx context.Context, tx *store.Tx, agentID string
 	lead := actionLead{agentID: agentID, state: "idle"}
 	var limited bool
 	err = tx.QueryRow(ctx, `
-SELECT a.start_id, `+usageLimitedTurn+` FROM agents a
+SELECT a.start_id, `+UsageLimitedTurn+` FROM agents a
 WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NOT NULL AND NOT a.chat_retired
     AND a.role IN ('repository_chat', 'project_chat', 'global_chat')
     AND a.state = 'idle' AND a.active_turn IS NULL AND a.start_id IS NOT NULL AND a.holds_folder

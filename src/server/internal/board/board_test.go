@@ -72,7 +72,7 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text, kind text);
 CREATE TABLE import_candidate_reviews(project_id text,manifest text,pending bytea,verdict text DEFAULT '',problem text DEFAULT '',last_wait text DEFAULT '',blocked_assignment text DEFAULT '');
-CREATE TABLE import_review_workers(project_id text,manifest text,assignment_id text,area text,worker_id text,answer text);
+CREATE TABLE import_review_workers(project_id text,manifest text,assignment_id text,area text,worker_id text,answer text,stopped boolean NOT NULL DEFAULT false,retry_requested boolean NOT NULL DEFAULT false);
 CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false,waived boolean DEFAULT false,waived_commit text NOT NULL DEFAULT '');
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
 CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',test_definition text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
@@ -105,6 +105,9 @@ ALTER TABLE agents ADD COLUMN resume_mark text;
 ALTER TABLE agents ADD COLUMN idle_release text;
 ALTER TABLE agents ADD COLUMN idle_previous_start text;
 ALTER TABLE agents ADD COLUMN start_id text;
+ALTER TABLE agents ADD COLUMN owner_stopped_start text;
+ALTER TABLE agents ADD COLUMN cancel_requested_turn bigint;
+ALTER TABLE agents ADD COLUMN last_turn bigint;
 ALTER TABLE agents ADD COLUMN finished_start text;
 CREATE TABLE project_pauses (project_id text, team_id text, paused_at timestamptz, by_agent_id text);
 CREATE TABLE work_waits (project_id text, sprint_id text, task_id text, reason text, for_sprint_id text, for_task_id text,

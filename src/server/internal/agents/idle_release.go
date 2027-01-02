@@ -109,7 +109,7 @@ ORDER BY a.id`, machineID, idleReleasing); err != nil {
 
 	cutoff := now.Add(-s.limits.Idle)
 	if rows, err = tx.Query(ctx, `
-SELECT a.id, a.start_id, a.owner_harness_default, `+usageLimitedTurn+` FROM agents a WHERE `+quietAgents+`
+SELECT a.id, a.start_id, a.owner_harness_default, `+UsageLimitedTurn+` FROM agents a WHERE `+quietAgents+`
 ORDER BY a.id`, machineID, cutoff, modeACP, linkv1.ToolStatus_TOOL_STATUS_PENDING, linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS); err != nil {
 		return err
 	}

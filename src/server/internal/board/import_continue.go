@@ -128,10 +128,9 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		var reviewing bool
 		if base != "" {
 			// A dispatched review means the lead already requested delivery
-			// after reconciling the map. Resume that request on the last reply.
+			// after reconciling the map. A capacity wait can precede every reply.
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_candidate_reviews c
- JOIN import_review_workers w ON w.project_id=c.project_id AND w.manifest=c.manifest
- WHERE c.project_id=$1 AND w.answer IS NOT NULL)`, p.ID).Scan(&reviewing); err != nil {
+ WHERE c.project_id=$1 AND c.pending IS NOT NULL)`, p.ID).Scan(&reviewing); err != nil {
 				return err
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -29,7 +30,8 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 		return agents.StartedWorker{ID: r.AssignmentLabel, ProjectID: "p"}, err
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id TEXT PRIMARY KEY, project_id TEXT, started_by_agent_id TEXT,role TEXT,state TEXT DEFAULT 'working',active_turn INTEGER DEFAULT 1,owner_stopped_start TEXT,start_id TEXT DEFAULT 'start');
+		if _, err := tx.Exec(ctx, `CREATE TABLE thread_items(agent_id TEXT,turn INTEGER,kind TEXT,note_kind INTEGER);
+ CREATE TABLE agents(id TEXT PRIMARY KEY, project_id TEXT, started_by_agent_id TEXT,role TEXT,state TEXT DEFAULT 'working',active_turn INTEGER DEFAULT 1,cancel_requested_turn INTEGER,last_turn INTEGER DEFAULT 1,resume_mark TEXT,owner_stopped_start TEXT,start_id TEXT DEFAULT 'start');
   INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
   INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit)
   VALUES('p','repo','folder','runner','lead','Import','Goal','import','lead','main','request','source');
@@ -101,7 +103,11 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 			if err := tx.QueryRow(ctx, "SELECT worker_id FROM import_review_workers WHERE assignment_id=$1", a.Id).Scan(&worker); err != nil {
 				return err
 			}
-			lead, handled, err := s.ImportReviewReply(ctx, tx, worker, "answer-"+a.Id)
+			answer := "answer-" + a.Id
+			if a.Id == "2" {
+				answer = strings.Repeat("界", 24000) + answer
+			}
+			lead, handled, err := s.ImportReviewReply(ctx, tx, worker, answer)
 			if err != nil || !handled || (lead == "lead") != (a.Id == "2") {
 				t.Fatal(lead, handled, err)
 			}
@@ -116,24 +122,75 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 			t.Fatal("completed reviewer can still inspect a candidate")
 		}
 		var count int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_review_workers WHERE answer LIKE 'answer-%'").Scan(&count); err != nil || count != 2 {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_review_workers WHERE answer LIKE '%answer-_'").Scan(&count); err != nil || count != 2 {
 			t.Fatal("lost result", err)
 		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET owner_stopped_start=start_id WHERE id=$1", reviewer); err != nil {
+			return err
+		}
+		complete, err := reviewAnswers(ctx, tx, "p", "frozen")
+		if err != nil || len(complete) != 2 || complete[1].Stopped {
+			t.Fatal("stopping a completed reviewer invalidated the answer", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET owner_stopped_start=NULL WHERE id=$1", reviewer); err != nil {
+			return err
+		}
+		var tail string
+		if err := tx.QueryRow(ctx, "SELECT answer FROM import_review_workers WHERE assignment_id='2'").Scan(&tail); err != nil || len(tail) > 65536 || strings.ContainsRune(tail, '�') || !strings.HasSuffix(tail, "answer-2") {
+			t.Fatal("lost the end of a narrated answer", err)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE import_review_workers SET answer=NULL;
-   UPDATE agents SET state='failed';
+        UPDATE agents SET state='idle',active_turn=NULL;
+        UPDATE agents SET state='failed', resume_mark='with_turn' WHERE id='Import review · integration'`); err != nil {
+			return err
+		}
+		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
+			return err
+		}
+		var idle, resuming bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE area='integration' AND answer IS NULL),
+        EXISTS(SELECT 1 FROM import_review_workers WHERE area='guide' AND answer='')`).Scan(&resuming, &idle); err != nil || !idle || !resuming {
+			t.Fatal("wrong recovery for failed or resuming reviewer", idle, resuming, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO thread_items VALUES ('Import review · integration',1,'note',3);
+ UPDATE agents SET state='idle',resume_mark=NULL WHERE id='Import review · integration'`); err != nil {
+			return err
+		}
+		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT answer IS NULL FROM import_review_workers WHERE area='integration'`).Scan(&resuming); err != nil || !resuming {
+			t.Fatal("quota wait lost the review assignment", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_candidate_reviews SET last_wait=$1", board.ImportReviewStoppedWait); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE import_review_workers SET answer=NULL;
+   UPDATE agents SET state='failed',resume_mark=NULL;
    UPDATE agents SET state='stopped',owner_stopped_start=start_id WHERE id='Import review · integration'`); err != nil {
 			return err
 		}
 		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
 			return err
 		}
-		if lead, _, err := s.ImportReviewReply(ctx, tx, "Import review · integration", ""); err != nil || lead != "" {
-			t.Fatal("owner stop caused replacement", lead, err)
+		if lead, _, err := s.ImportReviewReply(ctx, tx, "Import review · integration", ""); err != nil || lead != "lead" {
+			t.Fatal("owner stop left the lead asleep", lead, err)
+		}
+		var wait string
+		if err := tx.QueryRow(ctx, "SELECT last_wait FROM import_candidate_reviews").Scan(&wait); err != nil || wait != board.ImportReviewStoppedWait {
+			t.Fatal("a pending stop may wake the lead twice", err)
 		}
 		var stopped, failed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE area='integration' AND answer IS NULL),
     EXISTS(SELECT 1 FROM import_review_workers WHERE area='guide' AND answer='')`).Scan(&stopped, &failed); err != nil || !stopped || !failed {
 			t.Fatal(stopped, failed, err)
+		}
+		if _, _, err := s.ImportReviewReply(ctx, tx, reviewer, "late answer"); err != nil {
+			return err
+		}
+		answers, err := reviewAnswers(ctx, tx, "p", "frozen")
+		if err != nil || len(answers) != 2 || answers[0].Stopped || !answers[1].Stopped || answers[1].Text != "late answer" {
+			t.Fatal("lost a late finding or passed it as a valid approval", answers, err)
 		}
 		return nil
 	}); err != nil {

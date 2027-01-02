@@ -366,6 +366,10 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 			return err
 		}
 		if progress.Manifest == manifest {
+			out.ReviewRetryable = out.ReviewBlocked && len(progress.Assignments) > 0
+			if out.ReviewBlocked && !out.ReviewRetryable && lastWait != "" && lastWait != reviewProblem {
+				out.ReviewProblem = lastWait + "\n\n" + reviewProblem
+			}
 			for _, summary := range progress.Summaries {
 				summaries[summary.AssignmentId] = summary
 			}
@@ -374,11 +378,14 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 	// The runner's assignments describe the complete candidate. A team
 	// submission is never enough to show a positive verdict.
 	candidate, err := q.Query(ctx, `SELECT w.assignment_id,w.area,w.worker_id,
- CASE WHEN w.answer='' THEN 'blocked'
+ CASE WHEN c.verdict='' AND NOT w.retry_requested AND (w.stopped OR (w.answer IS NULL AND (a.owner_stopped_start=a.start_id OR a.cancel_requested_turn=a.last_turn))) THEN 'stopped'
+      WHEN c.verdict='' AND w.stopped AND w.retry_requested THEN 'queued'
+      WHEN w.answer='' THEN 'blocked'
       WHEN c.verdict<>'' THEN 'done'
       WHEN w.answer IS NOT NULL THEN 'answered'
       ELSE 'running' END
  FROM import_review_workers w JOIN import_candidate_reviews c ON c.project_id=w.project_id AND c.manifest=w.manifest
+ LEFT JOIN agents a ON a.id=w.worker_id AND a.project_id=w.project_id
  WHERE w.project_id=$1 AND w.manifest=$2
  UNION ALL SELECT blocked_assignment,'Reviewer permission','','blocked' FROM import_candidate_reviews
  WHERE project_id=$1 AND manifest=$2 AND blocked_assignment<>'' AND verdict=''
@@ -392,8 +399,19 @@ func importReviewProgress(ctx context.Context, q querier, project string, out *w
 		if err := candidate.Scan(&a.AssignmentId, &a.Title, &a.ReviewerId, &a.State); err != nil {
 			return err
 		}
+		if a.State == "stopped" {
+			a.State = "blocked"
+			if out.Delivery != "done" && (!out.ReviewBlocked || out.ReviewRetryable || lastWait == ImportReviewStoppedWait) {
+				out.Delivery = "blocked"
+				out.ReviewBlocked = true
+				out.ReviewRetryable = true
+				if !strings.Contains(out.ReviewProblem, ImportReviewStoppedWait) {
+					out.ReviewProblem = strings.TrimSpace(ImportReviewStoppedWait + "\n\n" + out.ReviewProblem)
+				}
+			}
+		}
 		if summary := summaries[a.AssignmentId]; summary != nil && a.ReviewerId != "" {
-			a.Findings, a.Fixes = summary.Findings, summary.Fixes
+			a.Findings, a.Fixes, a.Notes = summary.Findings, summary.Fixes, summary.Notes
 			if summary.Approved {
 				a.State = "done"
 			} else {
