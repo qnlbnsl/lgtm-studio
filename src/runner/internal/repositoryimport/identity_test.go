@@ -241,3 +241,57 @@ func TestExactShellCarriesOnlyItsOwnPlainControls(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleCheckedVariantRequiresItsStylesWhenObserved(t *testing.T) {
+	const family = "ui.ts#Button"
+	b := definitionAnchor(family)
+	base, primary, danger, wide := evidenceToken("css", "a"), evidenceToken("css", "b"), evidenceToken("css", "c"), evidenceToken("css", "d")
+	checked := master("primary", family+"@primary", observedElement("0", "button", b, base, primary))
+	for _, tt := range []struct {
+		name    string
+		tokens  []string
+		blocked bool
+	}{
+		{"replaced style", []string{b, base, danger}, true},
+		{"missing style", []string{b, base}, true},
+		{"extra local style", []string{b, base, primary, wide}, false},
+		{"no style evidence", []string{b}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, task := planPage(t, checked, screen("page", observedElement("0/0", "button", tt.tokens...)))
+			if tt.blocked {
+				if !task.Blocked || len(task.Bindings) != 0 || len(p.Questions) != 1 || p.Questions[0].Reason != "ambiguous-anchor" {
+					t.Fatal(task, p.Questions)
+				}
+			} else if task.Blocked || len(task.Bindings) != 1 || task.Bindings[0].Key != "primary" {
+				t.Fatal(task, p.Questions)
+			}
+		})
+	}
+}
+
+func TestCardAnswerChangesOnlyForRelevantDefinitions(t *testing.T) {
+	const card, stat = "ui.ts#Card", "ui.ts#StatCard"
+	c, s, css := definitionAnchor(card), definitionAnchor(stat), evidenceToken("css", "a")
+	checked := master("card", card, observedElement("0", "div", c, css))
+	wrapper := master("stat", stat, observedElement("0", "div", s, c, css))
+	use := observedElement("0/0", "div", c, css)
+	use.Shape = "custom"
+	page := screen("page", use)
+	page.Script = &link.UiPageScript{Route: "/"}
+	p, task := planPage(t, checked, page)
+	if !task.Blocked || len(p.Questions) != 1 || p.Questions[0].Reason != "incompatible-structure" {
+		t.Fatal(task, p.Questions)
+	}
+	page.Script.NonComponents = []*link.UiNonComponent{{Path: use.Path, Question: p.Questions[0].Id, Reason: "The card has a custom body."}}
+	if p, task := planPage(t, checked, page); task.Blocked {
+		t.Fatal(p.Questions)
+	}
+	if p, task := planPage(t, checked, wrapper, page); task.Blocked {
+		t.Error("a wrapper invalidated the answer", p.Questions)
+	}
+	other := master("compact", card+"@compact", observedElement("0", "div", c))
+	if p, task := planPage(t, checked, other, page); !task.Blocked || !slices.ContainsFunc(p.Questions, func(q *link.ImportQuestion) bool { return q.Reason == "stale-answer" }) {
+		t.Fatal("a new state reused the answer", p.Questions)
+	}
+}

@@ -201,8 +201,10 @@ func (a anchorIndex) add(item *link.ImportItem) {
 	}
 }
 
+func styleToken(token string) bool { return strings.HasPrefix(token, "css:") }
+
 func variantSignature(o *link.ImportObservation, definition string) string {
-	tokens := slices.DeleteFunc(sortedTokens(o), func(t string) bool { return !strings.HasPrefix(t, "css:") })
+	tokens := slices.DeleteFunc(sortedTokens(o), func(t string) bool { return !styleToken(t) })
 	return signature(o, append(tokens, definition))
 }
 
@@ -254,8 +256,18 @@ func (a anchorIndex) matchComponent(o *link.ImportObservation, hint string) (sou
 				return "", "", "ambiguous-anchor"
 			}
 		}
-		if shapeOf(a.roots[key]) != shapeOf(o) {
+		root := a.roots[key]
+		if shapeOf(root) != shapeOf(o) {
 			return "", "", "incompatible-structure"
+		}
+		// Extra styles can be local overrides. When styles are observable,
+		// a missing one can indicate a state that has not been checked yet.
+		if slices.ContainsFunc(tokens, styleToken) {
+			for _, style := range root.Anchors {
+				if styleToken(style) && !slices.Contains(tokens, style) {
+					return "", "", "ambiguous-anchor"
+				}
+			}
 		}
 		return a.sources[key], token, ""
 	default:

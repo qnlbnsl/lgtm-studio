@@ -5553,3 +5553,29 @@ Check how to preserve both roles when the button’s checked root has a differen
 On 2027-01-01, the runner linked both buttons when the preview used the real checkout path.
 Starting the same preview through a symbolic link produced a question about both buttons at every tested depth.
 Check how to resolve both paths while verifying that each source belongs to the authorized checkout.
+
+## 3000. An unchecked danger button could link to the primary button
+
+On 2027-01-01, the runner linked a danger button to the only checked state of the same component.
+In every deployment mode, the runner now asks when it observes styles but a style of the checked state is missing.
+An extra local style alone still permits the match to a single checked state.
+A capture without style evidence can still use the component definition.
+
+## 3001. Checking StatCard invalidated answers about Card
+
+On 2027-01-01, checking a wrapper changed the evidence for the component inside it.
+The runner now scopes an answer to the checked definitions on the observed element.
+Shared styles and other context can still raise questions when the element has no matching checked definition.
+
+## 3002. A button and its wrapper can have identical evidence
+
+On 2027-01-01, a Button captured only inside SaveButton had the same evidence as the checked SaveButton.
+The runner asks which component to use.
+An explicit mapping resolves the question.
+Investigate whether the order of the owners can resolve it automatically.
+
+## 3003. An extra style can prompt a question when several button states are checked
+
+On 2027-01-01, a wider primary button linked automatically when only the primary state was checked.
+Checking the danger state too caused the runner to ask about the wider button.
+Investigate when an extra style can safely be treated as a local override across several checked states.

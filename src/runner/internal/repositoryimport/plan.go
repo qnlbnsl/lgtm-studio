@@ -49,12 +49,13 @@ func validate(item *link.ImportItem) error {
 }
 
 type planner struct {
-	anchors   anchorIndex
-	tasks     map[string]*link.ImportTask
-	questions map[string]*link.ImportQuestion
-	masters   map[string][]string
-	shapes    map[string]string
-	catalog   map[string]string
+	anchors     anchorIndex
+	tasks       map[string]*link.ImportTask
+	questions   map[string]*link.ImportQuestion
+	masters     map[string][]string
+	shapes      map[string]string
+	catalog     map[string]string
+	definitions map[string]string
 }
 
 func questionID(reason, evidence string) string {
@@ -174,10 +175,15 @@ func (p *planner) decision(o *link.ImportObservation, source, problem string) (s
 		return "", ""
 	}
 	tokens := sortedTokens(o)
+	// A checked source owns its decisions. Wrappers and shared styles
+	// can prompt an investigation only when no checked definition matches.
 	var evidence string
 	for _, token := range tokens {
-		if d := p.catalog[evidenceKey(o.Tag, token)]; d != "" {
-			evidence += d
+		evidence += p.definitions[token]
+	}
+	if evidence == "" {
+		for _, token := range tokens {
+			evidence += p.catalog[evidenceKey(o.Tag, token)]
 		}
 	}
 	if problem == "" {
@@ -342,7 +348,7 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 	}
 	p := planner{
 		anchors: newAnchorIndex(), tasks: map[string]*link.ImportTask{}, questions: map[string]*link.ImportQuestion{},
-		masters: map[string][]string{}, shapes: map[string]string{}, catalog: map[string]string{},
+		masters: map[string][]string{}, shapes: map[string]string{}, catalog: map[string]string{}, definitions: map[string]string{},
 	}
 	items := map[string]*link.ImportItem{}
 	count := 0
@@ -379,6 +385,9 @@ func plan(inventory *link.ImportInventory, incremental bool) (*link.ImportPlan, 
 			}
 			tokens := sortedTokens(root)
 			descriptor := key + "\x00" + items[key].Source + "\x00" + signature(root, tokens)
+			if definition := p.anchors.identity[key]; definition != "" {
+				p.definitions[definition] = questionID(p.definitions[definition], descriptor)
+			}
 			tokens = append(tokens, declaredTokens(items[key].Source)...)
 			slices.Sort(tokens)
 			for _, token := range slices.Compact(tokens) {
