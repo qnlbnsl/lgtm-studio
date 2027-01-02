@@ -45,6 +45,10 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	} else if len(request.Answers) == 2 && request.Answers[0].Reviewer != request.Answers[1].Reviewer {
 		for _, answer := range request.Answers {
+			if answer.Text == "interrupted" {
+				reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "Review unavailable"}}
+				return nil
+			}
 			if answer.Text == "many findings" {
 				status.Problem = "Resolve independent findings. " + strings.Repeat("修正", 8000)
 				status.Review = []byte("findings")
@@ -113,7 +117,7 @@ func (i *wholeImport) answerCandidateBatch(count int, malformed string) {
 	for _, start := range starts {
 		agent := start.GetStartAgent()
 		answer := "Checked " + tip
-		if malformed == "many findings" {
+		if malformed == "many findings" || malformed == "interrupted" {
 			answer = malformed
 		}
 		if agent.AgentId == malformed {
@@ -208,7 +212,13 @@ func TestImportReviewCanResumeAfterExhaustingAutomaticRetry(t *testing.T) {
 			t.Helper()
 			i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Check the submitted import."}}})
 		}
+		i.write("UPDATE project_stages SET delivery_problem='Previous interruption' WHERE project_id=$1", i.project)
 		retry()
+		var previous string
+		i.read("SELECT delivery_problem FROM project_stages WHERE project_id=$1", []any{i.project}, &previous)
+		if previous != "" {
+			t.Fatal("retry kept the previous delivery error", previous)
+		}
 		workers := func() (string, string, string) {
 			var source, flow, problem string
 			i.read(`SELECT s.worker_id,f.worker_id,r.problem FROM import_candidate_reviews r JOIN import_review_workers s ON s.project_id=r.project_id JOIN import_review_workers f ON f.project_id=r.project_id WHERE r.project_id=$1 AND s.area='sources' AND f.area='integration'`, []any{i.project}, &source, &flow, &problem)
@@ -240,7 +250,7 @@ func TestImportReviewCanResumeAfterExhaustingAutomaticRetry(t *testing.T) {
 }
 
 func TestCandidateAnswerSurvivesAutomaticDelivery(t *testing.T) {
-	for _, scenario := range []string{"pause", "refresh", "many findings", "ended lead"} {
+	for _, scenario := range []string{"pause", "refresh", "many findings", "ended lead", "interrupted"} {
 		t.Run(scenario, func(t *testing.T) {
 			wholeServers(t, func(t *testing.T, w wholeServer) {
 				i := startWholeImport(t, w)
@@ -277,18 +287,26 @@ func TestCandidateAnswerSurvivesAutomaticDelivery(t *testing.T) {
 				switch scenario {
 				case "pause":
 					i.stage("import")
+				case "interrupted":
+					var notices int
+					i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE '%Automatic delivery stopped%'", []any{i.lead.GetStartAgent().AgentId}, &notices)
+					if notices != 1 {
+						t.Fatal("missing delivery failure notice", notices)
+					}
+					i.stage("import")
 				case "many findings":
 					var count int
 					i.read("SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE 'Resolve independent%'", []any{i.lead.GetStartAgent().AgentId}, &count)
 					if count != 1 {
 						t.Fatal("missing findings", count)
 					}
-					// A lead may dispute a false finding on the very same commit.
-					// Only a new set of authenticated answers may clear it.
-					i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Recheck the reported findings."}}})
-					i.answerCandidateReview()
-					i.call(&link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Confirm the reviewed candidate."}}})
-					i.stage("handover")
+					// An unchanged submission cannot discard a finding or start more paid work.
+					i.tool(i.lead, &link.CallToolRequest{Tool: &link.CallToolRequest_MoveProject{MoveProject: &link.MoveProjectRequest{ToPhaseId: "delivery", Output: "Recheck the reported findings."}}})
+					i.read("SELECT count(*) FROM import_review_workers WHERE project_id=$1 AND answer IS NOT NULL", []any{i.project}, &answers)
+					if answers != 2 {
+						t.Fatal("unchanged delivery replaced reviewers", answers)
+					}
+					i.stage("import")
 				case "refresh":
 					i.stage("handover")
 				case "ended lead":

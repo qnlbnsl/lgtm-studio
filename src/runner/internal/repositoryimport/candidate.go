@@ -235,6 +235,18 @@ func FreezeCandidate(ctx context.Context, repo *checkout.Checkout, commit string
 		}
 		files[path] = id
 	}
+	// Receipts can legitimately repeat after a repair. Bind each file-backed
+	// output to what Git actually saved, independently of any caller labels.
+	for _, out := range spec.Outputs {
+		if len(out.Files) == 0 {
+			continue
+		}
+		objects := make(map[string]string, len(out.Files))
+		for _, path := range out.Files {
+			objects[path] = files[path]
+		}
+		out.Evidence["savedFiles"] = manifestDigest(objects)
+	}
 	c := Candidate{CandidateSpec: spec, Commit: commit, Files: files, Previews: sortedCopy(inv.Screens), SourceDelta: repo.ImportSourceDelta(ctx, spec.Source, commit, files)}
 	c.Digest = c.digest()
 	return c, nil

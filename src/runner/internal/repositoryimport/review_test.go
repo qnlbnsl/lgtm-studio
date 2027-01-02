@@ -304,6 +304,12 @@ func TestFindingRequiresNewAnswerEvenAfterAnUnrelatedEdit(t *testing.T) {
 			}
 			return reviewApproval(ctx, a)
 		})
+		if edit != "source" {
+			if err != nil || reviewed || review.Approved(next) || !slices.Equal(review.Findings, first.Findings) {
+				t.Fatal("unchanged work lost its finding", edit, err)
+			}
+			continue
+		}
 		if err != nil || !reviewed || !review.Approved(next) {
 			t.Fatal(edit, err)
 		}

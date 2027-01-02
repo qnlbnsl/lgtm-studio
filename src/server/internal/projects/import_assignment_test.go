@@ -188,6 +188,13 @@ func TestDrawingLeaseRenewalAndFailure(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE import_assignments SET expires_ms=$1", time.Now().Add(5*time.Minute).UnixMilli()); err != nil {
 			return err
 		}
+		in.Operation = "review"
+		in.Review = true
+		review, err := AuthorizeImport(ctx, tx, in)
+		if err != nil || review.ExpiresUnixMs < time.Now().Add(310*time.Second).UnixMilli() {
+			t.Fatal("short review grant", err)
+		}
+		in.Review = false
 		in.Operation = "draw"
 		in.Drawing = true
 		in.Apply = true
@@ -238,8 +245,12 @@ func TestImportUpgradeBeforeMigration(t *testing.T) {
 	check(nil)
 	exec("UPDATE schema_migrations SET version=51 WHERE part='projects'")
 	check(ErrImportsDraining)
-	exec("UPDATE agents SET state='stopped'; UPDATE projects SET import_status=3")
+	exec("UPDATE agents SET state='stopped'")
 	check(ErrImportsDraining)
+	exec("UPDATE projects SET import_status=3")
+	check(nil)
+	exec("UPDATE projects SET import_status=4")
+	check(nil)
 	exec("UPDATE projects SET import_status=2; INSERT INTO ui_items(pending_save) VALUES ('pending')")
 	check(ErrImportsDraining)
 	exec("UPDATE projects SET deleted=true,archived=true")

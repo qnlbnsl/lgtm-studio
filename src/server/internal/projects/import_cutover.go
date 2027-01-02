@@ -52,7 +52,7 @@ func SwitchImports(ctx context.Context, tx *store.Tx) error {
 }
 
 const outstandingImports = `SELECT
- EXISTS (SELECT 1 FROM projects p WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status<>2)
+ EXISTS (SELECT 1 FROM projects p WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status=1)
  OR EXISTS (SELECT 1 FROM agents a JOIN projects p ON p.id=a.project_id WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND a.state IN ('starting','working'))
  OR EXISTS (SELECT 1 FROM project_merges m JOIN projects p ON p.id=m.project_id WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND m.state IN ('waiting','merging'))
  OR EXISTS (SELECT 1 FROM ui_items u JOIN projects p ON p.id=u.inventory_project AND p.repository_id=u.repository_id

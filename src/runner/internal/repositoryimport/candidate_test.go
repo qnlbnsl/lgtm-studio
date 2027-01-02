@@ -179,4 +179,27 @@ func TestReviewRechecksSourceAndRepairedGuide(t *testing.T) {
 	if err != nil || repaired.Commit == guide || repaired.Files[guideFile] == first.Files[guideFile] {
 		t.Fatal("guide was not rebound", err)
 	}
+	people := []string{"one", "two", "three", "four"}
+	prior, err := RunReview(ctx, next, Review{}, people, 1, reviewApproval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(c Candidate, id string) {
+		t.Helper()
+		if outputsByID(prior.Candidate)[id].Evidence["savedFiles"] == outputsByID(c)[id].Evidence["savedFiles"] {
+			t.Fatal("missing fresh evidence for", id)
+		}
+		review, err := RunReview(ctx, c, prior, people, 1, reviewApproval)
+		if err != nil || !review.Approved(c) {
+			t.Fatal("repair could not pass independent review", id, err)
+		}
+		prior = review
+	}
+	check(repaired, "guide")
+	setup.Head, setup.PreviousSetupSource = write("screen.fig", "Fixed drawing"), setup.Head
+	fixed, err := CommitCandidate(ctx, repo, setup, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(fixed, "screen")
 }

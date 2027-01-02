@@ -159,7 +159,13 @@ func (s *Service) candidateObservation(ctx context.Context, key previewAttempt, 
 			}
 			// Tie the browser observation to the authenticated worker and
 			// saved revision. The runner checks coverage at verdict time.
-			if imagePresent && (outcome == "viewed" || outcome == "interactive" || outcome == "changed" || outcome == "navigated") {
+			// A diagnostic is part of the report the reviewer must judge.
+			// Preserve it in the reply while recording the actual observation.
+			action := strings.TrimPrefix(outcome, "diagnostic:")
+			if frames, ok := strings.CutPrefix(action, "blocked:"); ok {
+				_, action, _ = strings.Cut(frames, ":")
+			}
+			if imagePresent && (action == "viewed" || action == "interactive" || action == "changed" || action == "navigated") {
 				_, err := tx.Exec(ctx, "INSERT INTO import_review_previews(worker_id,revision,entry) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", key.agent, key.revision, entry)
 				return err
 			}

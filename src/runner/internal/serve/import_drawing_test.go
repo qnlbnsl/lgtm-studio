@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -121,5 +122,55 @@ func checkRunnerDrawings(t *testing.T, dir string, masters map[string]json.RawMe
 		}
 		base = applied.StagedSha256
 		nodes[key] = r.Drawings[0].Node
+	}
+}
+
+func TestProofSeparatesOwnerSaveAndWorkerExit(t *testing.T) {
+	_, root := start(t)
+	architectureCheckout(t, root)
+	loc := checkout.Locator{Workspace: filepath.Dir(filepath.Dir(root)), StateDir: t.TempDir()}
+	repo, err := loc.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	dir := t.TempDir()
+	for _, n := range []string{"ui-worker.mjs", "ui-check.mjs", "openpencil-worker.mjs"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("process.exit(1)\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	editor := designsession.New([]string{"node", filepath.Join(dir, "openpencil-worker.mjs")})
+	defer editor.Close()
+	s := New(Options{ImportStateDir: t.TempDir(), ImportEditor: editor})
+	const file = "design/import-interface.fig"
+	if err := os.MkdirAll(filepath.Join(root, "design"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old, next := []byte("drawing before the save"), []byte("drawing after the save")
+	op := &link.ImportOperation{Drawing: true, ProjectId: "p", CheckoutGeneration: 1, ScopeRevision: "s",
+		SourceCommit: strings.TrimSpace(architectureGit(t, root, "rev-parse", "HEAD")), ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli()}
+	prove := func(base []byte) *link.CallError {
+		sum := sha256.Sum256(base)
+		raw, _ := proto.Marshal(&link.ImportDrawing{Path: file, BaseSha256: sum[:], Arguments: []byte(`{"Action":"prove","Proofs":{"1:1":"x"}}`)})
+		_, err := s.importDrawing(context.Background(), repo, op, raw, false)
+		if err == nil {
+			t.Fatal("unexpected success")
+		}
+
+		return checkout.AsCallError(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, file), next, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := prove(old); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_CHANGED {
+		t.Fatalf("owner save during prove: %v", got)
+	}
+	if got := prove(next); got.Kind != link.CallErrorKind_CALL_ERROR_KIND_BUSY {
+		t.Fatalf("dead editor: %v", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, file))
+	if !bytes.Equal(b, next) {
+		t.Fatal("file changed")
 	}
 }

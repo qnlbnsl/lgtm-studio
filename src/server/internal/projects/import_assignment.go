@@ -157,7 +157,7 @@ func AuthorizeImport(ctx context.Context, tx *store.Tx, in ImportInput) (*link.I
 		}
 		a.expires = time.Now().Add(6 * time.Minute).UnixMilli()
 	}
-	renew := !fresh && in.Drawing && a.expires < time.Now().Add(5*time.Minute+10*time.Second).UnixMilli()
+	renew := !fresh && a.expires < time.Now().Add(5*time.Minute+10*time.Second).UnixMilli()
 	if renew {
 		a.expires = time.Now().Add(6 * time.Minute).UnixMilli()
 	}

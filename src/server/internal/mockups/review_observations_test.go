@@ -105,7 +105,10 @@ func TestReviewObservations(t *testing.T) {
 			req.Kind, req.Clicks = "preview_review", nil
 			report = []byte(`{"before":{"elements":1,"text":"Ready"},"picture":{"height":950,"viewport":950,"scale":1},"audit":{"total":0,"checked":0,"changed":false}}`)
 			check(current, false, "failed")
-			check(current, true, "viewed")
+			clean := report
+			report = []byte(`{"consoleError":true,"frames":{"blocked":[1]},` + string(clean[1:]))
+			check(current, true, "diagnostic:blocked:1:viewed")
+			report = clean
 			if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 				var count int
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_review_previews WHERE worker_id='review' AND revision=2 AND entry='home.html'").Scan(&count); err != nil {

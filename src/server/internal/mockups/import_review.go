@@ -1,6 +1,7 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -116,15 +117,19 @@ func (s *Service) startReviewers(ctx context.Context, tx *store.Tx, project, lea
 // lead, which rechecks the actual branch before requesting the verdict.
 func (s *Service) ImportReviewReply(ctx context.Context, tx *store.Tx, worker, answer string) (lead string, handled bool, err error) {
 	var project string
-	err = tx.QueryRow(ctx, `SELECT p.id,p.lead_agent_id FROM import_review_workers r JOIN projects p ON p.id=r.project_id
+	var stopped bool
+	err = tx.QueryRow(ctx, `SELECT p.id,p.lead_agent_id,coalesce(a.owner_stopped_start=a.start_id,false) FROM import_review_workers r JOIN projects p ON p.id=r.project_id
  JOIN import_candidate_reviews c ON c.project_id=p.id AND c.manifest=r.manifest AND c.verdict='' AND c.problem=''
  JOIN agents a ON a.id=r.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
- WHERE r.worker_id=$1 AND a.role='reviewer' AND NOT p.archived AND NOT p.deleted AND p.import_status=1 FOR UPDATE OF p`, worker).Scan(&project, &lead)
+ WHERE r.worker_id=$1 AND a.role='reviewer' AND NOT p.archived AND NOT p.deleted AND p.import_status=1 FOR UPDATE OF p`, worker).Scan(&project, &lead, &stopped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
+	}
+	if stopped {
+		return "", true, nil
 	}
 	if len(answer) > 65536 || strings.ContainsRune(answer, 0) || !utf8.ValidString(answer) {
 		answer = ""
@@ -361,15 +366,12 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	// Only a deliberate delivery request can challenge a finding without
-	// editing the candidate. Idle turns must never start another paid review.
+	// Completed findings belong to these inputs. Only an unanswered
+	// assignment can be retried without a change to the candidate.
 	explicitRetry := false
-	if oldKey != key || problem != "" && len(review) > 0 && board.ExplicitImportDelivery(ctx) {
+	if oldKey != key {
 		if len(review) > 0 {
 			previous = review
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM import_review_workers WHERE project_id=$1", project); err != nil {
-			return "", err
 		}
 	} else {
 		if verdict != "" {
@@ -482,7 +484,23 @@ func (s *Service) reviewCandidate(ctx context.Context, tx *store.Tx, p place, pr
 		}
 		return "", projects.ErrImportReviewPending
 	}
+	// A request for fresh evidence has no completed review to cache.
+	// Retain the last verdict and its findings for the next comparison.
+	if progress.Problem != "" && len(progress.Assignments) == 0 && (len(progress.Review) == 0 || bytes.Equal(progress.Review, review)) {
+		return "", &projects.ReviewWait{Message: progress.Problem}
+	}
+	if oldKey != key {
+		if _, err := tx.Exec(ctx, "DELETE FROM import_review_workers WHERE project_id=$1", project); err != nil {
+			return "", err
+		}
+	}
 	pending = nil
+	if len(progress.Summaries) > 0 && len(progress.Assignments) == 0 {
+		pending, err = proto.MarshalOptions{Deterministic: true}.Marshal(&link.ImportReviewProgress{Manifest: progress.Manifest, Commit: progress.Commit, Summaries: progress.Summaries})
+		if err != nil {
+			return "", err
+		}
+	}
 	if len(progress.Assignments) > 0 {
 		pending, err = proto.MarshalOptions{Deterministic: true}.Marshal(progress)
 		if err != nil {

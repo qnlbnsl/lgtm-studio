@@ -671,7 +671,7 @@ func (s *Service) carryDesignEdits(ctx context.Context, j *uiJob, digest []byte)
 		}
 		raw, updated, err := s.renderDrawing(ctx, j, digest, args, false)
 		switch {
-		case ctx.Err() != nil || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait):
+		case ctx.Err() != nil || errors.Is(err, errUIWriteChanged) || errors.Is(err, errUIOffline) || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait):
 			return err
 		case err != nil:
 			// A drawing that cannot be compared gives no evidence. Its checks must not block the work.
@@ -866,6 +866,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	retry:
 		attempts++
 		base, err := s.uiDocument(ctx, job)
+		if errors.Is(err, errUIWriteChanged) && attempts < uiWriteAttempts {
+			goto retry
+		}
 		if job.Action == "check" && drawingKnown(err) {
 			if e := s.invalidateUI(ctx, c, role, req, job, base); e != nil {
 				return uiRefusal(e)

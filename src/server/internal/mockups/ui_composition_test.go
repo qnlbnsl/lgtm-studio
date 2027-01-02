@@ -2,15 +2,17 @@ package mockups
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"strings"
 	"testing"
 
-	"errors"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -247,9 +249,50 @@ func TestPlanListWaitsForLeadRestart(t *testing.T) {
 	}
 	service := New(Options{Store: db})
 	job := &uiJob{project: "import", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
-	for range 4 {
+	for _, state := range []string{"starting", "stopped"} {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET state=$1 WHERE id='lead'", state)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := service.planStates(ctx, job, &pb.ImportInventory{Chunk: true}); !errors.Is(err, errUIOffline) {
 			t.Fatalf("restart consumed a retry: %v", err)
+		}
+	}
+}
+
+func TestRenderAfterLeadWake(t *testing.T) {
+	db := migrated.OpenSQLite(t, projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations())
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return setupUIImport(ctx, tx, strings.Repeat("a", 40)) }); err != nil {
+		t.Fatal(err)
+	}
+	job := &uiJob{project: "import", owner: place{machine: "machine", checkout: "/import", agent: "lead"}}
+	calls := 0
+	machine := designMachineFunc(func(_ string, r machinecalls.Request) machinecalls.Result {
+		calls++
+		if calls == 1 {
+			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "UPDATE agents SET writer_fence=writer_fence+1 WHERE id='lead'")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls == 2 {
+			return machinecalls.Result{Reply: &pb.CallReply{Result: &pb.CallReply_Error{Error: &pb.CallError{Kind: pb.CallErrorKind_CALL_ERROR_KIND_BUSY}}}}
+		}
+		data, _ := proto.Marshal(&pb.ImportDrawingResult{Result: []byte("{}")})
+		hash := sha256.Sum256(data)
+		receipt := &pb.ImportReceipt{Operation: r.Call.GetPlanImport(), PlanSha256: hash[:], PlanSize: uint64(len(data))}
+		return machinecalls.Result{Data: data, Reply: &pb.CallReply{Result: &pb.CallReply_PlanImport{PlanImport: receipt}}}
+	})
+	s := New(Options{Store: db, Machines: machine})
+	for _, want := range []error{errUIOffline, errPencilUnavailable, nil} {
+		_, _, err := s.renderDrawing(ctx, job, nil, []byte("{}"), false)
+		if !errors.Is(err, want) {
+			t.Errorf("attempt %d got %v, want %v", calls, err, want)
 		}
 	}
 }

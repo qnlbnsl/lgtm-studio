@@ -98,7 +98,13 @@ func (s *Server) importDrawing(ctx context.Context, repo *checkout.Checkout, op 
 		}
 		raw, edited, err := s.opts.ImportEditor.Import(ctx, key, doc, args, in.CanSave)
 		if err != nil {
-			return nil, err
+			// Only a structured tool refusal describes the drawing. A lost
+			// worker provides no evidence about the validity of any layer.
+			var refusal designsession.ToolError
+			if errors.As(err, &refusal) || ctx.Err() != nil {
+				return nil, err
+			}
+			return nil, &checkout.Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_BUSY, Detail: "The drawing worker is unavailable. Retry the operation."}
 		}
 		out.Result = raw
 		if len(edited) > 0 {

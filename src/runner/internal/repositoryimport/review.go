@@ -180,7 +180,8 @@ func (r Review) accepts(record ReviewRecord, result ReviewResult) bool {
 	found := map[string]bool{}
 	for _, f := range result.Findings {
 		o, ok := outputs[f.Output]
-		if !(record.Area == flowArea && f.Output == setupFile) && (!ok || record.Area != flowArea && record.Area != o.Area) || !reviewKey(f.Key) || !utf8Text(f.Detail) {
+		restated := record.Area == flowArea && slices.ContainsFunc(record.Recheck, func(old ReviewFinding) bool { return old.Output == f.Output && old.Key == f.Key })
+		if !restated && !(record.Area == flowArea && f.Output == setupFile) && (!ok || record.Area != flowArea && record.Area != o.Area) || !reviewKey(f.Key) || !utf8Text(f.Detail) {
 			return false
 		}
 		found[f.Output] = true
@@ -244,6 +245,24 @@ func (r *Review) summarize() {
 	r.Digest = r.digest()
 }
 
+// Findings can include an earlier concern waiting to be rechecked.
+// Only a completed assignment can reject the current candidate.
+func (r Review) rejected() bool {
+	return slices.ContainsFunc(r.Assignments, func(a ReviewRecord) bool {
+		return a.Result != nil && len(a.Result.Findings) > 0
+	})
+}
+
+// Changing the commit or the author list does not resolve a finding.
+func sameReviewedWork(before, after Candidate) bool {
+	return before.Source == after.Source && before.Scope == after.Scope && before.SourceDelta == after.SourceDelta &&
+		maps.Equal(before.Files, after.Files) && slices.Equal(before.Previews, after.Previews) &&
+		slices.EqualFunc(before.Outputs, after.Outputs, func(a, b ReviewOutput) bool {
+			a.Authors, b.Authors = nil, nil
+			return manifestDigest(a) == manifestDigest(b)
+		})
+}
+
 func resumeReview(c Candidate, prior Review) (Review, error) {
 	if !c.valid() {
 		return Review{}, ErrCandidate
@@ -252,10 +271,8 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		if !prior.valid() || prior.Candidate.Project != c.Project {
 			return Review{}, ErrReviewResult
 		}
-		if prior.Candidate.Digest == c.Digest {
-			if len(prior.Findings) == 0 || slices.ContainsFunc(prior.Assignments, func(a ReviewRecord) bool { return a.Result == nil }) {
-				return prior.snapshot(), nil
-			}
+		if prior.Candidate.Digest == c.Digest || prior.rejected() && sameReviewedWork(prior.Candidate, c) {
+			return prior.snapshot(), nil
 		}
 	} else if prior.Candidate.Digest != "" || len(prior.Assignments) > 0 {
 		return Review{}, ErrReviewResult
@@ -272,9 +289,10 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		redo[now[id].Area] = true
 		if prev, ok := old[id]; ok {
 			redo[prev.Area] = true
-			// A receipt may include stable labels such as a suite name or
-			// source. Its complete evidence must change when its inputs do.
-			if len(now[id].Evidence) > 0 && maps.Equal(prev.Evidence, now[id].Evidence) && c.Scope == prior.Candidate.Scope && c.Source == prior.Candidate.Source && c.SourceDelta == prior.Candidate.SourceDelta {
+			// Only the file owner supplies direct evidence. A dependent
+			// gets another inspection, even if its own files did not move.
+			direct := !slices.Equal(prev.Files, now[id].Files) || slices.ContainsFunc(now[id].Files, func(path string) bool { return prior.Candidate.Files[path] != c.Files[path] })
+			if direct && len(now[id].Evidence) > 0 && maps.Equal(prev.Evidence, now[id].Evidence) && c.Scope == prior.Candidate.Scope && c.Source == prior.Candidate.Source && c.SourceDelta == prior.Candidate.SourceDelta {
 				return Review{}, ErrStaleEvidence
 			}
 		}
@@ -322,13 +340,6 @@ func resumeReview(c Candidate, prior Review) (Review, error) {
 		record, ok := carried[area]
 		if !ok {
 			record = ReviewRecord{Area: area, Recheck: recheck[area]}
-			if c.Digest == prior.Candidate.Digest {
-				for _, old := range prior.Assignments {
-					if old.Area == area {
-						record.Attempt = old.Attempt
-					}
-				}
-			}
 		}
 		r.Assignments = append(r.Assignments, record)
 	}
@@ -373,7 +384,9 @@ func RunReview(ctx context.Context, c Candidate, prior Review, reviewers []strin
 		return prior, err
 	}
 	available, pending := r.participants(reviewers)
-	if len(pending) == 0 {
+	// A valid rejection survives another reviewer's malformed or missing
+	// reply. Finish the missing checks when there is a repair to inspect.
+	if len(pending) == 0 || r.rejected() {
 		return r, nil
 	}
 	used := map[string]int{}

@@ -77,6 +77,26 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 	}
 	var op *pb.ImportOperation
 	var unavailable error
+	// A revoked permission is a refusal even on an approved project.
+	// Only a still-authorized assignment can wait for a new writer.
+	unavailableReason := func(ctx context.Context, t *store.Tx) error {
+		approved, err := projects.ImportWorkApproved(ctx, t, j.project, false)
+		if err != nil {
+			return err
+		}
+		var permitted bool
+		if approved {
+			if err := t.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+                WHERE p.id=$1 AND a.permission_level>1 AND a.machine_id=$2)`, j.project, j.owner.machine).Scan(&permitted); err != nil {
+				return err
+			}
+		}
+		unavailable = errUIUnapproved
+		if permitted {
+			unavailable = errUIOffline
+		}
+		return nil
+	}
 	write := func(f func(context.Context, *store.Tx) error) error {
 		if tx != nil {
 			return f(ctx, tx)
@@ -88,18 +108,7 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 		op, e = projects.AuthorizeImport(ctx, t, projects.ImportInput{Project: j.project, Runner: j.owner.machine, Checkout: j.owner.checkout,
 			Operation: key, Size: uint64(len(data)), Digest: digest[:], Drawing: drawing, Apply: apply})
 		if errors.Is(e, projects.ErrImportAuthority) {
-			var starting bool
-			if err := t.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects p JOIN agents a ON a.id=p.lead_agent_id
- WHERE p.id=$1 AND a.state='starting' AND NOT p.deleted AND NOT p.archived)`, j.project).Scan(&starting); err != nil {
-				return err
-			}
-			// Neither case has a grant. Keep the scheduling reason outside
-			// Store.Write, which sanitizes untyped callback errors.
-			unavailable = errUIUnapproved
-			if starting {
-				unavailable = errUIOffline
-			}
-			return nil
+			return unavailableReason(ctx, t)
 		}
 		return e
 	})
@@ -125,6 +134,9 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 		return errUIOffline
 	}
 	if failure := result.Reply.GetError(); failure != nil {
+		if failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_BUSY {
+			return errPencilUnavailable
+		}
 		if failure.Kind == pb.CallErrorKind_CALL_ERROR_KIND_CHANGED {
 			return errUIWriteChanged
 		}
@@ -138,8 +150,17 @@ func (s *Service) runAssignment(ctx context.Context, tx *store.Tx, j *uiJob, in 
 		return errMachineReply
 	}
 	err = write(func(ctx context.Context, t *store.Tx) error {
-		return projects.CompleteImportOperation(ctx, t, j.owner.machine, j.owner.checkout, receipt)
+		e := projects.CompleteImportOperation(ctx, t, j.owner.machine, j.owner.checkout, receipt)
+		// A lead restart can fence an in-flight read. Discard its result
+		// and schedule a fresh attempt under the next valid grant.
+		if !apply && errors.Is(e, projects.ErrImportAuthority) {
+			return unavailableReason(ctx, t)
+		}
+		return e
 	})
+	if err == nil && unavailable != nil {
+		return unavailable
+	}
 	complete = err == nil
 	return err
 }

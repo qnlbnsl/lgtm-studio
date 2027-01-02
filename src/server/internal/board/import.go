@@ -450,6 +450,11 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
 	if errors.Is(err, projects.ErrImportReviewPending) {
 		out.reviewPending = true
+		// Review has resumed. A previous delivery interruption must not
+		// obscure the current assignment status or invite another retry.
+		if _, e := tx.Exec(ctx, "UPDATE project_stages SET delivery_problem='' WHERE project_id=$1 AND phase_id='import' AND delivery_problem<>''", p.ID); e != nil {
+			return e
+		}
 		var wait *projects.ReviewWait
 		if errors.As(err, &wait) {
 			// A lead ending a turn can re-enter delivery immediately. An unchanged

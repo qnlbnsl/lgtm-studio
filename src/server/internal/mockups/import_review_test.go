@@ -127,6 +127,9 @@ func TestImportReviewWorkersAreBoundToTheCandidate(t *testing.T) {
 		if err := s.startReviewers(ctx, tx, "p", "lead", "runner", progress); err != nil {
 			return err
 		}
+		if lead, _, err := s.ImportReviewReply(ctx, tx, "Import review · integration", ""); err != nil || lead != "" {
+			t.Fatal("owner stop caused replacement", lead, err)
+		}
 		var stopped, failed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_review_workers WHERE area='integration' AND answer IS NULL),
     EXISTS(SELECT 1 FROM import_review_workers WHERE area='guide' AND answer='')`).Scan(&stopped, &failed); err != nil || !stopped || !failed {

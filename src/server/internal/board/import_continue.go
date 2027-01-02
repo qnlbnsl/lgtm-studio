@@ -159,8 +159,15 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		}
 		var refusal *Refusal
 		if !errors.As(err, &refusal) {
-			_, err = tx.Exec(ctx, "UPDATE project_stages SET delivery_problem=$2 WHERE project_id=$1", p.ID, "Automatic delivery stopped. Check the import and retry delivery.")
-			return err
+			// Preserve the answers. Notify the lead once per interruption
+			// without letting a failed notice roll back the worker event.
+			const message = "Automatic delivery stopped. Check the import and retry delivery."
+			changed, e := tx.Exec(ctx, "UPDATE project_stages SET delivery_problem=$2 WHERE project_id=$1 AND delivery_problem<>$2", p.ID, message)
+			if e != nil || changed.RowsAffected() == 0 {
+				return e
+			}
+			_ = tx.Savepoint(ctx, func(child *store.Tx) error { return b.tellProjectLead(ctx, child, p, message) })
+			return nil
 		}
 		next = "All teams have submitted their work. Resolve the reported issue on the import branch, then call move_project to delivery. Studio creates the setup file. " + refusal.Sentence
 	case err != nil:
