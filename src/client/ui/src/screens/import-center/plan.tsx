@@ -176,7 +176,7 @@ function reviewArea(area: string) {
 
 /** The review is of the entire candidate. The rows name the parallel
  * assignments and the evidence that has to be checked again after a repair. */
-function IndependentReview({ s, input, halted }: { s: State; input: ProgressInput; halted: Set<Id> }) {
+function IndependentReview({ s, input, halted, retry }: { retry: ComponentChildren; s: State; input: ProgressInput; halted: Set<Id> }) {
   const rows = [...input.reviews ?? []].sort((a, b) => a.number - b.number);
   const problem = input.delivery === 'blocked' && !input.reviewBlocked ? '' : input.reviewProblem ?? '';
   if (!rows.length && !problem) return null;
@@ -192,6 +192,7 @@ function IndependentReview({ s, input, halted }: { s: State; input: ProgressInpu
       <summary>{problem.slice(0, split)}</summary>
       <p>{problem.slice(split + 2)}</p>
     </details> : <p class="pl-report pl-attention" role="status">{problem}</p>)}
+    {retry}
     {input.parts.some(p => p.acceptanceStale) && <p class="pl-attention">{t('import_plan.recheck')}</p>}
     <ul>{rows.map(row => {
       const reviewer = agentOf(s, row.reviewerId) as Agent | undefined;
@@ -199,6 +200,7 @@ function IndependentReview({ s, input, halted }: { s: State; input: ProgressInpu
         <span>{reviewArea(row.title)}</span>
         <span class="pl-reviewer">{reviewer ? agentLabel(s, reviewer) : t('import_plan.unassigned')}</span>
         <Review value={row.state} paused={halted.has(row.assignmentId)} />
+        {row.notes?.map((note, i) => <p class="pl-report" key={'note-' + i}><strong>{t('import_plan.note')}</strong> {note}</p>)}
         {row.findings?.map((finding, i) => <p class="pl-report" key={'finding-' + i}><strong>{t('import_plan.finding')}</strong> {finding}</p>)}
         {row.fixes?.map((fix, i) => <details class="pl-report" key={'fix-' + i}>
           <summary>{t('import_plan.proposed_fix')}</summary>
@@ -210,7 +212,7 @@ function IndependentReview({ s, input, halted }: { s: State; input: ProgressInpu
 }
 
 /** The share of all four steps, a row for each deliverable, and the work and the drawing side by side. */
-export function Plan({ s, project, input, overall, before, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; before?: string | undefined; button: ComponentChildren }) {
+export function Plan({ s, project, input, overall, before, button, retryReview }: { retryReview?: ComponentChildren; s: State; project: Project; input: ProgressInput; overall: Overall | null; before?: string | undefined; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
   const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
   const pending = input.paused || input.parts.some(p => p.acceptanceStale);
@@ -234,7 +236,7 @@ export function Plan({ s, project, input, overall, before, button }: { s: State;
       </table></div>}
     </div>}
     {input.reuse && <DrawingEvidence reuse={input.reuse} />}
-    <IndependentReview s={s} input={input} halted={halted} />
+    <IndependentReview retry={retryReview} s={s} input={input} halted={halted} />
     {!!(left || right) && <div class="ip-card pl-blocks">
       {!!left && <div>
         <Block title={t('import_plan.running')} list={running} icon="loader-circle" numbered />

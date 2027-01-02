@@ -70,7 +70,7 @@ export function useServerProgress(s: State, project: Project): Scope & { ready: 
     : undefined;
   return { ready: !live || !!response, parts: parts.map(p => ({ ...p, testingStage: testingStages[p.testingStage],
     runState: p.runState ? TestRunState[p.runState]?.toLowerCase() : undefined, kind: kindOf(p.capability) })),
-    reuse, reviewBlocked: response?.reviewBlocked, reviewProblem: response?.reviewProblem,
+    reuse, reviewRetryable: response?.reviewRetryable, reviewBlocked: response?.reviewBlocked, reviewProblem: response?.reviewProblem,
     reviews: response?.reviews, delivery: response?.delivery, drawing: response?.drawing,
     buildWork: response?.buildWork, emptyScreenSprintIds: response?.emptyScreenSprintIds, leftOut: response?.leftOut ?? [], estimates, ...decisionOf(settings) };
 }

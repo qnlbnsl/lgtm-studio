@@ -24,7 +24,7 @@ export interface ComponentReuse {
 }
 export interface Scope {
   reuse?: ComponentReuse;
-  reviewBlocked?: boolean | undefined; reviewProblem?: string | undefined;
+  reviewBlocked?: boolean | undefined; reviewRetryable?: boolean | undefined; reviewProblem?: string | undefined;
   reviews?: readonly Review[]; delivery?: string; drawing?: readonly DrawingWork[];
   decision?: Decision;
   emptyScreenSprintIds?: readonly string[];

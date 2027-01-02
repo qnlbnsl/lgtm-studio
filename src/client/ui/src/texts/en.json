@@ -124,6 +124,7 @@
   "import_plan.affected": "Affected screens",
   "import_plan.independent": "Independent review",
   "import_plan.finding": "Finding",
+  "import_plan.note": "Note",
   "import_plan.proposed_fix": "Proposed fix",
   "import_plan.review_flow": "Complete import",
   "import_plan.review_interface": "Screens and components",

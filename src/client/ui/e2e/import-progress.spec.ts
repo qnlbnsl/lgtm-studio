@@ -353,17 +353,19 @@ test('expanding the review team shows replies while another assignment is runnin
 test('a held review blocks delivery and keeps the individual reply visible', async ({ page, studio }) => {
   studio.server.save(WorkService.method.watchSprints, sprint('guide', 'Guide', 'done', SprintLane.DONE));
   studio.server.answer(WorkService.method.getImportProgress, () => ({
-    delivery: 'blocked', reviewBlocked: true, reviewProblem: 'Automatic retry exhausted.',
-    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'answered' }],
+    delivery: 'blocked', reviewBlocked: true, reviewRetryable: true, reviewProblem: 'Automatic retry exhausted.',
+    reviews: [{ assignmentId: 'guide', title: 'sources', number: 1, state: 'blocked', notes: ['A known baseline failure.'] }],
   }));
   await (await openDiscovery(page, studio, false, true)).click();
   const review = page.getByRole('region', { name: 'Independent review' });
-  await expect(review.getByText('Answered')).toBeVisible();
+  await expect(review.getByText('Blocked')).toBeVisible();
+  await expect(review.getByText(/A known baseline failure/)).toBeVisible();
   await expect(review.getByText('Automatic retry exhausted.')).toBeVisible();
   await expect(cells(page, 'Guide').nth(2)).toHaveText('Blocked');
   await expect(cells(page, 'Guide').nth(3)).toHaveText('Blocked');
   await expect(page.getByText('Deliver 1 deliverable')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Retry delivery' }).click();
+  await expect.poll(() => studio.server.callsOf(WorkService.method.moveProject).map(c => c.request)).toMatchObject([{ projectId: PROJECT, toPhaseId: 'delivery' }]);
 });
 
 test('a delivery failure after approval preserves the accepted review and the delivery action', async ({ page, studio }) => {

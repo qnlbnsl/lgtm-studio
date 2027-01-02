@@ -17,7 +17,7 @@ export interface LeftOutInput { kind: string; label: string; answer: string; com
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
 export interface Review {
   assignmentId: string; number: number; title: string; reviewerId: string; state: string;
-  findings?: readonly string[]; fixes?: readonly string[];
+  notes?: readonly string[]; findings?: readonly string[]; fixes?: readonly string[];
 }
 export interface DrawingWork {
   teamId: string; agentId: string; tool: string; key: string; state: string; done: number; total: number;
