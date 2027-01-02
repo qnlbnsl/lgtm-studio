@@ -805,6 +805,7 @@ enum lgtm.link.v1.CallErrorKind
   14 CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED
   15 CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED
   16 CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN
+  17 CALL_ERROR_KIND_WORKER_LOST
 enum lgtm.link.v1.EntryKind
   0 ENTRY_KIND_UNSPECIFIED
   1 ENTRY_KIND_FILE
@@ -1235,6 +1236,11 @@ message lgtm.link.v1.UiPageScript
   8 observe bool
   9 root_anchor string
   10 root_shape string
+  11 non_components lgtm.link.v1.UiNonComponent repeated
+message lgtm.link.v1.UiNonComponent
+  1 path string
+  2 question string
+  3 reason string
 message lgtm.link.v1.UiInstance
   1 selector string
   2 key string
@@ -1363,6 +1369,8 @@ message lgtm.link.v1.ImportReviewRequest
   4 reviewers string repeated
   5 answers lgtm.link.v1.ImportReviewAnswer repeated
   6 previous_review bytes
+  7 interrupted_review bytes
+  8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
 message lgtm.link.v1.ImportReviewOutput
   1 id string
   2 area string
@@ -1377,6 +1385,7 @@ message lgtm.link.v1.ImportReviewAnswer
   2 reviewer string
   3 text string
   4 observed_previews string repeated
+  5 stopped bool
 message lgtm.link.v1.ImportReviewAssignment
   1 id string
   2 reviewer string
@@ -1391,8 +1400,10 @@ message lgtm.link.v1.ImportReviewProgress
   5 problem string
   6 review bytes
   7 summaries lgtm.link.v1.ImportReviewSummary repeated
+  8 explicit_retry_required bool
 message lgtm.link.v1.ImportReviewSummary
   1 assignment_id string
   2 findings string repeated
   3 fixes string repeated
   4 approved bool
+  5 notes string repeated

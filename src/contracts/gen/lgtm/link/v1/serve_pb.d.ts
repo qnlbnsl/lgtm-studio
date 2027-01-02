@@ -4217,6 +4217,11 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
    * @generated from field: string root_shape = 10;
    */
   rootShape: string;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.UiNonComponent non_components = 11;
+   */
+  nonComponents: UiNonComponent[];
 };
 
 /**
@@ -4224,6 +4229,34 @@ export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
  * Use `create(UiPageScriptSchema)` to create a new message.
  */
 export declare const UiPageScriptSchema: GenMessage<UiPageScript>;
+
+/**
+ * A reviewed exception applies only to this occurrence and matching question.
+ *
+ * @generated from message lgtm.link.v1.UiNonComponent
+ */
+export declare type UiNonComponent = Message<"lgtm.link.v1.UiNonComponent"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string question = 2;
+   */
+  question: string;
+
+  /**
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiNonComponent.
+ * Use `create(UiNonComponentSchema)` to create a new message.
+ */
+export declare const UiNonComponentSchema: GenMessage<UiNonComponent>;
 
 /**
  * A component placement on the captured screen.
@@ -5079,6 +5112,18 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: bytes previous_review = 6;
    */
   previousReview: Uint8Array;
+
+  /**
+   * Preserve answers received before a change interrupted the round.
+   *
+   * @generated from field: bytes interrupted_review = 7;
+   */
+  interruptedReview: Uint8Array;
+
+  /**
+   * @generated from field: repeated lgtm.link.v1.ImportReviewAnswer interrupted_answers = 8;
+   */
+  interruptedAnswers: ImportReviewAnswer[];
 };
 
 /**
@@ -5165,6 +5210,13 @@ export declare type ImportReviewAnswer = Message<"lgtm.link.v1.ImportReviewAnswe
    * @generated from field: repeated string observed_previews = 4;
    */
   observedPreviews: string[];
+
+  /**
+   * A late reply can retain a finding but cannot approve stopped work.
+   *
+   * @generated from field: bool stopped = 5;
+   */
+  stopped: boolean;
 };
 
 /**
@@ -5249,6 +5301,13 @@ export declare type ImportReviewProgress = Message<"lgtm.link.v1.ImportReviewPro
    * @generated from field: repeated lgtm.link.v1.ImportReviewSummary summaries = 7;
    */
   summaries: ImportReviewSummary[];
+
+  /**
+   * An unavailable input requires an explicit retry after access returns.
+   *
+   * @generated from field: bool explicit_retry_required = 8;
+   */
+  explicitRetryRequired: boolean;
 };
 
 /**
@@ -5282,6 +5341,11 @@ export declare type ImportReviewSummary = Message<"lgtm.link.v1.ImportReviewSumm
    * @generated from field: bool approved = 4;
    */
   approved: boolean;
+
+  /**
+   * @generated from field: repeated string notes = 5;
+   */
+  notes: string[];
 };
 
 /**
@@ -5416,6 +5480,13 @@ export enum CallErrorKind {
    * @generated from enum value: CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
    */
   MODEL_OUTCOME_UNCERTAIN = 16,
+
+  /**
+   * The worker exited or timed out after starting a drawing job.
+   *
+   * @generated from enum value: CALL_ERROR_KIND_WORKER_LOST = 17;
+   */
+  WORKER_LOST = 17,
 }
 
 /**

@@ -328,6 +328,8 @@ enum CallErrorKind {
   // Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
   // sends this value. A legacy request without launch_policy receives OTHER instead.
   CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
+  // The worker exited or timed out after starting a drawing job.
+  CALL_ERROR_KIND_WORKER_LOST = 17;
 }
 
 // CallBytes is a piece of a call's bytes.
@@ -1409,6 +1411,14 @@ message UiPageScript {
   bool observe = 8;
   string root_anchor = 9;
   string root_shape = 10;
+  repeated UiNonComponent non_components = 11;
+}
+
+// A reviewed exception applies only to this occurrence and matching question.
+message UiNonComponent {
+  string path = 1;
+  string question = 2;
+  string reason = 3;
 }
 // A component placement on the captured screen.
 message UiInstance {
@@ -1631,6 +1641,9 @@ message ImportReviewRequest {
   repeated string reviewers = 4;
   repeated ImportReviewAnswer answers = 5;
   bytes previous_review = 6;
+  // Preserve answers received before a change interrupted the round.
+  bytes interrupted_review = 7;
+  repeated ImportReviewAnswer interrupted_answers = 8;
 }
 
 message ImportReviewOutput {
@@ -1651,6 +1664,8 @@ message ImportReviewAnswer {
   string text = 3;
   // Saved preview paths observed by the assigned worker at the current revision.
   repeated string observed_previews = 4;
+  // A late reply can retain a finding but cannot approve stopped work.
+  bool stopped = 5;
 }
 
 message ImportReviewAssignment {
@@ -1670,6 +1685,8 @@ message ImportReviewProgress {
   string problem = 5;
   bytes review = 6;
   repeated ImportReviewSummary summaries = 7;
+  // An unavailable input requires an explicit retry after access returns.
+  bool explicit_retry_required = 8;
 }
 
 // The runner associates findings and proposed changes with their assignment.
@@ -1678,4 +1695,5 @@ message ImportReviewSummary {
   repeated string findings = 2;
   repeated string fixes = 3;
   bool approved = 4;
+  repeated string notes = 5;
 }

@@ -882,6 +882,8 @@ message ImportReviewProgress {
   repeated string findings = 8;
   // The changes proposed for these findings.
   repeated string fixes = 9;
+  // Observations outside the scope of repairs.
+  repeated string notes = 10;
 }
 
 // ImportDrawingWork describes one list of states or one page of links.
@@ -941,6 +943,8 @@ message GetImportProgressResponse {
   string review_problem = 17;
   // A review finding or exhausted reply prevents delivery.
   bool review_blocked = 18;
+  // Retry only unanswered assignments once the cause has been addressed.
+  bool review_retryable = 19;
 }
 
 // ImportUnresolvedFamily groups one question across the affected screens.

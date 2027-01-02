@@ -2432,6 +2432,13 @@ export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress
    * @generated from field: repeated string fixes = 9;
    */
   fixes: string[];
+
+  /**
+   * Observations outside the scope of repairs.
+   *
+   * @generated from field: repeated string notes = 10;
+   */
+  notes: string[];
 };
 
 /**
@@ -2634,6 +2641,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: bool review_blocked = 18;
    */
   reviewBlocked: boolean;
+
+  /**
+   * Retry only unanswered assignments once the cause has been addressed.
+   *
+   * @generated from field: bool review_retryable = 19;
+   */
+  reviewRetryable: boolean;
 };
 
 /**

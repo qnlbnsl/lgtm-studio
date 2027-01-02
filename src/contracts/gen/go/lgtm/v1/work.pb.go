@@ -5430,7 +5430,9 @@ type ImportReviewProgress struct {
 	// The runner's findings for this assignment.
 	Findings []string `protobuf:"bytes,8,rep,name=findings,proto3" json:"findings,omitempty"`
 	// The changes proposed for these findings.
-	Fixes         []string `protobuf:"bytes,9,rep,name=fixes,proto3" json:"fixes,omitempty"`
+	Fixes []string `protobuf:"bytes,9,rep,name=fixes,proto3" json:"fixes,omitempty"`
+	// Observations outside the scope of repairs.
+	Notes         []string `protobuf:"bytes,10,rep,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5510,6 +5512,13 @@ func (x *ImportReviewProgress) GetFindings() []string {
 func (x *ImportReviewProgress) GetFixes() []string {
 	if x != nil {
 		return x.Fixes
+	}
+	return nil
+}
+
+func (x *ImportReviewProgress) GetNotes() []string {
+	if x != nil {
+		return x.Notes
 	}
 	return nil
 }
@@ -5654,8 +5663,10 @@ type GetImportProgressResponse struct {
 	ReviewProblem string `protobuf:"bytes,17,opt,name=review_problem,json=reviewProblem,proto3" json:"review_problem,omitempty"`
 	// A review finding or exhausted reply prevents delivery.
 	ReviewBlocked bool `protobuf:"varint,18,opt,name=review_blocked,json=reviewBlocked,proto3" json:"review_blocked,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Retry only unanswered assignments once the cause has been addressed.
+	ReviewRetryable bool `protobuf:"varint,19,opt,name=review_retryable,json=reviewRetryable,proto3" json:"review_retryable,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetImportProgressResponse) Reset() {
@@ -5810,6 +5821,13 @@ func (x *GetImportProgressResponse) GetReviewProblem() string {
 func (x *GetImportProgressResponse) GetReviewBlocked() bool {
 	if x != nil {
 		return x.ReviewBlocked
+	}
+	return false
+}
+
+func (x *GetImportProgressResponse) GetReviewRetryable() bool {
+	if x != nil {
+		return x.ReviewRetryable
 	}
 	return false
 }
@@ -10233,7 +10251,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0fImportBuildWork\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12,\n" +
-	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\xf2\x01\n" +
+	"\x05tasks\x18\x03 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x05tasks\"\x88\x02\n" +
 	"\x14ImportReviewProgress\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\rR\x06number\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1f\n" +
@@ -10242,7 +10260,9 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12#\n" +
 	"\rassignment_id\x18\a \x01(\tR\fassignmentId\x12\x1a\n" +
 	"\bfindings\x18\b \x03(\tR\bfindings\x12\x14\n" +
-	"\x05fixes\x18\t \x03(\tR\x05fixesJ\x04\b\x01\x10\x02J\x04\b\x04\x10\x05R\tsprint_idR\ateam_id\"\xad\x01\n" +
+	"\x05fixes\x18\t \x03(\tR\x05fixes\x12\x14\n" +
+	"\x05notes\x18\n" +
+	" \x03(\tR\x05notesJ\x04\b\x01\x10\x02J\x04\b\x04\x10\x05R\tsprint_idR\ateam_id\"\xad\x01\n" +
 	"\x11ImportDrawingWork\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -10250,7 +10270,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x03key\x18\x04 \x01(\tR\x03key\x12\x12\n" +
 	"\x04done\x18\x05 \x01(\rR\x04done\x12\x14\n" +
 	"\x05total\x18\x06 \x01(\rR\x05total\x12\x14\n" +
-	"\x05state\x18\a \x01(\tR\x05state\"\xfc\a\n" +
+	"\x05state\x18\a \x01(\tR\x05state\"\xa7\b\n" +
 	"\x19GetImportProgressResponse\x12A\n" +
 	"\x10screens_recorded\x18\x01 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensRecorded\x12A\n" +
 	"\x10screens_verified\x18\x02 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensVerified\x129\n" +
@@ -10271,7 +10291,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x0flocal_overrides\x18\x0f \x01(\rR\x0elocalOverrides\x12P\n" +
 	"\x13unresolved_families\x18\x10 \x03(\v2\x1f.lgtm.v1.ImportUnresolvedFamilyR\x12unresolvedFamilies\x12%\n" +
 	"\x0ereview_problem\x18\x11 \x01(\tR\rreviewProblem\x12%\n" +
-	"\x0ereview_blocked\x18\x12 \x01(\bR\rreviewBlocked\"r\n" +
+	"\x0ereview_blocked\x18\x12 \x01(\bR\rreviewBlocked\x12)\n" +
+	"\x10review_retryable\x18\x13 \x01(\bR\x0freviewRetryable\"r\n" +
 	"\x16ImportUnresolvedFamily\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +

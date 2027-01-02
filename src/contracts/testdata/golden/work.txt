@@ -303,6 +303,7 @@ message lgtm.v1.ImportReviewProgress
   7 assignment_id string
   8 findings string repeated
   9 fixes string repeated
+  10 notes string repeated
   reserved 1-1
   reserved 4-4
   reserved sprint_id
@@ -361,6 +362,7 @@ message lgtm.v1.GetImportProgressResponse
   16 unresolved_families lgtm.v1.ImportUnresolvedFamily repeated
   17 review_problem string
   18 review_blocked bool
+  19 review_retryable bool
 message lgtm.v1.ImportUnresolvedFamily
   1 id string
   2 reason string
