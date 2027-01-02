@@ -389,6 +389,7 @@ message lgtm.link.v1.MachineCall
   55 join_design_room lgtm.link.v1.JoinDesignRoom oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
   61 plan_import lgtm.link.v1.ImportOperation oneof=kind
+  62 check_import_answer lgtm.link.v1.CheckImportAnswer oneof=kind
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallReply
@@ -440,6 +441,7 @@ message lgtm.link.v1.CallReply
   55 join_design_room lgtm.link.v1.DesignRoomJoined oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
   61 plan_import lgtm.link.v1.ImportReceipt oneof=result
+  62 check_import_answer lgtm.link.v1.CheckedImportAnswer oneof=result
   reserved 34-34
   reserved stat_map
 message lgtm.link.v1.CallError
@@ -1362,6 +1364,18 @@ message lgtm.link.v1.ImportQuestion
 message lgtm.link.v1.ImportOccurrence
   1 item string
   2 path string
+message lgtm.link.v1.CheckImportAnswer
+  1 project_id string
+  2 size uint64
+  3 sha256 bytes
+message lgtm.link.v1.ImportReviewSubmission
+  1 commit string
+  2 previous_review bytes
+  3 answer lgtm.link.v1.ImportReviewAnswer
+message lgtm.link.v1.CheckedImportAnswer
+  1 commit string
+  2 manifest string
+  3 problem string
 message lgtm.link.v1.ImportReviewRequest
   1 commit string
   2 outputs lgtm.link.v1.ImportReviewOutput repeated
@@ -1372,7 +1386,6 @@ message lgtm.link.v1.ImportReviewRequest
   7 interrupted_review bytes
   8 interrupted_answers lgtm.link.v1.ImportReviewAnswer repeated
   9 overrides lgtm.link.v1.ImportReviewOverride repeated
-  10 check_answer lgtm.link.v1.ImportReviewAnswer
 message lgtm.link.v1.ImportReviewOverride
   1 manifest string
   2 assignment_id string

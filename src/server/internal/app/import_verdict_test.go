@@ -113,3 +113,21 @@ func TestImportReviewRemindsSameReviewerOnce(t *testing.T) {
 		i.stage("handover")
 	})
 }
+
+func TestImportVerdictContinuesOnUsageExhaustion(t *testing.T) {
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		i := readyForImportReview(t, w)
+		i.requestReview()
+		for n := 0; n < 10 && i.rest(i.lead); n++ {
+		}
+		starts, tip := i.startCandidateBatch(2)
+		i.answerCandidate(starts[1], "Checked "+tip)
+		if r := i.tool(starts[0], i.candidateCall(starts[0], "Checked "+tip)); r.GetSubmitImportReview() == nil {
+			t.Fatal(r)
+		}
+		i.endCandidateTurn(starts[0], 1, link.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT)
+		for n := 0; n < 10 && i.rest(i.lead); n++ {
+		}
+		i.stage("handover")
+	})
+}

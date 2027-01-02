@@ -300,6 +300,15 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
+		// A pause can cross an active reviewer's final submission. The
+		// frozen assignment still has to be open and owned by this start.
+		if stopping && req.GetSubmitImportReview() != nil {
+			paused, err := agents.PauseStopping(ctx, tx, machineID, leadID, req.GetStartId())
+			if err != nil {
+				return nil, err
+			}
+			stopping = !paused
+		}
 		if stopping {
 			// A worker request can cross the pause stop on the wire. Queue it
 			// under the same workflow authority as a request for a full place.

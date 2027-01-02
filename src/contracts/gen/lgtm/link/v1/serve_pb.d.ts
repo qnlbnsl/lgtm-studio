@@ -598,6 +598,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: ImportOperation;
     case: "planImport";
+  } | {
+    /**
+     * Validate a frozen submission without a checkout or a lead operation.
+     *
+     * @generated from field: lgtm.link.v1.CheckImportAnswer check_import_answer = 62;
+     */
+    value: CheckImportAnswer;
+    case: "checkImportAnswer";
   } | { case: undefined; value?: undefined };
 };
 
@@ -989,6 +997,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: ImportReceipt;
     case: "planImport";
+  } | {
+    /**
+     * The runner's decision on one submission.
+     *
+     * @generated from field: lgtm.link.v1.CheckedImportAnswer check_import_answer = 62;
+     */
+    value: CheckedImportAnswer;
+    case: "checkImportAnswer";
   } | { case: undefined; value?: undefined };
 };
 
@@ -5129,13 +5145,6 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
    * @generated from field: repeated lgtm.link.v1.ImportReviewOverride overrides = 9;
    */
   overrides: ImportReviewOverride[];
-
-  /**
-   * Validate one tool submission against the frozen previous_review.
-   *
-   * @generated from field: lgtm.link.v1.ImportReviewAnswer check_answer = 10;
-   */
-  checkAnswer?: ImportReviewAnswer | undefined;
 };
 
 /**
@@ -5143,6 +5152,86 @@ export declare type ImportReviewRequest = Message<"lgtm.link.v1.ImportReviewRequ
  * Use `create(ImportReviewRequestSchema)` to create a new message.
  */
 export declare const ImportReviewRequestSchema: GenMessage<ImportReviewRequest>;
+
+/**
+ * The byte stream holds one ImportReviewSubmission.
+ *
+ * @generated from message lgtm.link.v1.CheckImportAnswer
+ */
+export declare type CheckImportAnswer = Message<"lgtm.link.v1.CheckImportAnswer"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: bytes sha256 = 3;
+   */
+  sha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckImportAnswer.
+ * Use `create(CheckImportAnswerSchema)` to create a new message.
+ */
+export declare const CheckImportAnswerSchema: GenMessage<CheckImportAnswer>;
+
+/**
+ * @generated from message lgtm.link.v1.ImportReviewSubmission
+ */
+export declare type ImportReviewSubmission = Message<"lgtm.link.v1.ImportReviewSubmission"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: bytes previous_review = 2;
+   */
+  previousReview: Uint8Array;
+
+  /**
+   * @generated from field: lgtm.link.v1.ImportReviewAnswer answer = 3;
+   */
+  answer?: ImportReviewAnswer | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportReviewSubmission.
+ * Use `create(ImportReviewSubmissionSchema)` to create a new message.
+ */
+export declare const ImportReviewSubmissionSchema: GenMessage<ImportReviewSubmission>;
+
+/**
+ * @generated from message lgtm.link.v1.CheckedImportAnswer
+ */
+export declare type CheckedImportAnswer = Message<"lgtm.link.v1.CheckedImportAnswer"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string manifest = 2;
+   */
+  manifest: string;
+
+  /**
+   * @generated from field: string problem = 3;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckedImportAnswer.
+ * Use `create(CheckedImportAnswerSchema)` to create a new message.
+ */
+export declare const CheckedImportAnswerSchema: GenMessage<CheckedImportAnswer>;
 
 /**
  * Only the coordinator may supply recorded owner decisions.

@@ -174,7 +174,7 @@ func (r *importRunner) serve(ctx context.Context) {
 				call, upload = waiting[end.CallId], uploads[end.CallId]
 				delete(waiting, end.CallId)
 				delete(uploads, end.CallId)
-			} else if call.GetHttpExchange() != nil || call.GetWriteFile() != nil || call.GetPlanImport().GetDrawing() || call.GetPlanImport().GetReview() {
+			} else if call.GetHttpExchange() != nil || call.GetWriteFile() != nil || call.GetPlanImport().GetDrawing() || call.GetCheckImportAnswer() != nil || call.GetPlanImport().GetReview() {
 				waiting[call.CallId] = call
 				continue
 			}
@@ -185,6 +185,8 @@ func (r *importRunner) serve(ctx context.Context) {
 			var part []byte
 			var offset uint64
 			switch {
+			case call.GetCheckImportAnswer() != nil:
+				r.checkAnswerReply(call, upload, reply)
 			case call.GetPlanImport().GetReview():
 				part = r.reviewReply(call.GetPlanImport(), upload, reply)
 			case r.gitHub != nil && call.GetGitStatus() != nil:

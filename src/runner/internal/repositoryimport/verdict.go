@@ -1,28 +1,38 @@
 package repositoryimport
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"google.golang.org/protobuf/proto"
 )
 
 var errUnavailable = errors.New("review input unavailable")
 
+// CheckImportAnswer validates a submission without opening a checkout.
 // The tool runs against the frozen dispatch. The lead may be editing its
 // checkout, or the assignment may be running on a different machine.
-func checkAnswer(req *link.ImportReviewRequest, project string) ([]byte, error) {
-	var review Review
-	if json.Unmarshal(req.PreviousReview, &review) != nil || !review.valid() ||
-		review.Candidate.Project != project || review.Candidate.Commit != req.Commit {
+func CheckImportAnswer(op *link.CheckImportAnswer, data []byte) (*link.CheckedImportAnswer, error) {
+	var req link.ImportReviewSubmission
+	sum := sha256.Sum256(data)
+	if op.GetProjectId() == "" || len(data) > importlimits.InventoryBytes || uint64(len(data)) != op.Size || !bytes.Equal(op.Sha256, sum[:]) || proto.Unmarshal(data, &req) != nil || req.Answer == nil {
 		return nil, ErrReviewResult
 	}
-	out := &link.ImportReviewProgress{Commit: req.Commit, Manifest: review.Candidate.Digest}
-	answer := req.CheckAnswer
+	var review Review
+	if json.Unmarshal(req.PreviousReview, &review) != nil || !review.valid() ||
+		review.Candidate.Project != op.ProjectId || review.Candidate.Commit != req.Commit {
+		return nil, ErrReviewResult
+	}
+	out := &link.CheckedImportAnswer{Commit: req.Commit, Manifest: review.Candidate.Digest}
+	answer := req.Answer
 	switch {
 	case answer.Stopped:
 		out.Problem = "The reviewer has been stopped."
@@ -53,7 +63,7 @@ func checkAnswer(req *link.ImportReviewRequest, project string) ([]byte, error) 
 			break
 		}
 	}
-	return proto.Marshal(out)
+	return out, nil
 }
 
 // All paths use the same typed submission. A stopped reviewer can leave
@@ -143,12 +153,26 @@ func evaluateAnswer(a ReviewAssignment, answer *link.ImportReviewAnswer) (Review
 	found := map[string]bool{}
 	for _, finding := range v.Findings {
 		if !reviewKey(finding.GetKey()) || !utf8Text(finding.GetDetail()) {
-			return refuse("Give each finding a key of up to 256 bytes and a nonempty detail of up to 4096 bytes.")
+			return refuse("Give each finding a nonempty key of up to 256 bytes without surrounding spaces or control characters. Supply a nonempty detail of up to 4096 bytes.")
 		}
 		if _, ok := outputs[finding.Output]; !ok && !(a.Flow && slices.ContainsFunc(a.Recheck, func(old ReviewFinding) bool {
 			return old.Output == finding.Output && old.Key == finding.Key
 		})) {
-			return refuse("Each finding must name an assigned output or restate an integration recheck.")
+			ids := slices.Sorted(maps.Keys(outputs))
+			message := "Name an assigned output. Valid identifiers include"
+			for _, id := range ids {
+				quoted := fmt.Sprintf(" %q", id)
+				if len(message)+len(quoted) > 700 {
+					message += " … See the assigned outputs in your brief or its paged record"
+					break
+				}
+				message += quoted
+			}
+			message += "."
+			if a.Flow {
+				message += " You can also repeat the output and key of an integration recheck."
+			}
+			return refuse(message)
 		}
 		found[finding.Output] = true
 		result.Findings = append(result.Findings, ReviewFinding{Output: finding.Output, Key: finding.Key, Detail: finding.Detail})

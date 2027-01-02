@@ -379,18 +379,17 @@ func (s *Service) submitImportReview(ctx context.Context, tx *store.Tx, c caller
 		return nil, &agents.WorkerRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: reason}
 	}
 	var pending []byte
-	var p place
-	var commit, manifest string
-	err := tx.QueryRow(ctx, `SELECT cr.pending,cr.commit_id,cr.manifest,p.machine_id,coalesce(l.worktree_path,'')
+	var machine, commit, manifest string
+	err := tx.QueryRow(ctx, `SELECT cr.pending,cr.commit_id,cr.manifest,p.machine_id
  FROM projects p JOIN import_candidate_reviews cr ON cr.project_id=p.id
  JOIN import_review_workers w ON w.project_id=p.id AND w.manifest=cr.manifest
  JOIN agents a ON a.id=w.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
- JOIN agents l ON l.id=p.lead_agent_id
- WHERE p.id=$1 AND a.id=$2 AND a.start_id=$3 AND w.assignment_id=$4 AND a.role='reviewer'
+ WHERE p.kind='import' AND NOT p.import_end_requested AND p.import_epoch=(SELECT epoch FROM import_admission WHERE id=1)
+ AND p.id=$1 AND a.id=$2 AND a.start_id=$3 AND w.assignment_id=$4 AND a.role='reviewer'
  AND a.active_turn IS NOT NULL AND a.owner_stopped_start IS DISTINCT FROM a.start_id
  AND a.cancel_requested_turn IS DISTINCT FROM a.active_turn AND NOT w.stopped AND w.answer IS NULL
  AND cr.problem='' AND cr.verdict='' AND p.import_status=1 AND NOT p.archived AND NOT p.deleted
- FOR UPDATE OF p,cr,w`, c.projectID, c.agent, start, v.Assignment).Scan(&pending, &commit, &manifest, &p.machine, &p.checkout)
+ FOR UPDATE OF p,cr,w`, c.projectID, c.agent, start, v.Assignment).Scan(&pending, &commit, &manifest, &machine)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return refuse("No open import review matches this reviewer and assignment. Check the assigned identifier and whether a verdict is already saved.")
 	}
@@ -415,11 +414,26 @@ func (s *Service) submitImportReview(ctx context.Context, tx *store.Tx, c caller
 	if err != nil {
 		return nil, err
 	}
-	progress, _, err := s.reviewExchange(ctx, tx, p, c.projectID, &link.ImportReviewRequest{Commit: commit, PreviousReview: batch.Review, CheckAnswer: answer})
+	// Submission belongs to the active reviewer. It neither reads the
+	// lead's checkout nor acquires the lead's authority to change it.
+	data, err := proto.Marshal(&link.ImportReviewSubmission{Commit: commit, PreviousReview: batch.Review, Answer: answer})
 	if err != nil {
 		return nil, err
 	}
-	if progress.Manifest != manifest {
+	if len(data) > importlimits.InventoryBytes {
+		return refuse("The submission is too large. Shorten the checks, findings or proposed fixes.")
+	}
+	if s.options.Machines == nil {
+		return nil, machinecalls.NotConnected()
+	}
+	sum := sha256.Sum256(data)
+	check := &link.CheckImportAnswer{ProjectId: c.projectID, Size: uint64(len(data)), Sha256: sum[:]}
+	result, err := s.options.Machines.Call(ctx, machine, machinecalls.Request{Call: &link.MachineCall{Kind: &link.MachineCall_CheckImportAnswer{CheckImportAnswer: check}}, Upload: data})
+	if err != nil {
+		return nil, err
+	}
+	progress := result.Reply.GetCheckImportAnswer()
+	if progress.GetManifest() != manifest || progress.GetCommit() != commit {
 		return nil, projects.ErrImportAuthority
 	}
 	if progress.Problem != "" {

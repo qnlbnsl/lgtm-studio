@@ -173,6 +173,8 @@ message MachineCall {
     ArchitectureCall architecture = 60;
     // Plan component reuse for the assigned import. The payload travels in the byte stream.
     ImportOperation plan_import = 61;
+    // Validate a frozen submission without a checkout or a lead operation.
+    CheckImportAnswer check_import_answer = 62;
   }
 }
 
@@ -273,6 +275,8 @@ message CallReply {
     ArchitectureCallReply architecture = 60;
     // Plan component reuse for the assigned import. The payload travels in the byte stream.
     ImportReceipt plan_import = 61;
+    // The runner's decision on one submission.
+    CheckedImportAnswer check_import_answer = 62;
   }
 }
 
@@ -1645,8 +1649,25 @@ message ImportReviewRequest {
   bytes interrupted_review = 7;
   repeated ImportReviewAnswer interrupted_answers = 8;
   repeated ImportReviewOverride overrides = 9;
-  // Validate one tool submission against the frozen previous_review.
-  ImportReviewAnswer check_answer = 10;
+}
+
+// The byte stream holds one ImportReviewSubmission.
+message CheckImportAnswer {
+  string project_id = 1;
+  uint64 size = 2;
+  bytes sha256 = 3;
+}
+
+message ImportReviewSubmission {
+  string commit = 1;
+  bytes previous_review = 2;
+  ImportReviewAnswer answer = 3;
+}
+
+message CheckedImportAnswer {
+  string commit = 1;
+  string manifest = 2;
+  string problem = 3;
 }
 
 // Only the coordinator may supply recorded owner decisions.

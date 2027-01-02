@@ -135,8 +135,7 @@ func TestUnansweredRecheckSurvivesDetour(t *testing.T) {
 	}
 }
 
-// The same rejected files are still rejected after a successful detour.
-// Fresh receipts and a regenerated setup must not erase that history.
+// Fresh evidence must be reviewed with the original objection, even after a detour.
 func TestRevertedGuideWithFreshReceipts(t *testing.T) {
 	ctx := t.Context()
 	people := []string{"one", "two", "three"}
@@ -160,8 +159,61 @@ func TestRevertedGuideWithFreshReceipts(t *testing.T) {
 		t.Fatal("repair did not pass review", err)
 	}
 	back := candidate("incorrect", "run3")
-	held, err := RunReview(ctx, back, fixed, nil, 0, nil)
-	if err != nil || held.Approved(back) || !held.rejected() || !slices.Equal(held.Findings, first.Findings) {
-		t.Fatal("repeating the checks lost a rejection", err, held.Findings)
+	fresh, err := RunReview(ctx, back, fixed, people, 3, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+		if a.Area == "guide" && !slices.Equal(a.Recheck, first.Findings) {
+			t.Errorf("missing guide objection: %v", a.Recheck)
+		}
+		return reviewApproval(ctx, a)
+	})
+	if err != nil || !fresh.Approved(back) {
+		t.Fatal("new evidence was not reviewed", err, fresh.Findings)
+	}
+	old := candidate("incorrect", "run1")
+	held, err := RunReview(ctx, old, fresh, nil, 0, nil)
+	if err != nil || !held.rejected() || !slices.Equal(held.Findings, first.Findings) {
+		t.Fatal("return to rejected evidence lost the finding", err, held.Findings)
+	}
+}
+
+func TestRecheckOnlyTheOutputWithNewEvidence(t *testing.T) {
+	ctx := t.Context()
+	c := reviewFixture(t)
+	people := []string{"one", "two", "three"}
+	first, err := RunReview(ctx, c, Review{}, people, 3, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+		result, _ := reviewApproval(ctx, a)
+		if a.Flow {
+			result.Approved = false
+			result.Findings = []ReviewFinding{{"sidebar", "missing", "Missing observation"}, {"tests", "stale", "Repeat the check"}}
+		}
+		return result, nil
+	})
+	if err != nil || !first.rejected() {
+		t.Fatal(err)
+	}
+	change := func(ids ...string) Candidate {
+		next := reviewFixture(t)
+		for _, o := range next.Outputs {
+			if slices.Contains(ids, o.ID) {
+				o.Evidence["check"] = "fresh"
+			}
+		}
+		next.Digest = next.digest()
+		return next
+	}
+	partial, err := RunReview(ctx, change("tests"), first, nil, 0, nil)
+	if err != nil || len(partial.Restored) != 1 || !slices.Equal(partial.Restored[0].Findings, first.Findings[:1]) || len(partial.Findings) != 2 {
+		t.Fatal("unchanged sidebar must still block", err, partial.Findings)
+	}
+	next := change("tests", "sidebar")
+	done, err := RunReview(ctx, next, partial, people, 3, func(ctx context.Context, a ReviewAssignment) (ReviewResult, error) {
+		for _, o := range a.Outputs {
+			if !a.Flow && (o.ID == "tests" || o.ID == "sidebar") && !slices.ContainsFunc(a.Recheck, func(f ReviewFinding) bool { return f.Output == o.ID }) {
+				t.Errorf("missing %s objection", o.ID)
+			}
+		}
+		return reviewApproval(ctx, a)
+	})
+	if err != nil || !done.Approved(next) {
+		t.Fatal(err, done.Findings)
 	}
 }

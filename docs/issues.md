@@ -5476,3 +5476,26 @@ Check how to resolve the remaining definitions within the time and memory limits
 
 On 2027-01-01, a reviewer reported loose layers for a password field and an empty state without an icon on a page styled like Studio.
 Check whether the runner can recover each variant from its source evidence and preserve the links through replay.
+
+## 2989. A fresh check could leave an import permanently rejected
+
+On 2027-01-01, a reviewer rejected a stale test run.
+A fresh run could never clear that finding without a file change.
+The runner now compares evidence for each output, including outputs without files.
+It sends the original finding for a new review when that evidence changes.
+Returning to the rejected evidence restores the rejection.
+
+## 2990. A valid verdict could depend on the lead running
+
+On 2027-01-01, a working reviewer could lose a verdict while the lead was stopped or starting.
+A project pause could also block a submission in flight.
+The runner now validates the saved assignment without opening the lead’s checkout.
+The server keeps a saved verdict if the reviewer runs out of usage at the end of the turn.
+The runner explains which identifiers and finding keys the reviewer may submit.
+
+## 2991. A lead could miss the commit for an owner decision
+
+On 2027-01-01, an override notice could arrive after the lead started a repair.
+The notice and the recovery reminder now identify the reviewed commit.
+They tell the lead to preserve unrelated work before undoing the repair.
+The lead must return to that commit to use the decision.

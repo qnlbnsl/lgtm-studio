@@ -61,20 +61,21 @@ func TestCandidateReviewExchange(t *testing.T) {
 		if a.Area == flowArea {
 			checks = append(checks, &link.ImportReviewCheck{Output: setupFile, Detail: "Compared .lgtm/studio.json with the delivered tree."})
 		}
+		if strings.Contains(a.Brief, "a check with output .lgtm/studio.json") != (a.Area == flowArea) {
+			t.Fatal("incorrect setup instructions", a.Area)
+		}
 		if !strings.Contains(a.Brief, "submit_import_review") {
 			t.Fatal("missing verdict tool", a.Brief)
 		}
 		req.Answers[i].Verdict = &link.SubmitImportReviewRequest{Commit: c.Commit, Candidate: first.Manifest, Assignment: a.Id, Checks: checks, Approved: proto.Bool(true)}
 	}
 	req.PreviousReview = first.Review
-	full := req
-	for _, answer := range full.Answers {
-		req = &link.ImportReviewRequest{Commit: full.Commit, PreviousReview: first.Review, CheckAnswer: answer}
-		if checked := run(); checked.Problem != "" || checked.Manifest != first.Manifest {
-			t.Fatalf("individual verdict rejected for %s: %v", answer.Assignment, checked)
+	for _, answer := range req.Answers {
+		checked, err := checkSubmission(t, c, first.Review, answer)
+		if err != nil || checked.Problem != "" || checked.Manifest != first.Manifest {
+			t.Fatalf("individual verdict rejected for %s: %v %v", answer.Assignment, checked, err)
 		}
 	}
-	req = full
 	if len(first.Review) == 0 || run().Verdict == "" {
 		t.Fatal("pending assignments must survive the round trip")
 	}

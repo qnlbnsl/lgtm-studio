@@ -65,7 +65,14 @@ Each reply identifies the assignment, commit, candidate and observations.
 There must be at least two independent reviewers.
 An outstanding finding or proposed repair blocks approval.
 The lead integrates repairs and submits the changed candidate for verification.
+In every deployment mode, the runner validates a verdict against the saved assignment even if the lead has stopped or paused.
+Studio records the verdict while the reviewer still owns the active turn.
+A pause still prevents delivery.
 Unchanged evidence can carry forward.
+On a return to the same files and omissions, the runner compares the evidence for each rejected output.
+An unchanged output with the same evidence keeps its rejection.
+New evidence for that output sends the previous finding to an independent reviewer.
+If the owner accepts a finding during a repair, the lead saves unrelated work elsewhere and returns the import branch to the reviewed commit before retrying delivery.
 A changed candidate needs a fresh integration verdict.
 If a different vendor is unavailable, the import lead can request a one-use exception.
 The permission is tied to the blocked assignment, the candidate and the selected reviewer.

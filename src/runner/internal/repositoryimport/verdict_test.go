@@ -5,12 +5,21 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"google.golang.org/protobuf/proto"
 )
+
+func checkSubmission(t *testing.T, c Candidate, previous []byte, answer *link.ImportReviewAnswer) (*link.CheckedImportAnswer, error) {
+	t.Helper()
+	data, err := proto.Marshal(&link.ImportReviewSubmission{Commit: c.Commit, PreviousReview: previous, Answer: answer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	op := &link.CheckImportAnswer{ProjectId: c.Project, Size: uint64(len(data)), Sha256: sum[:]}
+	return CheckImportAnswer(op, data)
+}
 
 func TestReviewToolValidatesTheFrozenAssignment(t *testing.T) {
 	c := reviewFixture(t)
@@ -27,26 +36,13 @@ func TestReviewToolValidatesTheFrozenAssignment(t *testing.T) {
 	answer := &link.ImportReviewAnswer{Assignment: "a", Reviewer: "worker", ObservedPreviews: c.Previews,
 		Verdict: &link.SubmitImportReviewRequest{Commit: c.Commit, Candidate: c.Digest, Assignment: "a", Approved: proto.Bool(true),
 			Checks: []*link.ImportReviewCheck{{Output: "guide", Detail: "Compared the guide with the saved example."}}}}
-	call := func(answer *link.ImportReviewAnswer, previous []byte) (*link.ImportReviewProgress, error) {
-		t.Helper()
-		data, err := proto.Marshal(&link.ImportReviewRequest{Commit: c.Commit, PreviousReview: previous, CheckAnswer: answer})
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(data)
-		op := &link.ImportOperation{ProjectId: c.Project, SourceCommit: c.Source, ScopeRevision: c.Scope, InventorySize: uint64(len(data)), InventorySha256: sum[:], LeaseGeneration: 1, CheckoutGeneration: 1, Version: importlimits.PlanVersion, AssignmentId: "owner", RunnerId: "runner", AttemptId: "attempt", OperationId: "check", ExpiresUnixMs: time.Now().Add(time.Minute).UnixMilli(), Review: true}
-		// No working tree or repository is available during submission.
-		data, err = ReviewExchange(t.Context(), nil, op, data)
-		if err != nil {
-			return nil, err
-		}
-		out := new(link.ImportReviewProgress)
-		return out, proto.Unmarshal(data, out)
+	call := func(answer *link.ImportReviewAnswer, previous []byte) (*link.CheckedImportAnswer, error) {
+		return checkSubmission(t, c, previous, answer)
 	}
 	check := func(answer *link.ImportReviewAnswer, problem string) {
 		t.Helper()
 		out, err := call(answer, pending)
-		if err != nil || out.Manifest != c.Digest || out.Commit != c.Commit || out.Verdict != "" || len(out.Assignments) != 0 || len(out.Review) != 0 ||
+		if err != nil || out.Manifest != c.Digest || out.Commit != c.Commit ||
 			(problem == "" && out.Problem != "") || !strings.Contains(out.Problem, problem) {
 			t.Fatalf("expected refusal %q, got %v, %v", problem, out, err)
 		}
@@ -95,6 +91,12 @@ func TestReviewToolValidatesTheFrozenAssignment(t *testing.T) {
 	answer.Verdict.Notes = []string{"The baseline already fails."}
 	answer.ObservedPreviews = nil
 	check(answer, "")
+	answer.Verdict.Findings[0].Output = setupFile
+	check(answer, "guide")
+	answer.Verdict.Findings[0].Output = "guide"
+	answer.Verdict.Findings[0].Key = " bad"
+	check(answer, "surrounding spaces or control characters")
+	answer.Verdict.Findings[0].Key = "example"
 	answer.Stopped = true
 	held, err := interruptedReview(&link.ImportReviewRequest{InterruptedReview: pending, InterruptedAnswers: []*link.ImportReviewAnswer{answer}}, c.Project)
 	if err != nil || len(held.Findings) != 1 || held.Findings[0].Detail != detail || !held.rejected() {

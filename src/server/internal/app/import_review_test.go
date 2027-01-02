@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"strings"
@@ -15,18 +16,37 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func (r *importRunner) checkAnswerReply(call *link.MachineCall, upload []byte, reply *link.CallReply) {
+	op := call.GetCheckImportAnswer()
+	var request link.ImportReviewSubmission
+	sum := sha256.Sum256(upload)
+	if call.Changes || call.CheckoutPath != "" || op.ProjectId == "" || op.Size != uint64(len(upload)) || !bytes.Equal(op.Sha256, sum[:]) || proto.Unmarshal(upload, &request) != nil || request.Answer.GetVerdict() == nil {
+		r.t.Error("invalid submission")
+		return
+	}
+	a := request.Answer
+	status := &link.CheckedImportAnswer{Commit: request.Commit, Manifest: a.Verdict.Candidate}
+	if len(request.PreviousReview) == 0 || a.Reviewer == "" || a.Assignment != a.Verdict.Assignment {
+		r.t.Error("unbound verdict")
+	}
+	if a.Verdict.Approved == nil && a.Verdict.Unavailable == "" {
+		status.Problem = "Set approved or explain the unavailable input."
+	}
+	reply.Result = &link.CallReply_CheckImportAnswer{CheckImportAnswer: status}
+}
+
 // Play the runner's two exchanges. The import test uses the real scheduling,
 // agent lifecycle, server receipt checks and delivery code.
 func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, reply *link.CallReply) []byte {
 	var request link.ImportReviewRequest
-	if !importlimits.MatchesInventory(op, upload) || proto.Unmarshal(upload, &request) != nil || len(request.Outputs) == 0 && request.CheckAnswer == nil {
+	if !importlimits.MatchesInventory(op, upload) || proto.Unmarshal(upload, &request) != nil || len(request.Outputs) == 0 {
 		r.t.Error("invalid candidate request")
 		return nil
 	}
 	r.checkouts.mu.Lock()
 	tip := r.checkouts.work.Head
 	r.checkouts.mu.Unlock()
-	if request.Commit != tip && request.CheckAnswer == nil {
+	if request.Commit != tip {
 		r.t.Error("candidate is not the setup commit")
 	}
 	for _, o := range request.Outputs {
@@ -42,16 +62,7 @@ func (r *importRunner) reviewReply(op *link.ImportOperation, upload []byte, repl
 		}
 	}
 	status := &link.ImportReviewProgress{Commit: tip, Manifest: strings.Repeat("a", 64)}
-	if a := request.CheckAnswer; a != nil {
-		status.Commit = request.Commit
-		status.Manifest = a.GetVerdict().GetCandidate()
-		if len(request.PreviousReview) == 0 || a.Reviewer == "" || a.Assignment != a.Verdict.Assignment {
-			r.t.Error("unbound verdict")
-		}
-		if a.Verdict.Approved == nil && a.Verdict.Unavailable == "" {
-			status.Problem = "Set approved or explain the unavailable input."
-		}
-	} else if r.overrideReply(&request, status) {
+	if r.overrideReply(&request, status) {
 		// The receipt below is shared with ordinary reviews.
 	} else if len(request.InterruptedAnswers) > 0 {
 		if string(request.InterruptedReview) != "pending" || len(request.InterruptedAnswers) != 1 || fixtureVerdict(request.InterruptedAnswers[0]) != "first finding" || request.InterruptedAnswers[0].Assignment != "sources" {
@@ -648,4 +659,33 @@ func TestImportReviewSingleRetryForMixedStops(t *testing.T) {
 			t.Fatal("one owner retry should replace both stopped workers", replacements)
 		}
 	})
+}
+
+func TestImportVerdictIndependentOfLead(t *testing.T) {
+	for _, state := range []string{"stopped", "starting", "paused"} {
+		t.Run(state, func(t *testing.T) {
+			wholeServers(t, func(t *testing.T, w wholeServer) {
+				i := readyForImportReview(t, w)
+				i.requestReview()
+				for n := 0; n < 10 && i.rest(i.lead); n++ {
+				}
+				starts, _ := i.startCandidateBatch(2)
+				if state == "paused" {
+					_, err := w.web.PauseProject(t.Context(), projectRequest(&web.PauseProjectRequest{ProjectId: i.project}, i.key()))
+					sqliteCheck(t, err)
+				} else {
+					i.write("UPDATE agents SET state=$2 WHERE id=$1", i.lead.GetStartAgent().AgentId, state)
+				}
+				if r := i.tool(starts[0], i.candidateCall(starts[0], "many findings")); r.GetSubmitImportReview() == nil {
+					t.Fatal(r)
+				}
+				i.endCandidateTurn(starts[0], 1, link.TurnOutcome_TURN_OUTCOME_FINISHED)
+				var saved string
+				i.read("SELECT answer FROM import_review_workers WHERE worker_id=$1", []any{starts[0].GetStartAgent().AgentId}, &saved)
+				if !strings.Contains(saved, "findings") {
+					t.Fatalf("lost rejection: %q", saved)
+				}
+			})
+		})
+	}
 }

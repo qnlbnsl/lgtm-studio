@@ -10,13 +10,14 @@ import (
 // approvals or waivers into the review of a different manifest.
 type pastRejection struct {
 	Assignment, Area, Worker string
+	Evidence                 map[string]string
 	Findings                 []ReviewFinding
 	Fixes                    []ReviewFix
 	Notes                    []string
 }
 
-// An unanswered recheck still needs a reviewer. It is not a rejection
-// by a reviewer of the work at this key.
+// Keep exact rejections across detours, including a return to older
+// evidence. Recheck holds only the objections still open on departure.
 type reviewHistory struct {
 	Rejected []pastRejection
 	Recheck  []ReviewFinding
@@ -28,8 +29,8 @@ func workKey(c Candidate) string {
 		c.Files = maps.Clone(c.Files)
 		c.Files[setupFile] = c.SetupDigest
 	}
-	// Receipts belong to the manifest being checked. Running the tests
-	// again leaves a rejected file or omission unchanged.
+	// Find the same work first. Compare each affected output's evidence
+	// separately so an unrelated rerun cannot reopen a rejection.
 	c.Outputs = slices.Clone(c.Outputs)
 	for i, o := range c.Outputs {
 		c.Outputs[i] = ReviewOutput{ID: o.ID, Files: o.Files, Omission: o.Omission}
@@ -45,28 +46,59 @@ func (r *Review) restoreHistory(prior Review) []ReviewFinding {
 	for key, old := range prior.History {
 		r.History[key] = old
 	}
-	previous := reviewHistory{Rejected: slices.Clone(prior.Restored)}
+	priorKey := workKey(prior.Candidate)
+	previous := r.History[priorKey]
+	previous.Rejected = slices.Clone(previous.Rejected)
+	previous.Recheck = prior.originalFindings()
+	outputs := outputsByID(prior.Candidate)
 	for _, record := range prior.Assignments {
-		if record.Result == nil {
-			previous.Recheck = append(previous.Recheck, record.Recheck...)
-		} else if len(record.Result.Findings) > 0 {
+		if record.Result != nil && len(record.Result.Findings) > 0 {
+			evidence := map[string]string{}
+			for _, f := range record.Result.Findings {
+				if _, ok := evidence[f.Output]; !ok {
+					evidence[f.Output] = manifestDigest(outputs[f.Output].Evidence)
+				}
+			}
 			previous.Rejected = append(previous.Rejected, pastRejection{
 				Assignment: record.ID, Area: record.Area, Worker: record.Result.Worker,
-				Findings: record.Result.Findings, Fixes: record.Result.Fixes, Notes: record.Result.Notes,
+				Evidence: evidence, Findings: record.Result.Findings, Fixes: record.Result.Fixes, Notes: record.Result.Notes,
 			})
 		}
 	}
 	if len(previous.Rejected)+len(previous.Recheck) > 0 {
-		r.History[workKey(prior.Candidate)] = previous
+		r.History[priorKey] = previous
 	}
 	if len(r.History) == 0 {
 		return nil
 	}
 	key := workKey(r.Candidate)
 	restored := r.History[key]
-	delete(r.History, key)
-	r.Restored = restored.Rejected
-	return restored.Recheck
+	// A changed receipt needs an independent recheck. resumeReview
+	// excludes the findings still backed by the same rejected evidence.
+	pending := restored.Recheck
+	if len(restored.Rejected) == 0 {
+		delete(r.History, key)
+		return pending
+	}
+	restored.Recheck = nil
+	r.History[key] = restored
+	current := outputsByID(r.Candidate)
+	digests := map[string]string{}
+	for _, old := range restored.Rejected {
+		matches := func(id string) bool {
+			if _, ok := digests[id]; !ok {
+				digests[id] = manifestDigest(current[id].Evidence)
+			}
+			return old.Evidence[id] == digests[id]
+		}
+		old.Findings = slices.DeleteFunc(slices.Clone(old.Findings), func(f ReviewFinding) bool { return !matches(f.Output) })
+		if len(old.Findings) == 0 {
+			continue
+		}
+		old.Fixes = slices.DeleteFunc(slices.Clone(old.Fixes), func(f ReviewFix) bool { return !matches(f.Output) })
+		r.Restored = append(r.Restored, old)
+	}
+	return pending
 }
 
 func findingID(assignment string, f ReviewFinding) string {

@@ -127,7 +127,7 @@ and the frame `EndNow` keep their numbers in every version.
 - The link `lgtm.link.v1` is frozen at revision 12. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
 - On 2027-01-01, revision 10 added a read-only import planning call in every mode. The runner resolves observed occurrences against component sources. The server can track the assignment and verify the returned bytes without interpreting placement decisions.
 - On 2027-01-01, revision 11 bound a reviewer’s saved preview observations to the candidate in every mode. The runner checks coverage before it accepts an approval.
-- On 2027-01-01, the unshipped revision 12 also added `submit_import_review` in every mode. The runner validates the structured verdict before Studio records it for the assigned reviewer.
+- On 2027-01-01, the unshipped revision 12 also added `submit_import_review` in every mode. The runner validates the structured verdict through the read-only `CheckImportAnswer` call before Studio records it for the assigned reviewer. This uses the frozen assignment even when the lead is paused or has no open checkout.
 - On 2027-01-01, revision 12 added findings and proposed changes for each independent assignment in every mode. On unchanged work, the runner keeps every finding open unless the owner explicitly overrides that finding.
   The website records the finding, the reason and the time.
   The runner receives the decision for the named assignment and candidate.
