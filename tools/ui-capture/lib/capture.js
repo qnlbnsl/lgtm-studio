@@ -214,14 +214,57 @@
     return [...frames.values()];
   }
 
-  // Store only digests in the observed inventory.
+  // Resolve and deduplicate before applying the runner's limit. Stable
+  // sorting keeps the nearest owners first within each kind of evidence.
+  const maxAnchors = 16, maxInventoryBytes = 1024 * 1024;
+  function selectAnchors(keys, priority) {
+    const tokens = [...new Set(keys.filter(Boolean))];
+    if (tokens.length > maxAnchors) {
+      // A name can prompt a question but cannot replace a definition.
+      const rank = token => (token.startsWith('owner:') ? 2 : 0) + (priority.has(token) ? 0 : 1);
+      tokens.sort((a, b) => rank(a) - rank(b));
+      tokens.length = maxAnchors;
+    }
+    return tokens;
+  }
+
+  // Reserve space for definitions and styles on every row before spending
+  // the remaining bytes on names. Trim the furthest names across the page
+  // first, so identical controls keep identical evidence.
+  function fitAnchors(rows, size, priority) {
+    for (const row of rows) {
+      if (row.anchors?.length) size += 13 + row.anchors.length * 77;
+    }
+    if (size <= maxInventoryBytes) return true;
+    const groups = Array.from({length: 2 * maxAnchors}, () => []);
+    for (const row of rows) {
+      if (!row.anchors?.length) continue;
+      let checked = 0, other = maxAnchors;
+      for (const token of row.anchors) {
+        if (!token.startsWith('owner:')) continue;
+        groups[priority.has(token) ? checked++ : other++].push([row, token]);
+      }
+    }
+    for (let i = groups.length - 1; i >= 0 && size > maxInventoryBytes; i--) {
+      for (const [row, token] of groups[i]) {
+        row.anchors.splice(row.anchors.indexOf(token), 1);
+        size -= 77;
+        if (!row.anchors.length) {
+          delete row.anchors;
+          size -= 13;
+        }
+      }
+    }
+    return size <= maxInventoryBytes;
+  }
+
   function anchorReader(checkout) {
     const styles = styleSources(), cache = new Map(), prefixes = new Map();
     // Strip only the exact directory of this managed preview. Guessing by
     // basename or a common suffix would merge different packages in a monorepo.
     async function relative(file) {
       file = file.replaceAll('\\', '/').replace(/^\.\//, '');
-      if (!checkout) return file;
+      if (!checkout?.length) return file;
       const path = file.replace(/^\/@fs\/+/, '/').replace(/^file:\/\//, '').replace(/^\/(?=[a-z]:\/)/i, '');
       const prefix = path.slice(0, checkout.length);
       if (!prefix.endsWith('/')) return file;
@@ -266,20 +309,22 @@
         // A name without a definition can only raise a question.
         else if (typeof name === 'string' && /^[a-zA-Z_$][\w$]{0,255}$/.test(name))
           found.add(digest('owner', 'name:', name));
-        if (found.size > 16) return null;
       }
+      const stylesFound = new Set();
       for (const name of el.classList) {
         for (const rule of styles.get(name) ?? []) {
-          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) found.add(digest('css', (checkout?.component || '.') + ':', rule.definition));
-          if (found.size > 16) return null;
+          if ((!rule.tag || rule.tag === el.localName) && rule.classes.every(c => el.classList.contains(c))) stylesFound.add(digest('css', (checkout?.component || '.') + ':', rule.definition));
+          if (stylesFound.size > maxAnchors) return null;
         }
       }
-      return [...found];
+      // Keep the stylesheet limit independent of the number of providers.
+      return [...stylesFound, ...found];
     };
   }
 
   async function observe(root, viewport, checkout) {
     const rows = [], paths = new WeakMap(), anchors = anchorReader(checkout), pending = [];
+    const priority = new Set(checkout?.priority);
     const page = { left: -scrollX, top: -scrollY, right: Math.max(innerWidth, document.documentElement.scrollWidth) - scrollX,
       bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY };
     const potential = 'button,input,select,textarea,a,label,summary,details,dialog,section,aside,nav,article,header,footer,form,progress,meter,svg,img,canvas,i,' +
@@ -325,8 +370,7 @@
         if (vectorSlot) row.atomic = true;
         if (left > r.left || right < r.right || top > r.top || bottom < r.bottom) row.clipped = true;
         if (tokens.length) {
-          size += 13 + tokens.length * 77;
-          pending.push(Promise.all(tokens).then(keys => { row.anchors = keys.filter(Boolean).sort(); }));
+          pending.push(Promise.all(tokens).then(keys => { row.anchors = selectAnchors(keys, priority); }));
         }
         rows.push(row);
         paths.set(el, path);
@@ -346,7 +390,7 @@
         row.shape = shape;
         // Include the separator and room for the optional atomic flag after drawing.
         size += 15 + encoder.encode(JSON.stringify(row)).length;
-        if (size > 1024 * 1024) full = true;
+        if (size > maxInventoryBytes) full = true;
       }
       return shape;
     }
@@ -367,6 +411,9 @@
     visit(root, '0', 0, clip);
     if (full) return null;
     await Promise.all(pending);
+    if (!fitAnchors(rows, size, priority)) return null;
+    // The placement plan and replay use the canonical order of the set.
+    for (const row of rows) row.anchors?.sort();
     occurrences = paths;
     return rows;
   }

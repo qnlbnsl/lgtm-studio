@@ -69,6 +69,7 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 				job.Checkout = &checkoutPrefix{Length: len(utf16.Encode([]rune(prefix))), Digest: hex.EncodeToString(sum[:]), Component: component}
 			}
 		}
+		job.Priority = repositoryimport.CapturePriority(req)
 		packet, err = p.execute(ctx, req.PreviewId, job)
 	}
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -97,9 +98,10 @@ type checkoutPrefix struct {
 	Digest    string `json:"digest"`
 }
 
-// Only the fixed capture program and selectors leave the runner. The checked
-// component inventory stays here while the browser waits for its placement plan.
+// The browser may prioritize observed tokens by digest. The inventory
+// and the authority to bind a component stay with the runner.
 type uiJob struct {
+	Priority  []string        `json:"priority,omitempty"`
 	Checkout  *checkoutPrefix `json:"checkout,omitempty"`
 	prior     *link.UiPageScript
 	Capture   *link.UiPageScript `json:"capture,omitempty"`

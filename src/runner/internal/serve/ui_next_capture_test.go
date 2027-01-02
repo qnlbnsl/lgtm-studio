@@ -33,7 +33,15 @@ func TestNextCapture(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(dir, "node_modules"), os.DirFS(modules)); err != nil {
 		t.Fatal(err)
 	}
+	// A route can pass through more providers than the observation
+	// limit before it creates its first host element.
+	deep := "'use client';import {Button} from '../../components/button';export default function Page(){return <Provider0/>}"
+	for i := 0; i < 18; i++ {
+		deep += fmt.Sprintf("function Provider%d(){return <Provider%d/>}", i, i+1)
+	}
+	deep += "function Provider18(){return <main><Button>Save</Button></main>}"
 	for name, source := range map[string]string{
+		"app/deep/page.jsx":     deep,
 		"package.json":          `{"name":"test-app","private":true}`,
 		"next.config.js":        "module.exports={devIndicators:false}",
 		"app/layout.jsx":        "export default function Layout({children}){return <html><body>{children}</body></html>}",
@@ -114,6 +122,10 @@ func TestNextCapture(t *testing.T) {
 			links := got.Script.GetInstances()
 			if len(links) != 2 || links[0].Key != "section" || links[1].Key != "button" || len(got.Questions) != 0 {
 				t.Fatal("expected the same Card and nested Button on the second route", links, got.Questions)
+			}
+			got = capture(&link.HttpExchange{ItemKey: "page", Inventory: inventory, Capture: &link.UiPageScript{Route: "/deep"}})
+			if links := got.Script.GetInstances(); len(links) != 1 || links[0].Key != "button" || len(got.Questions) != 0 {
+				t.Fatal("lost the checked button inside nested providers", links, got.Questions)
 			}
 		})
 	}

@@ -5499,3 +5499,12 @@ On 2027-01-01, an override notice could arrive after the lead started a repair.
 The notice and the recovery reminder now identify the reviewed commit.
 They tell the lead to preserve unrelated work before undoing the repair.
 The lead must return to that commit to use the decision.
+
+## 2992. Deep component trees could prevent a page capture
+
+On 2027-01-01, a page with eighteen nested React components failed with a message about its pixel dimensions.
+The same page with fourteen components passed.
+In every deployment mode, the runner now gives checked source definitions priority within the sixteen available places for each element.
+When owner names would exceed the inventory byte limit, the runner drops distant names across the page first.
+A test with nine hundred buttons checks that each one keeps the evidence for its source.
+A name alone can still raise a question, but it cannot authorize a link.

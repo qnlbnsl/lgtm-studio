@@ -426,6 +426,55 @@ func TestUICaptureAcrossCheckouts(t *testing.T) {
 	}
 }
 
+func TestUICaptureDeepDeclaredSource(t *testing.T) {
+	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
+		t.Skip("requires sandboxed Chromium")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	// The checked source is outside twenty nearer definitions. Its
+	// presence must survive both the placement pass and a saved replay.
+	const html = `<!doctype html><button>Save</button><script>
+    let child = document.querySelector('button').__reactFiber$test = {};
+    for (let i = 0; i <= 20; i++) {
+      const parent = {type: {name: i === 20 ? 'SaveButton' : 'Wrapper' + i}};
+      child.return = child._debugOwner = parent;
+      child._debugSource = {fileName: 'src/controls.jsx', lineNumber: i + 1};
+      child = parent;
+    }
+    </script>`
+	p := uiExchange{&fakePreviews{response: []byte(html)}}
+	run := func(req *link.HttpExchange) captureResult {
+		t.Helper()
+		req.PreviewId = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
+		_, reader, problem := p.Exchange(t.Context(), req, nil)
+		if problem != nil {
+			t.Fatal(problem)
+		}
+		defer reader.Close()
+		var c captureResult
+		if err := json.NewDecoder(reader).Decode(&c); err != nil || c.Blocked {
+			t.Fatal(err, c.Explanation)
+		}
+		return c
+	}
+	item := &link.ImportItem{Key: "save", Component: true, Declaration: &link.UiItem{Key: "save", SourcePath: "src/controls.jsx", Name: "SaveButton", State: "default"}}
+	master := run(&link.HttpExchange{ComponentCapture: true, ItemKey: item.Key, Inventory: []*link.ImportItem{item}, Capture: &link.UiPageScript{Route: "/", Selector: "button"}})
+	token := fmt.Sprintf("component:%x", sha256.Sum256([]byte("component:source:src/controls.jsx#SaveButton")))
+	if len(master.Catalog) != 1 || len(master.Catalog[0].Anchors) != 16 || !slices.Contains(master.Catalog[0].Anchors, token) {
+		t.Fatal("missing declared source", master.Catalog)
+	}
+	item.Observations = master.Catalog
+	page := run(&link.HttpExchange{ItemKey: "page", Inventory: []*link.ImportItem{item, {Key: "page"}}, Capture: &link.UiPageScript{Route: "/"}})
+	if links := page.Script.GetInstances(); len(links) != 1 || links[0].Key != "save" {
+		t.Fatal("missing placement", links)
+	}
+	run(&link.HttpExchange{Capture: page.Script})
+}
+
 func TestUICaptureReactHostElements(t *testing.T) {
 	if os.Getenv("LGTM_UI_BROWSER_TEST") != "1" {
 		t.Skip("requires sandboxed Chromium")

@@ -912,7 +912,8 @@ try {
       if (!job.compare) throw Error('Expected a comparison.');
     }
   } else {
-    const result = await capture(job.capture, job.linkClick, job.resolve, job.checkout);
+    const checkout = job.priority ? { ...job.checkout, priority: job.priority } : job.checkout;
+    const result = await capture(job.capture, job.linkClick, job.resolve, checkout);
     if (result?.tooLarge) send({ tooLarge:true });
     else if (result) send({ result, comparator:comparisonVersion() });
   }

@@ -92,6 +92,32 @@ func declaredTokens(source string) []string {
 	return []string{definitionAnchor(file + "#" + name), fmt.Sprintf("owner:%x", sha256.Sum256([]byte("owner:name:"+name)))}
 }
 
+// CapturePriority identifies declared sources when a host has more
+// owners than will fit in an observation. Only digests reach the browser.
+// A saved interaction replays without an inventory, using its bound sources.
+func CapturePriority(req *link.HttpExchange) []string {
+	var tokens []string
+	for _, item := range req.Inventory {
+		if !item.GetComponent() {
+			continue
+		}
+		source := item.Source
+		if source == "" {
+			source = declarationSource(item.Declaration, rootOf(item))
+		}
+		tokens = append(tokens, declaredTokens(source)...)
+	}
+	if len(req.Inventory) == 0 {
+		for _, instance := range req.Capture.GetInstances() {
+			tokens = append(tokens, declaredTokens(instance.GetSource())...)
+		}
+	}
+	if root := req.Capture.GetRootAnchor(); anchorPattern.MatchString(root) {
+		tokens = append(tokens, root)
+	}
+	return sortedCopy(tokens)
+}
+
 func componentEvidence(o *link.ImportObservation) bool {
 	return slices.ContainsFunc(o.Anchors, func(token string) bool { return strings.HasPrefix(token, "component:") })
 }

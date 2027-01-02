@@ -454,3 +454,49 @@ test('only-child React wrappers keep each creation site, including a provider an
   assert.deepEqual(slot.anchors, ['Button', 'Slot'].map(n => 'owner:' + sha('owner:name:' + n)).sort());
   assert.equal(inner.anchors, undefined);
 });
+
+test('deep React trees keep source evidence and the nearest distinct names within the runner limit', async () => {
+  const { observations: [button, main] } = await capture(`
+    <button class="order-button">Save</button><main>Content</main>
+    <style>.order-button { color: red }</style>
+    <script>
+      for (const el of document.querySelectorAll('button,main')) {
+        let child = el.__reactFiber$test = {};
+        for (let i = 0; i < 24; i++) {
+          const source = i === 23 && el.localName === 'button';
+          const parent = {type: {name: source ? 'SaveButton' : 'Provider' + Math.max(0, i - 1)}};
+          child.return = child._debugOwner = parent;
+          if (source) child._debugSource = {fileName:'src/buttons.jsx', lineNumber:1};
+          child = parent;
+        }
+      }
+    </script>`);
+  const names = n => Array.from({length:n}, (_, i) => 'owner:' + sha('owner:name:Provider' + i));
+  const css = button.anchors.find(t => t.startsWith('css:'));
+  assert.ok(css);
+  assert.deepEqual(button.anchors, [component('src/buttons.jsx#SaveButton'), css, ...names(14)].sort());
+  assert.deepEqual(main.anchors, names(16).sort());
+});
+
+test('provider names yield to source evidence across a large page', async () => {
+  const { observations } = await capture(`
+    <style>button { appearance: none; background: #123456; border: 0; width: 4px; height: 4px; padding: 0 }</style>
+    ${'<button></button>'.repeat(900)}
+    <script>
+      for (const el of document.querySelectorAll('button')) {
+        let child = el.__reactFiber$test = {};
+        for (let i = 0; i < 18; i++) {
+          const parent = {type: {name: i === 17 ? 'Button' : 'Layout' + i}};
+          child.return = child._debugOwner = parent;
+          if (i === 17) child._debugSource = {fileName:'src/button.jsx', lineNumber:1};
+          child = parent;
+        }
+      }
+    </script>`);
+  assert.equal(observations.length, 900);
+  const definition = component('src/button.jsx#Button');
+  assert.ok(observations[0].anchors.length < 16);
+  assert.ok(observations[0].anchors.includes(definition));
+  for (const row of observations) assert.deepEqual(row.anchors, observations[0].anchors);
+  assert.ok(Buffer.byteLength(JSON.stringify(observations)) <= 1024 * 1024);
+});
